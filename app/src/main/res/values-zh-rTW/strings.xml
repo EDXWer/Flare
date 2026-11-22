@@ -334,6 +334,7 @@
     <string name="service_select_next_button">下一步</string>
     <string name="service_select_empty_message">找不到站台</string>
     <string name="media_viewer_title">媒體檢視器</string>
+    <string name="media_image_loading">正在載入圖片</string>
     <string name="settings_accounts_remove">移除</string>
     <string name="settings_accounts_remove_confirm">您確定要從此裝置移除帳號 %1$s 嗎？</string>
     <string name="media_menu_save">儲存圖片</string>
@@ -964,6 +965,8 @@
     <string name="plugin_warning_compatibility">相容性警告</string>
     <string name="plugin_install_github">從 GitHub 安裝</string>
     <string name="plugin_check_updates">檢查更新</string>
+    <string name="plugin_local_import">本機匯入</string>
+    <string name="plugin_updated_at">更新於 %1$s</string>
     <string name="plugin_update">更新</string>
     <string name="plugin_warning_source_changed">此安裝更改了外掛程式來源</string>
     <string name="plugin_warning_tag_moved">此標籤現在指向不同的提交</string>
@@ -1015,5 +1018,7 @@
     <string name="plugin_permission_account_origin">對您選擇的 HTTPS 實例的網路存取權限</string>
     <string name="plugin_permission_account_origin_label">您選擇的 HTTPS 實例</string>
     <string name="plugin_github_repository">GitHub 儲存庫網址</string>
+    <string name="plugin_permission_timeline_post_access">讀取時間軸中顯示的貼文以附加小工具，貼文內容可能會傳送到允許存取的網路來源</string>
+    <string name="plugin_timeline_processor_toggle">時間軸貼文小工具</string>
     <string name="plugin_up_to_date">GitHub 外掛程式已更新</string>
 </resources>

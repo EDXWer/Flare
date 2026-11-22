@@ -19,7 +19,7 @@ struct ProfileScreen: View {
     let onFansClick: (MicroBlogKey) -> Void
     let onProfileInsight: (MicroBlogKey) -> Void
     @State private var presenter: KotlinPresenter<ProfileState>
-    @State private var selectedTab: Int = 0
+    @State private var tabSelection = ProfileTabSelection()
     @State private var showToolbarTabPicker = false
     @State private var isProfileHeaderVisible = true
     @State private var isInlineTabPickerVisible = true
@@ -42,6 +42,9 @@ struct ProfileScreen: View {
             for: .navigationBar
         )
         .navigationBarTitleDisplayMode(.inline)
+        .onSuccessOf(of: presenter.state.tabs) { tabs in
+            tabSelection.update(availableIDs: tabs.cast(ProfileState.Tab.self).map(\.id))
+        }
         .onChange(of: isBlockedProfile) { _, isBlocked in
             if !isBlocked {
                 showBlockedProfileContent = false
@@ -61,17 +64,18 @@ struct ProfileScreen: View {
             if !shouldGateBlockedProfile && horizontalSizeClass == .regular, case .success(let tabState) = onEnum(of: presenter.state.tabs) {
                 let tabs = tabState.data.cast(ProfileState.Tab.self)
                 if tabs.count > 1 {
+                    let tabIDs = tabs.map(\.id)
+                    let selectedIndex = tabSelection[indexIn: tabIDs]
                     ToolbarItemGroup {
-                        ForEach(0..<tabs.count, id: \.self) { index in
-                            let tab = tabs[index]
+                        ForEach(Array(tabs.enumerated()), id: \.element.id) { index, tab in
                             Button {
                                 withAnimation(.spring) {
-                                    selectedTab = index
+                                    tabSelection[indexIn: tabIDs] = index
                                 }
                             } label: {
                                 Text(profileTabTitle(for: tab))
-                                    .foregroundStyle(selectedTab == index ? Color.accentColor : .primary)
-                                    .fontWeight(selectedTab == index ? .bold : .regular)
+                                    .foregroundStyle(selectedIndex == index ? Color.accentColor : .primary)
+                                    .fontWeight(selectedIndex == index ? .bold : .regular)
                             }
                         }
                     }
@@ -83,7 +87,7 @@ struct ProfileScreen: View {
                 let tabs = tabState.data.cast(ProfileState.Tab.self)
                 if tabs.count > 1 && showToolbarTabPicker {
                     ToolbarItem(placement: .primaryAction) {
-                        profileTabPicker(tabs: tabs)
+                        ProfileTabPicker(tabs: tabs, selectedTab: $tabSelection[indexIn: tabs.map(\.id)])
                             .pickerStyle(.menu)
                             .fixedSize()
                     }
@@ -99,14 +103,8 @@ struct ProfileScreen: View {
                         }
                         .accessibilityLabel(Text(String(localized: "profile_insight_title", defaultValue: "Profile insight")))
                     }
-                    if !presenter.state.actions.isEmpty {
-                        StatusActionsView(
-                            data: presenter.state.actions,
-                            useText: false,
-                            allowSpacer: false,
-                            applyPostActionLayout: false,
-                            isDetail: true
-                        )
+                    if let group = presenter.state.actions.first as? ActionMenu.Group {
+                        ProfileToolbarMenu(group: group)
                     }
                 }
             }
@@ -281,7 +279,7 @@ struct ProfileScreen: View {
             ProfileTimelineCollectionView(
                 profileState: presenter.state,
                 tabs: tabs,
-                selectedTab: $selectedTab,
+                selectedTab: $tabSelection[indexIn: tabs.map(\.id)],
                 showsProfileAccessories: showsProfileAccessories,
                 timelineColumnCount: TimelineColumnPolicy.adaptive.columnCount(for: proxy.size.width),
                 onFollowClick: { user, followButtonState in
@@ -309,11 +307,6 @@ struct ProfileScreen: View {
             .id(accountID)
         }
         .ignoresSafeArea(edges: .vertical)
-    }
-
-    @ViewBuilder
-    private func profileTabPicker(tabs: [ProfileState.Tab]) -> some View {
-        ProfileTabPicker(tabs: tabs, selectedTab: $selectedTab)
     }
 
     private func updateToolbarTabPickerVisibility() {
@@ -584,19 +577,6 @@ private struct ProfileTimelineCollectionView: UIViewControllerRepresentable {
             selectedTabBinding.wrappedValue = index
         }
 
-        guard !tabs.isEmpty else {
-            controller.setPages([], selectedIndex: 0)
-            context.coordinator.prunePages(validIDs: [])
-            return
-        }
-
-        let clampedIndex = min(max(selectedTab, 0), tabs.count - 1)
-        if clampedIndex != selectedTab {
-            DispatchQueue.main.async {
-                selectedTab = clampedIndex
-            }
-        }
-        let validIDs = Set(tabs.map(profileTimelineID(for:)))
         let coordinator = context.coordinator
         let pageConfigurations = tabs.map { tab in
             ProfileTimelinePageConfiguration(
@@ -613,8 +593,8 @@ private struct ProfileTimelineCollectionView: UIViewControllerRepresentable {
                 }
             )
         }
-        controller.setPages(pageConfigurations, selectedIndex: clampedIndex)
-        context.coordinator.prunePages(validIDs: validIDs)
+        controller.setPages(pageConfigurations, selectedIndex: selectedTab)
+        coordinator.prunePages(validIDs: Set(pageConfigurations.map(\.id)))
     }
 
     final class Coordinator {
@@ -841,7 +821,7 @@ private struct ProfileTimelineCollectionView: UIViewControllerRepresentable {
     }
 }
 
-private struct ProfileTimelinePageConfiguration {
+struct ProfileTimelinePageConfiguration {
     let id: String
     let makeController: () -> UITimelineCollectionViewController
 }
@@ -932,7 +912,7 @@ private final class ProfileAccessoryScrollView: UIScrollView {
     }
 }
 
-private final class ProfileTimelinePagerViewController: UIViewController,
+final class ProfileTimelinePagerViewController: UIViewController,
     UIPageViewControllerDataSource,
     UIPageViewControllerDelegate,
     UIScrollViewDelegate {
@@ -1080,7 +1060,10 @@ private final class ProfileTimelinePagerViewController: UIViewController,
         guard !pages.isEmpty else {
             currentIndex = 0
             accessoryScrollView.isScrollEnabled = false
-            pageViewController.setViewControllers(nil, direction: .forward, animated: false)
+            if !previousIDs.isEmpty {
+                // UIPageViewController requires one controller when replacing its visible page.
+                pageViewController.setViewControllers([UIViewController()], direction: .forward, animated: false)
+            }
             finishPageTransition(at: 0)
             reportVisibility(effectiveOffsetY: 0)
             return
@@ -1090,7 +1073,7 @@ private final class ProfileTimelinePagerViewController: UIViewController,
         let targetIndex = min(max(selectedIndex, 0), pages.count - 1)
         view.setNeedsLayout()
         let pagesChanged = previousIDs != pages.map(\.id)
-        selectPage(at: targetIndex, animated: !pagesChanged && view.window != nil)
+        selectPage(at: targetIndex, pagesChanged: pagesChanged)
     }
 
     func pageViewController(
@@ -1154,13 +1137,13 @@ private final class ProfileTimelinePagerViewController: UIViewController,
         return pages[currentIndex].timelineController
     }
 
-    private func selectPage(at index: Int, animated: Bool) {
+    private func selectPage(at index: Int, pagesChanged: Bool) {
         guard pages.indices.contains(index) else { return }
         let target = pages[index]
         let targetTimeline = activate(target)
         let visiblePage = pageViewController.viewControllers?.first as? ProfileTimelinePageViewController
         let sourceIndex = visiblePage.flatMap(index(of:)) ?? currentIndex
-        if visiblePage === target {
+        if visiblePage === target && !pagesChanged {
             currentIndex = index
             updateAccessoryFrames(effectiveOffsetY: targetTimeline.effectiveContentOffsetY)
             if pageTransition == nil {
@@ -1168,9 +1151,10 @@ private final class ProfileTimelinePagerViewController: UIViewController,
             }
             return
         }
-        if let visiblePage {
+        if let visiblePage, visiblePage !== target {
             synchronizeInitialOffset(from: visiblePage, to: targetTimeline)
         }
+        let animated = !pagesChanged && view.window != nil
         let direction: UIPageViewController.NavigationDirection = index >= sourceIndex ? .forward : .reverse
         if animated {
             beginPageTransition(from: sourceIndex, to: index, isProgrammatic: true)

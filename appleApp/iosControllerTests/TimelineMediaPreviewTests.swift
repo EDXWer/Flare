@@ -445,20 +445,160 @@ final class TimelineMediaPreviewTests: XCTestCase {
         }
     }
 
+    func testUIKitShowSensitiveContentToggleRevealsAndHidesMediaGate() async throws {
+        let fixture = try await Fixture()
+        let host = UIViewController()
+        let window = try fixture.show(host)
+        defer { window.isHidden = true; window.rootViewController = nil }
+
+        let mediaContent = StatusMediaContentUIView()
+        mediaContent.frame = CGRect(x: 16, y: 100, width: 320, height: 200)
+        host.view.addSubview(mediaContent)
+
+        let image = UiMediaImage(
+            url: "https://timeline-preview.invalid/sensitive.png",
+            previewUrl: "https://timeline-preview.invalid/sensitive.png",
+            description: nil,
+            height: 600,
+            width: 800,
+            sensitive: true,
+            customHeaders: nil,
+            proxy: ProxyRef.Global.shared
+        )
+
+        mediaContent.configure(
+            data: [image],
+            sensitive: true,
+            cornerRadius: 16,
+            appearanceShowMedia: true,
+            appearanceShowSensitive: false,
+            appearanceExpandMediaSize: true,
+            appearanceLimitMediaGridToNine: true,
+            appearanceMediaLayout: .grid,
+            carouselLeadingPadding: 0,
+            carouselTrailingPadding: 0
+        )
+        mediaContent.layoutIfNeeded()
+
+        let grid = try XCTUnwrap(mediaContent.subviews.compactMap { $0 as? StatusMediaUIView }.first)
+        let blur = try XCTUnwrap(grid.subviews.compactMap { $0 as? UIVisualEffectView }.first)
+        let toggle = try XCTUnwrap(grid.subviews.compactMap { $0 as? UIButton }.first)
+        XCTAssertFalse(blur.isHidden)
+        XCTAssertFalse(toggle.isHidden)
+
+        mediaContent.configure(
+            data: [image],
+            sensitive: true,
+            cornerRadius: 16,
+            appearanceShowMedia: true,
+            appearanceShowSensitive: true,
+            appearanceExpandMediaSize: true,
+            appearanceLimitMediaGridToNine: true,
+            appearanceMediaLayout: .grid,
+            carouselLeadingPadding: 0,
+            carouselTrailingPadding: 0
+        )
+        mediaContent.layoutIfNeeded()
+
+        XCTAssertTrue(blur.isHidden)
+        XCTAssertTrue(toggle.isHidden)
+
+        mediaContent.configure(
+            data: [image],
+            sensitive: true,
+            cornerRadius: 16,
+            appearanceShowMedia: true,
+            appearanceShowSensitive: false,
+            appearanceExpandMediaSize: true,
+            appearanceLimitMediaGridToNine: true,
+            appearanceMediaLayout: .grid,
+            carouselLeadingPadding: 0,
+            carouselTrailingPadding: 0
+        )
+        mediaContent.layoutIfNeeded()
+
+        XCTAssertFalse(blur.isHidden)
+        XCTAssertFalse(toggle.isHidden)
+    }
+
+    func testTabViewPropagatesTimelineAppearanceUpdateToTabContent() async throws {
+        guard #available(iOS 18.0, *) else { return }
+
+        final class ObservedState {
+            var showSensitiveContent: Bool?
+        }
+
+        struct TabChild: View {
+            @Environment(\.timelineAppearance) private var timelineAppearance
+            let observed: ObservedState
+
+            var body: some View {
+                let _ = (observed.showSensitiveContent = timelineAppearance.showSensitiveContent)
+                Color.clear
+            }
+        }
+
+        struct HostView: View {
+            let timelineAppearance: TimelineAppearance
+            let observed: ObservedState
+
+            var body: some View {
+                TabHost(observed: observed)
+                    .environment(\.timelineAppearance, timelineAppearance)
+            }
+        }
+
+        struct TabHost: View {
+            @Environment(\.timelineAppearance) private var timelineAppearance
+            let observed: ObservedState
+
+            var body: some View {
+                TabView {
+                    Tab("Home", systemImage: "house") {
+                        TabChild(observed: observed)
+                            .environment(\.timelineAppearance, timelineAppearance)
+                    }
+                }
+            }
+        }
+
+        let fixture = try await Fixture()
+        let observed = ObservedState()
+        let helper = TimelinePresentationAppearancePatchHelper.shared
+        let initial = TimelineAppearance.companion.Default
+        let revealed = helper.resolve(
+            base: initial,
+            patch: helper.setShowSensitiveContent(patch: helper.empty, value: true)
+        )
+
+        let host = UIHostingController(rootView: HostView(timelineAppearance: initial, observed: observed))
+        let window = try fixture.show(host)
+        defer { window.isHidden = true; window.rootViewController = nil }
+
+        host.view.layoutIfNeeded()
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(observed.showSensitiveContent, false)
+
+        host.rootView = HostView(timelineAppearance: revealed, observed: observed)
+        host.view.layoutIfNeeded()
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(observed.showSensitiveContent, true)
+    }
+
     func testSwiftUINarrowSensitiveMediaShowsRevealAndHideControls() async throws {
         let fixture = try await Fixture()
         let helper = TimelinePresentationAppearancePatchHelper.shared
         let appearance = helper.resolve(base: singleMediaAppearance(),
                                         patch: helper.setVideoAutoplay(patch: helper.empty, value: .never))
         var mediaBounds = CGRect.zero
-        func content(width: Float, sensitive: Bool) -> some View {
+        func content(width: Float, initialIsBlur: Bool) -> some View {
             let video = UiMediaVideo(url: "https://timeline-preview.invalid/movie.mp4",
                 thumbnailUrl: "https://timeline-preview.invalid/thumbnail.png", description: nil,
                 height: 1_000, width: width, customHeaders: ["X-Preview-Test": "fixture"],
                 proxy: ProxyRef.Global.shared, downloadUrl: nil, kind: .video, livePhotoCoverUrl: nil)
-            return StatusMediaView(post: singleMediaPost(video, sensitive: true), data: [video], sensitive: sensitive,
+            return StatusMediaView(post: singleMediaPost(video, sensitive: true), data: [video], sensitive: true,
                 cornerRadius: 12, allowsCarousel: false, carouselLeadingPadding: 0, carouselTrailingPadding: 0,
-                onMediaClicked: { _, _ in })
+                initialIsBlur: initialIsBlur, onMediaClicked: { _, _ in })
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { mediaBounds = $0 }
                 .frame(width: 360, alignment: .leading)
                 .tint(.red)
@@ -466,14 +606,13 @@ final class TimelineMediaPreviewTests: XCTestCase {
                 .inMediaViewport(height: 400)
         }
         for startsHidden in [true, false] {
-            // Preserve the initial blur state when enabling controls to render both toggle states.
-            let host = UIHostingController(rootView: content(width: 80, sensitive: startsHidden))
+            let host = UIHostingController(rootView: content(width: 80, initialIsBlur: startsHidden))
             host.view.backgroundColor = .black
             let window = try fixture.show(host)
             window.overrideUserInterfaceStyle = .light
             defer { window.isHidden = true; window.rootViewController = nil }
             for width: Float in [80, 200, 900] {
-                host.rootView = content(width: width, sensitive: true)
+                host.rootView = content(width: width, initialIsBlur: startsHidden)
                 host.view.layoutIfNeeded()
                 try await Task.sleep(for: .milliseconds(150))
                 XCTAssertEqual(mediaBounds.width, CGFloat(width / 5), accuracy: 0.5)
@@ -497,6 +636,104 @@ final class TimelineMediaPreviewTests: XCTestCase {
                                      "The \(startsHidden ? "reveal" : "hide") control must be visible in a \(mediaBounds.width)pt video")
             }
         }
+    }
+
+    func testSwiftUIShowSensitiveContentRoundTripRestoresBlur() async throws {
+        let fixture = try await Fixture()
+        let helper = TimelinePresentationAppearancePatchHelper.shared
+        let baseAppearance = helper.resolve(
+            base: singleMediaAppearance(),
+            patch: helper.setVideoAutoplay(patch: helper.empty, value: .never)
+        )
+        let video = UiMediaVideo(
+            url: "https://timeline-preview.invalid/movie.mp4",
+            thumbnailUrl: "https://timeline-preview.invalid/thumbnail.png",
+            description: nil,
+            height: 600,
+            width: 800,
+            customHeaders: ["X-Preview-Test": "fixture"],
+            proxy: ProxyRef.Global.shared,
+            downloadUrl: nil,
+            kind: .video,
+            livePhotoCoverUrl: nil
+        )
+        let post = singleMediaPost(video, sensitive: true)
+        var mediaBounds = CGRect.zero
+
+        func content(showSensitive: Bool) -> some View {
+            let appearance = helper.resolve(
+                base: baseAppearance,
+                patch: helper.setShowSensitiveContent(patch: helper.empty, value: showSensitive)
+            )
+            return StatusMediaContent(
+                post: post,
+                data: [video],
+                sensitive: true,
+                cornerRadius: 12,
+                allowsCarousel: false,
+                carouselLeadingPadding: 0,
+                carouselTrailingPadding: 0,
+                onMediaClicked: { _, _ in }
+            )
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { mediaBounds = $0 }
+            .frame(width: 320, alignment: .leading)
+            .tint(.red)
+            .environment(\.timelineAppearance, appearance)
+            .inMediaViewport(height: 400)
+        }
+
+        let host = UIHostingController(rootView: content(showSensitive: false))
+        host.view.backgroundColor = .black
+        let window = try fixture.show(host)
+        window.overrideUserInterfaceStyle = .light
+        defer { window.isHidden = true; window.rootViewController = nil }
+
+        func redPixelCount(in rect: CGRect) throws -> Int {
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 3
+            let screenshot = UIGraphicsImageRenderer(size: window.bounds.size, format: format).image { _ in
+                window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+            }
+            let crop = rect.applying(CGAffineTransform(scaleX: format.scale, y: format.scale))
+            let image = try XCTUnwrap(screenshot.cgImage?.cropping(to: crop))
+            var pixels = [UInt8](repeating: 0, count: image.width * image.height * 4)
+            let context = try XCTUnwrap(CGContext(
+                data: &pixels,
+                width: image.width,
+                height: image.height,
+                bitsPerComponent: 8,
+                bytesPerRow: image.width * 4,
+                space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
+            ))
+            context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+            return stride(from: 0, to: pixels.count, by: 4).filter {
+                Int(pixels[$0]) > Int(pixels[$0 + 1]) + 60 && Int(pixels[$0]) > Int(pixels[$0 + 2]) + 60
+            }.count
+        }
+
+        func centerRect() -> CGRect {
+            CGRect(
+                x: mediaBounds.midX - 60,
+                y: mediaBounds.midY - 30,
+                width: 120,
+                height: 60
+            ).intersection(mediaBounds)
+        }
+
+        host.view.layoutIfNeeded()
+        try await Task.sleep(for: .milliseconds(150))
+        XCTAssertGreaterThan(try redPixelCount(in: centerRect()), 20, "Initial sensitive media should render the centered reveal button")
+
+        host.rootView = content(showSensitive: true)
+        host.view.layoutIfNeeded()
+        try await Task.sleep(for: .milliseconds(150))
+        XCTAssertEqual(try redPixelCount(in: mediaBounds), 0, "Enabling showSensitiveContent should hide sensitive controls")
+
+        host.rootView = content(showSensitive: false)
+        host.view.layoutIfNeeded()
+        try await Task.sleep(for: .milliseconds(150))
+        XCTAssertGreaterThan(try redPixelCount(in: centerRect()), 20, "Disabling showSensitiveContent should restore blur and the centered reveal button")
     }
 
     func testSwiftUIPlaybackBadgesStayInsideNarrowMedia() async throws {
@@ -680,7 +917,7 @@ final class TimelineMediaPreviewTests: XCTestCase {
             return UiRichText(renderRuns: [RenderContent.Text(runs: [RenderRun.Text(text: text, style: style)], block: RenderBlockStyle())], isRtl: false, raw: text, innerText: text, imageUrls: [])
         }
         let profile = UiProfile(key: MicroBlogKey(id: "demo", host: "example.invalid"), handle: UiHandle(raw: "flare", host: "example.invalid", displayOverride: nil), avatar: nil as UiMediaImage?, nameInternal: authorName ?? rich("Flare"), platformId: "mastodon", platformIcon: IconType.Material(icon: .world), clickEvent: ClickEventNoop.shared, banner: nil, description: nil, sourceLanguages: [], translationDisplayState: .hidden, matrices: UiProfile.Matrices(fansCount: 0, followsCount: 0, statusesCount: 0, platformFansCount: nil), mark: [], bottomContent: nil, pluginId: nil, clearedMarks: [])
-        return UiTimelineV2.Post(platformId: "mastodon", images: [media], sensitive: sensitive, contentWarning: nil, user: profile, platformIcon: IconType.Material(icon: .world), sourceLanguages: [], translationDisplayState: .hidden, content: UiTranslatableText(original: rich("Single attachment · expanded media\nAligned with the post content"), translation: nil), actions: [], poll: nil, statusKey: MicroBlogKey(id: "media-layout", host: "example.invalid"), card: nil, createdAt: KotlinInstant.companion.fromEpochMilliseconds(epochMilliseconds: 0).toUi(), emojiReactions: [], sourceChannel: nil, visibility: nil, replyToHandle: nil, references: [], clickEvent: ClickEventNoop.shared, mediaClickPolicy: .openStatusMedia, accountType: AccountType.Guest.shared, itemKey: "media-layout", pluginId: nil, authorSubtitleInternal: nil)
+        return UiTimelineV2.Post(platformId: "mastodon", images: [media], sensitive: sensitive, contentWarning: nil, user: profile, platformIcon: IconType.Material(icon: .world), sourceLanguages: [], translationDisplayState: .hidden, content: UiTranslatableText(original: rich("Single attachment · expanded media\nAligned with the post content"), translation: nil), actions: [], poll: nil, statusKey: MicroBlogKey(id: "media-layout", host: "example.invalid"), card: nil, createdAt: KotlinInstant.companion.fromEpochMilliseconds(epochMilliseconds: 0).toUi(), emojiReactions: [], sourceChannel: nil, visibility: nil, replyToHandle: nil, references: [], clickEvent: ClickEventNoop.shared, mediaClickPolicy: .openStatusMedia, accountType: AccountType.Guest.shared, itemKey: "media-layout", pluginId: nil, authorSubtitleInternal: nil, communityNote: nil)
     }
 
     private func cyanBounds(_ image: UIImage) throws -> CGRect {

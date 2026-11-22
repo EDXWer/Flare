@@ -37,6 +37,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
@@ -44,12 +45,16 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextLayoutResult
-import androidx.compose.ui.text.intl.Locale
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
@@ -141,6 +146,7 @@ import dev.dimension.flare.ui.component.HorizontalDivider
 import dev.dimension.flare.ui.component.LocalTimelineAppearance
 import dev.dimension.flare.ui.component.RichText
 import dev.dimension.flare.ui.component.TabIcon
+import dev.dimension.flare.ui.component.allowLinkAnnotation
 import dev.dimension.flare.ui.component.placeholder
 import dev.dimension.flare.ui.component.platform.PlatformCard
 import dev.dimension.flare.ui.component.platform.PlatformCheckbox
@@ -159,13 +165,16 @@ import dev.dimension.flare.ui.component.toImageVector
 import dev.dimension.flare.ui.model.ClickContext
 import dev.dimension.flare.ui.model.TranslationDisplayState
 import dev.dimension.flare.ui.model.UiCard
+import dev.dimension.flare.ui.model.UiCommunityNote
 import dev.dimension.flare.ui.model.UiPoll
 import dev.dimension.flare.ui.model.UiTimelineV2
 import dev.dimension.flare.ui.model.UiTranslatableText
 import dev.dimension.flare.ui.model.onError
 import dev.dimension.flare.ui.model.onLoading
 import dev.dimension.flare.ui.model.onSuccess
+import dev.dimension.flare.ui.model.pluginPostEntityKey
 import dev.dimension.flare.ui.render.RenderContent
+import dev.dimension.flare.ui.render.RenderRun
 import dev.dimension.flare.ui.render.UiRichText
 import dev.dimension.flare.ui.route.DeeplinkRoute
 import dev.dimension.flare.ui.route.toUri
@@ -220,6 +229,10 @@ public fun CommonStatusComponent(
             remember(item.contentWarning, translationDisplayed, showOriginal) {
                 item.contentWarning?.visiblePostText(translationDisplayed, showOriginal).orEmpty()
             }
+        var expanded by key(item.accountType, item.statusKey, item.content.original, item.contentWarning?.original) {
+            rememberSaveable { mutableStateOf(false) }
+        }
+        val showsBody = expanded || appearanceSettings.expandContentWarning || visibleContentWarning.all { it.isEmpty }
         val showsDetailTranslation = isDetail && !item.content.original.isEmpty && appearanceSettings.showTranslateButton
         val hasTextContent = visibleContent.any { !it.isEmpty } || visibleContentWarning.any { !it.isEmpty }
         val hasBodyContent = hasTextContent || item.poll != null
@@ -234,7 +247,9 @@ public fun CommonStatusComponent(
         val showsImages = item.images.isNotEmpty() && showMedia
         val showsCard = item.card != null && appearanceSettings.showLinkPreview && item.images.isEmpty() && quotes.isEmpty()
         val showsQuotes = quotes.isNotEmpty() && !isQuote
-        val showsAttachments = showsImages || showsCard || showsQuotes
+        val communityNote = item.communityNote
+        val showsPluginWidgets = showsBody && !isQuote && !isGalleryFallback && item.pluginWidgets.isNotEmpty()
+        val showsAttachments = showsImages || showsCard || showsQuotes || communityNote != null || showsPluginWidgets
         val hasVisibleEmojiReactions = appearanceSettings.showEmojiReactions && item.emojiReactions.isNotEmpty()
         val showsReactions = !isQuote && (hasVisibleEmojiReactions || item.sourceChannel != null)
         val showsActions = (appearanceSettings.postActionStyle != PostActionStyle.Hidden || isDetail) && !forceHideActions
@@ -472,6 +487,9 @@ public fun CommonStatusComponent(
                         StatusContentComponent(
                             visibleContent = visibleContent,
                             visibleContentWarning = visibleContentWarning,
+                            showsBody = showsBody,
+                            expanded = expanded,
+                            onExpandedChange = { expanded = it },
                             poll = item.poll,
                             maxLines = if (isDetail) Int.MAX_VALUE else maxLines,
                             showExpandButton = showExpandButton,
@@ -563,6 +581,24 @@ public fun CommonStatusComponent(
                     )
                 }
 
+                communityNote?.let { note ->
+                    Spacer(modifier = Modifier.height(firstAttachmentSpacing))
+                    StatusCommunityNoteComponent(note)
+                }
+
+                if (showsPluginWidgets) {
+                    val hasPrecedingAttachment = showsImages || showsCard || showsQuotes || communityNote != null
+                    Spacer(
+                        modifier = Modifier.height(if (hasPrecedingAttachment) 8.dp else firstAttachmentSpacing),
+                    )
+                    key(item.accountType, item.statusKey) {
+                        PluginWidgetStackComponent(
+                            cards = item.pluginWidgets,
+                            postIdentity = item.pluginPostEntityKey(),
+                        )
+                    }
+                }
+
                 if (showsReactions) {
                     Spacer(modifier = Modifier.height(if (replyBeforeFooter) 0.dp else 8.dp))
                     StatusReactionComponent(
@@ -601,6 +637,73 @@ public fun CommonStatusComponent(
             }
         }
     }
+
+@Composable
+private fun StatusCommunityNoteComponent(note: UiCommunityNote) {
+    val uriHandler = LocalUriHandler.current
+    val textColor = if (SystemUtils.isAndroid) PlatformTheme.colorScheme.onCard else PlatformContentColor.current
+    val outline =
+        if (SystemUtils.isAndroid) {
+            val background = LocalStatusBackgroundColor.current ?: PlatformTheme.colorScheme.background
+            textColor
+                .copy(alpha = 0.10f)
+                .compositeOver(background)
+        } else {
+            FlareDividerDefaults.color
+        }
+    val shape = PlatformTheme.shapes.medium
+    val titleLink =
+        note.url?.let { url ->
+            Modifier.pointerHoverIcon(PointerIcon.Hand).clickable { uriHandler.openUri(url) }
+        } ?: Modifier
+    val sourceLinkSemantics =
+        if (allowLinkAnnotation) {
+            Modifier
+        } else {
+            val actions =
+                remember(note.body, uriHandler) {
+                    note.body.renderRuns
+                        .filterIsInstance<RenderContent.Text>()
+                        .flatMap { it.runs.filterIsInstance<RenderRun.Text>() }
+                        .mapNotNull { run ->
+                            val link = run.style.link ?: return@mapNotNull null
+                            CustomAccessibilityAction(run.text) {
+                                uriHandler.openUri(link)
+                                true
+                            }
+                        }
+                }
+            Modifier.semantics(mergeDescendants = true) { customActions = actions }
+        }
+
+    Column(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .border(FlareDividerDefaults.thickness, outline, shape),
+    ) {
+        PlatformText(
+            text = note.title,
+            color = textColor,
+            fontWeight = FontWeight.Bold,
+            style = PlatformTheme.typography.postBody,
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .background(outline)
+                    .then(titleLink)
+                    .semantics { heading() }
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+        )
+        RichText(
+            text = note.body,
+            modifier = Modifier.then(sourceLinkSemantics).padding(12.dp),
+            color = textColor,
+            textStyle = PlatformTheme.typography.postBody,
+        )
+    }
+}
 
 @Composable
 internal fun StatusMediasComponent(
@@ -932,13 +1035,14 @@ private fun TranslationComponent(
     }
     if (enabledTldr) {
         Spacer(modifier = Modifier.height(8.dp))
+        val targetLanguage = LocalLocale.current.language
         val state by producePresenter(
-            "tldr_${contentWarning}_${rawContent}_${Locale.current.language}",
+            "tldr_${contentWarning}_${rawContent}_$targetLanguage",
         ) {
             statusTldrPresenter(
                 contentWarning = contentWarning,
                 content = content,
-                targetLanguage = Locale.current.language,
+                targetLanguage = targetLanguage,
             )
         }
         state
@@ -955,14 +1059,15 @@ private fun TranslationComponent(
     }
     if (enabledTranslate) {
         Spacer(modifier = Modifier.height(8.dp))
+        val targetLanguage = LocalLocale.current.language
         val state by producePresenter(
-            "translate_${contentWarning}_${rawContent}_${Locale.current.language}_${timelineAppearance.aiConfig.translation}",
+            "translate_${contentWarning}_${rawContent}_${targetLanguage}_${timelineAppearance.aiConfig.translation}",
         ) {
             statusTranslatePresenter(
                 item = item,
                 contentWarning = contentWarning,
                 content = content,
-                targetLanguage = Locale.current.language,
+                targetLanguage = targetLanguage,
             )
         }
         state.contentWarning
@@ -1079,7 +1184,7 @@ internal fun StatusActions(
             val reduction = if (isPost) StatusComponentDefaults.postActionTextSizeReduction else 2
             it.copy(fontSize = (it.fontSize.value - reduction).sp)
         },
-    PlatformContentColor provides StatusComponentDefaults.secondaryColor,
+    PlatformContentColor provides if (isPost) StatusComponentDefaults.secondaryColor else PlatformContentColor.current,
 ) {
     val appearanceSettings = LocalTimelineAppearance.current
     val displayItems =
@@ -1451,6 +1556,9 @@ private fun UiTranslatableText.visiblePostText(
 private fun StatusContentComponent(
     visibleContent: List<UiRichText>,
     visibleContentWarning: List<UiRichText>,
+    showsBody: Boolean,
+    expanded: Boolean,
+    onExpandedChange: (Boolean) -> Unit,
     poll: UiPoll?,
     maxLines: Int?,
     showExpandButton: Boolean,
@@ -1460,9 +1568,6 @@ private fun StatusContentComponent(
     val appearanceSettings = LocalTimelineAppearance.current
     val effectiveMaxLines = (maxLines ?: appearanceSettings.lineLimit).coerceAtLeast(1)
     val collapseThresholdLines = maxLines?.coerceAtLeast(1) ?: 15
-    var expanded by rememberSaveable {
-        mutableStateOf(false)
-    }
     var overflowingTextIndexes by remember(visibleContent, effectiveMaxLines, expanded) {
         mutableStateOf(emptySet<Int>())
     }
@@ -1490,9 +1595,7 @@ private fun StatusContentComponent(
                         modifier =
                             Modifier
                                 .fillMaxWidth(),
-                        onClick = {
-                            expanded = !expanded
-                        },
+                        onClick = { onExpandedChange(!expanded) },
                     ) {
                         if (expanded) {
                             PlatformText(stringResource(Res.string.mastodon_item_show_less), style = PlatformTheme.typography.postBody)
@@ -1503,7 +1606,7 @@ private fun StatusContentComponent(
                 }
             }
         }
-        AnimatedVisibility(visible = expanded || expandContentWarning || visibleContentWarning.all { it.isEmpty }) {
+        AnimatedVisibility(visible = showsBody) {
             Column(
                 modifier =
                     Modifier.padding(
@@ -1545,9 +1648,7 @@ private fun StatusContentComponent(
                 if (visibleContent.any { !it.isEmpty }) {
                     if (overflowingTextIndexes.isNotEmpty() && showExpandButton) {
                         PlatformTextButton(
-                            onClick = {
-                                expanded = true
-                            },
+                            onClick = { onExpandedChange(true) },
                         ) {
                             PlatformText(
                                 stringResource(Res.string.post_show_full_text),

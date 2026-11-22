@@ -375,20 +375,21 @@ internal fun rememberTimelineWithLazyListState(
             }
         }
 
-        // 3. Nutzer-Scroll bricht eine laufende Jagd ab UND blendet den Banner aus.
+        // 3. Nutzer-Scroll bricht eine laufende Jagd ab, löst Gap-Anchor UND blendet den Banner aus.
         LaunchedEffect(lazyStaggeredGridState) {
             snapshotFlow { lazyStaggeredGridState.isScrollInProgress }
                 .filter { it }
                 .collect {
                     // Wir reagieren nur auf echte menschliche Finger-Wischer
                     if (!tracker.selfScrolling) {
+                        gapAnchor = null
 
                         if (isHunting) {
                             anchorLog("Nutzer scrollt, Jagd abgebrochen")
                             isHunting = false
                         }
 
-                        // Dein Claude-Tweak: Den Zähler sofort nullen, das lässt den Banner verschwinden!
+                        // Den Zähler sofort nullen, das lässt den Banner verschwinden!
                         if (newPostCount > 0) {
                             newPostCount = 0
                         }
@@ -422,14 +423,16 @@ internal fun rememberTimelineWithLazyListState(
                             ?.key
             }.drop(1)
                 .collect { (index, key) ->
-                    if (isHunting || tracker.selfScrolling) return@collect
+                    if (newPostCount == 0 || isHunting || tracker.selfScrolling) return@collect
 
                     val pagingState = currentPagingState
+                    val visiblePostIndex = index - currentLeadingItemCount
                     val postIndex =
-                        if (key == null) {
-                            (index - currentLeadingItemCount).coerceAtLeast(0)
-                        } else {
-                            (0 until pagingState.itemCount).indexOfFirst { pagingState.peek(it)?.itemKey == key }
+                        when {
+                            key == null -> visiblePostIndex.coerceAtLeast(0)
+                            visiblePostIndex in 0 until pagingState.itemCount &&
+                                    pagingState.peek(visiblePostIndex)?.itemKey == key -> visiblePostIndex
+                            else -> (0 until pagingState.itemCount).indexOfFirst { pagingState.peek(it)?.itemKey == key }
                         }
                     if (postIndex >= 0) {
                         newPostCount = minOf(newPostCount, postIndex)
