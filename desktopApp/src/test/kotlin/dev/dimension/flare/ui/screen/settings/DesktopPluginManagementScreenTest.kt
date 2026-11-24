@@ -825,6 +825,48 @@ class DesktopPluginManagementScreenTest {
     }
 
     @Test
+    fun installReviewShowsDefaultTabsCheckboxOnlyForFreshGuestPluginsAndForwardsSelection() {
+        val confirmations = mutableListOf<Boolean>()
+        var review by mutableStateOf(
+            dev.dimension.flare.feature.plugin.management.PluginInstallReviewV1(
+                pluginId = "guest.manga.plugin",
+                platformId = "MangaGuest",
+                name = "Manga Guest",
+                version = "1.0.0",
+                capabilities = emptyList(),
+                permissions = emptyList(),
+                warnings = emptyList(),
+                sourceUrl = null,
+                defaultGuestTabTitles = listOf("Popular", "Latest"),
+            ),
+        )
+        compose.setContent {
+            if (visible) {
+                FlareTheme(isDarkTheme = false) {
+                    PluginInstallReviewDialog(
+                        review = review,
+                        busy = false,
+                        onConfirm = { confirmations += it },
+                        onCancel = {},
+                    )
+                }
+            }
+        }
+        compose.onNodeWithText("Automatically add default tabs after installing").assertIsDisplayed()
+        compose.onNodeWithText("Popular, Latest").assertIsDisplayed()
+        compose.onNodeWithText("Install").performClick()
+        compose.runOnIdle { assertEquals(listOf(true), confirmations) }
+
+        compose.onNodeWithText("Automatically add default tabs after installing").performClick()
+        compose.onNodeWithText("Install").performClick()
+        compose.runOnIdle {
+            assertEquals(listOf(true, false), confirmations)
+            review = review.copy(pluginId = "non.guest.plugin", defaultGuestTabTitles = emptyList())
+        }
+        compose.onNodeWithText("Automatically add default tabs after installing").assertDoesNotExist()
+    }
+
+    @Test
     fun installReviewDisclosesTimelinePostAccessPermission() {
         compose.setContent {
             if (visible) {
@@ -927,18 +969,21 @@ class DesktopPluginManagementScreenTest {
         toggleNode.assertIsDisplayed().assertIsOff()
 
         toggleNode.performClick()
-        compose.waitUntil(timeoutMillis = 5_000) {
-            runBlocking {
-                koinGet<SettingsRepository>().appSettings.first().enabledTimelineProcessorPlugins[pluginId] ==
-                    setOf("https://api.example.com")
+        runBlocking {
+            withTimeout(5_000) {
+                koinGet<SettingsRepository>().appSettings.first {
+                    it.enabledTimelineProcessorPlugins[pluginId] == setOf("https://api.example.com")
+                }
             }
         }
         toggleNode.assertIsOn()
 
         toggleNode.performClick()
-        compose.waitUntil(timeoutMillis = 5_000) {
-            runBlocking {
-                pluginId !in koinGet<SettingsRepository>().appSettings.first().enabledTimelineProcessorPlugins
+        runBlocking {
+            withTimeout(5_000) {
+                koinGet<SettingsRepository>().appSettings.first {
+                    pluginId !in it.enabledTimelineProcessorPlugins
+                }
             }
         }
         toggleNode.assertIsOff()

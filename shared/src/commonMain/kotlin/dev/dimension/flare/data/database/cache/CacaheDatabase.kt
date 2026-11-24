@@ -5,13 +5,11 @@ import androidx.room3.ConstructedBy
 import androidx.room3.Database
 import androidx.room3.RoomDatabase
 import androidx.room3.RoomDatabaseConstructor
-import androidx.room3.migration.Migration
 import androidx.room3.withWriteTransaction
-import androidx.sqlite.SQLiteConnection
-import androidx.sqlite.async.executeSQL
+import dev.dimension.flare.model.AccountType
 
-// Added DbPluginPostWidget cache table for plugin timeline post widget persistence.
-internal const val CACHE_DATABASE_VERSION = 55
+// Bumped past PR #2907 so prior master/experimental v56 caches silently rebuild with manga tables.
+internal const val CACHE_DATABASE_VERSION = 57
 
 @Database(
     entities = [
@@ -35,6 +33,8 @@ internal const val CACHE_DATABASE_VERSION = 55
         dev.dimension.flare.data.database.cache.model.DbProfileTabs::class,
         dev.dimension.flare.data.database.cache.model.DbTranslation::class,
         dev.dimension.flare.data.database.cache.model.DbPluginPostWidget::class,
+        dev.dimension.flare.data.database.cache.model.DbMangaState::class,
+        dev.dimension.flare.data.database.cache.model.DbMangaChapterProgress::class,
     ],
     version = CACHE_DATABASE_VERSION,
     exportSchema = false,
@@ -47,6 +47,7 @@ internal const val CACHE_DATABASE_VERSION = 55
     dev.dimension.flare.data.database.cache.model.DbStatusContentConverter::class,
     dev.dimension.flare.data.database.cache.model.ListContentConverters::class,
     dev.dimension.flare.data.database.cache.model.TranslationConverters::class,
+    dev.dimension.flare.data.database.cache.model.MangaProgressConverters::class,
 )
 @ConstructedBy(CacheDatabaseConstructor::class)
 internal abstract class CacheDatabase : RoomDatabase() {
@@ -70,44 +71,7 @@ internal abstract class CacheDatabase : RoomDatabase() {
 
     abstract fun pluginPostWidgetDao(): dev.dimension.flare.data.database.cache.dao.PluginPostWidgetDao
 
-    companion object {
-        val MIGRATION_53_54 =
-            object : Migration(53, 54) {
-                override suspend fun migrate(connection: SQLiteConnection) {
-                    connection.executeSQL(
-                        "CREATE TABLE DbProfileTabs (accountType TEXT NOT NULL, userKey TEXT NOT NULL, " +
-                            "tabsJson TEXT NOT NULL, PRIMARY KEY(accountType, userKey))",
-                    )
-                    connection.executeSQL(
-                        "CREATE UNIQUE INDEX index_DbProfileTabs_accountType_userKey ON DbProfileTabs(accountType, userKey)",
-                    )
-                }
-            }
-
-        val MIGRATION_54_55 =
-            object : Migration(54, 55) {
-                override suspend fun migrate(connection: SQLiteConnection) {
-                    connection.executeSQL(
-                        "CREATE TABLE IF NOT EXISTS DbPluginPostWidget (" +
-                            "postEntityKey TEXT NOT NULL, " +
-                            "pluginId TEXT NOT NULL, " +
-                            "pluginCacheKey TEXT NOT NULL, " +
-                            "sourceHash TEXT NOT NULL, " +
-                            "cardsJson TEXT NOT NULL, " +
-                            "createdAtMillis INTEGER NOT NULL, " +
-                            "expiresAtMillis INTEGER, " +
-                            "PRIMARY KEY(postEntityKey, pluginId)" +
-                            ")",
-                    )
-                    connection.executeSQL(
-                        "CREATE INDEX IF NOT EXISTS index_DbPluginPostWidget_pluginId ON DbPluginPostWidget(pluginId)",
-                    )
-                    connection.executeSQL(
-                        "CREATE INDEX IF NOT EXISTS index_DbPluginPostWidget_expiresAtMillis ON DbPluginPostWidget(expiresAtMillis)",
-                    )
-                }
-            }
-    }
+    abstract fun mangaProgressDao(): dev.dimension.flare.data.database.cache.dao.MangaProgressDao
 }
 
 internal suspend fun CacheDatabase.clearHomeTimelinesForAccount(accountKey: dev.dimension.flare.model.MicroBlogKey) {
@@ -121,6 +85,86 @@ internal suspend fun CacheDatabase.clearHomeTimelinesForAccount(accountKey: dev.
                         .decodeFromString<Set<dev.dimension.flare.model.MicroBlogKey>>(dao.getAccountKeys(it) ?: "[]")
             }.forEach { dao.clearHomeTimeline(it) }
     }
+}
+
+internal suspend fun CacheDatabase.invalidateGuestPluginCachedContent(
+    platformId: String,
+    nonCursorPagingKeys: Set<String> = emptySet(),
+) {
+    connect {
+        val guestTypes =
+            statusDao()
+                .getDistinctAccountTypesAcrossCache()
+                .filterIsInstance<AccountType.GuestPlugin>()
+                .filter { it.platformId == platformId }
+        guestTypes.forEach { guestType ->
+            purgeGuestPluginTimelineAndStatusesInTx(guestType, nonCursorPagingKeys)
+        }
+    }
+}
+
+internal suspend fun CacheDatabase.clearGuestPluginData(
+    platformId: String,
+    additionalHosts: Set<String> = emptySet(),
+    preservedHosts: Set<String> = emptySet(),
+    nonCursorPagingKeys: Set<String> = emptySet(),
+) {
+    connect {
+        val guestTypes =
+            buildSet {
+                statusDao()
+                    .getDistinctAccountTypesAcrossCache()
+                    .filterIsInstance<AccountType.GuestPlugin>()
+                    .filterTo(this) { it.platformId == platformId }
+                additionalHosts.forEach { host ->
+                    add(AccountType.GuestPlugin(platformId = platformId, host = host))
+                }
+            }
+        guestTypes.forEach { guestType ->
+            messageDao().exclusiveRoomKeys(guestType).forEach { roomKey ->
+                messageDao().deleteRoomMessages(roomKey)
+                messageDao().deleteRoomReference(roomKey)
+                messageDao().deleteRoom(roomKey)
+            }
+            listDao().deleteExclusiveMembersByAccountType(guestType)
+            listDao().deletePagingByAccountType(guestType)
+            listDao().deleteByAccountType(guestType)
+            userDao().deleteRelationsByAccountType(guestType)
+            purgeGuestPluginTimelineAndStatusesInTx(guestType, nonCursorPagingKeys)
+            mangaProgressDao().deleteByAccountType(guestType)
+        }
+        val candidateHosts = (guestTypes.mapTo(linkedSetOf()) { it.host } + additionalHosts) - preservedHosts
+        candidateHosts.forEach { host ->
+            userDao().deleteOrphanedUsersByHost(host)
+        }
+    }
+}
+
+private suspend fun CacheDatabase.purgeGuestPluginTimelineAndStatusesInTx(
+    guestType: AccountType.GuestPlugin,
+    nonCursorPagingKeys: Set<String>,
+) {
+    val pagingDao = pagingTimelineDao()
+    val affectedPagingKeys = pagingDao.getPagingKeysByAccountType(guestType)
+    translationDao().deleteByAccountType(guestType)
+    statusReferenceDao().deleteByAccountType(guestType)
+    pagingDao.deletePresentationReferencesByAccountType(guestType)
+    pagingDao.deleteByAccountType(guestType)
+    affectedPagingKeys
+        .filterNot { it in nonCursorPagingKeys }
+        .forEach { pagingKey ->
+            if (!pagingDao.anyNonGapPaging(pagingKey)) {
+                pagingDao.clearHomeTimeline(pagingKey)
+            } else {
+                pagingDao.deletePagingKey(pagingKey)
+            }
+        }
+    pluginPostWidgetDao().deleteByAccountType(guestType)
+    statusDao().deleteByAccountType(guestType)
+    userDao().deleteProfileTabsByAccountType(guestType)
+    userDao().deleteHistoryByAccountType(guestType)
+    emojiDao().clearHistoryByAccountType(guestType)
+    messageDao().clearMessageTimeline(guestType)
 }
 
 // The Room compiler generates the `actual` implementations.

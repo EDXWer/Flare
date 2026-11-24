@@ -32,6 +32,7 @@ struct UITimelineCollectionView: UIViewControllerRepresentable {
     @Environment(\.translateConfig) private var translateConfig
     @Environment(\.networkKind) private var networkKind
     @Environment(\.openURL) private var openURL
+    @Environment(\.launchSessionChallenge) private var launchSessionChallenge
     @Environment(\.refresh) private var refreshAction: RefreshAction?
     @Environment(\.timelineReading) private var reading
     @Environment(\.tabBarNotificationCenter) private var tabBarNotificationCenter
@@ -94,6 +95,7 @@ struct UITimelineCollectionView: UIViewControllerRepresentable {
         controller.openURL = { url in
             openURL.callAsFunction(url)
         }
+        controller.onSessionChallenge = launchSessionChallenge
         controller.networkKind = networkKind
         controller.accessoryItems = accessoryItems
         controller.suppressInitialRefreshIndicator = suppressInitialRefreshIndicator
@@ -165,6 +167,8 @@ final class UITimelineCollectionViewController: UIViewController, UICollectionVi
 
     func willLoadTimelineGap(_ message: UiTimelineV2.Gap) {
         guard let gapIndex = content.items.firstIndex(where: { $0?.post?.stableItemKey == message.stableItemKey }) else { return }
+        collectionView.interruptRefreshForScrolling()
+        pendingEffectiveContentOffsetYAfterSnapshot = nil
         gapReadingPosition = nil
         leadingGap = nil
         let successor = ((gapIndex + 1)..<content.items.count).first { content.items[$0]?.post?.isPaginationGap == false }
@@ -179,7 +183,9 @@ final class UITimelineCollectionViewController: UIViewController, UICollectionVi
             } else {
                 gapReadingPosition = .item(id: id, distanceFromTop: offset,
                     itemOrder: collectionView.readingItemIDs?() ?? [id], keepVisible: false)
-                if frame.intersects(collectionView.bounds) { reading?.positionChanged(index: Int32(index), offset: offset) }
+                if frame.intersects(collectionView.bounds) {
+                    reading?.positionChanged(index: Int32(index), offset: offset, itemKey: content.items[index]?.post?.stableItemKey)
+                }
             }
             return
         }
@@ -202,7 +208,8 @@ final class UITimelineCollectionViewController: UIViewController, UICollectionVi
         guard let target = reading?.restorePosition, target !== restoredBookmark,
               isViewLoaded, isSnapshotReadyForReadingPosition, !isApplyingSnapshot,
               pendingInput == nil, !collectionView.isScrollInteractionActive,
-              let id = itemIndexMap.first(where: { $0.value == Int(target.index) })?.key
+              let index = content.bookmarkIndex(for: target),
+              let id = itemIndexMap.first(where: { $0.value == index })?.key
         else { return }
         restoredBookmark = target
         gapReadingPosition = nil
@@ -228,8 +235,8 @@ final class UITimelineCollectionViewController: UIViewController, UICollectionVi
               let (id, offset) = collectionView.captureViewportPosition(),
               let item = timelineItem(for: id)?.data, !item.isPaginationGap,
               let index = itemIndexMap[id] else { return }
-        if didScrollForReading { reading?.positionChanged(index: Int32(index), offset: offset) }
-        else { reading?.viewportChanged(index: Int32(index), offset: offset) }
+        if didScrollForReading { reading?.positionChanged(index: Int32(index), offset: offset, itemKey: item.stableItemKey) }
+        else { reading?.viewportChanged(index: Int32(index), offset: offset, itemKey: item.stableItemKey) }
         didScrollForReading = false
     }
 
@@ -238,6 +245,7 @@ final class UITimelineCollectionViewController: UIViewController, UICollectionVi
     var onContentOffsetChanged: ((CGFloat) -> Void)?
     var onScrollInteractionBegan: (() -> Void)?
     var openURL: ((URL) -> Void)?
+    var onSessionChallenge: ((SessionChallengeException, @escaping () -> Void) -> Void)?
     var suppressInitialRefreshIndicator = false
     var restoresScrollAnchorOnSnapshotChanges = true
     var usesGroupedBackgroundOverride: Bool? {
@@ -1069,7 +1077,12 @@ final class UITimelineCollectionViewController: UIViewController, UICollectionVi
                   let headerState, case .error(let error) = onEnum(of: headerState) {
             let errorView = ListErrorUIView()
             errorView.onOpenURL = openURL
-            errorView.configure(error: error.throwable, onRetry: {})
+            errorView.onSessionChallenge = onSessionChallenge
+            errorView.configure(error: error.throwable, onRetry: { [weak self] in
+                Task { @MainActor [weak self] in
+                    await self?.refreshCallback?()
+                }
+            })
             cell.setHostedView(CenteredCellContentView(content: errorView))
         } else if itemID == Self.footerLoadingID {
             cell.setHostedView(makeLoadingFooterView())
@@ -1204,6 +1217,7 @@ final class UITimelineCollectionViewController: UIViewController, UICollectionVi
     private func configureErrorCell(_ cell: TimelineHostedViewCell) {
         let errorView = ListErrorUIView()
         errorView.onOpenURL = openURL
+        errorView.onSessionChallenge = onSessionChallenge
         guard let failure = content.failure else { return }
         errorView.configure(error: failure.error, onRetry: failure.retry)
         cell.setHostedView(CenteredCellContentView(content: errorView))
@@ -1212,6 +1226,7 @@ final class UITimelineCollectionViewController: UIViewController, UICollectionVi
     private func configureFooterErrorCell(_ cell: TimelineHostedViewCell) {
         let errorView = ListErrorUIView()
         errorView.onOpenURL = openURL
+        errorView.onSessionChallenge = onSessionChallenge
         guard let failure = content.appendFailure else { return }
         errorView.configure(error: failure.error, onRetry: failure.retry)
         cell.setHostedView(
@@ -1379,7 +1394,7 @@ final class UITimelineCollectionViewController: UIViewController, UICollectionVi
             minimumVerticalScrollDistance = offsetY
             pendingEffectiveContentOffsetYAfterSnapshot = offsetY
             resetInitialRefreshIndicatorSuppression()
-        } else if contentKey != nil, minimumVerticalScrollDistance > 0,
+        } else if gapReadingPosition == nil, leadingGap == nil, contentKey != nil, minimumVerticalScrollDistance > 0,
                   pendingEffectiveContentOffsetYAfterSnapshot == nil, allowsScrollAnchorRestoration {
             pendingEffectiveContentOffsetYAfterSnapshot = max(effectiveContentOffsetY, 0)
         }
@@ -2157,7 +2172,7 @@ final class UITimelineCollectionViewController: UIViewController, UICollectionVi
         if let reading, collectionView.isScrollInteractionActive,
            let (id, offset) = collectionView.captureViewportPosition(),
            let item = timelineItem(for: id)?.data, !item.isPaginationGap, let index = itemIndexMap[id] {
-            reading.viewportChanged(index: Int32(index), offset: offset)
+            reading.viewportChanged(index: Int32(index), offset: offset, itemKey: item.stableItemKey)
         }
         updatePinnedHeader()
         if contentKey != nil, collectionView.isScrollInteractionActive {

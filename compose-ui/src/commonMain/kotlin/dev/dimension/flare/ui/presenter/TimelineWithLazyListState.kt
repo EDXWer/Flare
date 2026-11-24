@@ -469,7 +469,10 @@ internal fun rememberTimelineWithLazyListState(
                 val gapIndex = (0 until itemCount).firstOrNull { peek(it)?.stableItemKey == message.stableItemKey } ?: return@onSuccess
                 val next = (gapIndex + 1 until itemCount).firstOrNull { peek(it)?.isPaginationGap == false }
                 val visible = lazyStaggeredGridState.layoutInfo.visibleItemsInfo
-                val below = next?.let { index -> visible.firstOrNull { it.key == peek(index)?.stableItemKey } }
+                val below =
+                    next?.let { index ->
+                        visible.firstOrNull { it.index == index + currentLeadingItemCount && it.key == peek(index)?.stableItemKey }
+                    }
                 val anchor =
                     below ?: visible
                         .filter { info ->
@@ -478,9 +481,11 @@ internal fun rememberTimelineWithLazyListState(
                                     peek(index)?.let { !it.isPaginationGap && it.stableItemKey == info.key } == true
                         }.minWithOrNull(compareBy({ it.offset.y }, { it.offset.x }))
                 if (anchor != null) {
+                    val index = anchor.index - currentLeadingItemCount
+                    val itemKey = checkNotNull(peek(index)).stableItemKey
                     gapAnchor =
                         GapScrollAnchor(
-                            checkNotNull(peek(anchor.index - currentLeadingItemCount)).stableItemKey,
+                            itemKey,
                             -anchor.offset.y,
                             (0 until itemCount).mapNotNull { peek(it)?.takeUnless { it.isPaginationGap }?.stableItemKey },
                         )
