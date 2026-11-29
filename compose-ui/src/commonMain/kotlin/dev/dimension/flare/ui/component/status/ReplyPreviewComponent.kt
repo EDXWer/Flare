@@ -1,0 +1,155 @@
+package dev.dimension.flare.ui.component.status
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import dev.dimension.flare.compose.ui.Res
+import dev.dimension.flare.compose.ui.mastodon_item_show_less
+import dev.dimension.flare.compose.ui.mastodon_item_show_more
+import dev.dimension.flare.compose.ui.reply_preview_show_more
+import dev.dimension.flare.compose.ui.reply_preview_view_all
+import dev.dimension.flare.compose.ui.reply_preview_view_all_count
+import dev.dimension.flare.ui.component.HorizontalDivider
+import dev.dimension.flare.ui.component.LocalTimelineAppearance
+import dev.dimension.flare.ui.component.NetworkImage
+import dev.dimension.flare.ui.component.RichText
+import dev.dimension.flare.ui.component.platform.PlatformText
+import dev.dimension.flare.ui.model.ClickEvent
+import dev.dimension.flare.ui.model.TranslationDisplayState
+import dev.dimension.flare.ui.model.UiMedia
+import dev.dimension.flare.ui.model.UiTimelineV2
+import dev.dimension.flare.ui.theme.PlatformTheme
+import org.jetbrains.compose.resources.stringResource
+
+@Composable
+internal fun ReplyPreviewComponent(
+    preview: UiTimelineV2.ReplyPreview,
+    showMedia: Boolean,
+) {
+    val uriHandler = LocalUriHandler.current
+    val target = preview.target as? ClickEvent.Deeplink
+    var expanded by rememberSaveable(target) { mutableStateOf(false) }
+    val isExpanded = expanded && preview.canExpandInline
+    val items = if (isExpanded) preview.items else preview.items.take(preview.collapsedItemCount)
+    Column(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .clip(PlatformTheme.shapes.medium)
+                .background(PlatformTheme.colorScheme.cardAlt)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        items.forEachIndexed { index, reply ->
+            key(reply.accountType, reply.statusKey) {
+                if (index > 0) HorizontalDivider()
+                ReplyPreviewRow(reply, limitText = target != null, showMedia = showMedia)
+            }
+        }
+        if (target != null || preview.canExpandInline) {
+            val count = preview.actionCount
+            val label =
+                when {
+                    isExpanded -> stringResource(Res.string.mastodon_item_show_less)
+                    count != null -> stringResource(Res.string.reply_preview_view_all_count, count)
+                    target != null -> stringResource(Res.string.reply_preview_view_all)
+                    else -> stringResource(Res.string.reply_preview_show_more)
+                }
+            PlatformText(
+                text = label,
+                style = PlatformTheme.typography.body,
+                color = PlatformTheme.colorScheme.primary,
+                fontWeight = FontWeight.SemiBold,
+                modifier =
+                    Modifier
+                        .clickable(role = Role.Button) {
+                            if (target != null) uriHandler.openUri(target.url) else expanded = !expanded
+                        }.padding(vertical = 4.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun ReplyPreviewRow(
+    reply: UiTimelineV2.Post,
+    limitText: Boolean,
+    showMedia: Boolean,
+) {
+    val appearance = LocalTimelineAppearance.current
+    val translated = reply.translationDisplayState == TranslationDisplayState.Translated
+    val showOriginal = appearance.aiConfig.showOriginalWithTranslation
+    val warnings = reply.contentWarning?.visiblePostText(translated, showOriginal).orEmpty()
+    val canRevealWarning = !appearance.expandContentWarning && warnings.any { !it.isEmpty }
+    var warningRevealed by rememberSaveable(reply.content.original, reply.contentWarning?.original) { mutableStateOf(false) }
+    val bodyVisible = !canRevealWarning || warningRevealed
+    val contents = if (bodyVisible) reply.content.visiblePostText(translated, showOriginal) else warnings
+    val thumbnail =
+        if (bodyVisible && showMedia && appearance.showMedia && (appearance.showSensitiveContent || !reply.sensitive)) {
+            reply.images.filterIsInstance<UiMedia.Image>().firstOrNull { appearance.showSensitiveContent || !it.sensitive }
+        } else {
+            null
+        }
+    val uriHandler = LocalUriHandler.current
+    val target = reply.clickEvent as? ClickEvent.Deeplink
+    Row(
+        modifier =
+            Modifier.fillMaxWidth().let {
+                if (target == null) it else it.clickable(role = Role.Button) { uriHandler.openUri(target.url) }
+            },
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            reply.user?.name?.let {
+                RichText(it, maxLines = 1, fontWeight = FontWeight.SemiBold, textStyle = PlatformTheme.typography.body)
+            }
+            contents.forEach { text ->
+                if (!text.isEmpty) {
+                    RichText(
+                        text,
+                        maxLines = if (limitText) 3 else Int.MAX_VALUE,
+                        textStyle = PlatformTheme.typography.body,
+                    )
+                }
+            }
+            if (canRevealWarning) {
+                PlatformText(
+                    text = stringResource(if (warningRevealed) Res.string.mastodon_item_show_less else Res.string.mastodon_item_show_more),
+                    style = PlatformTheme.typography.body,
+                    color = PlatformTheme.colorScheme.primary,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier =
+                        Modifier
+                            .clickable(role = Role.Button) { warningRevealed = !warningRevealed }
+                            .padding(vertical = 4.dp),
+                )
+            }
+        }
+        if (thumbnail != null) {
+            NetworkImage(
+                model = thumbnail.preview,
+                contentDescription = thumbnail.description?.takeIf { it.isNotBlank() },
+                modifier = Modifier.size(42.dp).clip(PlatformTheme.shapes.small),
+            )
+        }
+    }
+}

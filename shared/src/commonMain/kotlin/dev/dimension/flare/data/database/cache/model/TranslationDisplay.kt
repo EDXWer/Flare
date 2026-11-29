@@ -43,11 +43,16 @@ internal fun UiTimelineV2.applyTranslation(
                 ) as UiTimelineV2.Post
             }
         val translatedRepost = presentation.repost?.applyTranslation(options, translations) as? UiTimelineV2.Post
+        val translatedPreview =
+            presentation.replyPreview?.translateItems {
+                it.applyTranslation(options, translations) as UiTimelineV2.Post
+            }
         if (
             translatedPost === post &&
             translatedParents === presentation.inlineParents &&
             translatedQuotes === presentation.quotes &&
-            translatedRepost === presentation.repost
+            translatedRepost === presentation.repost &&
+            translatedPreview === presentation.replyPreview
         ) {
             return this
         }
@@ -58,6 +63,7 @@ internal fun UiTimelineV2.applyTranslation(
                     inlineParents = translatedParents,
                     quotes = translatedQuotes,
                     repost = translatedRepost,
+                    replyPreview = translatedPreview,
                 ),
         )
     }
@@ -227,11 +233,16 @@ internal fun UiTimelineV2.applyTranslation(
                 presentation.repost?.let {
                     it.applyTranslation(options, translationsFor(it.accountType, it.statusKey)) as UiTimelineV2.Post
                 }
+            val translatedPreview =
+                presentation.replyPreview?.translateItems {
+                    it.applyTranslation(options, translationsFor(it.accountType, it.statusKey)) as UiTimelineV2.Post
+                }
             if (
                 translatedPost === post &&
                 translatedParents === presentation.inlineParents &&
                 translatedQuotes === presentation.quotes &&
-                translatedRepost === presentation.repost
+                translatedRepost === presentation.repost &&
+                translatedPreview === presentation.replyPreview
             ) {
                 this
             } else {
@@ -242,6 +253,7 @@ internal fun UiTimelineV2.applyTranslation(
                             inlineParents = translatedParents,
                             quotes = translatedQuotes,
                             repost = translatedRepost,
+                            replyPreview = translatedPreview,
                         ),
                 )
             }
@@ -259,6 +271,11 @@ internal fun UiTimelineV2.applyTranslation(
             applyTranslation(options, translationsFor(accountType, statusKey))
         }
     }
+}
+
+private fun UiTimelineV2.ReplyPreview.translateItems(transform: (UiTimelineV2.Post) -> UiTimelineV2.Post): UiTimelineV2.ReplyPreview {
+    val translated = items.mapTranslationIfChanged(transform)
+    return if (translated === items) this else copy(items = translated)
 }
 
 internal fun UiProfile.applyTranslation(

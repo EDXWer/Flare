@@ -48,6 +48,14 @@ public data class PostPresentationV1(
     val quotes: List<PostV1> = emptyList(),
     val repost: PostV1? = null,
     val notificationKey: EntityKeyV1? = null,
+    val replyPreview: ReplyPreviewV1? = null,
+)
+
+@Serializable
+public data class ReplyPreviewV1(
+    val items: List<PostV1>,
+    val target: NavigationTargetV1? = null,
+    val totalCount: Long? = null,
 )
 
 @Serializable

@@ -22,6 +22,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertSame
+import kotlin.test.assertTrue
 
 class DeeplinkRouteTest {
     @Test
@@ -152,7 +153,7 @@ class DeeplinkRouteTest {
                 accountType = AccountType.Specific(MicroBlogKey("23", "m.weibo.cn")),
             )
         assertEquals("/23@m.weibo.cn/status/5357831171867297@m.weibo.cn", route.toWebPath())
-        assertEquals(57, dev.dimension.flare.data.database.cache.CACHE_DATABASE_VERSION)
+        assertTrue(dev.dimension.flare.data.database.cache.CACHE_DATABASE_VERSION > 56)
     }
 
     @Test

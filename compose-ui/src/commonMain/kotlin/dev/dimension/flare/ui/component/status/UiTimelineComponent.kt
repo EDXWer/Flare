@@ -613,6 +613,7 @@ private fun StatusContent(
                             bottom = 8.dp,
                         ),
                 quotes = presentation.quotes,
+                replyPreview = presentation.replyPreview,
             )
         }
     }

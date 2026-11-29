@@ -637,6 +637,45 @@ class MicroblogTest : RobolectricTest() {
         }
 
     @Test
+    fun replyPreviewSurvivesPagingAndUpdatesIndependentlyOfQuotes() =
+        runTest {
+            val accountKey = MicroBlogKey(id = "preview-account", host = "test.com")
+            val user = createUser(MicroBlogKey(id = "preview-user", host = "test.com"), "Preview User")
+
+            fun post(id: String) = createPost(accountKey, user, MicroBlogKey(id = id, host = "test.com"), text = id)
+
+            val root = post("preview-root")
+            val quote = post("original-post")
+            val replies = persistentListOf(post("reply-2"), post("reply-1"))
+            val target = ClickEvent.Deeplink("https://test.com/replies")
+            val loader = TimelineDbPageLoader(db, "reply-preview", TimelineDbPageCache())
+            val options = translationDisplayOptions()
+
+            suspend fun assertRoundTrip(preview: UiTimelineV2.ReplyPreview?) {
+                val item =
+                    UiTimelineV2.TimelinePostItem(
+                        post = root,
+                        presentation = UiTimelineV2.PostPresentation(quotes = persistentListOf(quote), replyPreview = preview),
+                    )
+                saveToDatabase(db, listOf(TimelinePagingMapper.toDb(item, "reply-preview", sortId = 0)))
+                val hydrated = db.pagingTimelineDao().getTimelinePage("reply-preview", offset = 0, limit = 1).single()
+                val expected = TimelinePagingMapper.toUi(hydrated, "reply-preview", options)
+                val projected = assertIs<UiTimelineV2.TimelinePostItem>(loader.load(offset = 0, limit = 1).single().toUi(options))
+                assertEquals(expected, projected)
+                assertEquals(listOf(quote.statusKey), projected.presentation.quotes.map { it.statusKey })
+                val actual = projected.presentation.replyPreview
+                assertEquals(preview?.items?.map { it.statusKey }, actual?.items?.map { it.statusKey })
+                assertEquals(preview?.target, actual?.target)
+                assertEquals(preview?.totalCount, actual?.totalCount)
+            }
+
+            assertRoundTrip(UiTimelineV2.ReplyPreview(replies, target, 4))
+            assertRoundTrip(UiTimelineV2.ReplyPreview(replies, target, 5))
+            assertRoundTrip(UiTimelineV2.ReplyPreview(persistentListOf(), target, 5))
+            assertRoundTrip(null)
+        }
+
+    @Test
     fun staleQuoteReferencesAreRemovedWhenSubsequentInsertHasNoQuoteReferences() =
         runTest {
             val accountKey = MicroBlogKey(id = "account", host = "test.com")

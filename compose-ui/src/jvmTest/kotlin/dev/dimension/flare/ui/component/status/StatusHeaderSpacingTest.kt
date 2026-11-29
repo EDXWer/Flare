@@ -132,6 +132,183 @@ class StatusHeaderSpacingTest {
     }
 
     @Test
+    fun replyPreviewOpensAThreadOrExpandsInPlaceAlongsideQuotes() {
+        fun post(
+            id: String,
+            name: String,
+            text: String,
+            host: String,
+        ): UiTimelineV2.Post {
+            val user =
+                createSampleUser().copy(
+                    key = MicroBlogKey(id, host),
+                    handle = UiHandle(id, host, displayOverride = "@$id"),
+                    nameInternal = name.toUiPlainText(),
+                    avatar = null,
+                )
+            return createSampleStatus(user).copy(
+                statusKey = MicroBlogKey(id, host),
+                content = UiTranslatableText(text.toUiPlainText()),
+            )
+        }
+
+        val output = System.getenv("FLARE_REPLY_PREVIEW_DIR")?.let(::File)
+        val thumbnail =
+            System
+                .getenv("FLARE_REPLY_PREVIEW_THUMBNAIL")
+                ?.let {
+                    File(it)
+                        .toURI()
+                        .toString()
+                        .toUiImage()
+                        ?.copy(description = "Coastline photo")
+                }
+        val target = ClickEvent.Deeplink("https://weibo.example/replies")
+        val vvo = "weibo.com"
+        val fanbox = "fanbox.cc"
+        val weibo =
+            UiTimelineV2.TimelinePostItem(
+                post = post("linzhou", "林舟", "傍晚的海边很安静，想找一条能看日落的散步路线。", vvo),
+                presentation =
+                    UiTimelineV2.PostPresentation(
+                        replyPreview =
+                            UiTimelineV2.ReplyPreview(
+                                items =
+                                    persistentListOf(
+                                        post("xiaoman", "小满", "从旧灯塔往西走，快到栈道时就能看到整片海。", vvo)
+                                            .copy(images = thumbnail?.let { persistentListOf(it) } ?: persistentListOf()),
+                                        post("haifeng", "海风记事", "可以提前半小时到，太阳下山之后海面还会亮一会儿。", vvo),
+                                        post("shanyu", "山屿", "记得带件外套，晚上风有点大。", vvo),
+                                    ),
+                                target = target,
+                                totalCount = 8,
+                            ),
+                    ),
+            )
+        val fanboxPost =
+            UiTimelineV2.TimelinePostItem(
+                post = post("mei", "Mei", "The new color studies are lovely. The warm shadows make the whole scene feel softer.", fanbox),
+                presentation =
+                    UiTimelineV2.PostPresentation(
+                        replyPreview =
+                            UiTimelineV2.ReplyPreview(
+                                items =
+                                    persistentListOf(
+                                        post("yuki", "Yuki", "Thank you! I used a little violet in the shadows this time.", fanbox),
+                                        post("nora", "Nora", "The color swatches in the last panel were really helpful.", fanbox),
+                                        post("haru", "Haru", "I tried the same palette in my sketchbook.", fanbox),
+                                    ),
+                                totalCount = 3,
+                            ),
+                    ),
+            )
+        val quote =
+            UiTimelineV2.TimelinePostItem(
+                post = post("river", "River", "Keeping this idea for my next sketch.", "example.social"),
+                presentation =
+                    UiTimelineV2.PostPresentation(
+                        quotes =
+                            persistentListOf(
+                                post("alex", "Alex", "Try drawing the same place at three different times of day.", "example.social"),
+                            ),
+                    ),
+            )
+        var visible by mutableStateOf(weibo)
+        val opened = mutableListOf<String>()
+        val uriHandler =
+            object : UriHandler {
+                override fun openUri(uri: String) {
+                    opened += uri
+                }
+            }
+
+        compose.setContent {
+            FluentTheme(colors = lightColors()) {
+                CompositionLocalProvider(
+                    LocalTimelineAppearance provides TimelineAppearance(showPlatformLogo = false),
+                    LocalNetworkImageAllowHardware provides false,
+                    LocalDensity provides Density(1.5f),
+                    LocalUriHandler provides uriHandler,
+                ) {
+                    Box(
+                        Modifier
+                            .width(432.dp)
+                            .background(PlatformTheme.colorScheme.card)
+                            .testTag("reply-preview-capture")
+                            .padding(vertical = 6.dp),
+                    ) {
+                        StatusItem(visible)
+                    }
+                }
+            }
+        }
+
+        fun text(value: String) = compose.onNodeWithText(value, useUnmergedTree = true)
+
+        fun capture(name: String) {
+            if (output == null) return
+            val pixels = compose.onNodeWithTag("reply-preview-capture").captureToImage().toPixelMap()
+            val image = BufferedImage(pixels.width, pixels.height, BufferedImage.TYPE_INT_ARGB)
+            for (y in 0 until pixels.height) for (x in 0 until pixels.width) image.setRGB(x, y, pixels[x, y].toArgb())
+            ImageIO.write(image, "png", File(output, name))
+        }
+
+        text("小满").assertIsDisplayed()
+        text("海风记事").assertIsDisplayed()
+        text("山屿").assertDoesNotExist()
+        if (thumbnail != null && output != null) {
+            val photo = compose.onNodeWithContentDescription("Coastline photo", useUnmergedTree = true)
+            compose.waitUntil(timeoutMillis = 5_000) {
+                val pixels = photo.captureToImage().toPixelMap()
+                pixels[pixels.width / 2, pixels.height / 4] != pixels[pixels.width / 2, pixels.height * 3 / 4]
+            }
+        }
+        capture("weibo-reply-preview-desktop.png")
+        text("View all replies (8)").performTouchInput { click() }
+        compose.runOnIdle { assertEquals(listOf(target.url), opened) }
+
+        compose.runOnIdle { visible = fanboxPost }
+        text("Haru").assertDoesNotExist()
+        capture("fanbox-reply-preview-desktop.png")
+        text("View all replies (3)").performSemanticsAction(SemanticsActions.OnClick) { it() }
+        text("Haru").assertIsDisplayed()
+        capture("fanbox-replies-expanded-desktop.png")
+        text("Show less").performTouchInput { click() }
+        text("Haru").assertDoesNotExist()
+        compose.runOnIdle { assertEquals(listOf(target.url), opened) }
+
+        compose.runOnIdle { visible = quote }
+        text("Try drawing the same place at three different times of day.").assertIsDisplayed()
+        text("View all replies (3)").assertDoesNotExist()
+        capture("standard-quote-desktop.png")
+    }
+
+    @Test
+    fun targetlessReplyCanRevealAndHideItsContentWarning() {
+        val reply =
+            createSampleStatus(createSampleUser()).copy(
+                clickEvent = ClickEvent.Noop,
+                contentWarning = UiTranslatableText("Spoiler warning".toUiPlainText()),
+                content = UiTranslatableText("Hidden reply".toUiPlainText()),
+            )
+        compose.setContent {
+            FluentTheme(colors = lightColors()) {
+                CompositionLocalProvider(LocalTimelineAppearance provides TimelineAppearance(expandContentWarning = false)) {
+                    ReplyPreviewComponent(UiTimelineV2.ReplyPreview(persistentListOf(reply)), showMedia = true)
+                }
+            }
+        }
+
+        fun text(value: String) = compose.onNodeWithText(value, useUnmergedTree = true)
+        text("Spoiler warning").assertIsDisplayed()
+        text("Hidden reply").assertDoesNotExist()
+        text("Show more").performTouchInput { click() }
+        text("Hidden reply").assertIsDisplayed()
+        text("Show less").performTouchInput { click() }
+        text("Hidden reply").assertDoesNotExist()
+    }
+
+    @Test
     fun compactAuthorUsesTwoDpBeforeBodyAndFourBeforeReply() {
         assertBodyAndReplySpacing(isQuote = false)
     }

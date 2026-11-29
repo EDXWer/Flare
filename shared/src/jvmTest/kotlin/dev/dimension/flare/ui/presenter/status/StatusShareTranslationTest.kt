@@ -74,6 +74,7 @@ import dev.dimension.flare.ui.model.UiTimelineV2
 import dev.dimension.flare.ui.model.UiTranslatableText
 import dev.dimension.flare.ui.model.asTimelinePostItem
 import dev.dimension.flare.ui.model.contentPostOrNull
+import dev.dimension.flare.ui.model.takeSuccess
 import dev.dimension.flare.ui.render.RenderContent
 import dev.dimension.flare.ui.render.RenderRun
 import dev.dimension.flare.ui.render.TranslationDocument
@@ -115,6 +116,40 @@ class StatusShareTranslationTest {
     private val accountType = AccountType.Specific(accountKey)
     private val rootKey = MicroBlogKey("root", "example.org")
     private val foreignLanguage = if (Locale.language.startsWith("ja", ignoreCase = true)) "en" else "ja"
+
+    @Test
+    fun focalPreviewRepliesCanBeSelectedIndividuallyForExportWithoutContext() =
+        withFixture {
+            insertAccount()
+            val reply = post("reply", "Preview reply")
+            val otherReply = post("other", "Unselected reply")
+            val quoted = post("quote", "Quote attached to post")
+            rootStatus =
+                UiTimelineV2.TimelinePostItem(
+                    post = post("root", "Original post"),
+                    presentation =
+                        UiTimelineV2.PostPresentation(
+                            quotes = persistentListOf(quoted),
+                            replyPreview = UiTimelineV2.ReplyPreview(persistentListOf(reply, otherReply)),
+                        ),
+                )
+            val states = MutableStateFlow<StatusSharePresenter.State?>(null)
+            val job = launchPresenter(states)
+            try {
+                states.filterNotNull().first().selectReplies()
+                val loaded = states.filterNotNull().first { it.replies.size == 2 && !it.loading }
+                assertEquals(listOf(reply.statusKey, otherReply.statusKey), loaded.replies.map { it.statusKey })
+                loaded.toggleReply(reply.statusKey)
+                states.filterNotNull().first { it.isSelected(reply.statusKey) }.confirmSelection()
+                val confirmed = states.filterNotNull().first { it.selectedReplies.size == 1 }
+                val focal = requireNotNull(confirmed.status.takeSuccess()?.asTimelinePostItem())
+                assertEquals(listOf(reply.statusKey), confirmed.selectedReplies.map { it.statusKey })
+                assertEquals(listOf(quoted.statusKey), focal.presentation.quotes.map { it.statusKey })
+                assertNull(focal.presentation.replyPreview)
+            } finally {
+                job.cancelAndJoin()
+            }
+        }
 
     @Test
     fun preTranslateEnabledTranslatesLoadedRepliesQuotesAndChildrenAndUpdatesConfirmedSelection() =

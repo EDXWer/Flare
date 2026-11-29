@@ -35,6 +35,7 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
     private var showParents: Bool = true
     private var inlineParents: [UiTimelineV2.TimelinePostItem] = []
     private var quotes: [UiTimelineV2.Post] = []
+    private var replyPreview: UiTimelineV2.ReplyPreview?
     private var allowsMediaCarousel: Bool = false
     private var carouselOuterHorizontalPadding: CGFloat = 0
     private var appearance = StatusUIKitAppearance(timeline: TimelineAppearance.companion.Default)
@@ -58,6 +59,7 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
         let parentRenderHashes: [Int32]
         let quoteKeys: [MicroBlogKey]
         let quoteRenderHashes: [Int32]
+        let replyPreviewRenderHash: Int32?
         let allowsMediaCarousel: Bool
         let carouselOuterHorizontalPadding: CGFloat
         let appearance: StatusUIKitAppearance
@@ -66,6 +68,7 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
             data: UiTimelineV2.Post,
             inlineParents: [UiTimelineV2.TimelinePostItem],
             quotes: [UiTimelineV2.Post],
+            replyPreview: UiTimelineV2.ReplyPreview?,
             appearance: StatusUIKitAppearance,
             isDetail: Bool,
             isQuote: Bool,
@@ -96,6 +99,7 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
             self.parentRenderHashes = inlineParents.map { $0.renderHash }
             self.quoteKeys = quotes.map(\.statusKey)
             self.quoteRenderHashes = quotes.map { $0.renderHash }
+            self.replyPreviewRenderHash = replyPreview?.renderHash
             self.allowsMediaCarousel = allowsMediaCarousel
             self.carouselOuterHorizontalPadding = carouselOuterHorizontalPadding
             self.appearance = appearance
@@ -149,6 +153,7 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
     private var compatCardViewStorage: StatusCompatCardUIView?
     private var communityNoteViewStorage: CommunityNoteUIView?
     private var pluginWidgetHostViewStorage: TimelineHostedAccessoryView?
+    private var replyPreviewHostViewStorage: TimelineHostedAccessoryView?
 
     private struct PluginWidgetHostKey: Hashable {
         let accountTypeKey: String
@@ -406,6 +411,7 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
         showParents: Bool = true,
         inlineParents: [UiTimelineV2.TimelinePostItem] = [],
         quotes: [UiTimelineV2.Post] = [],
+        replyPreview: UiTimelineV2.ReplyPreview? = nil,
         allowsMediaCarousel: Bool = false,
         carouselOuterHorizontalPadding: CGFloat = 0
     ) {
@@ -420,6 +426,7 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
             data: data,
             inlineParents: inlineParents,
             quotes: quotes,
+            replyPreview: replyPreview,
             appearance: appearance,
             isDetail: isDetail,
             isQuote: isQuote,
@@ -452,6 +459,7 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
         self.showParents = showParents
         self.inlineParents = inlineParents
         self.quotes = quotes
+        self.replyPreview = replyPreview
         self.allowsMediaCarousel = allowsMediaCarousel
         self.carouselOuterHorizontalPadding = carouselOuterHorizontalPadding
         self.appearance = appearance
@@ -467,6 +475,7 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
         expand = false
         inlineParents = []
         quotes = []
+        replyPreview = nil
 
         mediaViewStorage?.prepareForPoolRemoval()
         actionsViewStorage?.prepareForPoolRemoval()
@@ -504,6 +513,7 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
 
         pluginWidgetHostViewStorage?.removeFromSuperview()
         pluginWidgetHostViewStorage = nil
+        replyPreviewHostViewStorage = nil
 
         invalidateIntrinsicContentSize()
         setNeedsLayout()
@@ -693,7 +703,7 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
             let childX = isCarousel ? -carouselEdgePadding : contentX
             let h: CGFloat
             if let hosted = child as? TimelineHostedAccessoryView {
-                if assignFrames, !isQuote, let data, !data.pluginWidgets.isEmpty {
+                if hosted === pluginWidgetHostViewStorage, assignFrames, !isQuote, let data, !data.pluginWidgets.isEmpty {
                     updatePluginWidgetHostView(hosted, data: data, width: width)
                 }
                 let fitted = hosted.fittingHeight(for: childWidth)
@@ -715,10 +725,10 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
         let isText = child is RichTextUIView || child === translateViewStorage
         let isPrecedingAttachment = previousChild === mediaViewStorage || previousChild === normalCardViewStorage ||
             previousChild === compatCardViewStorage || previousChild === quotesContainerStorage ||
-            previousChild === communityNoteViewStorage
+            previousChild === replyPreviewHostViewStorage || previousChild === communityNoteViewStorage
         let isAttachment = child === mediaViewStorage || child === normalCardViewStorage ||
             child === compatCardViewStorage || child === quotesContainerStorage ||
-            child === communityNoteViewStorage || child === pluginWidgetHostViewStorage
+            child === replyPreviewHostViewStorage || child === communityNoteViewStorage || child === pluginWidgetHostViewStorage
         if followsHeader && !usesSideAvatar && !isQuote { return 8 }
         if followsHeader && isText { return isQuote ? 4 : 2 }
         if child === actionsContainerStorage { return 2 }
@@ -1087,6 +1097,29 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
             updateQuotes(quotes: [])
         }
 
+        if let replyPreview, showsBody, !isQuote {
+            let view = replyPreviewHostViewStorage ?? makeHostedAccessory()
+            replyPreviewHostViewStorage = view
+            view.update(AnyView(
+                ReplyPreviewView(
+                    preview: replyPreview,
+                    showMedia: showMediaInput && appearance.showMedia,
+                    showSensitiveContent: appearance.showSensitiveContent,
+                    expandContentWarning: appearance.expandContentWarning,
+                    showOriginalWithTranslation: appearance.showOriginalWithTranslation
+                )
+                .id(data.stableItemKey)
+                .dynamicTypeSize(DynamicTypeSize(appearance.preferredContentSizeCategory) ?? .large)
+                .environment(\.openURL, OpenURLAction { [weak self] url in
+                    self?.openURL?(url)
+                    return .handled
+                })
+            ))
+            items.append(view)
+        } else {
+            replyPreviewHostViewStorage = nil
+        }
+
         if let note = data.communityNote {
             let view = communityNoteViewStorage ?? CommunityNoteUIView()
             communityNoteViewStorage = view
@@ -1100,23 +1133,8 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
         }
 
         if showsBody, !isQuote, !data.pluginWidgets.isEmpty {
-            let view = pluginWidgetHostViewStorage ?? {
-                let hosted = TimelineHostedAccessoryView()
-                hosted.onHeightChanged = { [weak self, weak hosted] in
-                    guard let self, let hosted, hosted.superview === self, hosted.bounds.width > 1 else { return }
-                    let fitted = ceil(hosted.fittingHeight(for: hosted.bounds.width))
-                    guard fitted.isFinite, fitted > 0, abs(fitted - hosted.bounds.height) > 0.5 else { return }
-                    self.notifyLocalHeightInvalidated()
-                    if let cell = self.firstSuperview(of: UICollectionViewCell.self),
-                       let timeline = cell.firstSuperview(of: TimelineCollectionView.self) {
-                        timeline.layoutAfterLocalHeightChange(in: cell)
-                    } else {
-                        self.invalidateContainingCollectionLayout()
-                    }
-                }
-                pluginWidgetHostViewStorage = hosted
-                return hosted
-            }()
+            let view = pluginWidgetHostViewStorage ?? makeHostedAccessory()
+            pluginWidgetHostViewStorage = view
             updatePluginWidgetHostView(view, data: data, width: bounds.width)
             items.append(view)
         } else {
@@ -1478,6 +1496,23 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
         invalidateIntrinsicContentSize()
         setNeedsLayout()
         onLocalHeightInvalidated?()
+    }
+
+    private func makeHostedAccessory() -> TimelineHostedAccessoryView {
+        let hosted = TimelineHostedAccessoryView()
+        hosted.onHeightChanged = { [weak self, weak hosted] in
+            guard let self, let hosted, hosted.superview === self, hosted.bounds.width > 1 else { return }
+            let fitted = ceil(hosted.fittingHeight(for: hosted.bounds.width))
+            guard fitted.isFinite, fitted > 0, abs(fitted - hosted.bounds.height) > 0.5 else { return }
+            self.notifyLocalHeightInvalidated()
+            if let cell = self.firstSuperview(of: UICollectionViewCell.self),
+               let timeline = cell.firstSuperview(of: TimelineCollectionView.self) {
+                timeline.layoutAfterLocalHeightChange(in: cell)
+            } else {
+                self.invalidateContainingCollectionLayout()
+            }
+        }
+        return hosted
     }
 
     private func updatePluginWidgetHostView(

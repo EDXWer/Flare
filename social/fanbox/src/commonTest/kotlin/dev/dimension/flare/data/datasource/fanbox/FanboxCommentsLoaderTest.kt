@@ -13,6 +13,7 @@ import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -31,7 +32,7 @@ class FanboxCommentsLoaderTest {
         )
 
     @Test
-    fun refreshKeepsRepliesAsQuotesInApiOrder() =
+    fun refreshKeepsRepliesInPreviewInApiOrder() =
         runTest {
             val requests = mutableListOf<CommentRequest>()
             val loader =
@@ -77,10 +78,13 @@ class FanboxCommentsLoaderTest {
                 },
             )
             val root = assertIs<UiTimelineV2.TimelinePostItem>(result.data[0])
+            assertTrue(root.presentation.quotes.isEmpty())
+            val preview = assertNotNull(root.presentation.replyPreview)
+            assertNull(preview.target)
             assertEquals(
                 listOf("12430903", "12430051"),
-                root.presentation.quotes.map { quote ->
-                    quote.statusKey.id.substringAfterLast(":comment:")
+                preview.items.map { reply ->
+                    reply.statusKey.id.substringAfterLast(":comment:")
                 },
             )
             assertEquals(

@@ -207,6 +207,7 @@ public fun CommonStatusComponent(
     actionsModifier: Modifier = Modifier,
     forceHideActions: Boolean = false,
     showReplyTo: Boolean = true,
+    replyPreview: UiTimelineV2.ReplyPreview? = null,
 ): Unit =
     CompositionLocalProvider(
         PlatformTextStyle provides PlatformTheme.typography.postBody,
@@ -248,9 +249,11 @@ public fun CommonStatusComponent(
         val showsImages = item.images.isNotEmpty() && showMedia
         val showsCard = item.card != null && appearanceSettings.showLinkPreview && item.images.isEmpty() && quotes.isEmpty()
         val showsQuotes = quotes.isNotEmpty() && !isQuote
+        val visibleReplyPreview = replyPreview?.takeIf { showsBody && !isQuote && !isGalleryFallback }
         val communityNote = item.communityNote
         val showsPluginWidgets = showsBody && !isQuote && !isGalleryFallback && item.pluginWidgets.isNotEmpty()
-        val showsAttachments = showsImages || showsCard || showsQuotes || communityNote != null || showsPluginWidgets
+        val showsAttachments =
+            showsImages || showsCard || showsQuotes || visibleReplyPreview != null || communityNote != null || showsPluginWidgets
         val hasVisibleEmojiReactions = appearanceSettings.showEmojiReactions && item.emojiReactions.isNotEmpty()
         val showsReactions = !isQuote && (hasVisibleEmojiReactions || item.sourceChannel != null)
         val showsActions = (appearanceSettings.postActionStyle != PostActionStyle.Hidden || isDetail) && !forceHideActions
@@ -595,13 +598,22 @@ public fun CommonStatusComponent(
                     )
                 }
 
+                visibleReplyPreview?.let { preview ->
+                    val hasPrecedingAttachment = showsImages || showsCard || showsQuotes
+                    Spacer(modifier = Modifier.height(if (hasPrecedingAttachment) 8.dp else firstAttachmentSpacing))
+                    key(item.accountType, item.statusKey) {
+                        ReplyPreviewComponent(preview, showMedia = showMedia)
+                    }
+                }
+
                 communityNote?.let { note ->
                     Spacer(modifier = Modifier.height(firstAttachmentSpacing))
                     StatusCommunityNoteComponent(note)
                 }
 
                 if (showsPluginWidgets) {
-                    val hasPrecedingAttachment = showsImages || showsCard || showsQuotes || communityNote != null
+                    val hasPrecedingAttachment =
+                        showsImages || showsCard || showsQuotes || visibleReplyPreview != null || communityNote != null
                     Spacer(
                         modifier = Modifier.height(if (hasPrecedingAttachment) 8.dp else firstAttachmentSpacing),
                     )

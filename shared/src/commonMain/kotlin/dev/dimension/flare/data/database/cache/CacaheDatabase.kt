@@ -5,11 +5,14 @@ import androidx.room3.ConstructedBy
 import androidx.room3.Database
 import androidx.room3.RoomDatabase
 import androidx.room3.RoomDatabaseConstructor
+import androidx.room3.migration.Migration
 import androidx.room3.withWriteTransaction
+import androidx.sqlite.SQLiteConnection
+import androidx.sqlite.async.executeSQL
 import dev.dimension.flare.model.AccountType
 
-// Bumped past PR #2907 so prior master/experimental v56 caches silently rebuild with manga tables.
-internal const val CACHE_DATABASE_VERSION = 57
+// Version 58 was used by an incompatible cache schema.
+internal const val CACHE_DATABASE_VERSION = 59
 
 @Database(
     entities = [
@@ -72,6 +75,15 @@ internal abstract class CacheDatabase : RoomDatabase() {
     abstract fun pluginPostWidgetDao(): dev.dimension.flare.data.database.cache.dao.PluginPostWidgetDao
 
     abstract fun mangaProgressDao(): dev.dimension.flare.data.database.cache.dao.MangaProgressDao
+
+    companion object {
+        val MIGRATION_57_59 =
+            object : Migration(57, 59) {
+                override suspend fun migrate(connection: SQLiteConnection) {
+                    connection.executeSQL("ALTER TABLE DbPagingTimeline ADD COLUMN replyPreview BLOB")
+                }
+            }
+    }
 }
 
 internal suspend fun CacheDatabase.clearHomeTimelinesForAccount(accountKey: dev.dimension.flare.model.MicroBlogKey) {

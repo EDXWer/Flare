@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -22,6 +23,7 @@ import dev.dimension.flare.data.database.cache.model.statusTranslationEntityKey
 import dev.dimension.flare.data.datasource.microblog.paging.PagingRequest
 import dev.dimension.flare.data.datasource.microblog.paging.RemoteLoader
 import dev.dimension.flare.data.datasource.microblog.paging.TimelinePagingMapper
+import dev.dimension.flare.data.datasource.microblog.paging.asShareReplyTo
 import dev.dimension.flare.data.datastore.AppDataStore
 import dev.dimension.flare.data.repository.AccountRepository
 import dev.dimension.flare.data.repository.accountServiceFlow
@@ -37,9 +39,12 @@ import dev.dimension.flare.ui.model.UiTimelineV2
 import dev.dimension.flare.ui.model.asTimelinePostItem
 import dev.dimension.flare.ui.model.bindMediaProxy
 import dev.dimension.flare.ui.model.contentPostOrNull
+import dev.dimension.flare.ui.model.map
+import dev.dimension.flare.ui.model.takeSuccess
 import dev.dimension.flare.ui.presenter.PresenterBase
 import dev.dimension.flare.ui.render.UiRichText
 import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -71,6 +76,20 @@ public class StatusSharePresenter(
                     accountServiceFlow(accountType, accountRepository).first().also { source = it }.shareReplies(statusKey)
                 }
             }
+        val focal = status.takeSuccess() as? UiTimelineV2.TimelinePostItem
+        LaunchedEffect(focal, session) {
+            session.setFocalPreview(focal)
+        }
+        val exportStatus =
+            remember(status) {
+                status.map { item ->
+                    if (item is UiTimelineV2.TimelinePostItem && item.presentation.replyPreview != null) {
+                        item.copy(presentation = item.presentation.copy(replyPreview = null))
+                    } else {
+                        item
+                    }
+                }
+            }
         var retryGeneration by remember { mutableIntStateOf(0) }
         val translationState =
             rememberShareReplyTranslations(
@@ -89,7 +108,7 @@ public class StatusSharePresenter(
                 session.selectedReplies.applyShareTranslations(translationState)
             }
         return object : State {
-            override val status = status
+            override val status = exportStatus
             override val replies = replies
             override val selectedReplies = selectedReplies
             override val expandableReplies = session.expandableReplies
@@ -160,8 +179,15 @@ internal class StatusShareSession(
     private val childLoader: (UiTimelineV2) -> RemoteLoader<UiTimelineV2>? = { null },
     private val createLoader: suspend () -> RemoteLoader<UiTimelineV2>,
 ) {
-    var replies by mutableStateOf(emptyList<UiTimelineV2>().toImmutableList())
-        private set
+    private var loadedReplies by mutableStateOf(emptyList<UiTimelineV2>().toImmutableList())
+    private var focalPreviewReplies by mutableStateOf(emptyList<UiTimelineV2.Post>().toImmutableList())
+    val replies: ImmutableList<UiTimelineV2> by derivedStateOf {
+        if (focalPreviewReplies.isEmpty()) {
+            loadedReplies
+        } else {
+            (loadedReplies + focalPreviewReplies).distinctBy { it.statusKey }.toImmutableList()
+        }
+    }
     var selectedReplies by mutableStateOf(emptyList<UiTimelineV2>().toImmutableList())
         private set
     var draftKeys by mutableStateOf<Set<MicroBlogKey>?>(null)
@@ -189,6 +215,20 @@ internal class StatusShareSession(
         private set
     private var loader: RemoteLoader<UiTimelineV2>? = null
     private var nextKey: String? = null
+
+    fun setFocalPreview(focal: UiTimelineV2.TimelinePostItem?) {
+        val preview = focal?.presentation?.replyPreview
+        focalPreviewReplies =
+            if (focal == null || preview == null) {
+                persistentListOf()
+            } else {
+                val parent = focal.displayPost
+                preview.items
+                    .filter { it.statusKey != focal.statusKey && it.statusKey != parent.statusKey }
+                    .map { it.asShareReplyTo(parent) }
+                    .toImmutableList()
+            }
+    }
 
     fun beginSelection() {
         draftKeys = selectedReplies.map { it.statusKey }.toSet()
@@ -231,7 +271,7 @@ internal class StatusShareSession(
                 val result = source.load(pageSize = 20, request = request)
                 result.continuationFailure?.let { throw it }
                 result.sourceFailures.firstOrNull()?.let { throw it }
-                replies = (replies + result.data).distinctBy { it.statusKey }.toImmutableList()
+                loadedReplies = (loadedReplies + result.data).distinctBy { it.statusKey }.toImmutableList()
                 registerChildren(result.data)
                 nextKey = result.nextKey
                 hasMore = nextKey != null
@@ -239,7 +279,7 @@ internal class StatusShareSession(
             }
             loadPage()
             // Detail sources fetch the focal post before their first reply page.
-            if (initial && replies.isEmpty() && hasMore) loadPage()
+            if (initial && loadedReplies.isEmpty() && hasMore) loadPage()
         } catch (exception: CancellationException) {
             throw exception
         } catch (exception: Exception) {
@@ -295,9 +335,9 @@ internal class StatusShareSession(
                 }
             page.items = (page.items + newItems).distinctBy { it.statusKey }
             val keys = page.items.map { it.statusKey }.toSet()
-            val remaining = replies.filter { it.statusKey !in keys }
+            val remaining = loadedReplies.filter { it.statusKey !in keys }
             val index = remaining.indexOfFirst { it.statusKey == key } + 1
-            replies = (remaining.take(index) + page.items + remaining.drop(index)).toImmutableList()
+            loadedReplies = (remaining.take(index) + page.items + remaining.drop(index)).toImmutableList()
             page.started = true
             page.nextKey = result.nextKey
             failedChild = null
@@ -338,9 +378,15 @@ public fun shareReplyAccessibilityLabel(
         item.presentation.inlineParents.forEach { parent ->
             addPost(parent.displayPost)
             parent.presentation.quotes.forEach(::addPost)
+            parent.presentation.replyPreview
+                ?.items
+                ?.forEach(::addPost)
         }
         addPost(item.displayPost)
         item.presentation.quotes.forEach(::addPost)
+        item.presentation.replyPreview
+            ?.items
+            ?.forEach(::addPost)
     }.joinToString("\n")
 }
 
@@ -472,6 +518,9 @@ private fun List<UiTimelineV2>.indexShareStatusItems(): Map<String, UiTimelineV2
                     index(item)
                     item.presentation.inlineParents.forEach(::collect)
                     item.presentation.quotes.forEach(::collect)
+                    item.presentation.replyPreview
+                        ?.items
+                        ?.forEach(::collect)
                     item.presentation.repost?.let(::collect)
                 }
 

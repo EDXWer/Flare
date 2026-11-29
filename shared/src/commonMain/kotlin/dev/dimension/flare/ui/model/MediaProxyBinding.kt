@@ -137,6 +137,10 @@ public fun <T : UiTimelineV2> T.bindMediaProxy(): T {
                         inlineParents = presentation.inlineParents.map { it.bindMediaProxy() }.toImmutableList(),
                         quotes = presentation.quotes.map { it.bindMediaProxy() }.toImmutableList(),
                         repost = presentation.repost?.bindMediaProxy(),
+                        replyPreview =
+                            presentation.replyPreview?.let { preview ->
+                                preview.copy(items = preview.items.map { it.bindMediaProxy() }.toImmutableList())
+                            },
                     ),
             )
         }

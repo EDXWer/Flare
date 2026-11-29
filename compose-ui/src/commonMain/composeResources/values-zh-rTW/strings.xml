@@ -495,6 +495,9 @@
     <string name="status_detail_by_popularity">依熱門程度</string>
     <string name="status_detail_by_time">依時間</string>
     <string name="status_detail_replies">回覆</string>
+    <string name="reply_preview_view_all">查看全部回覆</string>
+    <string name="reply_preview_view_all_count">查看全部 %1$d 則回覆</string>
+    <string name="reply_preview_show_more">顯示更多回覆</string>
     <string name="status_detail_quotes">引用</string>
     <string name="status_detail_relevance">最相關</string>
     <string name="status_detail_recency">最新</string>

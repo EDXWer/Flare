@@ -496,6 +496,9 @@
     <string name="status_detail_by_popularity">按热度</string>
     <string name="status_detail_by_time">按时间</string>
     <string name="status_detail_replies">回复</string>
+    <string name="reply_preview_view_all">查看全部回复</string>
+    <string name="reply_preview_view_all_count">查看全部 %1$d 条回复</string>
+    <string name="reply_preview_show_more">显示更多回复</string>
     <string name="status_detail_quotes">引用</string>
     <string name="status_detail_relevance">最相关</string>
     <string name="status_detail_recency">最新</string>

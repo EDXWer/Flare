@@ -13,6 +13,7 @@
     import PostMediaGrid from "./post/PostMediaGrid.svelte";
     import PostPoll from "./post/PostPoll.svelte";
     import PostQuote from "./post/PostQuote.svelte";
+    import ReplyPreview from "./post/ReplyPreview.svelte";
     import PostReactions from "./post/PostReactions.svelte";
     import RichText from "$lib/components/RichText.svelte";
     import PostTopMessage from "./post/PostTopMessage.svelte";
@@ -32,6 +33,7 @@
         message = null,
         inlineParents = [],
         quotes = [],
+        replyPreview = null,
         withLeadingPadding = false,
         isParent = false,
         isDetail = false,
@@ -44,6 +46,7 @@
         message?: UiTimelineV2Message | null;
         inlineParents?: UiTimelineV2TimelinePostItem[];
         quotes?: UiTimelineV2Post[];
+        replyPreview?: UiTimelineV2TimelinePostItem["presentation"]["replyPreview"];
         withLeadingPadding?: boolean;
         isParent?: boolean;
         isDetail?: boolean;
@@ -168,6 +171,7 @@
     }
 </script>
 
+<!-- svelte-ignore a11y_no_noninteractive_tabindex (Only posts with a link role enter the tab order.) -->
 <div
     class:quote={isQuote}
     class:parent={isParent}
@@ -175,8 +179,7 @@
     class:full-width={!showSideAvatar}
     class:clickable={postClickable}
     class="timeline-post"
-    role="link"
-    aria-disabled={postClickable ? undefined : true}
+    role={postClickable ? "link" : undefined}
     tabindex={postClickable ? 0 : undefined}
     onclick={performPostClick}
     onkeydown={performPostKeydown}
@@ -329,6 +332,12 @@
                             {/if}
                         {/each}
                     </div>
+                {/if}
+
+                {#if replyPreview && contentVisible && !isQuote}
+                    {#key postKey(post)}
+                        <ReplyPreview preview={replyPreview} {appearance} {showOriginalWithTranslation} {showMedia} />
+                    {/key}
                 {/if}
 
                 {#if post.communityNote}

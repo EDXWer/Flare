@@ -807,7 +807,7 @@ class PostHandlerTest : RobolectricTest() {
         }
 
     @Test
-    fun postRefreshPreTranslatesLongTextWhenOpenedInDetail() =
+    fun postRefreshPreTranslatesLongTextAndPreviewRepliesWhenOpenedInDetail() =
         runTest {
             startTestKoin(this@runTest)
             appDataStore.appSettingsStore.updateData {
@@ -822,7 +822,12 @@ class PostHandlerTest : RobolectricTest() {
             }
 
             val longText = buildString { repeat(520) { append('长') } }
-            fakeLoader.nextStatus = createPost(statusKey = postKey, text = longText)
+            val reply = createPost(statusKey = MicroBlogKey("reply", postKey.host), text = "Preview reply")
+            fakeLoader.nextStatus =
+                UiTimelineV2.TimelinePostItem(
+                    createPost(statusKey = postKey, text = longText),
+                    UiTimelineV2.PostPresentation(replyPreview = UiTimelineV2.ReplyPreview(persistentListOf(reply))),
+                )
             val handler = PostHandler(accountType = accountType, loader = fakeLoader)
             val cacheable = handler.post(postKey)
 
@@ -850,6 +855,30 @@ class PostHandlerTest : RobolectricTest() {
                     .first { it.content.translation?.raw == "$longText (${Locale.language})" }
             assertEquals(longText, translated.content.original.raw)
             assertEquals("$longText (${Locale.language})", translated.content.translation?.raw)
+
+            val translatedPreview =
+                cacheable.firstSuccess {
+                    it
+                        .asTimelinePostItem()
+                        ?.presentation
+                        ?.replyPreview
+                        ?.items
+                        ?.single()
+                        ?.content
+                        ?.translation != null
+                }
+            assertEquals(
+                "Preview reply (${Locale.language})",
+                translatedPreview
+                    .asTimelinePostItem()
+                    ?.presentation
+                    ?.replyPreview
+                    ?.items
+                    ?.single()
+                    ?.content
+                    ?.translation
+                    ?.raw,
+            )
         }
 
     private suspend fun Cacheable<UiTimelineV2>.firstSuccess(predicate: (UiTimelineV2) -> Boolean = { true }): UiTimelineV2 =

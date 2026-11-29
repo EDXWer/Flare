@@ -301,6 +301,55 @@ class PluginWireMapperV1Test {
     }
 
     @Test
+    fun timelineReplyPreviewIncludesReplyTextAlongsideThePost() {
+        val reply = post.copy(key = EntityKeyV1("reply", post.key.host), content = post.content.copy(value = "A preview reply"))
+        val target: NavigationTargetV1 =
+            NavigationTargetV1.TimelinePage("replies", WireTextV1(value = "Replies"), mapOf("parentId" to post.key.id))
+        val payload =
+            """{
+                "type": "post",
+                "post": ${PluginJsonV1.encodeToString(post)},
+                "presentation": {"replyPreview": {
+                    "items": [${PluginJsonV1.encodeToString(reply)}],
+                    "target": ${PluginJsonV1.encodeToString(target)},
+                    "totalCount": 4
+                }}
+            }"""
+        val wire = assertIs<TimelineItemV1.Post>(PluginJsonV1.decodeFromString<TimelineItemV1>(payload))
+        val item = assertIs<UiTimelineV2.TimelinePostItem>(mapper.timelineItem(wire))
+
+        assertTrue("A preview reply" in item.searchText)
+        assertTrue(item.presentation.quotes.isEmpty())
+        val preview = assertNotNull(item.presentation.replyPreview)
+        assertEquals(
+            "reply",
+            preview.items
+                .single()
+                .statusKey.id,
+        )
+        assertEquals(4L, preview.totalCount)
+        val route = assertIs<DeeplinkRoute.Timeline.Page>(DeeplinkRoute.parse(assertIs<ClickEvent.Deeplink>(preview.target).url))
+        assertEquals("replies", route.pageId)
+        assertEquals(mapOf("parentId" to post.key.id), route.parameters)
+
+        val futureTargetPayload = payload.replace(PluginJsonV1.encodeToString(target), """{"type":"futureReplyPage"}""")
+        val futureTarget = PluginJsonV1.decodeFromString<TimelineItemV1>(futureTargetPayload)
+        val futurePreview =
+            assertNotNull(assertIs<UiTimelineV2.TimelinePostItem>(mapper.timelineItem(futureTarget)).presentation.replyPreview)
+        assertNull(futurePreview.target)
+        assertEquals(preview.items, futurePreview.items)
+
+        val child = wire.copy(post = reply, presentation = wire.presentation.copy(inlineParents = listOf(wire)))
+        val parents = assertIs<UiTimelineV2.TimelinePostItem>(mapper.timelineItem(child)).presentation.inlineParents
+        assertNull(parents.single().presentation.replyPreview)
+
+        val invalidPreview = assertNotNull(wire.presentation.replyPreview).copy(totalCount = 0)
+        assertFailsWith<IllegalArgumentException> {
+            mapper.timelineItem(wire.copy(presentation = wire.presentation.copy(replyPreview = invalidPreview)))
+        }
+    }
+
+    @Test
     fun explicitUnknownPostTargetNeverFallsBackAndTargetParametersAreValidated() {
         assertEquals(ClickEvent.Noop, mapper.post(post.copy(target = NavigationTargetV1.Unknown)).post.clickEvent)
         assertEquals(mapper.post(post).post.clickEvent, mapper.post(post.copy(target = null)).post.clickEvent)

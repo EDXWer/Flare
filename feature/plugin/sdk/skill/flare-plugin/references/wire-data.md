@@ -169,9 +169,17 @@ Inline parents are `{ post, presentation? }` bodies, without `type`. Do not put
 nested parent levels, and 200 top-level items are accepted.
 The host displays nested parents as one ancestor-first chain, keeping each post once.
 
+A top-level timeline or detail post can supply `presentation.replyPreview` with
+up to 100 replies in display order. The host initially shows two. An optional `target` uses the
+existing `NavigationTargetV1` rules to open the full reply list. Without an
+available target, readers can expand the supplied items inline. Use
+`totalCount` when the total is known and at least the number of supplied items.
+Keep quoted posts in `presentation.quotes`. The host ignores previews inside
+`inlineParents`. Hosts that predate `replyPreview` ignore the optional field.
+
 | Item | Data |
 | --- | --- |
-| post | PostV1 plus optional presentation: message, inlineParents, quotes, repost, notificationKey |
+| post | PostV1 plus optional presentation: message, inlineParents, quotes, repost, notificationKey, replyPreview |
 | feed | HTTPS url, createdAt, source; optional title, rich description, image, sourceLanguages, target |
 | user | Stable row key, createdAt, profile; optional message and buttons |
 | userList | Stable row key, createdAt, 1..100 profiles; optional message and post |

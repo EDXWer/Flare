@@ -440,12 +440,34 @@ private fun Comment.renderStatusV2(
             },
         )
 
-    val quote =
-        commentList
-            ?.mapNotNull {
-                it.renderStatusV2(accountKey, statusMid, parentCommentKey = statusKey).contentPostOrNull()
-            }?.toImmutableList()
-            ?: listOfNotNull(status?.renderStatusV2(accountKey)?.contentPostOrNull()).toImmutableList()
+    val childComments = commentList
+    val quotes =
+        if (childComments == null) {
+            listOfNotNull(status?.renderStatusV2(accountKey)?.contentPostOrNull()).toImmutableList()
+        } else {
+            persistentListOf()
+        }
+    val replyPreview =
+        if (parentCommentKey == null) {
+            val replies =
+                childComments
+                    .orEmpty()
+                    .mapNotNull { it.renderStatusV2(accountKey, statusMid, parentCommentKey = statusKey).contentPostOrNull() }
+                    .distinctBy { it.statusKey }
+                    .toImmutableList()
+            val totalCount = totalNumber?.takeIf { it > 0 && it >= replies.size }
+            if (replies.isNotEmpty() || totalCount != null) {
+                UiTimelineV2.ReplyPreview(
+                    items = replies,
+                    target = ClickEvent.Deeplink(vvoCommentRepliesRoute(accountKey, statusKey, statusMid)),
+                    totalCount = totalCount,
+                )
+            } else {
+                null
+            }
+        } else {
+            null
+        }
 
     val post =
         Post(
@@ -456,13 +478,10 @@ private fun Comment.renderStatusV2(
             user = user,
             authorSubtitleInternal = regionName ?: source,
             references =
-                quote
-                    .map {
-                        UiTimelineV2.Post.Reference(
-                            statusKey = it.statusKey,
-                            type = ReferenceType.Quote,
-                        )
-                    }.toImmutableList(),
+                buildList {
+                    parentCommentKey?.let { add(UiTimelineV2.Post.Reference(it, ReferenceType.Reply)) }
+                    quotes.forEach { add(UiTimelineV2.Post.Reference(it.statusKey, ReferenceType.Quote)) }
+                }.toImmutableList(),
             content =
                 UiTranslatableText(
                     original = renderVVOText(text.orEmpty(), accountKey, sourceLanguages = persistentListOf("zh-CN")),
@@ -554,12 +573,13 @@ private fun Comment.renderStatusV2(
                 ),
             accountType = AccountType.Specific(accountKey),
         ).bindMediaProxy()
-    return if (quote.isNotEmpty()) {
+    return if (quotes.isNotEmpty() || replyPreview != null) {
         TimelinePostItem(
             post = post,
             presentation =
                 UiTimelineV2.PostPresentation(
-                    quotes = quote,
+                    quotes = quotes,
+                    replyPreview = replyPreview,
                 ),
         ).bindMediaProxy()
     } else {
