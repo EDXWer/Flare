@@ -50,9 +50,66 @@ public struct AppearanceThemeSettingsSection: View {
                 Image(systemName: "textformat.size.larger")
             }
         }
+        PostLineSpacingSetting(spacing: globalAppearance.postLineSpacing) { newValue in
+            presenter.state.updatePostLineSpacing(value: newValue)
+        }
         #endif
     }
 }
+
+#if os(iOS)
+private struct PostLineSpacingSetting: View {
+    let spacing: PostLineSpacing
+    let onChange: (PostLineSpacing) -> Void
+    @State private var selection: PostLineSpacing?
+
+    private var selectedSpacing: PostLineSpacing {
+        selection ?? spacing
+    }
+
+    private var label: Text {
+        switch selectedSpacing {
+        case .compact:
+            Text("appearance_post_line_spacing_compact", bundle: FlareAppleUILocalization.bundle)
+        case .standard:
+            Text("appearance_post_line_spacing_default", bundle: FlareAppleUILocalization.bundle)
+        case .slightlyWide:
+            Text("appearance_post_line_spacing_slightly_wide", bundle: FlareAppleUILocalization.bundle)
+        case .wide:
+            Text("appearance_post_line_spacing_wide", bundle: FlareAppleUILocalization.bundle)
+        case .extraWide:
+            Text("appearance_post_line_spacing_extra_wide", bundle: FlareAppleUILocalization.bundle)
+        }
+    }
+
+    var body: some View {
+        let levels = PostLineSpacing.allCases
+        let title = Text("appearance_post_line_spacing", bundle: FlareAppleUILocalization.bundle)
+        VStack(alignment: .leading) {
+            HStack {
+                title
+                Spacer(minLength: 8)
+                label.foregroundStyle(.secondary)
+            }
+            Slider(value: Binding(get: {
+                Double(selectedSpacing.ordinal)
+            }, set: { value in
+                let next = levels[Int(value.rounded())]
+                guard next != selectedSpacing else { return }
+                selection = next
+                onChange(next)
+            }), in: 0...Double(levels.count - 1), step: 1) {
+                title
+            } minimumValueLabel: {
+                Image(systemName: "minus")
+            } maximumValueLabel: {
+                Image(systemName: "plus")
+            }
+            .accessibilityValue(label)
+        }
+    }
+}
+#endif
 
 public struct AppearanceLayoutSettingsSection<PostActionLayoutLink: View>: View {
     @State private var presenter = KotlinPresenter(presenter: SettingsPresenter())

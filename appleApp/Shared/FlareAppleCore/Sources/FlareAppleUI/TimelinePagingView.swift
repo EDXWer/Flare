@@ -283,7 +283,11 @@ public struct TimelineGalleryItemView: View {
                         if !content.isEmpty {
                             RichText(text: content)
                                 .font(.subheadline)
+                                #if os(iOS)
+                                .postRichTextLineSpacing(fontSize: 15, relativeTo: .subheadline)
+                                #else
                                 .lineSpacing(1)
+                                #endif
                                 .lineLimit(5)
                         }
                     }

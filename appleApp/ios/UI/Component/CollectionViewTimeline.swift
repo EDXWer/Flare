@@ -89,6 +89,7 @@ struct UITimelineCollectionView: UIViewControllerRepresentable {
         controller.appearance = TimelineUIKitAppearance(
             timeline: timelineAppearance,
             fontSizeDiff: globalAppearance.fontSizeDiff,
+            postLineSpacing: globalAppearance.postLineSpacing,
             showOriginalWithTranslation: translateConfig.showOriginalWithTranslation
         )
         controller.aiTldrEnabled = aiConfig.tldr

@@ -42,6 +42,7 @@ struct StatusTranslateView: View {
                             TranslateTextView(text: cw)
                         }
                         TranslateTextView(text: content)
+                            .postRichTextLineSpacing()
                     }
                     .padding(.top, 4)
                 }

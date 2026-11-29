@@ -146,6 +146,7 @@ import dev.dimension.flare.ui.component.EmojiImage
 import dev.dimension.flare.ui.component.FAIcon
 import dev.dimension.flare.ui.component.FlareDividerDefaults
 import dev.dimension.flare.ui.component.HorizontalDivider
+import dev.dimension.flare.ui.component.LocalPostLineSpacing
 import dev.dimension.flare.ui.component.LocalTimelineAppearance
 import dev.dimension.flare.ui.component.RichText
 import dev.dimension.flare.ui.component.TabIcon
@@ -164,6 +165,7 @@ import dev.dimension.flare.ui.component.platform.PlatformText
 import dev.dimension.flare.ui.component.platform.PlatformTextButton
 import dev.dimension.flare.ui.component.platform.PlatformTextStyle
 import dev.dimension.flare.ui.component.platform.rippleIndication
+import dev.dimension.flare.ui.component.postLineHeight
 import dev.dimension.flare.ui.component.toImageVector
 import dev.dimension.flare.ui.model.ClickContext
 import dev.dimension.flare.ui.model.TranslationDisplayState
@@ -1092,6 +1094,7 @@ private fun TranslationComponent(
                 RichText(
                     text = it,
                     modifier = Modifier.fillMaxWidth(),
+                    postLineSpacing = LocalPostLineSpacing.current,
                 )
             }.onLoading {
                 PlatformText(
@@ -1617,6 +1620,7 @@ private fun StatusContentComponent(
                                 RichText(
                                     text = visibleText,
                                     modifier = Modifier.fillMaxWidth(),
+                                    postLineSpacing = LocalPostLineSpacing.current,
                                 )
                             } else {
                                 CollapsibleRichText(
@@ -1666,10 +1670,11 @@ private fun CollapsibleRichText(
     collapseThresholdLines: Int,
     onOverflowChanged: (Boolean) -> Unit,
 ) {
+    val postLineSpacing = LocalPostLineSpacing.current
     val lineHeight =
         with(LocalDensity.current) {
             PlatformTextStyle.current
-                .lineHeight
+                .postLineHeight(postLineSpacing)
                 .roundToPx()
                 .coerceAtLeast(1)
         }
@@ -1693,6 +1698,7 @@ private fun CollapsibleRichText(
                         .fillMaxWidth()
                         .onSizeChanged { fullHeight = it.height },
                 onTextLayout = { if (singleTextBlock) textLayout = it },
+                postLineSpacing = postLineSpacing,
             )
         },
     ) { measurables, constraints ->

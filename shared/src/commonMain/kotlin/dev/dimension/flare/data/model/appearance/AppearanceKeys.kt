@@ -13,6 +13,7 @@ import dev.dimension.flare.data.model.Theme as AppearanceTheme
 import dev.dimension.flare.data.model.TimelineDisplayMode as AppearanceTimelineDisplayMode
 import dev.dimension.flare.data.model.TimelineMediaLayout as AppearanceTimelineMediaLayout
 import dev.dimension.flare.data.model.VideoAutoplay as AppearanceVideoAutoplay
+import dev.dimension.flare.data.model.appearance.PostLineSpacing as AppearancePostLineSpacing
 
 @HiddenFromObjC
 public object AppearanceKeys {
@@ -33,6 +34,12 @@ public object AppearanceKeys {
     public object FontSizeDiff : Global<Float>("app.font_size_diff", 0f, Float.serializer())
 
     public object LineHeightDiff : Global<Float>("app.line_height_diff", 0f, Float.serializer())
+
+    public object PostLineSpacing : Global<AppearancePostLineSpacing>(
+        "app.post_line_spacing",
+        AppearancePostLineSpacing.Standard,
+        AppearancePostLineSpacing.serializer(),
+    )
 
     public object BottomBarStyle : Global<AppearanceBottomBarStyle>(
         "app.bottom_bar_style",
@@ -131,6 +138,7 @@ public object AppearanceKeys {
             PureColorMode,
             FontSizeDiff,
             LineHeightDiff,
+            PostLineSpacing,
             BottomBarStyle,
             BottomBarBehavior,
             InAppBrowser,
