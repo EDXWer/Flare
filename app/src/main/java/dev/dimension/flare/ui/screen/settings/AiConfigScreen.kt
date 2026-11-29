@@ -828,7 +828,9 @@ internal fun TranslationConfigScreen(onBack: () -> Unit) {
             val libreTranslateApiKeyTitle = stringResource(id = R.string.settings_ai_config_translate_provider_libretranslate_api_key)
             val excludedLanguagesTitle = stringResource(id = R.string.settings_translation_auto_excluded_languages)
             val emptyPlaceholder = stringResource(id = R.string.settings_ai_config_value_empty_placeholder)
-            val hasProviderSettings = state.translateProvider != TranslateProviderOption.GoogleWeb
+            val hasProviderSettings =
+                state.translateProvider != TranslateProviderOption.GoogleWeb &&
+                    state.translateProvider != TranslateProviderOption.IndexTranslate
             SegmentedListItem(
                 checked = state.showProviderDropdown,
                 onCheckedChange = { checked ->
@@ -1226,7 +1228,7 @@ internal fun TranslationConfigScreen(onBack: () -> Unit) {
                             )
                         }
 
-                        TranslateProviderOption.GoogleWeb, TranslateProviderOption.Plugin -> {}
+                        TranslateProviderOption.GoogleWeb, TranslateProviderOption.Plugin, TranslateProviderOption.IndexTranslate -> {}
                     }
                 }
             }
@@ -1317,6 +1319,7 @@ private fun translateProviderOptionLabel(provider: TranslateProviderOption): Str
     when (provider) {
         TranslateProviderOption.Plugin -> stringResource(R.string.settings_plugins_title)
         TranslateProviderOption.AI -> stringResource(id = R.string.settings_ai_config_translate_provider_ai)
+        TranslateProviderOption.IndexTranslate -> stringResource(id = R.string.settings_ai_config_translate_provider_index_translate)
         TranslateProviderOption.GoogleWeb -> stringResource(id = R.string.settings_ai_config_translate_provider_google_web)
         TranslateProviderOption.DeepL -> stringResource(id = R.string.settings_ai_config_translate_provider_deepl)
         TranslateProviderOption.GoogleCloud -> stringResource(id = R.string.settings_ai_config_translate_provider_google_cloud)

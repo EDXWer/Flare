@@ -63,6 +63,7 @@ public enum class TranslateProviderOption {
     DeepL,
     GoogleCloud,
     LibreTranslate,
+    IndexTranslate,
 }
 
 @WebPresenter("aiConfig")
@@ -196,6 +197,7 @@ public class AiConfigPresenter(
             remember {
                 persistentListOf(
                     TranslateProviderOption.AI,
+                    TranslateProviderOption.IndexTranslate,
                     TranslateProviderOption.GoogleWeb,
                     TranslateProviderOption.DeepL,
                     TranslateProviderOption.GoogleCloud,
@@ -315,6 +317,7 @@ public class AiConfigPresenter(
                 when (appSettings.translateConfig.provider) {
                     is AppSettings.TranslateConfig.Provider.Plugin -> TranslateProviderOption.Plugin
                     AppSettings.TranslateConfig.Provider.AI -> TranslateProviderOption.AI
+                    AppSettings.TranslateConfig.Provider.IndexTranslate -> TranslateProviderOption.IndexTranslate
                     AppSettings.TranslateConfig.Provider.GoogleWeb -> TranslateProviderOption.GoogleWeb
                     is AppSettings.TranslateConfig.Provider.DeepL -> TranslateProviderOption.DeepL
                     is AppSettings.TranslateConfig.Provider.GoogleCloud -> TranslateProviderOption.GoogleCloud
@@ -541,6 +544,10 @@ public class AiConfigPresenter(
                                     AppSettings.TranslateConfig.Provider.AI
                                 }
 
+                                TranslateProviderOption.IndexTranslate -> {
+                                    AppSettings.TranslateConfig.Provider.IndexTranslate
+                                }
+
                                 TranslateProviderOption.GoogleWeb -> {
                                     AppSettings.TranslateConfig.Provider.GoogleWeb
                                 }
@@ -578,42 +585,7 @@ public class AiConfigPresenter(
                 }
             }
 
-            override fun selectTranslateProvider(type: TranslateProviderOption) {
-                updateTranslateConfig {
-                    copy(
-                        provider =
-                            when (type) {
-                                TranslateProviderOption.Plugin -> {
-                                    provider as? AppSettings.TranslateConfig.Provider.Plugin
-                                        ?: error("Choose a translation plugin")
-                                }
-
-                                TranslateProviderOption.AI -> {
-                                    AppSettings.TranslateConfig.Provider.AI
-                                }
-
-                                TranslateProviderOption.GoogleWeb -> {
-                                    AppSettings.TranslateConfig.Provider.GoogleWeb
-                                }
-
-                                TranslateProviderOption.DeepL -> {
-                                    (provider as? AppSettings.TranslateConfig.Provider.DeepL)
-                                        ?: AppSettings.TranslateConfig.Provider.DeepL()
-                                }
-
-                                TranslateProviderOption.GoogleCloud -> {
-                                    (provider as? AppSettings.TranslateConfig.Provider.GoogleCloud)
-                                        ?: AppSettings.TranslateConfig.Provider.GoogleCloud()
-                                }
-
-                                TranslateProviderOption.LibreTranslate -> {
-                                    (provider as? AppSettings.TranslateConfig.Provider.LibreTranslate)
-                                        ?: AppSettings.TranslateConfig.Provider.LibreTranslate()
-                                }
-                            },
-                    )
-                }
-            }
+            override fun selectTranslateProvider(type: TranslateProviderOption) = setTranslateProvider(type)
         }
     }
 }

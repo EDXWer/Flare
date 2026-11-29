@@ -145,6 +145,7 @@ import dev.dimension.flare.settings_ai_config_translate_provider_description
 import dev.dimension.flare.settings_ai_config_translate_provider_google_cloud
 import dev.dimension.flare.settings_ai_config_translate_provider_google_cloud_api_key
 import dev.dimension.flare.settings_ai_config_translate_provider_google_web
+import dev.dimension.flare.settings_ai_config_translate_provider_index_translate
 import dev.dimension.flare.settings_ai_config_translate_provider_libretranslate
 import dev.dimension.flare.settings_ai_config_translate_provider_libretranslate_api_key
 import dev.dimension.flare.settings_ai_config_translate_provider_libretranslate_base_url
@@ -2140,7 +2141,9 @@ internal fun SettingsScreen(
                 val libreTranslateBaseUrlTitle = stringResource(Res.string.settings_ai_config_translate_provider_libretranslate_base_url)
                 val libreTranslateApiKeyTitle = stringResource(Res.string.settings_ai_config_translate_provider_libretranslate_api_key)
                 val excludedLanguagesTitle = stringResource(Res.string.settings_translation_auto_excluded_languages)
-                val hasProviderSettings = state.aiConfigState.translateProvider != TranslateProviderOption.GoogleWeb
+                val hasProviderSettings =
+                    state.aiConfigState.translateProvider != TranslateProviderOption.GoogleWeb &&
+                        state.aiConfigState.translateProvider != TranslateProviderOption.IndexTranslate
                 ExpanderItem(
                     heading = {
                         Text(stringResource(Res.string.settings_ai_config_translate_provider))
@@ -2431,7 +2434,7 @@ internal fun SettingsScreen(
                                 )
                             }
 
-                            TranslateProviderOption.GoogleWeb, TranslateProviderOption.Plugin -> {}
+                            TranslateProviderOption.GoogleWeb, TranslateProviderOption.Plugin, TranslateProviderOption.IndexTranslate -> {}
                         }
                     }
                 }
@@ -2913,6 +2916,7 @@ private fun translateProviderOptionLabel(provider: TranslateProviderOption): Str
     when (provider) {
         TranslateProviderOption.Plugin -> stringResource(Res.string.settings_plugins_title)
         TranslateProviderOption.AI -> stringResource(Res.string.settings_ai_config_translate_provider_ai)
+        TranslateProviderOption.IndexTranslate -> stringResource(Res.string.settings_ai_config_translate_provider_index_translate)
         TranslateProviderOption.GoogleWeb -> stringResource(Res.string.settings_ai_config_translate_provider_google_web)
         TranslateProviderOption.DeepL -> stringResource(Res.string.settings_ai_config_translate_provider_deepl)
         TranslateProviderOption.GoogleCloud -> stringResource(Res.string.settings_ai_config_translate_provider_google_cloud)

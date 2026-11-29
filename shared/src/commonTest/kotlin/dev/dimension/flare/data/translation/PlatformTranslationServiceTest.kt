@@ -23,6 +23,7 @@ import dev.dimension.flare.data.datasource.microblog.paging.TimelineDbPageCache
 import dev.dimension.flare.data.datasource.microblog.paging.TimelineDbPageLoader
 import dev.dimension.flare.data.datasource.microblog.paging.TimelinePagingMapper
 import dev.dimension.flare.data.datastore.AppDataStore
+import dev.dimension.flare.data.datastore.model.AppSettings
 import dev.dimension.flare.data.io.OkioFileStorage
 import dev.dimension.flare.data.network.ai.AiCompletionService
 import dev.dimension.flare.data.network.ai.OpenAIService
@@ -259,6 +260,28 @@ class PlatformTranslationServiceTest : RobolectricTest() {
             assertEquals(completed.attemptCount, restored.attemptCount)
             assertEquals(listOf(saved.id), requests)
             assertDisplayed(post, "source sentence (translated)")
+        }
+
+    @Test
+    fun indexTranslateSplitsEightPostsToFitHostedGateway() =
+        runTest {
+            appDataStore.appSettingsStore.updateData {
+                it.copy(translateConfig = it.translateConfig.copy(provider = AppSettings.TranslateConfig.Provider.IndexTranslate))
+            }
+            translate = { document ->
+                check(document.items.size <= 4) { "Gateway timed out translating ${document.items.size} posts" }
+                translatedJson(document)
+            }
+            startService()
+            val posts = (1..8).map { post(key = "index-translate-$it") }
+
+            service.enqueueStatuses(posts.map { save(it) })
+
+            for (post in posts) {
+                val translation =
+                    awaitTranslation(post) { it.status == TranslationStatus.Completed || it.status == TranslationStatus.Failed }
+                assertEquals(TranslationStatus.Completed, translation.status, translation.statusReason)
+            }
         }
 
     @Test

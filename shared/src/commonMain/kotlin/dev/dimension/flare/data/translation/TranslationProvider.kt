@@ -33,6 +33,17 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonPrimitive
 
 internal object TranslationProvider {
+    private val indexTranslateConfig =
+        AppSettings.AiConfig(
+            type =
+                AppSettings.AiConfig.Type.OpenAI(
+                    serverUrl = "https://index-translate.bilibili.com/v1",
+                    apiKey = "",
+                    model = "Index-Translate-35B-A3B",
+                    extraBody = """{"temperature":0,"chat_template_kwargs":{"enable_thinking":false}}""",
+                ),
+        )
+
     suspend fun translateDocumentJson(
         settings: AppSettings,
         aiCompletionService: AiCompletionService,
@@ -81,6 +92,13 @@ internal object TranslationProvider {
             AppSettings.TranslateConfig.Provider.AI -> {
                 AiTranslationEngine(
                     config = settings.aiConfig,
+                    aiCompletionService = aiCompletionService,
+                )
+            }
+
+            AppSettings.TranslateConfig.Provider.IndexTranslate -> {
+                AiTranslationEngine(
+                    config = indexTranslateConfig,
                     aiCompletionService = aiCompletionService,
                 )
             }
