@@ -33,12 +33,17 @@ internal object TranslationPromptFormatter {
         settings: AppSettings,
         targetLanguage: String,
         sourceTemplate: String,
-    ): String =
-        settings.aiConfig.translatePrompt
-            .ifBlank {
+    ): String {
+        val prompt =
+            if (settings.translateConfig.provider == AppSettings.TranslateConfig.Provider.IndexTranslate) {
                 AiPromptDefaults.TRANSLATE_PROMPT
-            }.replace("{target_language}", targetLanguage)
+            } else {
+                settings.aiConfig.translatePrompt.ifBlank { AiPromptDefaults.TRANSLATE_PROMPT }
+            }
+        return prompt
+            .replace("{target_language}", targetLanguage)
             .replace("{source_text}", sourceTemplate)
+    }
 }
 
 internal object TranslationResponseSanitizer {
