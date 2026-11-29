@@ -355,7 +355,7 @@
                     <PostReactions reactions={post.emojiReactions} />
                 {/if}
 
-                {#if isDetail}
+                {#if isDetail && post.createdAt.isKnown}
                     <time class="detail-time" datetime={post.createdAt.full} title={post.createdAt.full}>
                         {post.createdAt.full}
                     </time>

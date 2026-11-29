@@ -95,9 +95,11 @@
 						{warningRevealed ? m.postShowLess() : m.postShowMore()}
 					</button>
 				{/if}
-				<div class="reply-time" title={reply.createdAt.full}>
-					{appearance.absoluteTimestamp ? reply.createdAt.absolute : reply.createdAt.relative}
-				</div>
+				{#if reply.createdAt.isKnown}
+					<div class="reply-time" title={reply.createdAt.full}>
+						{appearance.absoluteTimestamp ? reply.createdAt.absolute : reply.createdAt.relative}
+					</div>
+				{/if}
 			</div>
 			{#if thumbnail?.type === 'Image'}
 				<img src={thumbnail.previewUrl} alt={thumbnail.description ?? ''} loading="lazy" />
