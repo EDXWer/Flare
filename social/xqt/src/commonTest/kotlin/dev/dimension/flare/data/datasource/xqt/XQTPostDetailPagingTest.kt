@@ -6,6 +6,7 @@ import de.jensklingenberg.ktorfit.ktorfit
 import dev.dimension.flare.common.decodeJson
 import dev.dimension.flare.common.encodeJson
 import dev.dimension.flare.data.database.cache.mapper.tweets
+import dev.dimension.flare.data.datasource.microblog.paging.CacheableRemoteLoader
 import dev.dimension.flare.data.datasource.microblog.paging.PagingRequest
 import dev.dimension.flare.data.datasource.microblog.paging.PostContextLoader
 import dev.dimension.flare.data.network.nullableFallbackJson
@@ -216,6 +217,33 @@ class XQTPostDetailPagingTest {
         }
 
     @Test
+    fun quoteTabCachesResultsSeparatelyFromRepliesAndSearch() =
+        runTest {
+            val credentials = flowOf(XQTCredential(chocolate = ""))
+            val source = XQTDataSource(accountKey, credentials)
+            val otherAccount = XQTDataSource(MicroBlogKey("2", "x.com"), credentials)
+            val otherPost = MicroBlogKey("121", "x.com")
+
+            suspend fun XQTDataSource.quoteCacheKey(post: MicroBlogKey): String {
+                val quotes = postDetailTabs(post).tabs.single { it.id == "quotes" }
+                return assertIs<CacheableRemoteLoader<UiTimelineV2>>(quotes.loader(null)).pagingKey
+            }
+
+            val quoteKey = source.quoteCacheKey(focalKey)
+            assertEquals(quoteKey, source.quoteCacheKey(focalKey))
+            val search = assertIs<CacheableRemoteLoader<UiTimelineV2>>(source.searchStatus("quoted_tweet_id:${focalKey.id}"))
+            val keys =
+                listOf(
+                    quoteKey,
+                    source.quoteCacheKey(otherPost),
+                    otherAccount.quoteCacheKey(focalKey),
+                    source.context(focalKey).pagingKey,
+                    search.pagingKey,
+                )
+            assertEquals(keys.size, keys.toSet().size)
+        }
+
+    @Test
     fun rankedReplyPagesKeepBackendOrderAndPageAfterOneReply() =
         runTest {
             withTweetApi(
@@ -321,7 +349,7 @@ class XQTPostDetailPagingTest {
         }
 
     @Test
-    fun quotePagingPropagatesHttpAndGraphQlErrors() =
+    fun searchAndQuotePagingPropagateHttpAndGraphQlErrors() =
         runTest {
             val emptySearch = searchPage(addEntries())
             val failures =
@@ -331,9 +359,41 @@ class XQTPostDetailPagingTest {
                 )
             failures.forEach { reply ->
                 withTweetApi(response = { reply }) { service ->
-                    val loader = SearchStatusPagingSource(service, accountKey, focalKey)
+                    val quotes = SearchStatusPagingSource(service, accountKey, focalKey)
+                    val search = SearchStatusPagingSource(service, accountKey, "example")
+                    assertFails { quotes.load(20, PagingRequest.Refresh) }
+                    assertFails { search.load(20, PagingRequest.Refresh) }
+                }
+            }
+        }
+
+    @Test
+    fun articleCommentRefreshPropagatesHttpAndGraphQlErrors() =
+        runTest {
+            val emptyDetail = detailPage()
+            val failures =
+                listOf(
+                    HttpStatusCode.TooManyRequests to emptyDetail,
+                    HttpStatusCode.OK to emptyDetail.dropLast(1) + ",\"errors\":[{\"message\":\"Rate limited\"}]}",
+                )
+            failures.forEach { reply ->
+                withTweetApi(response = { reply }) { service ->
+                    val loader = ArticleCommentsRemoteMediator(focalKey, service, accountKey)
                     assertFails { loader.load(20, PagingRequest.Refresh) }
                 }
+            }
+        }
+
+    @Test
+    fun searchPagingStopsWhenTheBottomCursorRepeats() =
+        runTest {
+            val response = searchPage(addEntries(tweetEntry(120), bottomCursor("repeated")))
+            withTweetApi(response = { HttpStatusCode.OK to response }) { service ->
+                val loader = SearchStatusPagingSource(service, accountKey, "example")
+                val first = loader.load(20, PagingRequest.Refresh)
+                assertEquals("repeated", first.nextKey)
+                val next = loader.load(20, PagingRequest.Append(assertNotNull(first.nextKey)))
+                assertNull(next.nextKey)
             }
         }
 

@@ -3,6 +3,7 @@ package dev.dimension.flare.data.datasource.mastodon
 import de.jensklingenberg.ktorfit.Response
 import dev.dimension.flare.data.datasource.microblog.PostDetailTab
 import dev.dimension.flare.data.datasource.microblog.PostDetailTabs
+import dev.dimension.flare.data.datasource.microblog.paging.CacheableRemoteLoader
 import dev.dimension.flare.data.datasource.microblog.paging.PagingRequest
 import dev.dimension.flare.data.datasource.microblog.paging.PagingResult
 import dev.dimension.flare.data.datasource.microblog.paging.RemoteLoader
@@ -41,10 +42,15 @@ internal fun mastodonPostDetailTabs(
     val quotes =
         accountKey?.takeIf { includeQuotes }?.let { viewer ->
             PostDetailTab(id = "quotes", title = UiStrings.Quotes.asText()) {
-                MastodonDetailListLoader(
-                    fetch = { cursor, pageSize -> service.quotes(statusKey.id, cursor, pageSize.coerceAtMost(40)) },
-                    render = { it.render(host = host, accountKey = viewer) },
-                )
+                val loader =
+                    MastodonDetailListLoader(
+                        fetch = { cursor, pageSize -> service.quotes(statusKey.id, cursor, pageSize.coerceAtMost(40)) },
+                        render = { it.render(host = host, accountKey = viewer) },
+                    )
+                object : CacheableRemoteLoader<UiTimelineV2>, RemoteLoader<UiTimelineV2> by loader {
+                    override val pagingKey = "mastodon_quotes_${statusKey}_$viewer"
+                    override val collapseReplyChains = false
+                }
             }
         }
 
