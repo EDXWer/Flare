@@ -619,6 +619,7 @@ private struct ProfileTimelineCollectionView: UIViewControllerRepresentable {
         let appearance = TimelineUIKitAppearance(
             timeline: timelineAppearance,
             fontSizeDiff: globalAppearance.fontSizeDiff,
+            postLineSpacing: globalAppearance.postLineSpacing,
             showOriginalWithTranslation: translateConfig.showOriginalWithTranslation
         )
         let accessories = context.coordinator.updateAccessories(

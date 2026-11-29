@@ -441,6 +441,14 @@
     <string name="settings_appearance_font_size_diff_description">Adjust the app font size</string>
     <string name="settings_appearance_font_size_diff_decrease">Decrease</string>
     <string name="settings_appearance_font_size_diff_increase">Increase</string>
+    <string name="settings_post_line_spacing">Post line spacing</string>
+    <string name="settings_post_line_spacing_compact">Compact</string>
+    <string name="settings_post_line_spacing_default">Default</string>
+    <string name="settings_post_line_spacing_slightly_wide">Slightly wide</string>
+    <string name="settings_post_line_spacing_wide">Wide</string>
+    <string name="settings_post_line_spacing_extra_wide">Extra wide</string>
+    <string name="settings_post_line_spacing_decrease">Decrease post line spacing</string>
+    <string name="settings_post_line_spacing_increase">Increase post line spacing</string>
     <string name="settings_appearance_bottombar_style">Bottom bar style</string>
     <string name="settings_appearance_bottombar_style_description">Choose how the bottom navigation bar looks</string>
     <string name="settings_appearance_bottombar_style_floating">Floating</string>

@@ -24,6 +24,7 @@ private func contentSizeCategory(fontSizeDiff: Float) -> UIContentSizeCategory {
 struct StatusUIKitAppearance: Equatable {
     let preferredContentSizeCategory: UIContentSizeCategory
     let preferredContentSizeCategoryID: String
+    let postLineSpacing: PostLineSpacing
     let fullWidthPost: Bool
     let avatarShape: AvatarShape
     let avatarShapeID: String
@@ -53,10 +54,12 @@ struct StatusUIKitAppearance: Equatable {
     init(
         timeline: TimelineAppearance,
         fontSizeDiff: Float = 0,
+        postLineSpacing: PostLineSpacing = .standard,
         showOriginalWithTranslation: Bool = false
     ) {
         preferredContentSizeCategory = contentSizeCategory(fontSizeDiff: fontSizeDiff)
         preferredContentSizeCategoryID = preferredContentSizeCategory.rawValue
+        self.postLineSpacing = postLineSpacing
         fullWidthPost = timeline.fullWidthPost
         avatarShape = timeline.avatarShape
         avatarShapeID = timeline.avatarShape.name
@@ -85,6 +88,7 @@ struct StatusUIKitAppearance: Equatable {
 
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.preferredContentSizeCategoryID == rhs.preferredContentSizeCategoryID &&
+            lhs.postLineSpacing == rhs.postLineSpacing &&
             lhs.fullWidthPost == rhs.fullWidthPost &&
             lhs.avatarShapeID == rhs.avatarShapeID &&
             lhs.showPlatformLogo == rhs.showPlatformLogo &&
@@ -136,11 +140,13 @@ struct TimelineUIKitAppearance: Equatable {
     init(
         timeline: TimelineAppearance,
         fontSizeDiff: Float = 0,
+        postLineSpacing: PostLineSpacing = .standard,
         showOriginalWithTranslation: Bool = false
     ) {
         status = StatusUIKitAppearance(
             timeline: timeline,
             fontSizeDiff: fontSizeDiff,
+            postLineSpacing: postLineSpacing,
             showOriginalWithTranslation: showOriginalWithTranslation
         )
         timelineDisplayMode = timeline.timelineDisplayMode
@@ -158,14 +164,16 @@ struct TimelineUIKitAppearance: Equatable {
 
 struct GalleryUIKitAppearance: Equatable {
     let showMedia: Bool
+    let postLineSpacing: PostLineSpacing
     let avatarShape: AvatarShape
     let avatarShapeID: String
     let postActionLayout: PostActionLayoutConfig
     let postActionLayoutID: String
     let showOriginalWithTranslation: Bool
 
-    init(timeline: TimelineAppearance, showOriginalWithTranslation: Bool = false) {
+    init(timeline: TimelineAppearance, postLineSpacing: PostLineSpacing = .standard, showOriginalWithTranslation: Bool = false) {
         showMedia = timeline.showMedia
+        self.postLineSpacing = postLineSpacing
         avatarShape = timeline.avatarShape
         avatarShapeID = timeline.avatarShape.name
         postActionLayout = timeline.postActionLayout
@@ -175,6 +183,7 @@ struct GalleryUIKitAppearance: Equatable {
 
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.showMedia == rhs.showMedia &&
+            lhs.postLineSpacing == rhs.postLineSpacing &&
             lhs.avatarShapeID == rhs.avatarShapeID &&
             lhs.postActionLayoutID == rhs.postActionLayoutID &&
             lhs.showOriginalWithTranslation == rhs.showOriginalWithTranslation

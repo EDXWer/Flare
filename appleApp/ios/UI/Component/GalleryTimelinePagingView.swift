@@ -12,6 +12,7 @@ struct UIGalleryTimelinePagingView: UIViewControllerRepresentable {
     var suppressInitialRefreshIndicator = false
     var onIsAtTopChanged: (Bool) -> Void = { _ in }
     @Environment(\.timelineAppearance) private var timelineAppearance
+    @Environment(\.globalAppearance.postLineSpacing) private var postLineSpacing
     @Environment(\.translateConfig) private var translateConfig
     @Environment(\.openURL) private var openURL
     @Environment(\.launchSessionChallenge) private var launchSessionChallenge
@@ -46,6 +47,7 @@ struct UIGalleryTimelinePagingView: UIViewControllerRepresentable {
         }
         controller.appearance = GalleryUIKitAppearance(
             timeline: timelineAppearance,
+            postLineSpacing: postLineSpacing,
             showOriginalWithTranslation: translateConfig.showOriginalWithTranslation
         )
         context.coordinator.observe(tabBarNotificationCenter) { [weak controller] in
@@ -59,6 +61,7 @@ struct UIGalleryTimelinePagingView: UIViewControllerRepresentable {
         }
         controller.appearance = GalleryUIKitAppearance(
             timeline: timelineAppearance,
+            postLineSpacing: postLineSpacing,
             showOriginalWithTranslation: translateConfig.showOriginalWithTranslation
         )
         controller.openURL = { url in openURL.callAsFunction(url) }
@@ -1144,13 +1147,11 @@ private final class GalleryPostTileUIView: UIView, UIGestureRecognizerDelegate {
         ])
 
         bodyText.baseTextStyle = .subheadline
-        bodyText.lineSpacing = 1
         bodyText.lineLimit = 5
         bodyText.fixedVertical = true
         bodyText.setContentHuggingPriority(.required, for: .vertical)
         bodyText.setContentCompressionResistancePriority(.required, for: .vertical)
         bodyTranslationText.baseTextStyle = .subheadline
-        bodyTranslationText.lineSpacing = 1
         bodyTranslationText.lineLimit = 5
         bodyTranslationText.fixedVertical = true
         bodyTranslationText.setContentHuggingPriority(.required, for: .vertical)
@@ -1256,8 +1257,11 @@ private final class GalleryPostTileUIView: UIView, UIGestureRecognizerDelegate {
             }
             if contents.contains(where: { !$0.isEmpty }) {
                 textContainer.isHidden = false
+                let lineSpacing = appearance.postLineSpacing.richTextLineSpacing(fontSize: bodyText.baseFont.pointSize)
+                bodyText.lineSpacing = lineSpacing
                 bodyText.text = contents[0]
                 if contents.count > 1 {
+                    bodyTranslationText.lineSpacing = lineSpacing
                     bodyTranslationText.text = contents[1]
                     bodyTranslationText.isHidden = false
                 }

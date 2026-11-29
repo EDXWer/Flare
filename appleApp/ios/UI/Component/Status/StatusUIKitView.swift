@@ -954,6 +954,7 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
         }
 
         // main body
+        let postLineSpacing = appearance.postLineSpacing.richTextLineSpacing(fontSize: postBodyFont.pointSize)
         if showsBody {
             let bodyLineLimit: Int?
             let collapseAboveLineCount: Int?
@@ -979,7 +980,7 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
                     lineLimit: bodyLineLimit,
                     isTextSelectionEnabled: bodySelectionEnabled,
                     onOpenURL: openURL,
-                    lineSpacing: 1,
+                    lineSpacing: postLineSpacing,
                     baseTextColor: .flarePostLabel,
                     preferredContentSizeCategory: appearance.preferredContentSizeCategory,
                     collapseAboveLineCount: collapseAboveLineCount
@@ -1015,6 +1016,7 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
         if isDetail, showTranslate {
             let translateView = resolvedTranslateView()
             translateView.preferredContentSizeCategory = appearance.preferredContentSizeCategory
+            translateView.postLineSpacing = postLineSpacing
             translateView.content = data.content.original
             translateView.contentWarning = data.contentWarning?.original
             translateView.isSummaryAvailable = aiTldrEnabled
@@ -1107,7 +1109,8 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
                     showSensitiveContent: appearance.showSensitiveContent,
                     expandContentWarning: appearance.expandContentWarning,
                     showOriginalWithTranslation: appearance.showOriginalWithTranslation,
-                    absoluteTimestamp: appearance.absoluteTimestamp
+                    absoluteTimestamp: appearance.absoluteTimestamp,
+                    postLineSpacing: appearance.postLineSpacing
                 )
                 .id(data.stableItemKey)
                 .dynamicTypeSize(DynamicTypeSize(appearance.preferredContentSizeCategory) ?? .large)

@@ -4,6 +4,11 @@ import FlareAppleCore
 
 public struct ReplyPreviewView: View {
     @Environment(\.openURL) private var openURL
+    #if os(iOS)
+    @Environment(\.globalAppearance.postLineSpacing) private var postLineSpacing
+    @Environment(\.lineSpacing) private var defaultLineSpacing
+    @ScaledMetric(relativeTo: .subheadline) private var replyFontSize: CGFloat = 15
+    #endif
     @State private var expanded = false
     @State private var revealedWarnings: [String: StatusReadingContent] = [:]
 
@@ -13,6 +18,7 @@ public struct ReplyPreviewView: View {
     private let expandContentWarning: Bool
     private let showOriginalWithTranslation: Bool
     private let absoluteTimestampOverride: Bool?
+    private let postLineSpacingOverride: PostLineSpacing?
 
     public init(
         preview: UiTimelineV2.ReplyPreview,
@@ -20,7 +26,8 @@ public struct ReplyPreviewView: View {
         showSensitiveContent: Bool,
         expandContentWarning: Bool,
         showOriginalWithTranslation: Bool,
-        absoluteTimestamp: Bool? = nil
+        absoluteTimestamp: Bool? = nil,
+        postLineSpacing: PostLineSpacing? = nil
     ) {
         self.preview = preview
         self.showMedia = showMedia
@@ -28,6 +35,7 @@ public struct ReplyPreviewView: View {
         self.expandContentWarning = expandContentWarning
         self.showOriginalWithTranslation = showOriginalWithTranslation
         self.absoluteTimestampOverride = absoluteTimestamp
+        self.postLineSpacingOverride = postLineSpacing
     }
 
     public var body: some View {
@@ -109,6 +117,11 @@ public struct ReplyPreviewView: View {
                 }
                 ForEach(Array(contents.filter { !$0.isEmpty }.enumerated()), id: \.offset) { _, text in
                     RichText(text: text)
+                        #if os(iOS)
+                        .lineSpacing((postLineSpacingOverride ?? postLineSpacing).richTextLineSpacing(
+                            fontSize: replyFontSize, defaultSpacing: defaultLineSpacing
+                        ))
+                        #endif
                         .lineLimit(limitText ? 3 : nil)
                 }
                 if canRevealWarning {

@@ -62379,6 +62379,42 @@
         }
       }
     },
+    "appearance_post_line_spacing" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Post Line Spacing" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "帖子行间距" } }
+      }
+    },
+    "appearance_post_line_spacing_compact" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Compact" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "紧凑" } }
+      }
+    },
+    "appearance_post_line_spacing_default" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Default" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "默认" } }
+      }
+    },
+    "appearance_post_line_spacing_extra_wide" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Extra wide" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "更宽松" } }
+      }
+    },
+    "appearance_post_line_spacing_slightly_wide" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Slightly wide" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "稍宽" } }
+      }
+    },
+    "appearance_post_line_spacing_wide" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Wide" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "宽松" } }
+      }
+    },
     "appearance_show_bottom_bar_labels" : {
       "localizations" : {
         "af" : {

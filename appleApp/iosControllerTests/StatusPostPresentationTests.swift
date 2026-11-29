@@ -84,6 +84,26 @@ final class StatusPostPresentationTests: XCTestCase {
         XCTAssertNil(hosted.superview)
     }
 
+    func testReplyPreviewRemeasuresWhenPostLineSpacingChanges() throws {
+        let view = StatusUIKitView()
+        let root = replyPost("root", replyToHandle: nil)
+        let reply = replyPost("reply", text: "First line\nSecond line\nThird line", replyToHandle: nil)
+        let preview = UiTimelineV2.ReplyPreview(items: [reply], target: nil, totalCount: nil)
+        let width: CGFloat = 260
+
+        func height(for spacing: PostLineSpacing) throws -> CGFloat {
+            let appearance = StatusUIKitAppearance(timeline: TimelineAppearance.companion.Default, postLineSpacing: spacing)
+            view.configure(data: root, appearance: appearance, showTranslate: false, replyPreview: preview)
+            view.prepareForFitting(width: width)
+            let hosted = try XCTUnwrap(descendants(view).compactMap { $0 as? TimelineHostedAccessoryView }.first)
+            return hosted.fittingHeight(for: width)
+        }
+
+        let standardHeight = try height(for: .standard)
+        XCTAssertGreaterThan(try height(for: .extraWide), standardHeight)
+        XCTAssertEqual(try height(for: .standard), standardHeight, accuracy: 0.5)
+    }
+
     func testLongRepostNameLeavesRoomForTheLocalizedLabel() throws {
         let name = "サムライ忍者GREENTEA / 原田くくま🥷🇯🇵"
         let style = RenderTextStyle(link: nil, bold: false, italic: false, strikethrough: false,
@@ -635,6 +655,31 @@ final class StatusPostPresentationTests: XCTestCase {
                     XCTAssertTrue(icons.allSatisfy { abs($0.frame.height - expected) < 0.01 })
                 }
             }
+        }
+    }
+
+    func testPostLineSpacingRemeasuresTheSamePostAndItsQuote() throws {
+        let view = StatusUIKitView()
+        let post = replyPost("body", text: "雨后散步 🌤️\n街道又安静下来。\n云层间透出一点光。", replyToHandle: nil)
+        let quote = replyPost("quote", text: "路边的树叶还湿着。\n今天想绕远路回家。", replyToHandle: nil)
+        var lastBodyHeight: CGFloat = 0
+        var lastQuoteHeight: CGFloat = 0
+
+        for spacing in PostLineSpacing.allCases {
+            let appearance = StatusUIKitAppearance(timeline: TimelineAppearance.companion.Default,
+                                                   fontSizeDiff: 4, postLineSpacing: spacing)
+            view.configure(data: post, appearance: appearance, showTranslate: false, quotes: [quote])
+            view.prepareForFitting(width: 360)
+            view.frame = CGRect(x: 0, y: 0, width: 360, height: try XCTUnwrap(view.timelineHeight(for: 360)))
+            view.layoutIfNeeded()
+
+            let bodies = descendants(view).compactMap { $0 as? RichTextUIView }
+            let body = try XCTUnwrap(bodies.first { $0.text?.raw == post.content.original.raw })
+            let quotedBody = try XCTUnwrap(bodies.first { $0.text?.raw == quote.content.original.raw })
+            XCTAssertGreaterThan(body.frame.height, lastBodyHeight, "\(spacing) body")
+            XCTAssertGreaterThan(quotedBody.frame.height, lastQuoteHeight, "\(spacing) quote")
+            lastBodyHeight = body.frame.height
+            lastQuoteHeight = quotedBody.frame.height
         }
     }
 

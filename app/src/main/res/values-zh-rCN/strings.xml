@@ -349,6 +349,14 @@
     <string name="settings_appearance_font_size_diff_description">调整应用字体大小</string>
     <string name="settings_appearance_font_size_diff_decrease">减小</string>
     <string name="settings_appearance_font_size_diff_increase">增大</string>
+    <string name="settings_post_line_spacing">帖子行间距</string>
+    <string name="settings_post_line_spacing_compact">紧凑</string>
+    <string name="settings_post_line_spacing_default">默认</string>
+    <string name="settings_post_line_spacing_slightly_wide">稍宽</string>
+    <string name="settings_post_line_spacing_wide">宽松</string>
+    <string name="settings_post_line_spacing_extra_wide">更宽松</string>
+    <string name="settings_post_line_spacing_decrease">减小帖子行间距</string>
+    <string name="settings_post_line_spacing_increase">增大帖子行间距</string>
     <string name="settings_appearance_bottombar_style">底栏样式</string>
     <string name="settings_appearance_bottombar_style_description">选择底部导航栏的外观</string>
     <string name="settings_appearance_bottombar_style_floating">悬浮</string>

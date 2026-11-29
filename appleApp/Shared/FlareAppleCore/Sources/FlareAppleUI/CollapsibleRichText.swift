@@ -69,6 +69,9 @@ struct CollapsibleRichText: View {
             .onChange(of: collapseThreshold) { _, _ in
                 publishOverflow(fullHeight: fullHeight, lineHeight: lineHeight)
             }
+            .onChange(of: lineSpacing) { _, _ in
+                publishOverflow(fullHeight: fullHeight, lineHeight: lineHeight)
+            }
             .onChange(of: isExpanded) { _, _ in
                 publishOverflow(fullHeight: fullHeight, lineHeight: lineHeight)
             }

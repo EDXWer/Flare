@@ -13,6 +13,39 @@ import AppKit
 private typealias PlatformImage = NSImage
 #endif
 
+public extension PostLineSpacing {
+    /// The input to the rich text renderers, which apply the shared multiplier.
+    func richTextLineSpacing(fontSize: CGFloat, defaultSpacing: CGFloat = 1) -> CGFloat {
+        max(0, defaultSpacing + fontSize * CGFloat(emOffset) / RichText.lineSpacingMultiplier)
+    }
+}
+
+public extension View {
+    @ViewBuilder
+    func postRichTextLineSpacing(fontSize: CGFloat = 17, relativeTo textStyle: Font.TextStyle = .body) -> some View {
+        #if os(iOS)
+        modifier(PostRichTextLineSpacingModifier(fontSize: fontSize, textStyle: textStyle))
+        #else
+        self
+        #endif
+    }
+}
+
+#if os(iOS)
+private struct PostRichTextLineSpacingModifier: ViewModifier {
+    @Environment(\.globalAppearance.postLineSpacing) private var spacing
+    @ScaledMetric private var fontSize: CGFloat
+
+    init(fontSize: CGFloat, textStyle: Font.TextStyle) {
+        _fontSize = ScaledMetric(wrappedValue: fontSize, relativeTo: textStyle)
+    }
+
+    func body(content: Content) -> some View {
+        content.lineSpacing(spacing.richTextLineSpacing(fontSize: fontSize))
+    }
+}
+#endif
+
 public struct RichText: View {
     public nonisolated static let lineSpacingMultiplier: CGFloat = 1.5
     private let text: UiRichText

@@ -32,6 +32,7 @@ import dev.dimension.flare.compose.ui.reply_preview_view_all
 import dev.dimension.flare.compose.ui.reply_preview_view_all_count
 import dev.dimension.flare.ui.component.DateTimeText
 import dev.dimension.flare.ui.component.FlareDividerDefaults
+import dev.dimension.flare.ui.component.LocalPostLineSpacing
 import dev.dimension.flare.ui.component.LocalTimelineAppearance
 import dev.dimension.flare.ui.component.NetworkImage
 import dev.dimension.flare.ui.component.RichText
@@ -136,6 +137,7 @@ private fun ReplyPreviewRow(
                         text,
                         maxLines = if (limitText) 3 else Int.MAX_VALUE,
                         textStyle = PlatformTheme.typography.body,
+                        postLineSpacing = LocalPostLineSpacing.current,
                     )
                 }
             }

@@ -15,6 +15,7 @@ import dev.dimension.flare.data.model.VideoAutoplay
 import dev.dimension.flare.data.model.appearance.AppearanceKey
 import dev.dimension.flare.data.model.appearance.AppearanceKeys
 import dev.dimension.flare.data.model.appearance.AppearancePatch
+import dev.dimension.flare.data.model.appearance.PostLineSpacing
 import dev.dimension.flare.data.repository.SettingsRepository
 import dev.dimension.flare.di.koinInject
 import dev.dimension.flare.ui.model.UiState
@@ -67,6 +68,8 @@ public class SettingsPresenter : PresenterBase<SettingsPresenter.State>() {
                     }
                 }
             }
+
+            override fun updatePostLineSpacing(value: PostLineSpacing) = repository.savePostLineSpacing(value)
 
             override fun updateTheme(value: Theme) = update(AppearanceKeys.Theme, value)
 
@@ -161,6 +164,9 @@ public class SettingsPresenter : PresenterBase<SettingsPresenter.State>() {
         public fun clear(key: AppearanceKey<*>)
 
         public fun updateFontScale(fontSizeDiff: Float)
+
+        @WebIgnore
+        public fun updatePostLineSpacing(value: PostLineSpacing)
 
         public fun updateTheme(value: Theme)
 
