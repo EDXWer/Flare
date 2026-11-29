@@ -1,7 +1,8 @@
 package dev.dimension.flare.data.translation
 
-import androidx.paging.cachedIn
-import androidx.paging.testing.asSnapshot
+import androidx.paging.PagingData
+import androidx.paging.PagingDataEvent
+import androidx.paging.PagingDataPresenter
 import androidx.room3.Room
 import dev.dimension.flare.RobolectricTest
 import dev.dimension.flare.common.Locale
@@ -57,11 +58,16 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runCurrent
@@ -150,36 +156,53 @@ class PlatformTranslationServiceTest : RobolectricTest() {
                     },
                 )
             }
-            val pagingScope = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + SupervisorJob())
             try {
                 val comments = articleCommentsFlow(flowOf(source), articleKey)
-                val openComments = comments.cachedIn(pagingScope)
-                assertEquals(listOf(comment.statusKey, sameLanguage.statusKey), openComments.asSnapshot().map { it.statusKey })
-                finishTranslation.complete(Unit)
-                awaitTranslation(comment) { it.status == TranslationStatus.Completed }
+                withCommentItems(comments) { items ->
+                    val initial = items.first { it.isNotEmpty() }
+                    assertEquals(listOf(comment.statusKey, sameLanguage.statusKey), initial.map { it.statusKey })
+                    finishTranslation.complete(Unit)
 
-                val visible =
-                    withContext(Dispatchers.Default) {
-                        withTimeout(5_000) {
-                            openComments
-                                .map { page -> flowOf(page).asSnapshot().map { assertNotNull(it.contentPostOrNull()) } }
-                                .first { it.firstOrNull()?.translationDisplayState == TranslationDisplayState.Translated }
-                        }
-                    }
-                val (translated, original) = visible
-                assertEquals("source comment (translated)", translated.content.translation?.raw)
-                assertEquals(TranslationDisplayState.Hidden, original.translationDisplayState)
-                assertEquals(listOf(statusTranslationEntityKey(comment.accountType, comment.statusKey)), requests)
+                    val (translated, original) =
+                        items
+                            .map { rows -> rows.map { assertNotNull(it.contentPostOrNull()) } }
+                            .first { it.firstOrNull()?.translationDisplayState == TranslationDisplayState.Translated }
+                    assertEquals("source comment (translated)", translated.content.translation?.raw)
+                    assertEquals(TranslationDisplayState.Hidden, original.translationDisplayState)
+                    assertEquals(listOf(statusTranslationEntityKey(comment.accountType, comment.statusKey)), requests)
+                }
 
-                pagingScope.cancel()
                 val newerComment = sameLanguage.copy(statusKey = sameLanguage.statusKey.copy(id = "new-comment"))
                 serverComments = listOf(newerComment, comment, sameLanguage)
-                assertEquals(serverComments.map { it.statusKey }, comments.asSnapshot().map { it.statusKey })
+                withCommentItems(comments) { items ->
+                    val refreshed = items.first { it.firstOrNull()?.statusKey == newerComment.statusKey }
+                    assertEquals(serverComments.map { it.statusKey }, refreshed.map { it.statusKey })
+                }
             } finally {
-                pagingScope.cancel()
                 stopKoin()
             }
         }
+
+    private suspend fun withCommentItems(
+        comments: Flow<PagingData<UiTimelineV2>>,
+        assertions: suspend (StateFlow<List<UiTimelineV2>>) -> Unit,
+    ) = withContext(Dispatchers.Default) {
+        withTimeout(10_000) {
+            val items = MutableStateFlow<List<UiTimelineV2>>(emptyList())
+            val presenter =
+                object : PagingDataPresenter<UiTimelineV2>(mainContext = Dispatchers.Default) {
+                    override suspend fun presentPagingDataEvent(event: PagingDataEvent<UiTimelineV2>) {
+                        items.value = snapshot().items
+                    }
+                }
+            val collection = launch { comments.collectLatest(presenter::collectFrom) }
+            try {
+                assertions(items)
+            } finally {
+                collection.cancel()
+            }
+        }
+    }
 
     @Test
     fun guestPostsAreEligibleForAutomaticTranslation() =

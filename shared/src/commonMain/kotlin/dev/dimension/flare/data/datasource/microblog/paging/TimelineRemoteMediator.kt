@@ -698,8 +698,9 @@ internal open class TimelineRemoteMediator(
         if (staleTimeline.isNotEmpty()) {
             database.pagingTimelineDao().delete(staleTimeline)
         }
-        enqueuePreTranslation(dataToSave)
     }
+
+    override fun onCacheSaved(data: List<DbPagingTimelineWithStatus>) = enqueuePreTranslation(data)
 
     protected fun enqueuePreTranslation(dataToSave: List<DbPagingTimelineWithStatus>) {
         preTranslationService.enqueueStatuses(

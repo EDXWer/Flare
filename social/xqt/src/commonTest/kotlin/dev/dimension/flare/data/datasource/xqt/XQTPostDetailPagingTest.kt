@@ -368,6 +368,23 @@ class XQTPostDetailPagingTest {
         }
 
     @Test
+    fun articleCommentRefreshPropagatesHttpAndGraphQlErrors() =
+        runTest {
+            val emptyDetail = detailPage()
+            val failures =
+                listOf(
+                    HttpStatusCode.TooManyRequests to emptyDetail,
+                    HttpStatusCode.OK to emptyDetail.dropLast(1) + ",\"errors\":[{\"message\":\"Rate limited\"}]}",
+                )
+            failures.forEach { reply ->
+                withTweetApi(response = { reply }) { service ->
+                    val loader = ArticleCommentsRemoteMediator(focalKey, service, accountKey)
+                    assertFails { loader.load(20, PagingRequest.Refresh) }
+                }
+            }
+        }
+
+    @Test
     fun searchPagingStopsWhenTheBottomCursorRepeats() =
         runTest {
             val response = searchPage(addEntries(tweetEntry(120), bottomCursor("repeated")))
