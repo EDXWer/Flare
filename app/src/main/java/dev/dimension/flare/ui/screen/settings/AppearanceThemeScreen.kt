@@ -26,7 +26,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -53,6 +52,7 @@ import dev.dimension.flare.ui.component.FlareLargeFlexibleTopAppBar
 import dev.dimension.flare.ui.component.FlareScaffold
 import dev.dimension.flare.ui.component.LocalGlobalAppearance
 import dev.dimension.flare.ui.component.LocalTimelineAppearance
+import dev.dimension.flare.ui.model.takeSuccess
 import dev.dimension.flare.ui.theme.first
 import dev.dimension.flare.ui.theme.item
 import dev.dimension.flare.ui.theme.last
@@ -225,8 +225,8 @@ internal fun AppearanceThemeScreen(
                     }
                 },
             )
-            PostLineSpacingItem(globalAppearance.postLineSpacing) {
-                state.update(AppearanceKeys.PostLineSpacing, it)
+            state.appearance.takeSuccess()?.let { appearance ->
+                PostLineSpacingItem(appearance[AppearanceKeys.PostLineSpacing], state::updatePostLineSpacing)
             }
         }
     }
@@ -235,16 +235,15 @@ internal fun AppearanceThemeScreen(
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun PostLineSpacingItem(
-    spacing: PostLineSpacing,
+    initialSpacing: PostLineSpacing,
     onSpacingChanged: (PostLineSpacing) -> Unit,
 ) {
     val sliderState =
         rememberSliderState(
-            value = spacing.ordinal.toFloat(),
+            value = initialSpacing.ordinal.toFloat(),
             steps = PostLineSpacing.entries.size - 2,
             trackRange = 0f..PostLineSpacing.entries.lastIndex.toFloat(),
         )
-    LaunchedEffect(spacing) { sliderState.value = spacing.ordinal.toFloat() }
     val selected = PostLineSpacing.entries[sliderState.value.roundToInt()]
     val title = stringResource(R.string.settings_post_line_spacing)
     val label =

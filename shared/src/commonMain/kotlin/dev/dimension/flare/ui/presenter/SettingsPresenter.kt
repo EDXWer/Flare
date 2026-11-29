@@ -69,7 +69,7 @@ public class SettingsPresenter : PresenterBase<SettingsPresenter.State>() {
                 }
             }
 
-            override fun updatePostLineSpacing(value: PostLineSpacing) = update(AppearanceKeys.PostLineSpacing, value)
+            override fun updatePostLineSpacing(value: PostLineSpacing) = repository.savePostLineSpacing(value)
 
             override fun updateTheme(value: Theme) = update(AppearanceKeys.Theme, value)
 

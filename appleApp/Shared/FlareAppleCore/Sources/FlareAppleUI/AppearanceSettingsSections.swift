@@ -61,9 +61,14 @@ public struct AppearanceThemeSettingsSection: View {
 private struct PostLineSpacingSetting: View {
     let spacing: PostLineSpacing
     let onChange: (PostLineSpacing) -> Void
+    @State private var selection: PostLineSpacing?
+
+    private var selectedSpacing: PostLineSpacing {
+        selection ?? spacing
+    }
 
     private var label: Text {
-        switch spacing {
+        switch selectedSpacing {
         case .compact:
             Text("appearance_post_line_spacing_compact", bundle: FlareAppleUILocalization.bundle)
         case .standard:
@@ -87,9 +92,12 @@ private struct PostLineSpacingSetting: View {
                 label.foregroundStyle(.secondary)
             }
             Slider(value: Binding(get: {
-                Double(spacing.ordinal)
+                Double(selectedSpacing.ordinal)
             }, set: { value in
-                onChange(levels[Int(value.rounded())])
+                let next = levels[Int(value.rounded())]
+                guard next != selectedSpacing else { return }
+                selection = next
+                onChange(next)
             }), in: 0...Double(levels.count - 1), step: 1) {
                 title
             } minimumValueLabel: {
