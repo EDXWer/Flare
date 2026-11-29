@@ -369,6 +369,7 @@ public struct StatusView: View {
                                                             overflowingTextIndexes.remove(index)
                                                         }
                                                     }
+                                                    .postRichTextLineSpacing()
                                                 }
                                             }
                                             if !overflowingTextIndexes.isEmpty, canExpandLineLimitedContent {

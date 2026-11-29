@@ -562,6 +562,31 @@ final class StatusPostPresentationTests: XCTestCase {
         }
     }
 
+    func testPostLineSpacingRemeasuresTheSamePostAndItsQuote() throws {
+        let view = StatusUIKitView()
+        let post = replyPost("body", text: "雨后散步 🌤️\n街道又安静下来。\n云层间透出一点光。", replyToHandle: nil)
+        let quote = replyPost("quote", text: "路边的树叶还湿着。\n今天想绕远路回家。", replyToHandle: nil)
+        var lastBodyHeight: CGFloat = 0
+        var lastQuoteHeight: CGFloat = 0
+
+        for spacing in PostLineSpacing.allCases {
+            let appearance = StatusUIKitAppearance(timeline: TimelineAppearance.companion.Default,
+                                                   fontSizeDiff: 4, postLineSpacing: spacing)
+            view.configure(data: post, appearance: appearance, showTranslate: false, quotes: [quote])
+            view.prepareForFitting(width: 360)
+            view.frame = CGRect(x: 0, y: 0, width: 360, height: try XCTUnwrap(view.timelineHeight(for: 360)))
+            view.layoutIfNeeded()
+
+            let bodies = descendants(view).compactMap { $0 as? RichTextUIView }
+            let body = try XCTUnwrap(bodies.first { $0.text?.raw == post.content.original.raw })
+            let quotedBody = try XCTUnwrap(bodies.first { $0.text?.raw == quote.content.original.raw })
+            XCTAssertGreaterThan(body.frame.height, lastBodyHeight, "\(spacing) body")
+            XCTAssertGreaterThan(quotedBody.frame.height, lastQuoteHeight, "\(spacing) quote")
+            lastBodyHeight = body.frame.height
+            lastQuoteHeight = quotedBody.frame.height
+        }
+    }
+
     func testMediaQuoteAndActionsUseTheSameSpacingGrid() throws {
         let row = try XCTUnwrap(makeTimelineTestRow(1, mediaCount: 1, textRepeatCount: 0) as? UiTimelineV2.TimelinePostItem)
         let post = replyPost("attachments", text: "Two lines of text.\nThe image follows below.", user: row.post.user,

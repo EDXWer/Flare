@@ -33,6 +33,7 @@ import dev.dimension.flare.compose.ui.feed_open_article
 import dev.dimension.flare.data.model.TimelineDisplayMode
 import dev.dimension.flare.data.model.VideoAutoplay
 import dev.dimension.flare.ui.component.AvatarComponent
+import dev.dimension.flare.ui.component.LocalPostLineSpacing
 import dev.dimension.flare.ui.component.LocalTimelineAppearance
 import dev.dimension.flare.ui.component.NetworkImage
 import dev.dimension.flare.ui.component.RichText
@@ -175,6 +176,7 @@ private fun GalleryPostTile(
                                 color = StatusComponentDefaults.contentColor,
                                 modifier = Modifier.fillMaxWidth(),
                                 maxLines = GALLERY_TEXT_MAX_LINES,
+                                postLineSpacing = LocalPostLineSpacing.current,
                             )
                         }
                     }

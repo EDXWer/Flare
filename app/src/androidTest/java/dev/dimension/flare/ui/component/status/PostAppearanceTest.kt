@@ -49,9 +49,11 @@ import dev.dimension.flare.data.datasource.microblog.ActionMenu
 import dev.dimension.flare.data.model.IconType
 import dev.dimension.flare.data.model.TimelineDisplayMode
 import dev.dimension.flare.data.model.appearance.GlobalAppearance
+import dev.dimension.flare.data.model.appearance.PostLineSpacing
 import dev.dimension.flare.data.model.appearance.TimelineAppearance
 import dev.dimension.flare.model.MicroBlogKey
 import dev.dimension.flare.ui.component.LocalGlobalAppearance
+import dev.dimension.flare.ui.component.LocalPostLineSpacing
 import dev.dimension.flare.ui.component.LocalTimelineAppearance
 import dev.dimension.flare.ui.component.ProfileHeader
 import dev.dimension.flare.ui.component.toImageVector
@@ -83,6 +85,7 @@ import kotlinx.coroutines.cancel
 import org.junit.AfterClass
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.BeforeClass
 import org.junit.Rule
 import org.junit.Test
@@ -530,6 +533,63 @@ class PostAppearanceTest {
                 File(directory, name).outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
             }
             File(directory, "android-post-calibration.json").writeText(postCalibrationJson(density, themeBody, bounds, timestamp, texts))
+        }
+    }
+
+    @Test
+    fun postLineSpacingUpdatesBaselinesAndKeepsTheCollapseBoundary() {
+        val lines =
+            listOf("雨后散步 🌤️", "街道又安静下来。", "云层间透出一点光。", "路边的树叶还湿着。", "今天想绕远路回家。") +
+                List(11) { "沿着街道继续走。" }
+        val fifteen = lines.take(15).joinToString("\n")
+        val sixteen = lines.joinToString("\n")
+        val sample = post("alex", "Alex Chen", fifteen)
+        val shortPost =
+            sample.copy(
+                user = sample.user?.copy(handle = UiHandle(raw = "alex", host = "example.org", displayOverride = "@alex")),
+                visibility = null,
+                createdAt = (Clock.System.now() - 5.minutes).toUi(),
+            )
+        val longPost = shortPost.copy(content = UiTranslatableText(sixteen.toUiPlainText()))
+        var selected by mutableStateOf(PostLineSpacing.Standard)
+        var currentPost by mutableStateOf(shortPost)
+        compose.setContent {
+            CompositionLocalProvider(
+                LocalGlobalAppearance provides GlobalAppearance(fontSizeDiff = 4f, lineHeightDiff = 8f),
+                LocalPostLineSpacing provides selected,
+                LocalTimelineAppearance provides TimelineAppearance(showPlatformLogo = false, showTranslateButton = false),
+            ) {
+                FlareTheme(darkTheme = false, dynamicColor = false) {
+                    Surface(color = MaterialTheme.colorScheme.background) {
+                        Box(Modifier.width(360.dp).testTag("post-line-spacing")) {
+                            StatusItem(currentPost)
+                        }
+                    }
+                }
+            }
+        }
+        var previousGap = 0f
+        for (spacing in PostLineSpacing.entries) {
+            compose.runOnIdle {
+                selected = spacing
+                currentPost = shortPost
+            }
+            val expand = compose.onNodeWithText("Show full text")
+            expand.assertDoesNotExist()
+
+            compose.runOnIdle { currentPost = longPost }
+            val text = compose.onNodeWithText(sixteen, useUnmergedTree = true)
+            val layouts = mutableListOf<TextLayoutResult>()
+            text.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            val layout = layouts.single()
+            assertEquals(16, layout.lineCount)
+            val gap = layout.getLineBaseline(1) - layout.getLineBaseline(0)
+            assertTrue("$spacing should increase the baseline gap", gap > previousGap)
+            previousGap = gap
+            val visibleHeight = text.fetchSemanticsNode().boundsInRoot.height
+            assertEquals(layout.getLineBottom(4), visibleHeight, 1f)
+            expand.assertIsDisplayed()
+            screenshot("android-post-line-spacing-${spacing.name.lowercase()}.png", "post-line-spacing")
         }
     }
 
