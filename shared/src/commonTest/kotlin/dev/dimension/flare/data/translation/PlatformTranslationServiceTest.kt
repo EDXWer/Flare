@@ -1,5 +1,7 @@
 package dev.dimension.flare.data.translation
 
+import androidx.paging.cachedIn
+import androidx.paging.testing.asSnapshot
 import androidx.room3.Room
 import dev.dimension.flare.RobolectricTest
 import dev.dimension.flare.common.Locale
@@ -19,6 +21,10 @@ import dev.dimension.flare.data.database.cache.model.sourceHash
 import dev.dimension.flare.data.database.cache.model.statusTranslationEntityKey
 import dev.dimension.flare.data.database.cache.model.translationPayload
 import dev.dimension.flare.data.database.createDatabaseDriver
+import dev.dimension.flare.data.datasource.microblog.datasource.ArticleDataSource
+import dev.dimension.flare.data.datasource.microblog.paging.CacheableRemoteLoader
+import dev.dimension.flare.data.datasource.microblog.paging.PagingRequest
+import dev.dimension.flare.data.datasource.microblog.paging.PagingResult
 import dev.dimension.flare.data.datasource.microblog.paging.TimelineDbPageCache
 import dev.dimension.flare.data.datasource.microblog.paging.TimelineDbPageLoader
 import dev.dimension.flare.data.datasource.microblog.paging.TimelinePagingMapper
@@ -27,16 +33,23 @@ import dev.dimension.flare.data.io.OkioFileStorage
 import dev.dimension.flare.data.network.ai.AiCompletionService
 import dev.dimension.flare.data.network.ai.OpenAIService
 import dev.dimension.flare.deleteTestRootPath
+import dev.dimension.flare.di.testSingle
 import dev.dimension.flare.memoryDatabaseBuilder
+import dev.dimension.flare.model.AccountType
 import dev.dimension.flare.model.DbAccountType
+import dev.dimension.flare.model.MicroBlogKey
 import dev.dimension.flare.ui.model.TranslationDisplayState
+import dev.dimension.flare.ui.model.UiArticle
 import dev.dimension.flare.ui.model.UiTimelineV2
 import dev.dimension.flare.ui.model.UiTranslatableText
 import dev.dimension.flare.ui.model.asTimelinePostItem
+import dev.dimension.flare.ui.model.contentPostOrNull
 import dev.dimension.flare.ui.model.createSampleStatus
 import dev.dimension.flare.ui.model.createSampleUser
+import dev.dimension.flare.ui.presenter.article.articleCommentsFlow
 import dev.dimension.flare.ui.render.TranslationTokenKind
 import dev.dimension.flare.ui.render.toUiPlainText
+import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -46,12 +59,18 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.job
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import org.koin.core.context.startKoin
+import org.koin.core.context.stopKoin
+import org.koin.dsl.module
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -92,6 +111,86 @@ class PlatformTranslationServiceTest : RobolectricTest() {
         db.close()
         deleteTestRootPath(root)
     }
+
+    @Test
+    fun cachedArticleCommentsAreAutomaticallyTranslated() =
+        runTest {
+            val finishTranslation = CompletableDeferred<Unit>()
+            translate = { document ->
+                finishTranslation.await()
+                translatedJson(document)
+            }
+            startService()
+            val comment = post(key = "comment", original = "source comment")
+            val sameLanguage =
+                post(key = "same-language", original = "same language").copy(sourceLanguages = persistentListOf(Locale.language))
+            var serverComments = listOf(comment, sameLanguage)
+            val articleKey = MicroBlogKey("article", comment.statusKey.host)
+            val source =
+                object : ArticleDataSource {
+                    override suspend fun article(articleKey: MicroBlogKey): UiArticle = error("Only comments are loaded")
+
+                    override fun articleComments(articleKey: MicroBlogKey): CacheableRemoteLoader<UiTimelineV2> =
+                        object : CacheableRemoteLoader<UiTimelineV2> {
+                            override val pagingKey = "article-comments-$articleKey"
+                            override val supportPrepend = true
+
+                            override suspend fun load(
+                                pageSize: Int,
+                                request: PagingRequest,
+                            ): PagingResult<UiTimelineV2> = PagingResult(data = serverComments)
+                        }
+                }
+            startKoin {
+                modules(
+                    module {
+                        testSingle { db }
+                        testSingle { appDataStore }
+                        testSingle<PreTranslationService> { service }
+                    },
+                )
+            }
+            val pagingScope = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + SupervisorJob())
+            try {
+                val comments = articleCommentsFlow(flowOf(source), articleKey)
+                val openComments = comments.cachedIn(pagingScope)
+                assertEquals(listOf(comment.statusKey, sameLanguage.statusKey), openComments.asSnapshot().map { it.statusKey })
+                finishTranslation.complete(Unit)
+                awaitTranslation(comment) { it.status == TranslationStatus.Completed }
+
+                val visible =
+                    withContext(Dispatchers.Default) {
+                        withTimeout(5_000) {
+                            openComments
+                                .map { page -> flowOf(page).asSnapshot().map { assertNotNull(it.contentPostOrNull()) } }
+                                .first { it.firstOrNull()?.translationDisplayState == TranslationDisplayState.Translated }
+                        }
+                    }
+                val (translated, original) = visible
+                assertEquals("source comment (translated)", translated.content.translation?.raw)
+                assertEquals(TranslationDisplayState.Hidden, original.translationDisplayState)
+                assertEquals(listOf(statusTranslationEntityKey(comment.accountType, comment.statusKey)), requests)
+
+                pagingScope.cancel()
+                val newerComment = sameLanguage.copy(statusKey = sameLanguage.statusKey.copy(id = "new-comment"))
+                serverComments = listOf(newerComment, comment, sameLanguage)
+                assertEquals(serverComments.map { it.statusKey }, comments.asSnapshot().map { it.statusKey })
+            } finally {
+                pagingScope.cancel()
+                stopKoin()
+            }
+        }
+
+    @Test
+    fun guestPostsAreEligibleForAutomaticTranslation() =
+        runTest {
+            startService()
+            val guest = post().copy(accountType = AccountType.GuestHost("example.social"))
+            service.enqueueStatuses(listOf(save(guest)))
+
+            awaitTranslation(guest) { it.status == TranslationStatus.Completed }
+            assertDisplayed(guest, "source sentence (translated)")
+        }
 
     @Test
     fun queuedStatusSnapshotsCannotRecreateDeletedTranslations() =

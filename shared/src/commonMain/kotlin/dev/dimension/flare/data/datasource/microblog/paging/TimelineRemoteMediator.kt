@@ -53,6 +53,7 @@ internal open class TimelineRemoteMediator(
     private val accountKeys: Set<MicroBlogKey> = emptySet(),
     private val refreshSession: HomeTimelineRefreshSessions.Session? = null,
     private val retainedHome: suspend () -> TimelineRemoteMediator? = { null },
+    private val forceInitialRefresh: Boolean = false,
 ) : BasePagingRemoteMediator<
         OffsetFromStartPagingKey,
         TimelinePageItem,
@@ -86,8 +87,7 @@ internal open class TimelineRemoteMediator(
     }
 
     override suspend fun initialize(): InitializeAction {
-        val hasCache = database.pagingTimelineDao().anyPaging(pagingKey)
-        if (!hasCache) {
+        if (forceInitialRefresh || !database.pagingTimelineDao().anyPaging(pagingKey)) {
             return InitializeAction.LAUNCH_INITIAL_REFRESH
         }
 

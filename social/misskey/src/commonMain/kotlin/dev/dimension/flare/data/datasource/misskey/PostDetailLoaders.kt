@@ -1,5 +1,6 @@
 package dev.dimension.flare.data.datasource.misskey
 
+import dev.dimension.flare.data.datasource.microblog.paging.CacheableRemoteLoader
 import dev.dimension.flare.data.datasource.microblog.paging.PagingRequest
 import dev.dimension.flare.data.datasource.microblog.paging.PagingResult
 import dev.dimension.flare.data.datasource.microblog.paging.RemoteLoader
@@ -21,7 +22,10 @@ internal class RenotesLoader(
     private val accountKey: MicroBlogKey,
     private val service: NotesApi,
     private val quotes: Boolean,
-) : RemoteLoader<UiTimelineV2> {
+) : CacheableRemoteLoader<UiTimelineV2> {
+    override val pagingKey = "misskey_renotes_${statusKey}_${accountKey}_$quotes"
+    override val collapseReplyChains = false
+
     override suspend fun load(
         pageSize: Int,
         request: PagingRequest,

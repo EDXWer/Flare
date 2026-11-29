@@ -6,7 +6,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.paging.Pager
 import androidx.paging.PagingData
 import androidx.paging.cachedIn
 import dev.dimension.flare.common.PagingState
@@ -15,8 +14,6 @@ import dev.dimension.flare.common.emptyFlow
 import dev.dimension.flare.common.toPagingState
 import dev.dimension.flare.data.datasource.microblog.capabilities
 import dev.dimension.flare.data.datasource.microblog.datasource.GalleryDetail
-import dev.dimension.flare.data.datasource.microblog.paging.toTimelinePagingSource
-import dev.dimension.flare.data.datasource.microblog.pagingConfig
 import dev.dimension.flare.data.datastore.AppDataStore
 import dev.dimension.flare.data.repository.AccountService
 import dev.dimension.flare.di.koinInject
@@ -29,6 +26,7 @@ import dev.dimension.flare.ui.model.flattenUiState
 import dev.dimension.flare.ui.model.map
 import dev.dimension.flare.ui.model.toUi
 import dev.dimension.flare.ui.presenter.PresenterBase
+import dev.dimension.flare.ui.presenter.home.detailPagingFlow
 import dev.dimension.flare.ui.presenter.status.LogStatusHistoryPresenter
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.flatMapLatest
@@ -65,9 +63,7 @@ public class GalleryDetailPresenter(
                 val galleryDataSource =
                     service.capabilities.gallery
                         ?: error("Current service does not support gallery data source")
-                Pager(config = pagingConfig) {
-                    galleryDataSource.galleryComments(statusKey).toTimelinePagingSource()
-                }.flow
+                detailPagingFlow { galleryDataSource.galleryComments(statusKey) }
             }.getOrElse {
                 PagingData.emptyFlow(isError = true)
             }
@@ -80,9 +76,7 @@ public class GalleryDetailPresenter(
                 val galleryDataSource =
                     service.capabilities.gallery
                         ?: error("Current service does not support gallery data source")
-                Pager(config = pagingConfig) {
-                    galleryDataSource.galleryRecommendations(statusKey).toTimelinePagingSource()
-                }.flow
+                detailPagingFlow { galleryDataSource.galleryRecommendations(statusKey) }
             }.getOrElse {
                 PagingData.emptyFlow(isError = true)
             }

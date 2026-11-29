@@ -1042,6 +1042,7 @@ internal class PluginExtraCapabilitiesV1(
                 )
             },
             map = mapper::timelineItem,
+            collapseReplies = capability == PluginAbiV1.Capabilities.LIST,
         )
 
     private suspend fun entityProfilePage(
