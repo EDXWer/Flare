@@ -25,12 +25,14 @@ import io.ktor.client.request.HttpRequestData
 import io.ktor.client.request.forms.MultiPartFormDataContent
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
+import io.ktor.http.HttpStatusCode
 import io.ktor.http.content.OutgoingContent
 import io.ktor.http.headersOf
 import io.ktor.http.parseQueryString
 import io.ktor.utils.io.ByteChannel
 import io.ktor.utils.io.readBuffer
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
@@ -356,6 +358,62 @@ class VVODirectMessageTest {
         }
 
     @Test
+    fun expiredConfirmationRecoversWithoutResendingTheMessage() =
+        runTest {
+            val credentials = MutableStateFlow(VVoCredential("MLOGIN=1; SUB=stale"))
+            var posts = 0
+            val service =
+                VVOService(
+                    credentialFlow = credentials,
+                    accountKey = account,
+                    replaceCredential = credentials::compareAndSet,
+                    httpClientFactory = { config ->
+                        HttpClient(
+                            MockEngine { request ->
+                                val fresh = "SUB=renewed" in request.headers[HttpHeaders.Cookie].orEmpty()
+                                val attemptedConfirmation = request.url.parameters["since_id"] != null
+                                if (request.url.encodedPath == "/") {
+                                    respond("", headers = headersOf(HttpHeaders.SetCookie, "SUB=renewed; Path=/"))
+                                } else if (request.url.encodedPath == "/api/chat/list" && attemptedConfirmation && !fresh) {
+                                    respond("", HttpStatusCode.Unauthorized)
+                                } else {
+                                    val body =
+                                        when (request.url.encodedPath) {
+                                            "/api/config" -> {
+                                                val loggedIn = posts == 0 || fresh
+                                                """{"ok":1,"data":{"login":$loggedIn,"uid":"42","st":"token"}}"""
+                                            }
+
+                                            "/api/chat/list" -> {
+                                                if (attemptedConfirmation) {
+                                                    history(message("102", sender = 42, text = "你好"))
+                                                } else {
+                                                    history(message("101"))
+                                                }
+                                            }
+
+                                            "/api/chat/send" -> {
+                                                posts++
+                                                """{"ok":1,"data":{}}"""
+                                            }
+
+                                            else -> {
+                                                error("Unexpected request")
+                                            }
+                                        }
+                                    respond(body, headers = headersOf(HttpHeaders.ContentType, "application/json"))
+                                }
+                            },
+                        ) { config(this) }
+                    },
+                )
+
+            val sent = VVODirectMessageLoader(service, account).sendMessage(room, "你好")
+            assertEquals("vvo-dm:42:77:102", sent.key.id)
+            assertEquals(1, posts)
+        }
+
+    @Test
     fun totalBadgeUsesOnlyThePrivateMessageCount() =
         runTest {
             val service =
@@ -476,15 +534,21 @@ class VVODirectMessageTest {
                     credentialFlow = credentialFlow,
                     accountKey = account,
                     silentCookieRenewer = renewer,
-                    onCredentialRefreshed = { credentialFlow.value = it },
+                    replaceCredential = credentialFlow::compareAndSet,
                     httpClientFactory = { config ->
                         HttpClient(
                             MockEngine { request ->
                                 val fresh = "SUB=renewed" in request.headers[HttpHeaders.Cookie].orEmpty()
                                 val body =
                                     when (request.url.encodedPath) {
-                                        "/" -> ""
-                                        "/api/config" -> """{"ok":1,"data":{"login":$fresh,"st":"token","uid":"42"}}"""
+                                        "/" -> {
+                                            ""
+                                        }
+
+                                        "/api/config" -> {
+                                            """{"ok":1,"data":{"login":$fresh,"st":"token","uid":"42"}}"""
+                                        }
+
                                         "/message/msglist" -> {
                                             if (!fresh) {
                                                 """{"ok":-100}"""

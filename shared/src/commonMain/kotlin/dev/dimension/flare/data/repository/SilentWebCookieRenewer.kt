@@ -36,6 +36,7 @@ public sealed interface SilentCookieRenewResult {
     public data class Renewed(
         val cookies: List<SilentSeedCookie>,
         val userAgent: String?,
+        val domainsInferred: Boolean = false,
     ) : SilentCookieRenewResult
 
     /** Session settled on an interactive sign-in page; SSO cookies cannot silently renew. */

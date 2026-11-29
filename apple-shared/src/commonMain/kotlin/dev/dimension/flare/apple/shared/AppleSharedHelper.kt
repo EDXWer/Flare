@@ -13,6 +13,7 @@ import dev.dimension.flare.ui.render.SwiftPlatformTextRenderer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import org.koin.core.annotation.ComponentScan
 import org.koin.core.annotation.Configuration
@@ -20,6 +21,24 @@ import org.koin.core.annotation.KoinApplication
 import org.koin.core.annotation.Module
 import org.koin.core.annotation.Single
 import org.koin.plugin.module.dsl.startKoin
+import kotlin.coroutines.resume
+
+public fun interface SwiftSilentWebCookieRenewer {
+    public fun startRenewal(
+        request: SilentCookieRenewRequest,
+        onComplete: (SilentCookieRenewResult) -> Unit,
+    ): AutoCloseable
+}
+
+public class AppleSilentWebCookieRenewalBridge(
+    private val renewer: SwiftSilentWebCookieRenewer,
+) : SilentWebCookieRenewer {
+    override suspend fun renew(request: SilentCookieRenewRequest): SilentCookieRenewResult =
+        suspendCancellableCoroutine { continuation ->
+            val task = renewer.startRenewal(request) { continuation.resume(it) }
+            continuation.invokeOnCancellation { task.close() }
+        }
+}
 
 public object AppleSharedHelper {
     public fun setupCrashlytics() {
@@ -27,8 +46,8 @@ public object AppleSharedHelper {
         setCrashlyticsUnhandledExceptionHook()
     }
 
-    public fun installSilentWebCookieRenewer(renewer: SilentWebCookieRenewer) {
-        AppleBridgeDependencies.installSilentWebCookieRenewer(renewer)
+    public fun installSilentWebCookieRenewer(renewer: SwiftSilentWebCookieRenewer) {
+        AppleBridgeDependencies.installSilentWebCookieRenewer(AppleSilentWebCookieRenewalBridge(renewer))
     }
 
     public fun initialize(

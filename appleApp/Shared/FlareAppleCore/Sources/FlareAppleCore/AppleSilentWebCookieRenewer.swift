@@ -146,14 +146,14 @@ public func evaluateAppleSilentRenewPollState(
     }
 }
 
-public final class AppleSilentWebCookieRenewer: SilentWebCookieRenewer, @unchecked Sendable {
+public final class AppleSilentWebCookieRenewer: SwiftSilentWebCookieRenewer, @unchecked Sendable {
     public static let shared = AppleSilentWebCookieRenewer()
 
     public let pollIntervalMs: Int64
     public let settleWindowMs: Int64
 
     private var isRunning = false
-    private var waiters: [CheckedContinuation<Void, Never>] = []
+    private var waiters: [(id: UUID, continuation: CheckedContinuation<Void, any Error>)] = []
 
     public init(
         pollIntervalMs: Int64 = 750,
@@ -163,7 +163,25 @@ public final class AppleSilentWebCookieRenewer: SilentWebCookieRenewer, @uncheck
         self.settleWindowMs = settleWindowMs
     }
 
-    public func __renew(request: SilentCookieRenewRequest) async throws -> any SilentCookieRenewResult {
+    public nonisolated func startRenewal(
+        request: SilentCookieRenewRequest,
+        onComplete: @escaping (any SilentCookieRenewResult) -> Void
+    ) -> any KotlinAutoCloseable {
+        let call = RenewalCall(request: request, complete: onComplete)
+        let task = Task { @MainActor in
+            do {
+                call.complete(try await renew(request: call.request))
+            } catch is CancellationError {
+                let reason = Task.isCancelled ? "cancelled" : "proxy-invalidated"
+                call.complete(SilentCookieRenewResultSkipped(reason: reason))
+            } catch {
+                call.complete(SilentCookieRenewResultSkipped(reason: "renewer-exception"))
+            }
+        }
+        return RenewalTask(task: task)
+    }
+
+    private func renew(request: SilentCookieRenewRequest) async throws -> any SilentCookieRenewResult {
         guard SilentWebCookieRenewerKt.isAllowedSilentRenewNavigationUrl(
             url: request.startUrl,
             allowedHosts: request.allowedHosts,
@@ -174,7 +192,7 @@ public final class AppleSilentWebCookieRenewer: SilentWebCookieRenewer, @uncheck
             return SilentCookieRenewResultSkipped(reason: "invalid-start-url")
         }
 
-        await acquireSlot()
+        try await acquireSlot()
         defer { releaseSlot() }
 
         try Task.checkCancellation()
@@ -200,6 +218,7 @@ public final class AppleSilentWebCookieRenewer: SilentWebCookieRenewer, @uncheck
             .compactMap(silentSeedToHTTPCookie)
         do {
             try await route.prepare(cookies: seedHTTPCookies)
+            try Task.checkCancellation()
         } catch is CancellationError {
             route.close()
             throw CancellationError()
@@ -249,58 +268,66 @@ public final class AppleSilentWebCookieRenewer: SilentWebCookieRenewer, @uncheck
         }
 
         do {
-            webView.load(URLRequest(url: startURL, cachePolicy: .reloadIgnoringLocalCacheData))
-
-            var interactiveEnteredAtMs: Int64?
-            let mWeiboURL = URL(string: "https://m.weibo.cn/")
-            var outcome: (any SilentCookieRenewResult)?
-
-            for await event in stream {
+            let outcome: any SilentCookieRenewResult = try await withTaskCancellationHandler {
                 try Task.checkCancellation()
-                if !route.isValid || route.failed {
-                    outcome = SilentCookieRenewResultSkipped(reason: "proxy-route-failed")
-                    break
+                guard route.isValid else {
+                    return SilentCookieRenewResultSkipped(reason: "proxy-route-failed")
                 }
+                webView.load(URLRequest(url: startURL, cachePolicy: .reloadIgnoringLocalCacheData))
 
-                let allCookies = await route.dataStore.httpCookieStore.allCookies()
-                try Task.checkCancellation()
+                var interactiveEnteredAtMs: Int64?
+                let mWeiboURL = URL(string: "https://m.weibo.cn/")
 
-                let mWeiboCookies = preferredCookieMap(cookies: allCookies, matching: mWeiboURL)
-                let nowMs = Int64((Date().timeIntervalSince1970 * 1_000.0).rounded())
-                let loadedURL = webView.url?.absoluteString ?? delegate.lastMainFrameURL
+                for await event in stream {
+                    try Task.checkCancellation()
+                    guard route.isValid else {
+                        return SilentCookieRenewResultSkipped(reason: "proxy-route-failed")
+                    }
 
-                let decision = evaluateAppleSilentRenewPollState(
-                    loadedUrl: loadedURL,
-                    isLoading: webView.isLoading,
-                    mWeiboCookies: mWeiboCookies,
-                    previousSubCookie: request.previousSubCookie,
-                    visitedPassportOrVisitor: delegate.visitedPassportOrVisitor,
-                    interactiveLoginEnteredAtMs: interactiveEnteredAtMs,
-                    nowMs: nowMs,
-                    settleWindowMs: settleWindowMs
-                )
+                    let allCookies = await route.dataStore.httpCookieStore.allCookies()
+                    try Task.checkCancellation()
+                    guard route.isValid else {
+                        return SilentCookieRenewResultSkipped(reason: "proxy-route-failed")
+                    }
 
-                switch decision {
-                case .completed:
-                    let evaluatedUA = (try? await webView.evaluateJavaScript("navigator.userAgent") as? String)?
-                        .trimmingCharacters(in: .whitespacesAndNewlines)
-                    let finalUA = (evaluatedUA?.isEmpty == false)
-                        ? evaluatedUA
-                        : ((configuredUserAgent?.isEmpty == false) ? configuredUserAgent : nil)
-                    let renewed = httpCookiesToSilentSeedCookies(allCookies, probeUrls: request.probeUrls)
-                    outcome = SilentCookieRenewResultRenewed(cookies: renewed, userAgent: finalUA)
-                case .interactiveLoginRequired:
-                    outcome = SilentCookieRenewResultInteractiveLoginRequired.shared
-                case .pending(let enteredAt):
-                    interactiveEnteredAtMs = enteredAt
-                    if event == .timeout {
-                        outcome = SilentCookieRenewResultSkipped(reason: "timeout")
+                    let decision = evaluateAppleSilentRenewPollState(
+                        loadedUrl: webView.url?.absoluteString ?? delegate.lastMainFrameURL,
+                        isLoading: webView.isLoading,
+                        mWeiboCookies: preferredCookieMap(cookies: allCookies, matching: mWeiboURL),
+                        previousSubCookie: request.previousSubCookie,
+                        visitedPassportOrVisitor: delegate.visitedPassportOrVisitor,
+                        interactiveLoginEnteredAtMs: interactiveEnteredAtMs,
+                        nowMs: Int64((Date().timeIntervalSince1970 * 1_000.0).rounded()),
+                        settleWindowMs: settleWindowMs
+                    )
+
+                    switch decision {
+                    case .completed:
+                        let evaluatedUA = (try? await webView.evaluateJavaScript("navigator.userAgent") as? String)?
+                            .trimmingCharacters(in: .whitespacesAndNewlines)
+                        try Task.checkCancellation()
+                        guard route.isValid else {
+                            return SilentCookieRenewResultSkipped(reason: "proxy-route-failed")
+                        }
+                        let finalUA = (evaluatedUA?.isEmpty == false)
+                            ? evaluatedUA
+                            : ((configuredUserAgent?.isEmpty == false) ? configuredUserAgent : nil)
+                        let renewed = httpCookiesToSilentSeedCookies(allCookies, probeUrls: request.probeUrls)
+                        return SilentCookieRenewResultRenewed(cookies: renewed, userAgent: finalUA, domainsInferred: false)
+                    case .interactiveLoginRequired:
+                        return SilentCookieRenewResultInteractiveLoginRequired.shared
+                    case .pending(let enteredAt):
+                        interactiveEnteredAtMs = enteredAt
+                        if event == .timeout {
+                            return SilentCookieRenewResultSkipped(reason: "timeout")
+                        }
                     }
                 }
-
-                if outcome != nil {
-                    break
-                }
+                try Task.checkCancellation()
+                return SilentCookieRenewResultSkipped(reason: "timeout")
+            } onCancel: {
+                continuation.finish()
+                Task { @MainActor in route.close() }
             }
 
             await teardown(
@@ -310,7 +337,7 @@ public final class AppleSilentWebCookieRenewer: SilentWebCookieRenewer, @uncheck
                 timeoutTask: timeoutTask,
                 continuation: continuation
             )
-            return outcome ?? SilentCookieRenewResultSkipped(reason: "timeout")
+            return outcome
         } catch {
             await teardown(
                 webView: webView,
@@ -323,13 +350,23 @@ public final class AppleSilentWebCookieRenewer: SilentWebCookieRenewer, @uncheck
         }
     }
 
-    private func acquireSlot() async {
+    private func acquireSlot() async throws {
+        try Task.checkCancellation()
         if !isRunning {
             isRunning = true
             return
         }
-        await withCheckedContinuation { continuation in
-            waiters.append(continuation)
+        let id = UUID()
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                waiters.append((id, continuation))
+            }
+        } onCancel: {
+            Task { @MainActor in
+                if let index = self.waiters.firstIndex(where: { $0.id == id }) {
+                    self.waiters.remove(at: index).continuation.resume(throwing: CancellationError())
+                }
+            }
         }
     }
 
@@ -338,7 +375,7 @@ public final class AppleSilentWebCookieRenewer: SilentWebCookieRenewer, @uncheck
             isRunning = false
         } else {
             let next = waiters.removeFirst()
-            next.resume()
+            next.continuation.resume()
         }
     }
 
@@ -355,13 +392,30 @@ public final class AppleSilentWebCookieRenewer: SilentWebCookieRenewer, @uncheck
         webView.stopLoading()
         webView.navigationDelegate = nil
         webView.loadHTMLString("", baseURL: nil)
+        route.close()
         let dataStore = route.dataStore
         let types = WKWebsiteDataStore.allWebsiteDataTypes()
         let records = await dataStore.dataRecords(ofTypes: types)
         if !records.isEmpty {
             await dataStore.removeData(ofTypes: types, for: records)
         }
-        route.close()
+    }
+}
+
+private nonisolated struct RenewalCall: @unchecked Sendable {
+    let request: SilentCookieRenewRequest
+    let complete: (any SilentCookieRenewResult) -> Void
+}
+
+private final class RenewalTask: KotlinAutoCloseable {
+    private let task: Task<Void, Never>
+
+    nonisolated init(task: Task<Void, Never>) {
+        self.task = task
+    }
+
+    nonisolated func close() {
+        task.cancel()
     }
 }
 

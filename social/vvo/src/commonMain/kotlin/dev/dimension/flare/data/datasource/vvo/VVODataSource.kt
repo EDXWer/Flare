@@ -129,7 +129,7 @@ internal fun UiTimelineV2.Post.Visibility.toVvoVisible(): String? =
 internal class VVODataSource(
     override val accountKey: MicroBlogKey,
     credentialFlow: Flow<VVoCredential>,
-    private val updateCredential: suspend (VVoCredential) -> Unit = {},
+    private val replaceCredential: suspend (VVoCredential, VVoCredential) -> Boolean = { _, _ -> false },
     private val httpClientFactory: ((HttpClientConfig<*>.() -> Unit) -> HttpClient)? = null,
 ) : AuthenticatedMicroblogDataSource,
     NotificationTimelineDataSource,
@@ -173,9 +173,7 @@ internal class VVODataSource(
             credentialFlow = credentialFlow,
             httpClientFactory = httpClientFactory ?: { ktorClient(proxy, config = it) },
             refreshCookieWhenStale = true,
-            onCredentialRefreshed = { credential ->
-                updateCredential(credential)
-            },
+            replaceCredential = replaceCredential,
         )
     }
 

@@ -139,7 +139,8 @@ class VVoCookieJarTest {
                 nowEpochMillis = now,
             )
         assertTrue(changed)
-        assertEquals("MLOGIN=1; SUB=rotated==", jar.cookieHeaderFor(Url("https://m.weibo.cn/api/config"), now))
+        assertEquals("MLOGIN=1; SUB=android-old-cn", jar.cookieHeaderFor(Url("https://m.weibo.cn/api/config"), now))
+        assertEquals("SUB=rotated==", jar.cookieHeaderFor(Url("https://passport.weibo.cn/"), now))
         assertEquals("SUB=com-sub", jar.cookieHeaderFor(Url("https://passport.weibo.com/"), now))
 
         assertFalse(
@@ -162,7 +163,8 @@ class VVoCookieJarTest {
                 nowEpochMillis = now,
             ),
         )
-        assertEquals("MLOGIN=1", jar.cookieHeaderFor(Url("https://m.weibo.cn/api/config"), now))
+        assertEquals("MLOGIN=1; SUB=android-old-cn", jar.cookieHeaderFor(Url("https://m.weibo.cn/api/config"), now))
+        assertNull(jar.cookieHeaderFor(Url("https://passport.weibo.cn/"), now))
         assertEquals("SUB=com-sub", jar.cookieHeaderFor(Url("https://passport.weibo.com/"), now))
     }
 
@@ -233,12 +235,12 @@ class VVoCookieJarTest {
         assertEquals("visitor.passport.weibo.cn", storedSrf.domain)
         assertTrue(storedSrf.hostOnly)
 
-        // Even when an explicit host-only cookie exists on m.weibo.cn, a Domain=.weibo.cn rotation from passport.weibo.cn replaces it.
+        // A known domain from Set-Cookie takes precedence over the scope inferred from an Android probe.
         val hostShadowJar =
             VVoCookieJar(
                 listOf(
                     VVoStoredCookie("MLOGIN", "1", "m.weibo.cn", hostOnly = true),
-                    VVoStoredCookie("SUB", "old-host-sub", "m.weibo.cn", hostOnly = true),
+                    VVoStoredCookie("SUB", "old-host-sub", "m.weibo.cn", hostOnly = true, domainInferred = true),
                 ),
             )
         assertTrue(
@@ -256,7 +258,7 @@ class VVoCookieJarTest {
             hostShadowJar.toCredential(nowEpochMillis = now).chocolate,
         )
 
-        // Merging a host-only seed from Android Stage 2 also evicts stale domain-wide SUB on the parent root domain.
+        // Stage 2 discards the stale SUB withheld from the WebView seed.
         val mergedJar =
             VVoCookieJar(
                 listOf(
@@ -275,15 +277,30 @@ class VVoCookieJarTest {
                 ),
             ),
             nowEpochMillis = now,
+            previousSubCookie = "old-domain-sub",
+            domainsInferred = true,
         )
         assertEquals(listOf("stage2-host-sub"), mergedJar.toStoredCookies(now).filter { it.name == "SUB" }.map { it.value })
+        mergedJar.applySetCookies(
+            Url("https://passport.weibo.cn/"),
+            listOf("SUB=http-renewed; Domain=.weibo.cn; Path=/; Secure"),
+            now,
+        )
+        assertEquals("http-renewed", mergedJar.cookieMapFor(Url("https://m.weibo.cn/"), now)["SUB"])
 
         // Same-batch hostOnly cookies are preserved even when followed by a parent domain cookie in the same Renewed payload.
         val batchJar = VVoCookieJar()
         batchJar.mergeSilentSeedCookies(
             listOf(
-                dev.dimension.flare.data.repository.SilentSeedCookie("X", "host-val", "visitor.passport.weibo.cn", hostOnly = true, path = "/"),
-                dev.dimension.flare.data.repository.SilentSeedCookie("X", "domain-val", "weibo.cn", hostOnly = false, path = "/"),
+                dev.dimension.flare.data.repository.SilentSeedCookie(
+                    "X",
+                    "host-val",
+                    "visitor.passport.weibo.cn",
+                    hostOnly = true,
+                    path = "/",
+                ),
+                dev.dimension.flare.data.repository
+                    .SilentSeedCookie("X", "domain-val", "weibo.cn", hostOnly = false, path = "/"),
             ),
             nowEpochMillis = now,
         )

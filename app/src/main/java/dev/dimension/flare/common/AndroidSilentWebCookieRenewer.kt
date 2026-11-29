@@ -4,14 +4,16 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.webkit.CookieManager
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import dev.dimension.flare.data.model.ProxyRef
 import dev.dimension.flare.data.network.ProxyNetwork
+import dev.dimension.flare.data.network.ProxySnapshot
 import dev.dimension.flare.data.repository.SilentCookieRenewRequest
 import dev.dimension.flare.data.repository.SilentCookieRenewResult
 import dev.dimension.flare.data.repository.SilentRenewPollDecision
@@ -185,45 +187,48 @@ internal class AndroidSilentWebCookieRenewer(
         return sessionResult ?: SilentCookieRenewResult.Skipped("interactive-webview-active")
     }
 
-    @SuppressLint("SetJavaScriptEnabled")
     private suspend fun executeProtectedRenewal(request: SilentCookieRenewRequest): SilentCookieRenewResult {
-        val accountEndpoint =
+        val accountSnapshot =
             try {
-                ProxyNetwork.snapshot(request.proxyRef).connection.toChallengeProxyEndpoint()
+                ProxyNetwork.snapshot(request.proxyRef)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Throwable) {
                 return SilentCookieRenewResult.Skipped("proxy-snapshot-failed")
             }
-        val globalEndpoint =
-            try {
-                ProxyNetwork.snapshot(ProxyRef.Global).connection.toChallengeProxyEndpoint()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Throwable) {
-                return SilentCookieRenewResult.Skipped("proxy-snapshot-failed")
+        return try {
+            WebViewProxy.withPreparedProxy { appliedSnapshot ->
+                if (!accountSnapshot.isValid || !appliedSnapshot.isValid) {
+                    return@withPreparedProxy SilentCookieRenewResult.Skipped("proxy-invalid")
+                }
+                val reason =
+                    silentWebViewProxySkipReason(
+                        accountSnapshot.connection.toChallengeProxyEndpoint(),
+                        appliedSnapshot.connection.toChallengeProxyEndpoint(),
+                    )
+                if (reason != null) return@withPreparedProxy SilentCookieRenewResult.Skipped(reason)
+                renewOnPreparedRoute(request, accountSnapshot, appliedSnapshot)
             }
-        silentWebViewProxySkipReason(accountEndpoint, globalEndpoint)?.let { reason ->
-            return SilentCookieRenewResult.Skipped(reason)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: UnsupportedOperationException) {
+            SilentCookieRenewResult.Skipped("proxy-override-unsupported")
+        } catch (_: Exception) {
+            SilentCookieRenewResult.Skipped("webview-renewal-failed")
         }
+    }
 
-        val proxySnapshot =
-            try {
-                WebViewProxy.prepare()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: UnsupportedOperationException) {
-                return SilentCookieRenewResult.Skipped("proxy-override-unsupported")
-            } catch (_: Throwable) {
-                return SilentCookieRenewResult.Skipped("proxy-prepare-failed")
-            }
-        if (!proxySnapshot.isValid) {
-            return SilentCookieRenewResult.Skipped("proxy-invalid")
-        }
-
+    @SuppressLint("SetJavaScriptEnabled")
+    private suspend fun renewOnPreparedRoute(
+        request: SilentCookieRenewRequest,
+        accountSnapshot: ProxySnapshot,
+        appliedSnapshot: ProxySnapshot,
+    ): SilentCookieRenewResult {
+        fun routeIsValid() = accountSnapshot.isValid && appliedSnapshot.isValid
         return withContext(Dispatchers.Main) {
+            if (!routeIsValid()) return@withContext SilentCookieRenewResult.Skipped("proxy-invalidated")
             var webView: WebView? = null
-            var unsubscribeProxy: (() -> Unit)? = null
+            val unsubscribeProxy = mutableListOf<() -> Unit>()
             var disposed = false
             try {
                 clearCookieAndWebStorageSuspend()
@@ -250,7 +255,7 @@ internal class AndroidSilentWebCookieRenewer(
                             allowFileAccess = false
                             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                             cacheMode = WebSettings.LOAD_NO_CACHE
-                            blockNetworkLoads = !proxySnapshot.isValid
+                            blockNetworkLoads = !routeIsValid()
                         }
                         layout(0, 0, 390, 844)
                         webViewClient =
@@ -261,7 +266,7 @@ internal class AndroidSilentWebCookieRenewer(
                                     favicon: Bitmap?,
                                 ) {
                                     super.onPageStarted(view, url, favicon)
-                                    if (!proxySnapshot.isValid) return
+                                    if (!routeIsValid()) return
                                     pageLoading = true
                                     currentUrl = url
                                     if (isSilentRenewSsoHost(url?.let { runCatching { Url(it).host }.getOrNull() })) {
@@ -273,7 +278,7 @@ internal class AndroidSilentWebCookieRenewer(
                                     view: WebView?,
                                     navRequest: WebResourceRequest?,
                                 ): Boolean {
-                                    if (!proxySnapshot.isValid) return true
+                                    if (!routeIsValid()) return true
                                     val targetUri = navRequest?.url ?: return true
                                     if (navRequest.isForMainFrame) {
                                         val allowed =
@@ -299,7 +304,7 @@ internal class AndroidSilentWebCookieRenewer(
                                     view: WebView?,
                                     url: String?,
                                 ): Boolean {
-                                    if (!proxySnapshot.isValid || url == null) return true
+                                    if (!routeIsValid() || url == null) return true
                                     val allowed =
                                         isAllowedSilentRenewNavigationUrl(
                                             url = url,
@@ -317,7 +322,7 @@ internal class AndroidSilentWebCookieRenewer(
                                     url: String?,
                                 ) {
                                     super.onPageFinished(view, url)
-                                    if (!proxySnapshot.isValid) return
+                                    if (!routeIsValid()) return
                                     pageLoading = false
                                     currentUrl = url
                                     if (isSilentRenewSsoHost(url?.let { runCatching { Url(it).host }.getOrNull() })) {
@@ -328,17 +333,20 @@ internal class AndroidSilentWebCookieRenewer(
                             }
                     }
                 webView = createdView
-                unsubscribeProxy =
-                    proxySnapshot.onInvalidated {
-                        createdView.post {
-                            if (disposed) return@post
-                            createdView.stopLoading()
-                            createdView.settings.blockNetworkLoads = true
-                            createdView.loadUrl("about:blank")
-                            triggers.trySend(Unit)
+                val mainHandler = Handler(Looper.getMainLooper())
+                for (snapshot in listOf(accountSnapshot, appliedSnapshot).distinctBy { it.key }) {
+                    unsubscribeProxy +=
+                        snapshot.onInvalidated {
+                            mainHandler.post {
+                                if (disposed) return@post
+                                createdView.settings.blockNetworkLoads = true
+                                createdView.stopLoading()
+                                triggers.trySend(Unit)
+                            }
                         }
-                    }
+                }
 
+                if (!routeIsValid()) return@withContext SilentCookieRenewResult.Skipped("proxy-invalidated")
                 createdView.loadUrl(request.startUrl)
 
                 val timedResult =
@@ -346,7 +354,7 @@ internal class AndroidSilentWebCookieRenewer(
                         coroutineScope {
                             val ticker =
                                 launch {
-                                    while (isActive && proxySnapshot.isValid) {
+                                    while (isActive && routeIsValid()) {
                                         delay(pollIntervalMs)
                                         triggers.trySend(Unit)
                                     }
@@ -355,7 +363,7 @@ internal class AndroidSilentWebCookieRenewer(
                                 var interactiveEnteredAtMs: Long? = null
                                 val manager = CookieManager.getInstance()
                                 for (unit in triggers) {
-                                    if (!proxySnapshot.isValid) {
+                                    if (!routeIsValid()) {
                                         return@coroutineScope SilentCookieRenewResult.Skipped("proxy-invalidated")
                                     }
                                     val mWeiboProbe = LoginCookieProbe(url = "https://m.weibo.cn/", captureAll = true)
@@ -389,6 +397,7 @@ internal class AndroidSilentWebCookieRenewer(
                                             return@coroutineScope SilentCookieRenewResult.Renewed(
                                                 cookies = harvested,
                                                 userAgent = resolvedUserAgent,
+                                                domainsInferred = true,
                                             )
                                         }
 
@@ -408,11 +417,15 @@ internal class AndroidSilentWebCookieRenewer(
                         }
                     }
 
-                timedResult ?: SilentCookieRenewResult.Skipped("timeout")
+                when {
+                    !routeIsValid() -> SilentCookieRenewResult.Skipped("proxy-invalidated")
+                    timedResult != null -> timedResult
+                    else -> SilentCookieRenewResult.Skipped("timeout")
+                }
             } finally {
                 withContext(NonCancellable) {
                     disposed = true
-                    unsubscribeProxy?.invoke()
+                    unsubscribeProxy.forEach { it() }
                     webView?.let { view ->
                         runCatching {
                             view.stopLoading()

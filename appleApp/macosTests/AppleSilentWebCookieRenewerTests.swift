@@ -5,6 +5,28 @@ import XCTest
 
 @MainActor
 final class AppleSilentWebCookieRenewerTests: XCTestCase {
+    func testCancellingTheKotlinRenewalClosesTheSwiftOperation() async {
+        let started = expectation(description: "Swift renewal started")
+        let closed = expectation(description: "Swift renewal cancelled")
+        let bridge = AppleSilentWebCookieRenewalBridge(renewer: PendingSwiftRenewal(started: started, closed: closed))
+        let request = SilentCookieRenewRequest(
+            accountKey: MicroBlogKey(id: "42", host: "m.weibo.cn"),
+            proxyRef: ProxyRef.Global.shared,
+            startUrl: "https://m.weibo.cn/",
+            probeUrls: [],
+            allowedHosts: ["m.weibo.cn"],
+            allowedHostSuffixes: [],
+            seedCookies: [],
+            userAgent: nil,
+            previousSubCookie: nil,
+            timeoutMillis: 15_000
+        )
+        let call = Task { _ = try await bridge.renew(request: request) }
+        await fulfillment(of: [started], timeout: 3)
+        call.cancel()
+        await fulfillment(of: [closed], timeout: 3)
+    }
+
     func testSilentSeedToHTTPCookieDistinguishesDomainAndHostOnlyCookies() throws {
         let expiresMs = (Int64(Date().timeIntervalSince1970) + 30 * 86_400) * 1_000
         let domainSeed = SilentSeedCookie(
@@ -207,5 +229,27 @@ final class AppleSilentWebCookieRenewerTests: XCTestCase {
         )
         XCTAssertFalse(SilentWebCookieRenewerKt.shouldSeedSilentRenewCookie(cookie: staleWeiboCnSub, previousSubCookie: "expired-sub"))
         XCTAssertTrue(SilentWebCookieRenewerKt.shouldSeedSilentRenewCookie(cookie: validWeiboComSub, previousSubCookie: "expired-sub"))
+    }
+}
+
+private final class PendingSwiftRenewal: SwiftSilentWebCookieRenewer, KotlinAutoCloseable {
+    let started: XCTestExpectation
+    let closed: XCTestExpectation
+
+    init(started: XCTestExpectation, closed: XCTestExpectation) {
+        self.started = started
+        self.closed = closed
+    }
+
+    func startRenewal(
+        request: SilentCookieRenewRequest,
+        onComplete: @escaping (any SilentCookieRenewResult) -> Void
+    ) -> any KotlinAutoCloseable {
+        started.fulfill()
+        return self
+    }
+
+    func close() {
+        closed.fulfill()
     }
 }

@@ -27,6 +27,7 @@ import dev.dimension.flare.data.model.ProxyProtocol
 import dev.dimension.flare.data.model.ProxyRef
 import dev.dimension.flare.data.model.appearance.GlobalAppearance
 import dev.dimension.flare.data.model.appearance.TimelineAppearance
+import dev.dimension.flare.data.network.ProxyNetwork
 import dev.dimension.flare.data.repository.ProxyRepository
 import dev.dimension.flare.data.repository.SessionChallengeCheckResult
 import dev.dimension.flare.data.repository.SessionChallengeCookieProbe
@@ -35,6 +36,8 @@ import dev.dimension.flare.data.repository.SessionChallengeCookieSnapshot
 import dev.dimension.flare.data.repository.SessionChallengeException
 import dev.dimension.flare.data.repository.SessionChallengeHandle
 import dev.dimension.flare.data.repository.SessionChallengeSeedCookie
+import dev.dimension.flare.data.repository.SilentCookieRenewRequest
+import dev.dimension.flare.data.repository.SilentCookieRenewResult
 import dev.dimension.flare.di.koinGet
 import dev.dimension.flare.model.MicroBlogKey
 import dev.dimension.flare.ui.component.LocalGlobalAppearance
@@ -44,10 +47,14 @@ import dev.dimension.flare.ui.screen.serviceselect.ChallengeProxyEndpoint
 import dev.dimension.flare.ui.screen.serviceselect.SessionChallengeWebViewDialog
 import dev.dimension.flare.ui.screen.serviceselect.WebCookieLoginScreen
 import dev.dimension.flare.ui.theme.FlareTheme
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -113,6 +120,46 @@ class WebViewProxyTest {
             profiles.forEach { repository.remove(it) }
             servers.forEach { it.close() }
             ComposeUiFlags.isMediaQueryIntegrationEnabled = mediaQueryIntegration
+        }
+
+    @Test fun silentRenewalStopsWhenOnlyTheAccountProxyChanges() =
+        runBlocking {
+            val proxyReached = CompletableDeferred<Unit>()
+            val proxy =
+                server { socket ->
+                    if (socket.getInputStream().read() == 5) proxyReached.complete(Unit)
+                }
+            selectProxy(proxy.port, ProxyProtocol.SOCKS5)
+            val global = ProxyNetwork.snapshot(ProxyRef.Global)
+            val account = MicroBlogKey("silent-renew-proxy-test", "m.weibo.cn")
+            val originalPolicy = repository.settings.first().accounts[account.toString()] ?: ProxyPolicy(ProxyMode.INHERIT)
+            repository.selectAccount(account, ProxyPolicy(ProxyMode.INHERIT))
+            val context = InstrumentationRegistry.getInstrumentation().targetContext
+            val renewal =
+                async {
+                    AndroidSilentWebCookieRenewer(context).renew(
+                        SilentCookieRenewRequest(
+                            accountKey = account,
+                            proxyRef = ProxyRef.forAccount(account),
+                            startUrl = "https://m.weibo.cn/",
+                            probeUrls = emptyList(),
+                            allowedHosts = setOf("m.weibo.cn"),
+                            allowedHostSuffixes = emptySet(),
+                            seedCookies = emptyList(),
+                            userAgent = null,
+                            previousSubCookie = null,
+                        ),
+                    )
+                }
+            try {
+                withTimeout(10_000) { proxyReached.await() }
+                repository.selectAccount(account, ProxyPolicy(ProxyMode.DIRECT))
+                assertEquals(SilentCookieRenewResult.Skipped("proxy-invalidated"), withTimeout(3_000) { renewal.await() })
+                assertTrue(global.isValid)
+            } finally {
+                renewal.cancelAndJoin()
+                repository.selectAccount(account, originalPolicy)
+            }
         }
 
     @Test fun socksUsesRemoteDnsAndOverridesLoopbackWithoutDirectFallback() =

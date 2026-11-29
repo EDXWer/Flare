@@ -2,6 +2,7 @@ package dev.dimension.flare.data.network.vvo
 
 import dev.dimension.flare.data.platform.VVoCredential
 import dev.dimension.flare.data.platform.VVoStoredCookie
+import dev.dimension.flare.data.repository.LoginExpiredException
 import dev.dimension.flare.data.repository.SilentCookieRenewRequest
 import dev.dimension.flare.data.repository.SilentCookieRenewResult
 import dev.dimension.flare.data.repository.SilentSeedCookie
@@ -20,6 +21,7 @@ import io.ktor.http.Headers
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
@@ -28,11 +30,14 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -53,11 +58,15 @@ class VVOCookieRefreshTest {
                 VVOService(
                     credentialFlow = current,
                     refreshCookieWhenStale = true,
-                    onCredentialRefreshed = { current.value = it },
+                    replaceCredential = current::compareAndSet,
                     httpClientFactory =
-                        mockHttpClientFactory {
+                        mockHttpClientFactory { request ->
                             requests++
-                            setCookieResponse("SUB=new; Path=/; Domain=.weibo.cn; HttpOnly")
+                            when (request.url.encodedPath) {
+                                "/" -> setCookieResponse("SUB=new; Path=/; Domain=.weibo.cn; HttpOnly")
+                                "/api/config" -> configResponse(login = true)
+                                else -> error("Unexpected request")
+                            }
                         },
                 )
             for (url in listOf(
@@ -73,7 +82,32 @@ class VVOCookieRefreshTest {
             assertEquals("MLOGIN=1; SUB=new; XSRF-TOKEN=csrf", headers[HttpHeaders.Cookie])
             assertEquals("csrf", headers["X-XSRF-TOKEN"])
             assertEquals("https://m.weibo.cn/", headers[HttpHeaders.Referrer])
-            assertEquals(1, requests)
+            assertEquals(2, requests)
+        }
+
+    @Test
+    fun desktopAuthUsesTheCookieAndXsrfTokenFromTheRequestOrigin() =
+        runTest {
+            val service =
+                VVOService(
+                    credentialFlow =
+                        MutableStateFlow(
+                            VVoCredential(
+                                chocolate = "MLOGIN=1; SUB=mobile; XSRF-TOKEN=mobile-token",
+                                cookies =
+                                    listOf(
+                                        VVoStoredCookie("SUB", "mobile", "weibo.cn"),
+                                        VVoStoredCookie("XSRF-TOKEN", "mobile-token", "weibo.cn"),
+                                        VVoStoredCookie("SUB", "desktop", "weibo.com"),
+                                        VVoStoredCookie("XSRF-TOKEN", "desktop-token", "weibo.com", path = "/ajax"),
+                                    ),
+                            ),
+                        ),
+                )
+
+            val headers = service.extensionAuthHeaders("https://weibo.com/ajax/statuses/buildComments")
+            assertEquals(setOf("SUB=desktop", "XSRF-TOKEN=desktop-token"), headers[HttpHeaders.Cookie]?.split("; ")?.toSet())
+            assertEquals("desktop-token", headers["X-XSRF-TOKEN"])
         }
 
     @Test
@@ -95,9 +129,7 @@ class VVOCookieRefreshTest {
                 VVOService(
                     credentialFlow = credentialFlow,
                     refreshCookieWhenStale = true,
-                    onCredentialRefreshed = { credential ->
-                        credentialFlow.value = credential
-                    },
+                    replaceCredential = credentialFlow::compareAndSet,
                     httpClientFactory =
                         mockHttpClientFactory { request ->
                             when (request.url.encodedPath) {
@@ -131,12 +163,172 @@ class VVOCookieRefreshTest {
         }
 
     @Test
+    fun concurrentStaleConfigRequestsShareOneProactiveRenewal() =
+        runTest {
+            val credentialFlow = MutableStateFlow(VVoCredential("MLOGIN=1; SUB=old"))
+            val verifyingFirstRenewal = CompletableDeferred<Unit>()
+            val finishFirstVerification = CompletableDeferred<Unit>()
+            var refreshes = 0
+            val service =
+                VVOService(
+                    accountKey = MicroBlogKey("uid-value", "m.weibo.cn"),
+                    credentialFlow = credentialFlow,
+                    refreshCookieWhenStale = true,
+                    replaceCredential = credentialFlow::compareAndSet,
+                    httpClientFactory =
+                        mockHttpClientFactory(StandardTestDispatcher(testScheduler)) { request ->
+                            when (request.url.encodedPath) {
+                                "/" -> {
+                                    setCookieResponse("SUB=renewed-${++refreshes}; Domain=.weibo.cn; Path=/; Secure")
+                                }
+
+                                "/api/config" -> {
+                                    if (verifyingFirstRenewal.complete(Unit)) finishFirstVerification.await()
+                                    configResponse(login = true)
+                                }
+
+                                else -> {
+                                    error("Unexpected request")
+                                }
+                            }
+                        },
+                )
+
+            val first = async { service.config() }
+            verifyingFirstRenewal.await()
+            val second = async { service.config() }
+            runCurrent()
+            finishFirstVerification.complete(Unit)
+
+            assertTrue(first.await().data?.login == true)
+            assertTrue(second.await().data?.login == true)
+            assertEquals(1, refreshes)
+            assertEquals("MLOGIN=1; SUB=renewed-1", credentialFlow.value.chocolate)
+        }
+
+    @Test
+    fun successfulConfigPersistsDefaultPathCookiesForBusinessRequests() =
+        runTest {
+            val credentialFlow = MutableStateFlow(VVoCredential("MLOGIN=1; SUB=old"))
+            val sent = mutableListOf<Set<String>>()
+            val service =
+                VVOService(
+                    accountKey = MicroBlogKey("42", "m.weibo.cn"),
+                    credentialFlow = credentialFlow,
+                    replaceCredential = credentialFlow::compareAndSet,
+                    httpClientFactory =
+                        mockHttpClientFactory { request ->
+                            val cookie = request.headers[HttpHeaders.Cookie].orEmpty()
+                            sent += cookie.split("; ").toSet()
+                            when (request.url.encodedPath) {
+                                "/api/config" -> {
+                                    respond(
+                                        content = """{"ok":1,"data":{"login":true,"uid":"42"}}""",
+                                        headers =
+                                            Headers.build {
+                                                append(HttpHeaders.ContentType, "application/json")
+                                                append(HttpHeaders.SetCookie, "SUB=rotated; Domain=.weibo.cn; Secure")
+                                            },
+                                    )
+                                }
+
+                                "/api/container/getIndex" -> {
+                                    jsonResponse("""{"ok":1,"data":{"cards":[]}}""")
+                                }
+
+                                else -> {
+                                    error("Unexpected request")
+                                }
+                            }
+                        },
+                )
+
+            assertTrue(service.config().data?.login == true)
+            assertEquals(1L, service.getContainerIndex(containerId = "test").ok)
+            assertTrue(service.config().data?.login == true)
+            assertEquals(listOf(setOf("MLOGIN=1", "SUB=old"), setOf("MLOGIN=1", "SUB=rotated"), setOf("MLOGIN=1", "SUB=rotated")), sent)
+        }
+
+    @Test
+    fun lateRenewalCannotReplaceACredentialAlreadyUpdatedElsewhere() =
+        runTest {
+            val latest = VVoCredential("MLOGIN=1; SUB=latest")
+            val credentialFlow = MutableStateFlow(VVoCredential("MLOGIN=1; SUB=old"))
+            val service =
+                VVOService(
+                    accountKey = MicroBlogKey("uid-value", "m.weibo.cn"),
+                    credentialFlow = credentialFlow,
+                    refreshCookieWhenStale = true,
+                    replaceCredential = credentialFlow::compareAndSet,
+                    httpClientFactory =
+                        mockHttpClientFactory { request ->
+                            when (request.url.encodedPath) {
+                                "/" -> {
+                                    setCookieResponse("SUB=renewed; Domain=.weibo.cn; Path=/; Secure")
+                                }
+
+                                "/api/config" -> {
+                                    if ("SUB=renewed" in request.headers[HttpHeaders.Cookie].orEmpty()) {
+                                        credentialFlow.value = latest
+                                    }
+                                    configResponse(login = true)
+                                }
+
+                                else -> {
+                                    error("Unexpected request")
+                                }
+                            }
+                        },
+                )
+
+            val headers = service.extensionAuthHeaders("https://m.weibo.cn/api/attitudes/show")
+            assertEquals(latest.chocolate, headers[HttpHeaders.Cookie])
+            assertEquals(latest, credentialFlow.value)
+        }
+
+    @Test
+    fun unchangedProactiveCheckIsThrottled() =
+        runTest {
+            val credentialFlow = MutableStateFlow(VVoCredential("MLOGIN=1; SUB=unchanged", lastCookieRefreshEpochMillis = 0))
+            var refreshes = 0
+            val service =
+                VVOService(
+                    accountKey = MicroBlogKey("uid-value", "m.weibo.cn"),
+                    credentialFlow = credentialFlow,
+                    refreshCookieWhenStale = true,
+                    nowEpochMillis = { 7.hours.inWholeMilliseconds },
+                    replaceCredential = credentialFlow::compareAndSet,
+                    httpClientFactory =
+                        mockHttpClientFactory { request ->
+                            when (request.url.encodedPath) {
+                                "/" -> {
+                                    refreshes++
+                                    setCookieResponse()
+                                }
+
+                                "/api/config" -> {
+                                    configResponse(login = true)
+                                }
+
+                                else -> {
+                                    error("Unexpected request")
+                                }
+                            }
+                        },
+                )
+
+            assertTrue(service.config().data?.login == true)
+            assertTrue(service.config().data?.login == true)
+            assertEquals(1, refreshes)
+            assertEquals(0L, credentialFlow.value.lastCookieRefreshEpochMillis)
+        }
+
+    @Test
     fun configRefreshesAndRetriesWithReturnedCredentialWhenLoggedOut() =
         runTest {
             val oldCookie = "MLOGIN=1; SUB=old-sub"
             val refreshedCookie = "MLOGIN=1; SUB=new-sub"
             val credentialFlow = MutableStateFlow(VVoCredential(chocolate = oldCookie))
-            var refreshedCredential: VVoCredential? = null
             val refreshCookies = mutableListOf<String?>()
             val configCookies = mutableListOf<String?>()
 
@@ -144,9 +336,7 @@ class VVOCookieRefreshTest {
                 VVOService(
                     credentialFlow = credentialFlow,
                     refreshCookieWhenStale = false,
-                    onCredentialRefreshed = { credential ->
-                        refreshedCredential = credential
-                    },
+                    replaceCredential = credentialFlow::compareAndSet,
                     httpClientFactory =
                         mockHttpClientFactory { request ->
                             when (request.url.encodedPath) {
@@ -173,9 +363,8 @@ class VVOCookieRefreshTest {
             assertEquals(true, response.data?.login)
             assertEquals(listOf<String?>(oldCookie), refreshCookies)
             assertEquals(listOf<String?>(oldCookie, refreshedCookie), configCookies)
-            assertEquals(oldCookie, credentialFlow.value.chocolate)
-            assertEquals(refreshedCookie, refreshedCredential?.chocolate)
-            assertTrue(refreshedCredential?.lastCookieRefreshEpochMillis != null)
+            assertEquals(refreshedCookie, credentialFlow.value.chocolate)
+            assertTrue(credentialFlow.value.lastCookieRefreshEpochMillis != null)
         }
 
     @Test
@@ -191,9 +380,7 @@ class VVOCookieRefreshTest {
                 VVOService(
                     credentialFlow = credentialFlow,
                     refreshCookieWhenStale = false,
-                    onCredentialRefreshed = { credential ->
-                        credentialFlow.value = credential
-                    },
+                    replaceCredential = credentialFlow::compareAndSet,
                     httpClientFactory =
                         mockHttpClientFactory { request ->
                             when (request.url.encodedPath) {
@@ -244,7 +431,7 @@ class VVOCookieRefreshTest {
                 VVOService(
                     credentialFlow = credentialFlow,
                     refreshCookieWhenStale = false,
-                    onCredentialRefreshed = { credentialFlow.value = it },
+                    replaceCredential = credentialFlow::compareAndSet,
                     httpClientFactory =
                         mockHttpClientFactory { request ->
                             when {
@@ -322,7 +509,7 @@ class VVOCookieRefreshTest {
                     VVOService(
                         credentialFlow = credentialFlow,
                         refreshCookieWhenStale = true,
-                        onCredentialRefreshed = { credentialFlow.value = it },
+                        replaceCredential = credentialFlow::compareAndSet,
                         httpClientFactory =
                             mockHttpClientFactory { request ->
                                 if (request.url.encodedPath == "/api/config") {
@@ -401,7 +588,7 @@ class VVOCookieRefreshTest {
                 VVOService(
                     credentialFlow = credentialFlow,
                     refreshCookieWhenStale = true,
-                    onCredentialRefreshed = { credentialFlow.value = it },
+                    replaceCredential = credentialFlow::compareAndSet,
                     httpClientFactory =
                         mockHttpClientFactory { request ->
                             if (request.url.encodedPath == "/api/config") {
@@ -438,7 +625,7 @@ class VVOCookieRefreshTest {
                 VVOService(
                     credentialFlow = credentialFlow,
                     refreshCookieWhenStale = false,
-                    onCredentialRefreshed = { credentialFlow.value = it },
+                    replaceCredential = credentialFlow::compareAndSet,
                     httpClientFactory =
                         mockHttpClientFactory { request ->
                             when (request.url.encodedPath) {
@@ -477,9 +664,7 @@ class VVOCookieRefreshTest {
                 VVOService(
                     credentialFlow = credentialFlow,
                     refreshCookieWhenStale = false,
-                    onCredentialRefreshed = { credential ->
-                        credentialFlow.value = credential
-                    },
+                    replaceCredential = credentialFlow::compareAndSet,
                     httpClientFactory =
                         mockHttpClientFactory { request ->
                             when (request.url.encodedPath) {
@@ -531,9 +716,7 @@ class VVOCookieRefreshTest {
                     credentialFlow = credentialFlow,
                     refreshCookieWhenStale = false,
                     configLoginRetryDelay = 500.milliseconds,
-                    onCredentialRefreshed = { credential ->
-                        credentialFlow.value = credential
-                    },
+                    replaceCredential = credentialFlow::compareAndSet,
                     httpClientFactory =
                         mockHttpClientFactory { request ->
                             when (request.url.encodedPath) {
@@ -587,9 +770,7 @@ class VVOCookieRefreshTest {
                 VVOService(
                     credentialFlow = credentialFlow,
                     refreshCookieWhenStale = false,
-                    onCredentialRefreshed = { credential ->
-                        credentialFlow.value = credential
-                    },
+                    replaceCredential = credentialFlow::compareAndSet,
                     httpClientFactory =
                         mockHttpClientFactory { request ->
                             when (request.url.encodedPath) {
@@ -704,9 +885,7 @@ class VVOCookieRefreshTest {
                 VVOService(
                     credentialFlow = credentialFlow,
                     refreshCookieWhenStale = true,
-                    onCredentialRefreshed = { credential ->
-                        credentialFlow.value = credential
-                    },
+                    replaceCredential = credentialFlow::compareAndSet,
                     httpClientFactory =
                         mockHttpClientFactory { request ->
                             when (request.url.encodedPath) {
@@ -974,7 +1153,7 @@ class VVOCookieRefreshTest {
                 VVOService(
                     credentialFlow = credentialFlow,
                     refreshCookieWhenStale = false,
-                    onCredentialRefreshed = { credentialFlow.value = it },
+                    replaceCredential = credentialFlow::compareAndSet,
                     httpClientFactory =
                         mockHttpClientFactory { request ->
                             if (request.url.encodedPath == "/api/config") {
@@ -1075,16 +1254,24 @@ class VVOCookieRefreshTest {
                     accountKey = MicroBlogKey("42", "m.weibo.cn"),
                     credentialFlow = credentialFlow,
                     refreshCookieWhenStale = false,
-                    onCredentialRefreshed = { credentialFlow.value = it },
+                    replaceCredential = credentialFlow::compareAndSet,
                     httpClientFactory =
                         mockHttpClientFactory { request ->
                             when (request.url.encodedPath) {
-                                "/" -> setCookieResponse(
-                                    "MLOGIN=0; Path=/; Domain=.weibo.cn",
-                                    "SUB=guest-visitor-sub; Path=/; Domain=.weibo.cn",
-                                )
-                                "/api/config" -> jsonResponse("""{"ok":1,"data":{"login":true,"st":"st","uid":"999"}}""")
-                                else -> error("Unexpected: ${request.url}")
+                                "/" -> {
+                                    setCookieResponse(
+                                        "MLOGIN=0; Path=/; Domain=.weibo.cn",
+                                        "SUB=guest-visitor-sub; Path=/; Domain=.weibo.cn",
+                                    )
+                                }
+
+                                "/api/config" -> {
+                                    jsonResponse("""{"ok":1,"data":{"login":true,"st":"st","uid":"999"}}""")
+                                }
+
+                                else -> {
+                                    error("Unexpected: ${request.url}")
+                                }
                             }
                         },
                 )
@@ -1116,13 +1303,23 @@ class VVOCookieRefreshTest {
                 VVOService(
                     credentialFlow = credentialFlow,
                     refreshCookieWhenStale = false,
-                    onCredentialRefreshed = { credentialFlow.value = it },
+                    replaceCredential = credentialFlow::compareAndSet,
                     httpClientFactory =
                         mockHttpClientFactory { request ->
                             when (request.url.encodedPath) {
-                                "/" -> setCookieResponse("SUB=renewed-sub; Path=/; Domain=.weibo.cn; Secure; HttpOnly")
-                                "/api/config" -> configResponse(login = request.headers[HttpHeaders.Cookie].orEmpty().contains("SUB=renewed-sub"))
-                                else -> error("Unexpected: ${request.url}")
+                                "/" -> {
+                                    setCookieResponse("SUB=renewed-sub; Path=/; Domain=.weibo.cn; Secure; HttpOnly")
+                                }
+
+                                "/api/config" -> {
+                                    configResponse(
+                                        login = request.headers[HttpHeaders.Cookie].orEmpty().contains("SUB=renewed-sub"),
+                                    )
+                                }
+
+                                else -> {
+                                    error("Unexpected: ${request.url}")
+                                }
                             }
                         },
                 )
@@ -1154,6 +1351,13 @@ class VVOCookieRefreshTest {
 
             val dm = service.directMessageImageHeaders("https://attachment.api.weibo.com/2/mss/msget?fid=123")
             assertEquals("MLOGIN=1; SUB=cn-sub; XSRF-TOKEN=cn-xsrf", dm[HttpHeaders.Cookie])
+
+            val legacy = credentialFlow.value
+            val jar = VVoCookieJar.fromCredential(legacy)
+            jar.applySetCookies(io.ktor.http.Url("https://visitor.passport.weibo.com/"), listOf("SRF=visitor-only; Path=/"))
+            jar.applySetCookies(io.ktor.http.Url("https://weibo.com/sso/refresh"), listOf("SUB=desktop-sso; Secure"))
+            credentialFlow.value = jar.toCredential(base = legacy)
+            assertEquals(ext, service.extensionAuthHeaders("https://weibo.com/ajax/statuses/buildComments"))
         }
 
     @Test
@@ -1195,21 +1399,27 @@ class VVOCookieRefreshTest {
                     accountKey = account,
                     silentCookieRenewer = renewer,
                     refreshCookieWhenStale = false,
-                    onCredentialRefreshed = { credentialFlow.value = it },
+                    replaceCredential = credentialFlow::compareAndSet,
                     httpClientFactory =
                         mockHttpClientFactory { request ->
                             when (request.url.encodedPath) {
-                                "/" -> respond(
-                                    content = "<html><title>Sina Visitor System</title></html>",
-                                    status = HttpStatusCode.OK,
-                                    headers = Headers.build { append(HttpHeaders.ContentType, "text/html") },
-                                )
+                                "/" -> {
+                                    respond(
+                                        content = "<html><title>Sina Visitor System</title></html>",
+                                        status = HttpStatusCode.OK,
+                                        headers = Headers.build { append(HttpHeaders.ContentType, "text/html") },
+                                    )
+                                }
+
                                 "/api/config" -> {
                                     val cookie = request.headers[HttpHeaders.Cookie].orEmpty()
                                     val loggedIn = "SUB=webview-fresh-sub" in cookie
                                     jsonResponse("""{"ok":1,"data":{"login":$loggedIn,"st":"st-val","uid":"42"}}""")
                                 }
-                                else -> error("Unexpected: ${request.url}")
+
+                                else -> {
+                                    error("Unexpected: ${request.url}")
+                                }
                             }
                         },
                 )
@@ -1259,16 +1469,22 @@ class VVOCookieRefreshTest {
                     silentCookieRenewer = renewer,
                     refreshCookieWhenStale = false,
                     configLoginRetryDelay = 0.milliseconds,
-                    onCredentialRefreshed = { credentialFlow.value = it },
+                    replaceCredential = credentialFlow::compareAndSet,
                     httpClientFactory =
                         mockHttpClientFactory { request ->
                             when (request.url.encodedPath) {
-                                "/" -> setCookieResponse()
+                                "/" -> {
+                                    setCookieResponse()
+                                }
+
                                 "/api/config" -> {
                                     val loggedIn = "SUB=relogged-renewed-sub" in request.headers[HttpHeaders.Cookie].orEmpty()
                                     jsonResponse("""{"ok":1,"data":{"login":$loggedIn,"st":"st","uid":"42"}}""")
                                 }
-                                else -> error("Unexpected: ${request.url}")
+
+                                else -> {
+                                    error("Unexpected: ${request.url}")
+                                }
                             }
                         },
                 )
@@ -1354,13 +1570,19 @@ class VVOCookieRefreshTest {
                     accountKey = account,
                     silentCookieRenewer = renewer,
                     configLoginRetryDelay = 0.milliseconds,
-                    onCredentialRefreshed = { credentialFlow.value = it },
+                    replaceCredential = credentialFlow::compareAndSet,
                     httpClientFactory =
                         mockHttpClientFactory { request ->
                             val hasFresh = "SUB=fresh-sub" in request.headers[HttpHeaders.Cookie].orEmpty()
                             when (request.url.encodedPath) {
-                                "/" -> setCookieResponse()
-                                "/api/config" -> jsonResponse("""{"ok":1,"data":{"login":$hasFresh,"st":"st","uid":"42"}}""")
+                                "/" -> {
+                                    setCookieResponse()
+                                }
+
+                                "/api/config" -> {
+                                    jsonResponse("""{"ok":1,"data":{"login":$hasFresh,"st":"st","uid":"42"}}""")
+                                }
+
                                 "/ajax/statuses/buildComments" -> {
                                     if (!hasFresh) {
                                         jsonResponse("""{"ok":-100,"msg":"login required"}""")
@@ -1368,6 +1590,7 @@ class VVOCookieRefreshTest {
                                         jsonResponse("""{"ok":1,"data":[]}""")
                                     }
                                 }
+
                                 "/api/attitudes/show" -> {
                                     if (!hasFresh) {
                                         jsonResponse("""{"ok":-100,"msg":"login required"}""")
@@ -1383,6 +1606,124 @@ class VVOCookieRefreshTest {
             assertEquals(emptyList(), service.getWebComments(id = "100", flow = 0, maxId = null, accountKey = account).data.orEmpty())
             credentialFlow.value = VVoCredential(chocolate = "MLOGIN=1; SUB=stale-sub-2")
             assertEquals(emptyList(), service.getStatusLikers(id = "100", page = 1, accountKey = account))
+        }
+
+    @Test
+    fun desktopCommentsRenewTheirSessionWhileMobileConfigIsStillLoggedIn() =
+        runTest {
+            val account = MicroBlogKey("42", "m.weibo.cn")
+            val credentialFlow = MutableStateFlow(VVoCredential("MLOGIN=1; SUB=mobile"))
+            var ssoRequests = 0
+            var commentRequests = 0
+            val service =
+                VVOService(
+                    accountKey = account,
+                    credentialFlow = credentialFlow,
+                    configLoginRetryDelay = 0.milliseconds,
+                    replaceCredential = credentialFlow::compareAndSet,
+                    httpClientFactory =
+                        mockHttpClientFactory { request ->
+                            when (request.url.encodedPath) {
+                                "/" -> {
+                                    assertEquals("weibo.com", request.url.host)
+                                    ssoRequests++
+                                    redirectResponse("https://passport.weibo.com/sso/refresh")
+                                }
+
+                                "/sso/refresh" -> {
+                                    setCookieResponse("SUB=desktop-renewed; Domain=.weibo.com; Path=/; Secure")
+                                }
+
+                                "/api/config" -> {
+                                    jsonResponse("""{"ok":1,"data":{"login":true,"uid":"42"}}""")
+                                }
+
+                                "/ajax/statuses/buildComments" -> {
+                                    commentRequests++
+                                    if (request.headers[HttpHeaders.Cookie] == "SUB=desktop-renewed") {
+                                        jsonResponse("""{"ok":1,"data":[]}""")
+                                    } else {
+                                        respond("", HttpStatusCode.Unauthorized)
+                                    }
+                                }
+
+                                else -> {
+                                    error("Unexpected request")
+                                }
+                            }
+                        },
+                )
+
+            assertEquals(emptyList(), service.getWebComments("100", flow = 0, maxId = null, accountKey = account).data.orEmpty())
+            assertEquals(1, ssoRequests)
+            assertEquals(2, commentRequests)
+        }
+
+    @Test
+    fun unsuccessfulDesktopRecoveryRetainsMobileRotationAndAllowsAnotherMobileRenewal() =
+        runTest {
+            val account = MicroBlogKey("42", "m.weibo.cn")
+            val credentialFlow =
+                MutableStateFlow(
+                    VVoCredential(
+                        chocolate = "MLOGIN=1; SUB=first",
+                        cookies =
+                            listOf(
+                                VVoStoredCookie("MLOGIN", "1", "weibo.cn"),
+                                VVoStoredCookie("SUB", "first", "weibo.cn"),
+                                VVoStoredCookie("SUB", "expired", "weibo.com"),
+                            ),
+                    ),
+                )
+            var renewals = 0
+            val service =
+                VVOService(
+                    accountKey = account,
+                    credentialFlow = credentialFlow,
+                    configLoginRetryDelay = 0.milliseconds,
+                    replaceCredential = credentialFlow::compareAndSet,
+                    silentCookieRenewer =
+                        object : SilentWebCookieRenewer {
+                            override suspend fun renew(request: SilentCookieRenewRequest): SilentCookieRenewResult =
+                                SilentCookieRenewResult.Renewed(
+                                    cookies = listOf(SilentSeedCookie("SUB", "mobile-${++renewals}", "weibo.cn", false, "/")),
+                                    userAgent = null,
+                                )
+                        },
+                    httpClientFactory =
+                        mockHttpClientFactory { request ->
+                            when (request.url.encodedPath) {
+                                "/" -> {
+                                    setCookieResponse()
+                                }
+
+                                "/api/config" -> {
+                                    jsonResponse("""{"ok":1,"data":{"login":true,"uid":"42"}}""")
+                                }
+
+                                "/ajax/statuses/buildComments" -> {
+                                    respond("", HttpStatusCode.Unauthorized)
+                                }
+
+                                "/api/attitudes/show" -> {
+                                    if ("SUB=mobile-2" in request.headers[HttpHeaders.Cookie].orEmpty()) {
+                                        jsonResponse("""{"ok":1,"data":{"data":[]}}""")
+                                    } else {
+                                        respond("", HttpStatusCode.Unauthorized)
+                                    }
+                                }
+
+                                else -> {
+                                    error("Unexpected request")
+                                }
+                            }
+                        },
+                )
+
+            assertFailsWith<LoginExpiredException> { service.getWebComments("100", 0, null, account) }
+            assertEquals("MLOGIN=1; SUB=mobile-1", credentialFlow.value.chocolate)
+            assertEquals(emptyList(), service.getStatusLikers("100", 1, account))
+            assertEquals(2, renewals)
         }
 
     @Test
@@ -1410,13 +1751,16 @@ class VVOCookieRefreshTest {
                     silentCookieRenewer = renewer,
                     refreshCookieWhenStale = true,
                     configLoginRetryDelay = 0.milliseconds,
-                    onCredentialRefreshed = { credentialFlow.value = it },
+                    replaceCredential = credentialFlow::compareAndSet,
                     httpClientFactory =
                         mockHttpClientFactory { request ->
                             val cookie = request.headers[HttpHeaders.Cookie].orEmpty()
                             val hasFresh = "SUB=fresh-401-sub" in cookie
                             when (request.url.encodedPath) {
-                                "/" -> setCookieResponse("SUB=unverified-guest-sub; Path=/; Domain=.weibo.cn; Secure")
+                                "/" -> {
+                                    setCookieResponse("SUB=unverified-guest-sub; Path=/; Domain=.weibo.cn; Secure")
+                                }
+
                                 "/api/config" -> {
                                     if (hasFresh) {
                                         jsonResponse("""{"ok":1,"data":{"login":true,"st":"st","uid":"42"}}""")
@@ -1424,10 +1768,11 @@ class VVOCookieRefreshTest {
                                         jsonResponse("""{"ok":1,"data":{"login":false,"st":"st"}}""")
                                     }
                                 }
+
                                 "/api/container/getIndex" -> {
                                     if (!hasFresh) {
                                         respond(
-                                            content = """{"ok":-100}""",
+                                            content = "{}",
                                             status = HttpStatusCode.Unauthorized,
                                             headers = Headers.build { append(HttpHeaders.ContentType, "application/json") },
                                         )
@@ -1480,12 +1825,15 @@ class VVOCookieRefreshTest {
                     accountKey = MicroBlogKey("42", "m.weibo.cn"),
                     credentialFlow = credentialFlow,
                     configLoginRetryDelay = 0.milliseconds,
-                    onCredentialRefreshed = { credentialFlow.value = it },
+                    replaceCredential = credentialFlow::compareAndSet,
                     httpClientFactory =
                         mockHttpClientFactory { request ->
                             val rotated = "SUB=rotated-no-uid" in request.headers[HttpHeaders.Cookie].orEmpty()
                             when (request.url.encodedPath) {
-                                "/" -> setCookieResponse("SUB=rotated-no-uid; Path=/; Domain=.weibo.cn; Secure")
+                                "/" -> {
+                                    setCookieResponse("SUB=rotated-no-uid; Path=/; Domain=.weibo.cn; Secure")
+                                }
+
                                 "/api/config" -> {
                                     if (!rotated) {
                                         configResponse(login = false)
@@ -1538,7 +1886,7 @@ class VVOCookieRefreshTest {
                     nowEpochMillis = { now },
                     refreshCookieWhenStale = true,
                     configLoginRetryDelay = 0.milliseconds,
-                    onCredentialRefreshed = { credentialFlow.value = it },
+                    replaceCredential = credentialFlow::compareAndSet,
                     httpClientFactory =
                         mockHttpClientFactory { request ->
                             when (request.url.encodedPath) {
@@ -1592,13 +1940,19 @@ class VVOCookieRefreshTest {
                     accountKey = account,
                     silentCookieRenewer = renewer,
                     configLoginRetryDelay = 0.milliseconds,
-                    onCredentialRefreshed = { credentialFlow.value = it },
+                    replaceCredential = credentialFlow::compareAndSet,
                     httpClientFactory =
                         mockHttpClientFactory { request ->
                             val hasFresh = "SUB=fresh-sub" in request.headers[HttpHeaders.Cookie].orEmpty()
                             when (request.url.encodedPath) {
-                                "/" -> setCookieResponse()
-                                "/api/config" -> jsonResponse("""{"ok":1,"data":{"login":$hasFresh,"st":"st","uid":"42"}}""")
+                                "/" -> {
+                                    setCookieResponse()
+                                }
+
+                                "/api/config" -> {
+                                    jsonResponse("""{"ok":1,"data":{"login":$hasFresh,"st":"st","uid":"42"}}""")
+                                }
+
                                 "/ajax/statuses/buildComments" -> {
                                     if (!hasFresh) {
                                         initialStaleCommentHits++
@@ -1628,12 +1982,14 @@ class VVOCookieRefreshTest {
         }
 
     private fun mockHttpClientFactory(
+        dispatcher: CoroutineDispatcher? = null,
         handler: suspend MockRequestHandleScope.(HttpRequestData) -> HttpResponseData,
     ): (HttpClientConfig<*>.() -> Unit) -> HttpClient =
         { config ->
             HttpClient(
-                MockEngine { request ->
-                    handler(request)
+                MockEngine.create {
+                    this.dispatcher = dispatcher
+                    addHandler(handler)
                 },
             ) {
                 config.invoke(this)

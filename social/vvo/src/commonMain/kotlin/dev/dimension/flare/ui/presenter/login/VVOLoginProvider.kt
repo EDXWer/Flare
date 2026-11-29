@@ -94,6 +94,7 @@ private class VVOWebCookieLoginHandler(
         }
         val credential =
             jar.toCredential(
+                base = snapshot.rawHeader?.takeIf { snapshot.values.isEmpty() }?.let { VVoCredential(chocolate = it) },
                 userAgent = snapshot.userAgent,
                 lastRefreshEpochMillis = now,
                 nowEpochMillis = now,
@@ -143,9 +144,7 @@ private class VVOWebCookieLoginHandler(
             VVOService(
                 proxy = context.proxy,
                 credentialFlow = credentialState,
-                onCredentialRefreshed = { credential ->
-                    credentialState.value = credential
-                },
+                replaceCredential = credentialState::compareAndSet,
             )
         val config = service.config()
         val uid = config.data?.uid

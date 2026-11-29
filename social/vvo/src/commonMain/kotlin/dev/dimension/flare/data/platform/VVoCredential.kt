@@ -15,6 +15,7 @@ internal data class VVoStoredCookie(
     val expiresAtEpochMillis: Long? = null,
     val secure: Boolean = true,
     val httpOnly: Boolean = false,
+    val domainInferred: Boolean = false,
 )
 
 @Immutable
@@ -25,4 +26,6 @@ internal data class VVoCredential(
     val lastCookieRefreshEpochMillis: Long? = null,
     val cookies: List<VVoStoredCookie> = emptyList(),
     val userAgent: String? = null,
+    val lastCookieRefreshAttemptEpochMillis: Long? = null,
+    val legacyDesktopCookieFallback: Boolean = false,
 )

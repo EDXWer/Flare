@@ -49,6 +49,7 @@ import io.ktor.client.request.forms.submitFormWithBinaryData
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.parameter
+import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
@@ -80,7 +81,11 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 
 private val baseUrl = "https://$vvoHost/"
+private val desktopBaseUrl = "https://$vvoHostLong/"
 private val mWeiboRootUrl = Url(baseUrl)
+private val configUrl = Url("${baseUrl}api/config")
+private val webCommentsUrl = Url("https://$vvoHostLong/ajax/statuses/buildComments")
+private val statusLikersUrl = Url("${baseUrl}api/attitudes/show")
 private val emptyDetailMessages = setOf("暂无数据", "暂无内容", "这里还没有内容", "还没有内容", "没有更多")
 
 internal const val DEFAULT_VVO_USER_AGENT: String =
@@ -101,20 +106,19 @@ private const val REFRESH_REDIRECT_LIMIT = 8
 private typealias VVOHttpClientFactory = (HttpClientConfig<*>.() -> Unit) -> HttpClient
 
 private fun vvoKtorfit(
-    url: String = baseUrl,
-    chocolateProvider: suspend () -> String?,
-    userAgentProvider: suspend () -> String?,
+    credentialProvider: suspend () -> VVoCredential?,
+    nowEpochMillis: () -> Long,
     httpClientFactory: VVOHttpClientFactory,
 ) = de.jensklingenberg.ktorfit.ktorfit {
-    baseUrl(url)
+    baseUrl(mWeiboRootUrl.toString())
     httpClient(
         httpClientFactory {
             install(ContentNegotiation) {
                 nullableFallbackJson(JSON)
             }
             install(VVOHeaderPlugin) {
-                this.chocolateProvider = chocolateProvider
-                this.userAgentProvider = userAgentProvider
+                this.credentialProvider = credentialProvider
+                this.nowEpochMillis = nowEpochMillis
             }
         },
     )
@@ -125,14 +129,14 @@ private fun vvoKtorfit(
 }
 
 private class VVOApis(
-    chocolateProvider: suspend () -> String?,
-    userAgentProvider: suspend () -> String?,
+    credentialProvider: suspend () -> VVoCredential?,
+    nowEpochMillis: () -> Long,
     httpClientFactory: VVOHttpClientFactory,
 ) {
     private val ktorfit =
         vvoKtorfit(
-            chocolateProvider = chocolateProvider,
-            userAgentProvider = userAgentProvider,
+            credentialProvider = credentialProvider,
+            nowEpochMillis = nowEpochMillis,
             httpClientFactory = httpClientFactory,
         )
     val timelineApi: TimelineApi = ktorfit.createTimelineApi()
@@ -141,8 +145,8 @@ private class VVOApis(
     val statusApi: StatusApi = ktorfit.createStatusApi()
     val directMessageApi: DirectMessageApi by lazy {
         vvoKtorfit(
-            chocolateProvider = chocolateProvider,
-            userAgentProvider = userAgentProvider,
+            credentialProvider = credentialProvider,
+            nowEpochMillis = nowEpochMillis,
         ) { config ->
             httpClientFactory {
                 config()
@@ -161,7 +165,7 @@ internal class VVOService private constructor(
     private val nowEpochMillis: () -> Long,
     private val refreshCookieWhenStale: Boolean,
     private val configLoginRetryDelay: Duration,
-    private val onCredentialRefreshed: suspend (VVoCredential) -> Unit,
+    private val replaceCredential: suspend (VVoCredential, VVoCredential) -> Boolean,
     private val httpClientFactory: VVOHttpClientFactory,
     private val apis: VVOApis,
 ) : TimelineApi by apis.timelineApi,
@@ -175,7 +179,7 @@ internal class VVOService private constructor(
         nowEpochMillis: () -> Long = { Clock.System.now().toEpochMilliseconds() },
         refreshCookieWhenStale: Boolean = false,
         configLoginRetryDelay: Duration = defaultConfigLoginRetryDelay,
-        onCredentialRefreshed: suspend (VVoCredential) -> Unit = {},
+        replaceCredential: suspend (VVoCredential, VVoCredential) -> Boolean = { _, _ -> false },
         proxy: ProxyRef = ProxyRef.Global,
         httpClientFactory: (HttpClientConfig<*>.() -> Unit) -> HttpClient = { ktorClient(proxy, config = it) },
     ) : this(
@@ -186,12 +190,12 @@ internal class VVOService private constructor(
         nowEpochMillis = nowEpochMillis,
         refreshCookieWhenStale = refreshCookieWhenStale,
         configLoginRetryDelay = configLoginRetryDelay,
-        onCredentialRefreshed = onCredentialRefreshed,
+        replaceCredential = replaceCredential,
         httpClientFactory = httpClientFactory,
         apis =
             VVOApis(
-                chocolateProvider = { credentialFlow.firstOrNull()?.chocolate },
-                userAgentProvider = { credentialFlow.firstOrNull()?.userAgent },
+                credentialProvider = { credentialFlow.firstOrNull() },
+                nowEpochMillis = nowEpochMillis,
                 httpClientFactory = httpClientFactory,
             ),
     )
@@ -199,17 +203,21 @@ internal class VVOService private constructor(
     private val refreshMutex = Mutex()
     private var terminalExpiredCredential: VVoCredential? = null
     private var nextWebViewAttemptEpochMillis: Long = 0L
-    private val webClient by lazy { httpClientFactory { followRedirects = false } }
-
-    suspend fun directMessageApi(): DirectMessageApi {
-        refreshChocolateIfNeeded()
-        return apis.directMessageApi
+    private var desktopWebViewCooldown: Pair<VVoCredential, Long>? = null
+    private var lastProactiveAttempt: Pair<VVoCredential, Long>? = null
+    private val webClient by lazy {
+        httpClientFactory {
+            followRedirects = false
+            expectSuccess = false
+            install(ContentNegotiation) { nullableFallbackJson(JSON) }
+        }
     }
+
+    fun directMessageApi(): DirectMessageApi = apis.directMessageApi
 
     suspend fun directMessageImageHeaders(url: String): Map<String, String> {
         require(Url(url).isWeiboDirectMessageAttachment())
-        val credential = refreshChocolateIfNeeded() ?: currentCredential()
-        val cookie = credential?.chocolate
+        val cookie = activeCredential()?.chocolate
         return if (cookie.isNullOrBlank()) emptyMap() else mapOf(HttpHeaders.Cookie to cookie)
     }
 
@@ -219,23 +227,24 @@ internal class VVOService private constructor(
             "Unsupported Weibo authentication origin"
         }
         require(target.user.isNullOrEmpty() && target.password.isNullOrEmpty()) { "URL credentials are not allowed" }
-        val credential = refreshChocolateIfNeeded() ?: currentCredential()
-        val cookie = credential?.chocolate?.takeIf { it.isNotBlank() } ?: error("Weibo login is required")
-        val targetJarToken =
-            if (target.host == "weibo.com") {
-                VVoCookieJar.fromCredential(credential).cookieMapFor(target)["XSRF-TOKEN"]
-            } else {
-                null
-            }
+        val credential = activeCredential() ?: error("Weibo login is required")
+        check(credential.hasCookies()) { "Weibo login is required" }
+        return authHeaders(target, credential)
+    }
+
+    private fun authHeaders(
+        target: Url,
+        credential: VVoCredential?,
+    ): Map<String, String> {
+        val cookie = credential?.cookieHeaderFor(target)
         val xsrfToken =
-            targetJarToken
-                ?: cookie
-                    .split(';')
-                    .mapNotNull { it.toCookieNameValueOrNull() }
-                    .firstOrNull { it.first == "XSRF-TOKEN" }
-                    ?.second
+            cookie
+                ?.split(';')
+                ?.mapNotNull { it.toCookieNameValueOrNull() }
+                ?.firstOrNull { it.first == "XSRF-TOKEN" }
+                ?.second
         return buildMap {
-            put(HttpHeaders.Cookie, cookie)
+            cookie?.let { put(HttpHeaders.Cookie, it) }
             put(HttpHeaders.Referrer, "https://${target.host}/")
             put(HttpHeaders.UserAgent, effectiveUserAgent(credential))
             xsrfToken?.let { put("X-XSRF-TOKEN", it) }
@@ -251,159 +260,178 @@ internal class VVOService private constructor(
                 .let(::hasValidMWeiboLoginCookies)
     }
 
-    internal suspend fun activeCredential(): VVoCredential? = currentCredential()
+    internal suspend fun activeCredential(): VVoCredential? {
+        refreshProactivelyIfStale()
+        return currentCredential()
+    }
 
-    override suspend fun config(): VVOResponse<Config> {
-        val proactiveCandidate = refreshProactivelyInMemoryIfStale()
-        val initialCredential = proactiveCandidate ?: currentCredential()
-
-        val initialResponse = configApi(proactiveCandidate).config()
-        if (initialResponse.isLoggedInForExpectedAccount()) {
-            if (proactiveCandidate != null && initialResponse.isVerifiedRenewalForExpectedAccount()) {
-                onCredentialRefreshed(proactiveCandidate)
-            }
-            return initialResponse
+    suspend fun config(): VVOResponse<Config> {
+        refreshProactivelyIfStale()?.let { return it }
+        val attempted = currentCredential()
+        val initial = readAndSaveConfig(attempted)
+        if (initial.isLoggedInForExpectedAccount() || attempted == null || !attempted.hasCookies()) {
+            return initial.sanitizedForExpectedAccount()
         }
 
-        val baselineCredential = initialCredential ?: return initialResponse.sanitizedForExpectedAccount()
-        if (baselineCredential.chocolate.isBlank() && baselineCredential.cookies.isEmpty()) {
-            return initialResponse.sanitizedForExpectedAccount()
+        return refreshMutex.withLock {
+            val latest = currentCredential() ?: return@withLock initial
+            val response =
+                if (latest.hasSameSessionMaterialAs(attempted)) initial else readAndSaveConfig(latest)
+            if (response.isVerifiedRenewalForExpectedAccount()) return@withLock response
+            renewSessionLocked(latest, response)
         }
+    }
 
-        var reusedCredential: VVoCredential? = null
-        var terminalResponse: VVOResponse<Config> = initialResponse
-
-        refreshMutex.withLock {
-            val latest = currentCredential()
-            if (latest != null && latest.isRefreshedAfter(baselineCredential) && !latest.hasSameSessionMaterialAs(baselineCredential)) {
-                reusedCredential = latest
-                return@withLock
-            }
-
-            val stageBaseline = latest ?: baselineCredential
-            if (terminalExpiredCredential != null && !stageBaseline.hasSameSessionMaterialAs(terminalExpiredCredential)) {
-                terminalExpiredCredential = null
-            }
-            if (stageBaseline.hasSameSessionMaterialAs(terminalExpiredCredential)) {
-                return@withLock
-            }
-
-            var workingCredential = stageBaseline
-            for (attempt in 0 until CONFIG_LOGIN_RETRY_LIMIT) {
-                val now = nowEpochMillis()
-                val candidate =
-                    attemptStage1HttpRefresh(
-                        credential = workingCredential,
-                        refreshedAtEpochMillis = now,
-                    ) ?: break
-                if (candidate.chocolate.isBlank() || candidate.hasSameSessionMaterialAs(workingCredential)) {
-                    break
-                }
-                workingCredential = candidate
-                delayConfigLoginRetry()
-                val retryResponse = configApi(candidate).config()
-                terminalResponse = retryResponse
-                if (retryResponse.isVerifiedRenewalForExpectedAccount()) {
-                    terminalExpiredCredential = null
-                    nextWebViewAttemptEpochMillis = 0L
-                    onCredentialRefreshed(candidate)
-                    return retryResponse
-                }
-            }
-
-            val renewer = silentCookieRenewer
-            val stage2Now = nowEpochMillis()
-            if (renewer != null &&
-                !stageBaseline.hasSameSessionMaterialAs(terminalExpiredCredential) &&
-                stage2Now >= nextWebViewAttemptEpochMillis
-            ) {
-                val baseJar = VVoCookieJar.fromCredential(stageBaseline)
-                val previousSub = baseJar.cookieMapFor(mWeiboRootUrl, stage2Now)["SUB"]
-                val renewRequest =
-                    SilentCookieRenewRequest(
-                        accountKey = accountKey ?: MicroBlogKey(id = "unknown", host = vvoHost),
-                        proxyRef = proxy,
-                        startUrl = baseUrl,
-                        probeUrls = VVO_COOKIE_PROBE_URLS,
-                        allowedHosts = silentRenewAllowedHosts,
-                        allowedHostSuffixes = silentRenewAllowedSuffixes,
-                        seedCookies = baseJar.toSilentSeedCookies(stage2Now),
-                        userAgent = stageBaseline.userAgent,
-                        previousSubCookie = previousSub,
-                    )
-                val renewResult =
-                    try {
-                        renewer.renew(renewRequest)
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (_: Throwable) {
-                        SilentCookieRenewResult.Skipped("renewer-exception")
-                    }
-                val completedNow = nowEpochMillis()
-                when (renewResult) {
-                    is SilentCookieRenewResult.Renewed -> {
-                        val mergedJar = baseJar.copy()
-                        mergedJar.mergeSilentSeedCookies(renewResult.cookies, completedNow)
-                        val candidate =
-                            mergedJar.toCredential(
-                                base = stageBaseline,
-                                userAgent = renewResult.userAgent ?: stageBaseline.userAgent,
-                                lastRefreshEpochMillis = completedNow,
-                                nowEpochMillis = completedNow,
-                            )
-                        if (candidate.chocolate.isNotBlank()) {
-                            delayConfigLoginRetry()
-                            val stage2Response = configApi(candidate).config()
-                            terminalResponse = stage2Response
-                            if (stage2Response.isVerifiedRenewalForExpectedAccount()) {
-                                terminalExpiredCredential = null
-                                nextWebViewAttemptEpochMillis = 0L
-                                onCredentialRefreshed(candidate)
-                                return stage2Response
-                            }
-                        }
-                        terminalExpiredCredential = stageBaseline
-                    }
-
-                    SilentCookieRenewResult.InteractiveLoginRequired -> {
-                        terminalExpiredCredential = stageBaseline
-                    }
-
-                    is SilentCookieRenewResult.Skipped -> {
-                        nextWebViewAttemptEpochMillis = completedNow + silentWebViewSkipCooldown.inWholeMilliseconds
-                    }
-                }
-            }
+    private suspend fun renewSessionLocked(
+        baseline: VVoCredential,
+        initialResponse: VVOResponse<Config>,
+        expectedUid: String? = accountKey?.id,
+        desktopRecovery: Boolean = false,
+        acceptsCredential: (VVoCredential) -> Boolean = { true },
+    ): VVOResponse<Config> {
+        if (!baseline.hasCookies() || baseline.hasSameSessionMaterialAs(terminalExpiredCredential)) {
+            return initialResponse.sanitizedAfterRenewalCheck(expectedUid)
         }
-
-        reusedCredential?.let { recovered ->
+        terminalExpiredCredential = null
+        var terminalResponse = initialResponse
+        var stageBaseline = baseline
+        var workingCredential = stageBaseline
+        val startUrl = if (desktopRecovery) desktopBaseUrl else baseUrl
+        for (attempt in 0 until CONFIG_LOGIN_RETRY_LIMIT) {
+            val candidate = attemptStage1HttpRefresh(workingCredential, nowEpochMillis(), startUrl) ?: break
+            if (candidate.chocolate.isBlank() || candidate.hasSameSessionMaterialAs(workingCredential)) {
+                break
+            }
+            workingCredential = candidate
             delayConfigLoginRetry()
-            return configApi(recovered).config().sanitizedAfterRenewalCheck()
+            val reply = fetchConfig(candidate)
+            terminalResponse = reply.response
+            if (reply.response.isVerifiedRenewalForExpectedAccount(expectedUid)) {
+                val renewed = reply.mergeCookiesInto(candidate)
+                terminalResponse = acceptRenewal(stageBaseline, renewed, reply.response, expectedUid, recordAttempt = !desktopRecovery)
+                if (acceptsCredential(renewed)) return terminalResponse
+                stageBaseline = currentCredential() ?: return terminalResponse
+                if (acceptsCredential(stageBaseline)) return terminalResponse
+                break
+            }
         }
 
-        return terminalResponse.sanitizedAfterRenewalCheck()
+        val renewer = silentCookieRenewer
+        val stage2Now = nowEpochMillis()
+        val desktopCooldown = desktopWebViewCooldown
+        val desktopThrottled =
+            desktopRecovery && desktopCooldown != null && stage2Now < desktopCooldown.second &&
+                stageBaseline.hasSameSessionMaterialAs(desktopCooldown.first)
+        if (renewer != null && stage2Now >= nextWebViewAttemptEpochMillis && !desktopThrottled) {
+            val baseJar = VVoCookieJar.fromCredential(stageBaseline)
+            val previousSub = baseJar.cookieMapFor(mWeiboRootUrl, stage2Now)["SUB"]
+            val renewRequest =
+                SilentCookieRenewRequest(
+                    accountKey = accountKey ?: MicroBlogKey(id = "unknown", host = vvoHost),
+                    proxyRef = proxy,
+                    startUrl = baseUrl,
+                    probeUrls = VVO_COOKIE_PROBE_URLS,
+                    allowedHosts = silentRenewAllowedHosts,
+                    allowedHostSuffixes = silentRenewAllowedSuffixes,
+                    seedCookies = baseJar.toSilentSeedCookies(stage2Now),
+                    userAgent = stageBaseline.userAgent,
+                    previousSubCookie = previousSub,
+                )
+            val renewResult =
+                try {
+                    renewer.renew(renewRequest)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
+                    SilentCookieRenewResult.Skipped("renewer-exception")
+                }
+            val completedNow = nowEpochMillis()
+            when (renewResult) {
+                is SilentCookieRenewResult.Renewed -> {
+                    val mergedJar = baseJar.copy()
+                    mergedJar.mergeSilentSeedCookies(renewResult.cookies, completedNow, previousSub, renewResult.domainsInferred)
+                    val candidate =
+                        mergedJar.toCredential(
+                            base = stageBaseline,
+                            userAgent = renewResult.userAgent ?: stageBaseline.userAgent,
+                            nowEpochMillis = completedNow,
+                        )
+                    if (candidate.chocolate.isNotBlank()) {
+                        delayConfigLoginRetry()
+                        val reply = fetchConfig(candidate)
+                        terminalResponse = reply.response
+                        if (reply.response.isVerifiedRenewalForExpectedAccount(expectedUid)) {
+                            val renewed = reply.mergeCookiesInto(candidate)
+                            val response = acceptRenewal(stageBaseline, renewed, reply.response, expectedUid)
+                            val active = currentCredential()
+                            if (desktopRecovery && active != null && !acceptsCredential(active)) {
+                                desktopWebViewCooldown = active to (completedNow + silentWebViewSkipCooldown.inWholeMilliseconds)
+                            }
+                            return response
+                        }
+                    }
+                    recordWebViewFailure(stageBaseline, desktopRecovery, completedNow)
+                }
+
+                SilentCookieRenewResult.InteractiveLoginRequired -> {
+                    recordWebViewFailure(stageBaseline, desktopRecovery, completedNow)
+                }
+
+                is SilentCookieRenewResult.Skipped -> {
+                    nextWebViewAttemptEpochMillis = completedNow + silentWebViewSkipCooldown.inWholeMilliseconds
+                }
+            }
+        }
+        return terminalResponse.sanitizedAfterRenewalCheck(expectedUid)
+    }
+
+    private fun recordWebViewFailure(
+        credential: VVoCredential,
+        desktopRecovery: Boolean,
+        now: Long,
+    ) {
+        if (desktopRecovery) {
+            desktopWebViewCooldown = credential to (now + silentWebViewSkipCooldown.inWholeMilliseconds)
+        } else {
+            terminalExpiredCredential = credential
+        }
     }
 
     internal suspend fun recoverSession(
         expectedAccountKey: MicroBlogKey? = accountKey,
         failedCredential: VVoCredential? = null,
+        failedUrl: Url? = null,
     ): Boolean {
-        val baseline = failedCredential ?: currentCredential()
-        val cfg =
-            try {
-                config()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Throwable) {
-                return false
+        val baseline = failedCredential ?: currentCredential() ?: return false
+        val expectedUid = expectedAccountKey?.id ?: accountKey?.id
+        if (accountKey != null && expectedUid != accountKey.id) return false
+
+        fun changedForRequest(credential: VVoCredential): Boolean =
+            if (failedUrl == null) {
+                !credential.hasSameSessionMaterialAs(baseline)
+            } else {
+                val headers = credential.cookieHeaderFor(failedUrl)
+                headers != null && headers != baseline.cookieHeaderFor(failedUrl)
             }
-        val data = cfg.data ?: return false
-        if (data.login != true) return false
-        if (expectedAccountKey != null && data.uid != expectedAccountKey.id) {
-            return false
-        }
-        val after = currentCredential()
-        return after != null && (baseline == null || !after.hasSameSessionMaterialAs(baseline))
+        return tryRenew {
+            refreshMutex.withLock {
+                val latest = currentCredential() ?: return@withLock false
+                val response =
+                    if (changedForRequest(latest)) {
+                        fetchConfig(latest).response
+                    } else {
+                        renewSessionLocked(
+                            latest,
+                            VVOResponse(data = Config(login = false)),
+                            expectedUid,
+                            desktopRecovery = failedUrl?.host == vvoHostLong,
+                            acceptsCredential = ::changedForRequest,
+                        )
+                    }
+                response.isVerifiedRenewalForExpectedAccount(expectedUid) &&
+                    currentCredential()?.let(::changedForRequest) == true
+            }
+        } ?: false
     }
 
     suspend fun getContainerIndexRecovering(
@@ -467,14 +495,15 @@ internal class VVOService private constructor(
 
     private suspend inline fun <T> withLoginExpiredRecovery(
         accountKey: MicroBlogKey,
-        block: () -> T,
+        url: Url,
+        block: (VVoCredential?) -> T,
     ): T {
-        val attemptedCredential = currentCredential()
+        val attemptedCredential = activeCredential()
         return try {
-            block()
+            block(attemptedCredential)
         } catch (expired: LoginExpiredException) {
-            if (recoverSession(accountKey, attemptedCredential)) {
-                block()
+            if (recoverSession(accountKey, attemptedCredential, url)) {
+                block(currentCredential())
             } else {
                 throw expired
             }
@@ -487,8 +516,8 @@ internal class VVOService private constructor(
         maxId: Long?,
         accountKey: MicroBlogKey,
     ): HotflowData =
-        withLoginExpiredRecovery(accountKey) {
-            executeGetWebComments(id = id, flow = flow, maxId = maxId, accountKey = accountKey)
+        withLoginExpiredRecovery(accountKey, webCommentsUrl) { credential ->
+            executeGetWebComments(id = id, flow = flow, maxId = maxId, accountKey = accountKey, credential = credential)
         }
 
     private suspend fun executeGetWebComments(
@@ -496,11 +525,12 @@ internal class VVOService private constructor(
         flow: Int,
         maxId: Long?,
         accountKey: MicroBlogKey,
+        credential: VVoCredential?,
     ): HotflowData {
-        val url = "https://$vvoHostLong/ajax/statuses/buildComments"
-        val authHeaders = extensionAuthHeaders(url)
+        val authHeaders = authHeaders(webCommentsUrl, credential)
+        if (HttpHeaders.Cookie !in authHeaders) throw LoginExpiredException(accountKey, VVO_PLATFORM_ID)
         val response =
-            webClient.get(url) {
+            webClient.get(webCommentsUrl) {
                 authHeaders.forEach { (name, value) -> header(name, value) }
                 headers[HttpHeaders.Referrer] = "https://$vvoHostLong/detail/${id.encodeURLPathPart()}"
                 header("X-Requested-With", "XMLHttpRequest")
@@ -521,6 +551,7 @@ internal class VVOService private constructor(
 
         val envelope = response.bodyAsText().decodeJson<JsonObject>()
         val page = (envelope["data"] as? JsonObject) ?: envelope
+        if ((envelope["http_code"] as? JsonPrimitive)?.longOrNull == 401L) throw LoginExpiredException(accountKey, VVO_PLATFORM_ID)
         val errorCode =
             (envelope["ok"] as? JsonPrimitive)?.longOrNull?.takeUnless { it == 1L }
                 ?: (page["ok"] as? JsonPrimitive)?.longOrNull?.takeUnless { it == 1L }
@@ -539,19 +570,20 @@ internal class VVOService private constructor(
         page: Int,
         accountKey: MicroBlogKey,
     ): List<StatusLiker> =
-        withLoginExpiredRecovery(accountKey) {
-            executeGetStatusLikers(id = id, page = page, accountKey = accountKey)
+        withLoginExpiredRecovery(accountKey, statusLikersUrl) { credential ->
+            executeGetStatusLikers(id = id, page = page, accountKey = accountKey, credential = credential)
         }
 
     private suspend fun executeGetStatusLikers(
         id: String,
         page: Int,
         accountKey: MicroBlogKey,
+        credential: VVoCredential?,
     ): List<StatusLiker> {
-        val url = "https://$vvoHost/api/attitudes/show"
-        val authHeaders = extensionAuthHeaders(url)
+        val authHeaders = authHeaders(statusLikersUrl, credential)
+        if (HttpHeaders.Cookie !in authHeaders) throw LoginExpiredException(accountKey, VVO_PLATFORM_ID)
         val response =
-            webClient.get(url) {
+            webClient.get(statusLikersUrl) {
                 authHeaders.forEach { (name, value) -> header(name, value) }
                 headers[HttpHeaders.Referrer] = "https://$vvoHost/detail/${id.encodeURLPathPart()}"
                 header("X-Requested-With", "XMLHttpRequest")
@@ -570,7 +602,9 @@ internal class VVOService private constructor(
         val envelope = body.decodeJson<JsonObject>()
         val code = (envelope["ok"] as? JsonPrimitive)?.longOrNull
         val message = (envelope["msg"] as? JsonPrimitive)?.contentOrNull?.trim()
-        if (code == -100L) throw LoginExpiredException(accountKey, VVO_PLATFORM_ID)
+        if (code == -100L || (envelope["http_code"] as? JsonPrimitive)?.longOrNull == 401L) {
+            throw LoginExpiredException(accountKey, VVO_PLATFORM_ID)
+        }
         if (code == 0L && message in emptyDetailMessages) return emptyList()
         check(code == 1L) { message ?: "Could not load Weibo likes" }
         val rows = (envelope["data"] as? JsonObject)?.get("data")
@@ -583,8 +617,8 @@ internal class VVOService private constructor(
             httpClientFactory {
                 followRedirects = false
                 install(VVOHeaderPlugin) {
-                    chocolateProvider = ::currentChocolate
-                    userAgentProvider = { currentCredential()?.userAgent }
+                    credentialProvider = ::currentCredential
+                    nowEpochMillis = this@VVOService.nowEpochMillis
                 }
             }.get("https://$vvoHost/n/$screenName")
         return response.headers["Location"]?.let {
@@ -606,8 +640,8 @@ internal class VVOService private constructor(
                     socketTimeoutMillis = 2.minutes.inWholeMilliseconds
                 }
                 install(VVOHeaderPlugin) {
-                    chocolateProvider = ::currentChocolate
-                    userAgentProvider = { currentCredential()?.userAgent }
+                    credentialProvider = ::currentCredential
+                    nowEpochMillis = this@VVOService.nowEpochMillis
                 }
             }.submitFormWithBinaryData(
                 url = "https://$vvoHost/api/statuses/uploadPic",
@@ -640,10 +674,9 @@ internal class VVOService private constructor(
         return expectedUid == null || actualUid == null || actualUid == expectedUid
     }
 
-    private fun VVOResponse<Config>.isVerifiedRenewalForExpectedAccount(): Boolean {
+    private fun VVOResponse<Config>.isVerifiedRenewalForExpectedAccount(expectedUid: String? = accountKey?.id): Boolean {
         val configData = data ?: return false
-        if (configData.login != true) return false
-        val expectedUid = accountKey?.id
+        if (configData.login != true || configData.uid.isNullOrBlank()) return false
         return expectedUid == null || configData.uid == expectedUid
     }
 
@@ -655,9 +688,9 @@ internal class VVOService private constructor(
         return this
     }
 
-    private fun VVOResponse<Config>.sanitizedAfterRenewalCheck(): VVOResponse<Config> {
+    private fun VVOResponse<Config>.sanitizedAfterRenewalCheck(expectedUid: String?): VVOResponse<Config> {
         val configData = data ?: return this
-        if (configData.login == true && !isVerifiedRenewalForExpectedAccount()) {
+        if (configData.login == true && !isVerifiedRenewalForExpectedAccount(expectedUid)) {
             return copy(data = configData.copy(login = false, st = null))
         }
         return this
@@ -669,84 +702,124 @@ internal class VVOService private constructor(
             VVoCookieJar.fromCredential(this).toStoredCookies(0L) ==
             VVoCookieJar.fromCredential(other).toStoredCookies(0L)
 
+    private fun VVoCredential.hasCookies(): Boolean = chocolate.isNotBlank() || cookies.isNotEmpty()
+
+    private fun VVoCredential.cookieHeaderFor(target: Url): String? = cookieHeaderFor(target, nowEpochMillis())
+
     private suspend fun delayConfigLoginRetry() {
         if (configLoginRetryDelay > Duration.ZERO) {
             delay(configLoginRetryDelay)
         }
     }
 
-    private fun configApi(credential: VVoCredential?): ConfigApi =
-        credential
-            ?.let {
-                VVOApis(
-                    chocolateProvider = { it.chocolate },
-                    userAgentProvider = { it.userAgent },
-                    httpClientFactory = httpClientFactory,
-                ).configApi
-            }
-            ?: apis.configApi
+    private data class ConfigReply(
+        val response: VVOResponse<Config>,
+        val setCookies: List<String> = emptyList(),
+    )
 
-    private suspend fun refreshChocolateIfNeeded(): VVoCredential? {
-        val candidate = refreshProactivelyInMemoryIfStale() ?: return null
-        if (accountKey != null) {
-            val verified =
-                runCatching {
-                    configApi(candidate).config().isVerifiedRenewalForExpectedAccount()
-                }.getOrDefault(false)
-            if (!verified) return null
+    private suspend fun fetchConfig(credential: VVoCredential?): ConfigReply {
+        val response = getSessionPage(configUrl, credential?.cookieHeaderFor(configUrl), effectiveUserAgent(credential))
+        if (response.status == HttpStatusCode.Unauthorized || response.status.value in 300..399) {
+            return ConfigReply(VVOResponse(data = Config(login = false), httpCode = response.status.value.toLong()))
         }
-        onCredentialRefreshed(candidate)
-        return candidate
+        check(response.status.isSuccess()) { "Weibo config request failed (HTTP ${response.status.value})" }
+        val body = response.decodeVvoBodyOrEmpty({ VVOResponse<Config>() }) { response.body<VVOResponse<Config>>() }
+        if (body.ok == -100L || body.httpCode == 401L) {
+            return ConfigReply(body.copy(data = body.data?.copy(login = false, st = null)))
+        }
+        return ConfigReply(body, response.headers.getAll(HttpHeaders.SetCookie).orEmpty())
     }
 
-    private suspend fun refreshProactivelyInMemoryIfStale(): VVoCredential? {
-        if (!refreshCookieWhenStale) {
-            return null
+    private suspend fun readAndSaveConfig(credential: VVoCredential?): VVOResponse<Config> {
+        val reply = fetchConfig(credential)
+        if (credential == null || !reply.response.isVerifiedRenewalForExpectedAccount()) return reply.response
+        val updated = reply.mergeCookiesInto(credential)
+        if (updated != credential && !replaceCredential(credential, updated.withRenewalTimeFrom(credential, nowEpochMillis()))) {
+            return fetchConfig(currentCredential()).response
         }
-        val current = currentCredential() ?: return null
-        if (current.hasSameSessionMaterialAs(terminalExpiredCredential)) {
-            return null
-        }
+        return reply.response
+    }
+
+    private fun ConfigReply.mergeCookiesInto(credential: VVoCredential): VVoCredential {
+        if (setCookies.isEmpty()) return credential
         val now = nowEpochMillis()
-        return if (shouldRefreshVvoCookie(current.lastCookieRefreshEpochMillis, now)) {
-            runCatching {
-                refreshProactivelyWhenStale(nowEpochMillis = now)
-            }.getOrNull()
-        } else {
-            null
+        val jar = VVoCookieJar.fromCredential(credential)
+        if (!jar.applySetCookies(configUrl, setCookies, now) || !hasValidMWeiboLoginCookies(jar.cookieMapFor(configUrl, now))) {
+            return credential
         }
+        return jar.toCredential(base = credential, nowEpochMillis = now)
     }
 
-    private suspend fun refreshProactivelyWhenStale(nowEpochMillis: Long): VVoCredential? =
-        refreshMutex.withLock {
-            val current = currentCredential() ?: return@withLock null
-            if (current.hasSameSessionMaterialAs(terminalExpiredCredential)) {
-                return@withLock null
-            }
-            if (!shouldRefreshVvoCookie(current.lastCookieRefreshEpochMillis, nowEpochMillis)) {
-                return@withLock null
-            }
-            val candidate = attemptStage1HttpRefresh(credential = current, refreshedAtEpochMillis = nowEpochMillis) ?: return@withLock null
-            if (candidate.hasSameSessionMaterialAs(current)) {
-                return@withLock null
-            }
-            val mWeiboCookies = VVoCookieJar.fromCredential(candidate).cookieMapFor(mWeiboRootUrl, nowEpochMillis)
-            if (!hasValidMWeiboLoginCookies(mWeiboCookies)) {
-                return@withLock null
-            }
+    private suspend fun acceptRenewal(
+        baseline: VVoCredential,
+        candidate: VVoCredential,
+        response: VVOResponse<Config>,
+        expectedUid: String?,
+        recordAttempt: Boolean = true,
+    ): VVOResponse<Config> {
+        val now = nowEpochMillis()
+        val updated =
             candidate
+                .withRenewalTimeFrom(baseline, now)
+                .copy(lastCookieRefreshAttemptEpochMillis = if (recordAttempt) now else baseline.lastCookieRefreshAttemptEpochMillis)
+        if (!replaceCredential(baseline, updated)) {
+            return fetchConfig(currentCredential()).response.sanitizedAfterRenewalCheck(expectedUid)
         }
+        terminalExpiredCredential = null
+        nextWebViewAttemptEpochMillis = 0L
+        return response
+    }
+
+    private fun VVoCredential.withRenewalTimeFrom(
+        previous: VVoCredential,
+        now: Long,
+    ): VVoCredential {
+        val sub = VVoCookieJar.fromCredential(this).cookieMapFor(configUrl, now)["SUB"]
+        val oldSub = VVoCookieJar.fromCredential(previous).cookieMapFor(configUrl, now)["SUB"]
+        val expiry = cookieHeaderFor(configUrl, now)?.let(::vvoSessionExpiryEpochMillis)
+        val oldExpiry = previous.cookieHeaderFor(configUrl, now)?.let(::vvoSessionExpiryEpochMillis)
+        val renewed = !sub.isNullOrBlank() && (sub != oldSub || (expiry != null && expiry > maxOf(oldExpiry ?: now, now)))
+        return copy(lastCookieRefreshEpochMillis = if (renewed) now else previous.lastCookieRefreshEpochMillis)
+    }
+
+    private fun VVoCredential.isDueForRefresh(now: Long): Boolean =
+        shouldRefreshVvoCookie(listOfNotNull(lastCookieRefreshEpochMillis, lastCookieRefreshAttemptEpochMillis).maxOrNull(), now)
+
+    private suspend fun refreshProactivelyIfStale(): VVOResponse<Config>? {
+        if (!refreshCookieWhenStale || currentCredential()?.isDueForRefresh(nowEpochMillis()) != true) return null
+        return tryRenew {
+            refreshMutex.withLock {
+                val current = currentCredential() ?: return@withLock null
+                val now = nowEpochMillis()
+                if (!current.isDueForRefresh(now) || current.hasSameSessionMaterialAs(terminalExpiredCredential)) return@withLock null
+                val lastAttempt = lastProactiveAttempt
+                if (lastAttempt?.first == current && now - lastAttempt.second < silentWebViewSkipCooldown.inWholeMilliseconds) {
+                    return@withLock null
+                }
+                lastProactiveAttempt = current to now
+                val candidate = attemptStage1HttpRefresh(current, now) ?: return@withLock null
+                val mobileCookies = VVoCookieJar.fromCredential(candidate).cookieMapFor(configUrl, now)
+                if (!hasValidMWeiboLoginCookies(mobileCookies)) return@withLock null
+                val checked = if (candidate.hasSameSessionMaterialAs(current)) current else candidate
+                val reply = fetchConfig(checked)
+                if (!reply.response.isVerifiedRenewalForExpectedAccount()) return@withLock null
+                val renewed = reply.mergeCookiesInto(checked)
+                acceptRenewal(current, renewed, reply.response, accountKey?.id).takeIf { it.isVerifiedRenewalForExpectedAccount() }
+            }
+        }
+    }
 
     private suspend fun attemptStage1HttpRefresh(
         credential: VVoCredential,
         refreshedAtEpochMillis: Long,
+        startUrl: String = baseUrl,
     ): VVoCredential? {
         if (credential.chocolate.isBlank() && credential.cookies.isEmpty()) {
             return null
         }
         val jar = VVoCookieJar.fromCredential(credential)
         // Only short-circuit on m.weibo.cn ALF if neither cross-domain SSO cookies nor Stage 2 renewer exist.
-        if (silentCookieRenewer == null &&
+        if (startUrl == baseUrl && silentCookieRenewer == null &&
             !jar.hasLongLivedSsoCookies(refreshedAtEpochMillis) &&
             isVvoSessionExpired(credential.chocolate, refreshedAtEpochMillis)
         ) {
@@ -755,7 +828,7 @@ internal class VVOService private constructor(
 
         val updatedJar =
             followRefreshRedirects(
-                startUrl = baseUrl,
+                startUrl = startUrl,
                 initialJar = jar,
                 userAgent = effectiveUserAgent(credential),
                 nowEpochMillis = refreshedAtEpochMillis,
@@ -764,7 +837,6 @@ internal class VVOService private constructor(
         return updatedJar.toCredential(
             base = credential,
             userAgent = credential.userAgent,
-            lastRefreshEpochMillis = refreshedAtEpochMillis,
             nowEpochMillis = refreshedAtEpochMillis,
         )
     }
@@ -787,14 +859,7 @@ internal class VVOService private constructor(
             hops++
 
             val hopCookieHeader = jar.cookieHeaderFor(parsedUrl, nowEpochMillis)
-            val response =
-                httpClientFactory {
-                    followRedirects = false
-                    install(VVOHeaderPlugin) {
-                        chocolateProvider = { hopCookieHeader }
-                        userAgentProvider = { userAgent }
-                    }
-                }.get(currentUrl)
+            val response = getSessionPage(parsedUrl, hopCookieHeader, userAgent)
 
             jar.applySetCookies(
                 requestUrl = parsedUrl,
@@ -825,16 +890,7 @@ internal class VVOService private constructor(
                             "https://visitor.passport.weibo.cn/visitor/visitor?a=restore&cb=restore_back&from=weibo&_rand=$nowEpochMillis"
                         val restoreParsedUrl = Url(restoreUrl)
                         val restoreCookieHeader = jar.cookieHeaderFor(restoreParsedUrl, nowEpochMillis)
-                        val restoreResponse =
-                            httpClientFactory {
-                                followRedirects = false
-                                install(VVOHeaderPlugin) {
-                                    chocolateProvider = { restoreCookieHeader }
-                                    userAgentProvider = { userAgent }
-                                }
-                            }.get(restoreUrl) {
-                                header(HttpHeaders.Referrer, currentUrl)
-                            }
+                        val restoreResponse = getSessionPage(restoreParsedUrl, restoreCookieHeader, userAgent, referrer = currentUrl)
                         jar.applySetCookies(
                             requestUrl = restoreParsedUrl,
                             setCookieHeaders = restoreResponse.headers.getAll(HttpHeaders.SetCookie).orEmpty(),
@@ -849,7 +905,7 @@ internal class VVOService private constructor(
                         }
                     }
                 } else if (host == "passport.weibo.com" && parsedUrl.encodedPath == "/sso/v2/login") {
-                    val bodyText = runCatching { response.bodyAsText() }.getOrDefault("")
+                    val bodyText = tryRenew { response.bodyAsText() }.orEmpty()
                     val ssoTargets = extractTrustedSsoLocations(body = bodyText, baseUrl = currentUrl)
                     ssoTargets.asReversed().forEach { pendingUrls.addFirst(it) }
                 }
@@ -858,19 +914,44 @@ internal class VVOService private constructor(
         return jar
     }
 
-    private fun effectiveUserAgent(credential: VVoCredential?): String =
-        credential?.userAgent?.trim()?.takeIf { it.isNotEmpty() } ?: DEFAULT_VVO_USER_AGENT
+    private suspend fun getSessionPage(
+        url: Url,
+        cookie: String?,
+        userAgent: String,
+        referrer: String = baseUrl,
+    ): HttpResponse =
+        webClient.get(url) {
+            cookie?.let { header(HttpHeaders.Cookie, it) }
+            header(HttpHeaders.UserAgent, userAgent)
+            header(HttpHeaders.Referrer, referrer)
+        }
 
     private suspend fun currentCredential(): VVoCredential? = credentialFlow.firstOrNull()
-
-    private suspend fun currentChocolate(): String? = currentCredential()?.chocolate
 }
 
-private fun VVoCredential.isRefreshedAfter(other: VVoCredential): Boolean {
-    val lastRefresh = lastCookieRefreshEpochMillis ?: return false
-    val otherLastRefresh = other.lastCookieRefreshEpochMillis
-    return this != other && (otherLastRefresh == null || lastRefresh > otherLastRefresh)
+private fun effectiveUserAgent(credential: VVoCredential?): String =
+    credential?.userAgent?.trim()?.takeIf { it.isNotEmpty() } ?: DEFAULT_VVO_USER_AGENT
+
+private fun VVoCredential.cookieHeaderFor(
+    target: Url,
+    now: Long,
+): String? {
+    if (cookies.isEmpty()) return chocolate.takeIf { it.isNotBlank() }
+    val scoped = VVoCookieJar.fromCredential(this).cookieMapFor(target, now)
+    if (legacyDesktopCookieFallback && target.host == vvoHostLong && scoped["SUB"].isNullOrBlank()) {
+        return chocolate.takeIf { it.isNotBlank() }
+    }
+    return scoped.entries.takeIf { it.isNotEmpty() }?.joinToString("; ") { (name, value) -> "$name=$value" }
 }
+
+private inline fun <T> tryRenew(block: () -> T): T? =
+    try {
+        block()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        null
+    }
 
 internal fun shouldRefreshVvoCookie(
     lastRefreshEpochMillis: Long?,
@@ -985,27 +1066,27 @@ private fun String.isExpiredSetCookie(): Boolean =
         }
 
 private class VVOHeaderConfig {
-    var chocolateProvider: (suspend () -> String?)? = null
-    var userAgentProvider: (suspend () -> String?)? = null
+    var credentialProvider: (suspend () -> VVoCredential?)? = null
+    var nowEpochMillis: () -> Long = { Clock.System.now().toEpochMilliseconds() }
 }
 
 private val VVOHeaderPlugin =
     createClientPlugin("VVOHeaderPlugin", ::VVOHeaderConfig) {
-        val chocolateProvider = pluginConfig.chocolateProvider
-        val userAgentProvider = pluginConfig.userAgentProvider
+        val credentialProvider = pluginConfig.credentialProvider
+        val nowEpochMillis = pluginConfig.nowEpochMillis
         onRequest { request, _ ->
-            chocolateProvider?.let { provider ->
-                val chocolate = provider()
-                if (!chocolate.isNullOrBlank()) {
-                    request.headers.append("Cookie", chocolate)
+            val credential = credentialProvider?.invoke()
+            val target = request.url.build()
+            if (target.protocol == URLProtocol.HTTPS && target.host == vvoHost && target.port == 443) {
+                credential?.cookieHeaderFor(target, nowEpochMillis())?.let {
+                    request.headers.append(HttpHeaders.Cookie, it)
                 }
             }
             if (request.headers[HttpHeaders.Referrer] == null) {
                 request.headers.append(HttpHeaders.Referrer, "https://$vvoHost/")
             }
             if (request.headers[HttpHeaders.UserAgent] == null) {
-                val ua = userAgentProvider?.invoke()?.trim()?.takeIf { it.isNotEmpty() } ?: DEFAULT_VVO_USER_AGENT
-                request.headers.append(HttpHeaders.UserAgent, ua)
+                request.headers.append(HttpHeaders.UserAgent, effectiveUserAgent(credential))
             }
         }
     }

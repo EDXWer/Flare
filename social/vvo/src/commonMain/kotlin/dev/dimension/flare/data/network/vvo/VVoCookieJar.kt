@@ -3,6 +3,7 @@ package dev.dimension.flare.data.network.vvo
 import dev.dimension.flare.data.platform.VVoCredential
 import dev.dimension.flare.data.platform.VVoStoredCookie
 import dev.dimension.flare.data.repository.SilentSeedCookie
+import dev.dimension.flare.data.repository.shouldSeedSilentRenewCookie
 import dev.dimension.flare.model.vvoHost
 import dev.dimension.flare.ui.presenter.login.LoginCookieSnapshot
 import dev.dimension.flare.ui.presenter.login.LoginCookieValue
@@ -48,7 +49,11 @@ internal class VVoCookieJar(
 
     init {
         cookies.forEach { cookie ->
-            val normalizedDomain = cookie.domain.trim().trimStart('.').lowercase()
+            val normalizedDomain =
+                cookie.domain
+                    .trim()
+                    .trimStart('.')
+                    .lowercase()
             val normalizedName = cookie.name.trim()
             if (normalizedName.isNotEmpty() && isTrustedVvoCookieDomain(normalizedDomain)) {
                 upsertExact(
@@ -103,22 +108,9 @@ internal class VVoCookieJar(
         for (rawHeader in setCookieHeaders) {
             val parsed = parseSetCookieHeader(rawHeader, requestUrl, nowEpochMillis) ?: continue
             if (parsed.expired) {
-                val removed =
-                    entries.removeAll { existing ->
-                        existing.name == parsed.cookie.name &&
-                            existing.path == parsed.cookie.path &&
-                            (
-                                (existing.domain == parsed.cookie.domain && existing.hostOnly == parsed.cookie.hostOnly) ||
-                                    (
-                                        !parsed.cookie.hostOnly &&
-                                            existing.hostOnly &&
-                                            domainMatches(existing.domain, parsed.cookie.domain, hostOnly = false)
-                                    )
-                            )
-                    }
-                changed = removed || changed
+                changed = entries.removeAll { it.hasSameScopeAs(parsed.cookie) } || changed
             } else {
-                changed = upsertFromNetwork(parsed.cookie) || changed
+                changed = upsertExact(parsed.cookie) || changed
             }
         }
         return changed
@@ -131,13 +123,20 @@ internal class VVoCookieJar(
                 return@any false
             }
             when (cookie.name.uppercase()) {
-                "ALC", "SRF", "SSO", "SUS", "SUP" -> true
-                "SUB", "ALF" ->
+                "ALC", "SRF", "SSO", "SUS", "SUP" -> {
+                    true
+                }
+
+                "SUB", "ALF" -> {
                     cookie.domain == "weibo.com" ||
                         cookie.domain.endsWith(".weibo.com") ||
                         cookie.domain == "sina.com.cn" ||
                         cookie.domain.endsWith(".sina.com.cn")
-                else -> false
+                }
+
+                else -> {
+                    false
+                }
             }
         }
 
@@ -147,42 +146,18 @@ internal class VVoCookieJar(
         }
 
     fun toSilentSeedCookies(nowEpochMillis: Long = Clock.System.now().toEpochMilliseconds()): List<SilentSeedCookie> =
-        toStoredCookies(nowEpochMillis).map { cookie ->
-            SilentSeedCookie(
-                name = cookie.name,
-                value = cookie.value,
-                domain = cookie.domain,
-                hostOnly = cookie.hostOnly,
-                path = cookie.path,
-                expiresAtEpochMillis = cookie.expiresAtEpochMillis,
-                secure = cookie.secure,
-                httpOnly = cookie.httpOnly,
-            )
-        }
+        toStoredCookies(nowEpochMillis).map { it.toSilentSeedCookie() }
 
     fun mergeSilentSeedCookies(
         seedCookies: List<SilentSeedCookie>,
         nowEpochMillis: Long = Clock.System.now().toEpochMilliseconds(),
+        previousSubCookie: String? = null,
+        domainsInferred: Boolean = false,
     ): Boolean {
-        var changed = false
-        val preExistingHostOnlyKeys =
-            entries
-                .filter { it.hostOnly }
-                .mapTo(HashSet()) { CookieSlotKey(it.name, it.domain, it.path) }
-        val incomingDomainKeys =
-            seedCookies
-                .filter { !it.hostOnly }
-                .mapTo(HashSet()) {
-                    CookieSlotKey(
-                        name = it.name.trim(),
-                        domain =
-                            it.domain
-                                .trim()
-                                .trimStart('.')
-                                .lowercase(),
-                        path = normalizeCookiePath(it.path),
-                    )
-                }
+        // The offscreen store did not seed the stale mobile SUB. Merge its replacement without
+        // letting the withheld value shadow a cookie with a different scope.
+        var changed =
+            previousSubCookie != null && entries.removeAll { !shouldSeedSilentRenewCookie(it.toSilentSeedCookie(), previousSubCookie) }
         for (seed in seedCookies) {
             val cleanName = seed.name.trim()
             val normalizedDomain =
@@ -193,39 +168,19 @@ internal class VVoCookieJar(
             if (cleanName.isEmpty() || !isTrustedVvoCookieDomain(normalizedDomain)) continue
             val expiresAt = seed.expiresAtEpochMillis
             if (expiresAt != null && expiresAt <= nowEpochMillis) continue
-            val normalizedPath = normalizeCookiePath(seed.path)
-            if (!seed.hostOnly) {
-                val removed =
-                    entries.removeAll { existing ->
-                        existing.name == cleanName &&
-                            existing.path == normalizedPath &&
-                            existing.hostOnly &&
-                            CookieSlotKey(existing.name, existing.domain, existing.path) in preExistingHostOnlyKeys &&
-                            domainMatches(existing.domain, normalizedDomain, hostOnly = false)
-                    }
-                changed = removed || changed
-            } else {
-                val removed =
-                    entries.removeAll { existing ->
-                        existing.name == cleanName &&
-                            existing.path == normalizedPath &&
-                            !existing.hostOnly &&
-                            domainMatches(normalizedDomain, existing.domain, hostOnly = false) &&
-                            CookieSlotKey(cleanName, existing.domain, normalizedPath) !in incomingDomainKeys
-                    }
-                changed = removed || changed
-            }
             val stored =
                 VVoStoredCookie(
                     name = cleanName,
                     value = seed.value,
                     domain = normalizedDomain,
                     hostOnly = seed.hostOnly,
-                    path = normalizedPath,
+                    path = normalizeCookiePath(seed.path),
                     expiresAtEpochMillis = seed.expiresAtEpochMillis,
                     secure = seed.secure,
                     httpOnly = seed.httpOnly,
+                    domainInferred = domainsInferred,
                 )
+            if (domainsInferred && entries.any { it.hasSameScopeAs(stored) && it.value == stored.value }) continue
             changed = upsertExact(stored) || changed
         }
         return changed
@@ -238,12 +193,16 @@ internal class VVoCookieJar(
         nowEpochMillis: Long = Clock.System.now().toEpochMilliseconds(),
     ): VVoCredential {
         val stored = toStoredCookies(nowEpochMillis)
-        val mWeiboChocolate = cookieHeaderFor(mWeiboRootUrl, nowEpochMillis) ?: base?.chocolate.orEmpty()
+        val mWeiboChocolate = cookieHeaderFor(mWeiboRootUrl, nowEpochMillis).orEmpty()
         return VVoCredential(
             chocolate = mWeiboChocolate,
             lastCookieRefreshEpochMillis = lastRefreshEpochMillis,
             cookies = stored,
             userAgent = userAgent?.trim()?.takeIf { it.isNotBlank() },
+            lastCookieRefreshAttemptEpochMillis = base?.lastCookieRefreshAttemptEpochMillis,
+            legacyDesktopCookieFallback =
+                base?.let { it.cookies.isEmpty() || it.legacyDesktopCookieFallback } == true &&
+                    stored.none { it.name == "SUB" && it.domain == "weibo.com" && it.path == "/" && it.value.isNotBlank() },
         )
     }
 
@@ -262,19 +221,14 @@ internal class VVoCookieJar(
                     pathMatches(path, cookie.path)
             }.sortedWith(
                 compareByDescending<VVoStoredCookie> { it.path.length }
+                    .thenBy { it.domainInferred }
                     .thenByDescending { it.hostOnly }
                     .thenByDescending { it.domain.length },
             )
     }
 
     private fun upsertExact(cookie: VVoStoredCookie): Boolean {
-        val index =
-            entries.indexOfFirst {
-                it.name == cookie.name &&
-                    it.domain == cookie.domain &&
-                    it.hostOnly == cookie.hostOnly &&
-                    it.path == cookie.path
-            }
+        val index = entries.indexOfFirst { it.hasSameScopeAs(cookie) }
         return if (index >= 0) {
             val previous = entries[index]
             entries[index] = cookie
@@ -283,20 +237,6 @@ internal class VVoCookieJar(
             entries += cookie
             true
         }
-    }
-
-    private fun upsertFromNetwork(cookie: VVoStoredCookie): Boolean {
-        if (!cookie.hostOnly) {
-            val removedShadowingHosts =
-                entries.removeAll { existing ->
-                    existing.name == cookie.name &&
-                        existing.path == cookie.path &&
-                        existing.hostOnly &&
-                        domainMatches(existing.domain, cookie.domain, hostOnly = false)
-                }
-            return upsertExact(cookie) || removedShadowingHosts
-        }
-        return upsertExact(cookie)
     }
 
     companion object {
@@ -349,22 +289,17 @@ internal class VVoCookieJar(
                 )
             }
             val dedupedValues = deduplicateAttributeLessSnapshotValues(snapshot.values)
-            val parsedWithMeta =
-                dedupedValues.mapNotNull { value ->
-                    val cookie = value.toStoredCookieOrNull(nowEpochMillis) ?: return@mapNotNull null
-                    val inferredFromSourceHost = value.attributes?.domain.isNullOrBlank()
-                    cookie to inferredFromSourceHost
-                }
-            return VVoCookieJar(promoteSharedRootDomainCookies(parsedWithMeta))
+            val cookies = dedupedValues.mapNotNull { it.toStoredCookieOrNull(nowEpochMillis) }
+            return VVoCookieJar(promoteSharedRootDomainCookies(cookies))
         }
     }
 }
 
-private data class CookieSlotKey(
-    val name: String,
-    val domain: String,
-    val path: String,
-)
+private fun VVoStoredCookie.hasSameScopeAs(other: VVoStoredCookie): Boolean =
+    name == other.name && domain == other.domain && hostOnly == other.hostOnly && path == other.path
+
+private fun VVoStoredCookie.toSilentSeedCookie(): SilentSeedCookie =
+    SilentSeedCookie(name, value, domain, hostOnly, path, expiresAtEpochMillis, secure, httpOnly)
 
 private fun deduplicateAttributeLessSnapshotValues(values: List<LoginCookieValue>): List<LoginCookieValue> {
     val lastAttrLessIndexByKey = HashMap<Pair<String, String>, Int>()
@@ -378,7 +313,7 @@ private fun deduplicateAttributeLessSnapshotValues(values: List<LoginCookieValue
     }
 }
 
-private fun promoteSharedRootDomainCookies(items: List<Pair<VVoStoredCookie, Boolean>>): List<VVoStoredCookie> {
+private fun promoteSharedRootDomainCookies(items: List<VVoStoredCookie>): List<VVoStoredCookie> {
     data class SharedGroupKey(
         val name: String,
         val value: String,
@@ -387,8 +322,8 @@ private fun promoteSharedRootDomainCookies(items: List<Pair<VVoStoredCookie, Boo
     )
 
     val hostCounts = HashMap<SharedGroupKey, MutableSet<String>>()
-    for ((cookie, inferredFromSourceHost) in items) {
-        if (!inferredFromSourceHost || !cookie.hostOnly) continue
+    for (cookie in items) {
+        if (!cookie.domainInferred || !cookie.hostOnly) continue
         val root = trustedRootDomainOf(cookie.domain) ?: continue
         val key = SharedGroupKey(cookie.name, cookie.value, cookie.path, root)
         hostCounts.getOrPut(key) { LinkedHashSet() }.add(cookie.domain)
@@ -396,8 +331,8 @@ private fun promoteSharedRootDomainCookies(items: List<Pair<VVoStoredCookie, Boo
 
     val emittedPromoted = HashSet<SharedGroupKey>()
     val result = ArrayList<VVoStoredCookie>(items.size)
-    for ((cookie, inferredFromSourceHost) in items) {
-        if (inferredFromSourceHost && cookie.hostOnly) {
+    for (cookie in items) {
+        if (cookie.domainInferred && cookie.hostOnly) {
             val root = trustedRootDomainOf(cookie.domain)
             if (root != null) {
                 val key = SharedGroupKey(cookie.name, cookie.value, cookie.path, root)
@@ -442,8 +377,10 @@ private fun LoginCookieValue.toStoredCookieOrNull(nowEpochMillis: Long): VVoStor
         val sourceHost =
             runCatching { Url(sourceUrl) }
                 .getOrNull()
-                ?.takeIf { it.protocol == URLProtocol.HTTPS && it.port == URLProtocol.HTTPS.defaultPort && it.user == null && it.password == null }
-                ?.host
+                ?.takeIf {
+                    it.protocol == URLProtocol.HTTPS && it.port == URLProtocol.HTTPS.defaultPort && it.user == null &&
+                        it.password == null
+                }?.host
                 ?.lowercase()
                 ?: return null
         if (!isTrustedVvoCookieDomain(sourceHost)) return null
@@ -460,6 +397,7 @@ private fun LoginCookieValue.toStoredCookieOrNull(nowEpochMillis: Long): VVoStor
         expiresAtEpochMillis = expiresAt,
         secure = attrs?.secure ?: true,
         httpOnly = attrs?.httpOnly ?: false,
+        domainInferred = rawAttrDomain == null,
     )
 }
 
@@ -563,7 +501,9 @@ private fun parseSetCookieHeader(
                 millis
             }
 
-            else -> null
+            else -> {
+                null
+            }
         }
 
     return ParsedSetCookie(
