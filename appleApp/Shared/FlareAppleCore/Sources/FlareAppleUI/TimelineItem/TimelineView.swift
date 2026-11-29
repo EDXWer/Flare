@@ -41,6 +41,7 @@ public struct TimelineView: View {
                     showTranslate: showTranslate,
                     inlineParents: Array(item.presentation.inlineParents),
                     quotes: Array(item.presentation.quotes),
+                    replyPreview: item.presentation.replyPreview,
                     allowsMediaCarousel: true,
                     carouselOuterHorizontalPadding: TimelineHorizontalInsets.content
                 )

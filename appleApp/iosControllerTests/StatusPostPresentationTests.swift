@@ -8,6 +8,102 @@ import FlareAppleUI
 
 @MainActor
 final class StatusPostPresentationTests: XCTestCase {
+    func testReplyPreviewFitsNativeTimelineAndClearsOnReuse() async throws {
+        let host = "weibo.com"
+        let now = Int64(Date().timeIntervalSince1970 * 1000)
+        func post(_ id: String, name: String, text: String, minutesAgo: Int64 = 5) -> UiTimelineV2.Post {
+            let date = KotlinInstant.companion.fromEpochMilliseconds(epochMilliseconds: now - minutesAgo * 60_000).toUi()
+            let displayName = replyPost(id + "-name", text: name).content.original
+            let user = UiProfile(
+                key: MicroBlogKey(id: id, host: host),
+                handle: UiHandle(raw: id, host: host, displayOverride: "@\(id)"),
+                avatar: nil as UiMediaImage?, nameInternal: displayName, platformId: "VVo",
+                platformIcon: IconType.Material(icon: .world), clickEvent: ClickEventNoop.shared,
+                banner: nil, description: nil, sourceLanguages: [], translationDisplayState: .hidden,
+                matrices: UiProfile.Matrices(fansCount: 0, followsCount: 0, statusesCount: 0, platformFansCount: nil),
+                mark: [], bottomContent: nil, pluginId: nil, clearedMarks: [], url: nil
+            )
+            return replyPost(id, text: text, user: user, replyToHandle: nil, createdAt: date)
+        }
+
+        let root = post("linzhou", name: "林舟", text: "傍晚的海边很安静，想找一条能看日落的散步路线。")
+        let preview = UiTimelineV2.ReplyPreview(
+            items: [
+                post("xiaoman", name: "小满", text: "从旧灯塔往西走，快到栈道时就能看到整片海。", minutesAgo: 4),
+                post("haifeng", name: "海风记事", text: "可以提前半小时到，太阳下山之后海面还会亮一会儿。", minutesAgo: 2),
+                post("shanyu", name: "山屿", text: "记得带外套。", minutesAgo: 1)
+            ],
+            target: ClickEventDeeplink(url: "https://weibo.example/replies"),
+            totalCount: KotlinLong(value: 8)
+        )
+        let row = UiTimelineV2.TimelinePostItem(
+            post: root,
+            presentation: UiTimelineV2.PostPresentation(
+                message: nil, inlineParents: [], quotes: [], repost: nil, notificationKey: nil, replyPreview: preview
+            ),
+            itemKey: root.itemKey
+        )
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.overrideUserInterfaceStyle = .light
+        let controller = UIViewController()
+        controller.view.backgroundColor = .systemBackground
+        window.rootViewController = controller
+        window.isHidden = false
+        defer { window.isHidden = true }
+
+        let view = TimelineUIView(frame: .zero)
+        view.backgroundColor = .systemBackground
+        controller.view.addSubview(view)
+        let width: CGFloat = 386
+        func configure(_ item: UiTimelineV2) throws -> CGFloat {
+            view.configure(data: item)
+            view.prepareForFitting(width: width)
+            let height = try XCTUnwrap(view.timelineHeight(for: width))
+            view.frame = CGRect(x: 8, y: 84, width: width, height: height)
+            view.layoutIfNeeded()
+            return height
+        }
+        let withoutPreview = try configure(root)
+        let withPreview = try configure(row)
+        let hosted = try XCTUnwrap(descendants(view).compactMap { $0 as? TimelineHostedAccessoryView }.first)
+        XCTAssertGreaterThan(withPreview, withoutPreview + 70)
+        XCTAssertGreaterThanOrEqual(hosted.bounds.height, hosted.fittingHeight(for: hosted.bounds.width))
+
+        await Task.yield()
+        view.layoutIfNeeded()
+        let capture = UIGraphicsImageRenderer(bounds: view.bounds).image { _ in
+            view.drawHierarchy(in: view.bounds, afterScreenUpdates: true)
+        }
+        let attachment = XCTAttachment(image: capture)
+        attachment.name = "weibo-reply-preview-ios"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+
+        XCTAssertEqual(try configure(root), withoutPreview, accuracy: 1)
+        XCTAssertNil(hosted.superview)
+    }
+
+    func testReplyPreviewRemeasuresWhenPostLineSpacingChanges() throws {
+        let view = StatusUIKitView()
+        let root = replyPost("root", replyToHandle: nil)
+        let reply = replyPost("reply", text: "First line\nSecond line\nThird line", replyToHandle: nil)
+        let preview = UiTimelineV2.ReplyPreview(items: [reply], target: nil, totalCount: nil)
+        let width: CGFloat = 260
+
+        func height(for spacing: PostLineSpacing) throws -> CGFloat {
+            let appearance = StatusUIKitAppearance(timeline: TimelineAppearance.companion.Default, postLineSpacing: spacing)
+            view.configure(data: root, appearance: appearance, showTranslate: false, replyPreview: preview)
+            view.prepareForFitting(width: width)
+            let hosted = try XCTUnwrap(descendants(view).compactMap { $0 as? TimelineHostedAccessoryView }.first)
+            return hosted.fittingHeight(for: width)
+        }
+
+        let standardHeight = try height(for: .standard)
+        XCTAssertGreaterThan(try height(for: .extraWide), standardHeight)
+        XCTAssertEqual(try height(for: .standard), standardHeight, accuracy: 0.5)
+    }
+
     func testLongRepostNameLeavesRoomForTheLocalizedLabel() throws {
         let name = "サムライ忍者GREENTEA / 原田くくま🥷🇯🇵"
         let style = RenderTextStyle(link: nil, bold: false, italic: false, strikethrough: false,
@@ -562,6 +658,31 @@ final class StatusPostPresentationTests: XCTestCase {
         }
     }
 
+    func testPostLineSpacingRemeasuresTheSamePostAndItsQuote() throws {
+        let view = StatusUIKitView()
+        let post = replyPost("body", text: "雨后散步 🌤️\n街道又安静下来。\n云层间透出一点光。", replyToHandle: nil)
+        let quote = replyPost("quote", text: "路边的树叶还湿着。\n今天想绕远路回家。", replyToHandle: nil)
+        var lastBodyHeight: CGFloat = 0
+        var lastQuoteHeight: CGFloat = 0
+
+        for spacing in PostLineSpacing.allCases {
+            let appearance = StatusUIKitAppearance(timeline: TimelineAppearance.companion.Default,
+                                                   fontSizeDiff: 4, postLineSpacing: spacing)
+            view.configure(data: post, appearance: appearance, showTranslate: false, quotes: [quote])
+            view.prepareForFitting(width: 360)
+            view.frame = CGRect(x: 0, y: 0, width: 360, height: try XCTUnwrap(view.timelineHeight(for: 360)))
+            view.layoutIfNeeded()
+
+            let bodies = descendants(view).compactMap { $0 as? RichTextUIView }
+            let body = try XCTUnwrap(bodies.first { $0.text?.raw == post.content.original.raw })
+            let quotedBody = try XCTUnwrap(bodies.first { $0.text?.raw == quote.content.original.raw })
+            XCTAssertGreaterThan(body.frame.height, lastBodyHeight, "\(spacing) body")
+            XCTAssertGreaterThan(quotedBody.frame.height, lastQuoteHeight, "\(spacing) quote")
+            lastBodyHeight = body.frame.height
+            lastQuoteHeight = quotedBody.frame.height
+        }
+    }
+
     func testMediaQuoteAndActionsUseTheSameSpacingGrid() throws {
         let row = try XCTUnwrap(makeTimelineTestRow(1, mediaCount: 1, textRepeatCount: 0) as? UiTimelineV2.TimelinePostItem)
         let post = replyPost("attachments", text: "Two lines of text.\nThe image follows below.", user: row.post.user,
@@ -629,6 +750,40 @@ final class StatusPostPresentationTests: XCTestCase {
         XCTAssertNil(overlay.superview)
     }
 
+    func testQuotedAttachmentsShareTheContainerCornerCenter() throws {
+        let row = try XCTUnwrap(makeTimelineTestRow(1, mediaCount: 1) as? UiTimelineV2.TimelinePostItem)
+        let parent = replyPost("parent", replyToHandle: nil)
+        let media = replyPost("media", replyToHandle: nil, images: row.post.images)
+        let card = replyPost("card", replyToHandle: nil,
+                             card: UiCard(title: "Link preview", description: nil, media: nil, url: "https://example.invalid"))
+        let note = replyPost("note", replyToHandle: nil,
+                             communityNote: UiCommunityNote(title: "Community Note", url: nil, body: row.post.content.original))
+        let helper = TimelinePresentationAppearancePatchHelper.shared
+
+        for (quotes, compat) in [([media], false), ([card], false), ([card], true), ([note], false), ([card, media], false)] {
+            var patch = helper.setExpandMediaSize(patch: helper.empty, value: false)
+            patch = helper.setCompatLinkPreview(patch: patch, value: compat)
+            let appearance = helper.resolve(base: TimelineAppearance.companion.Default, patch: patch)
+            let view = StatusUIKitView()
+            view.configure(data: parent, appearance: StatusUIKitAppearance(timeline: appearance),
+                           showTranslate: false, quotes: quotes)
+            view.prepareForFitting(width: 382)
+            view.frame = CGRect(x: 0, y: 0, width: 382, height: try XCTUnwrap(view.timelineHeight(for: 382)))
+            view.layoutIfNeeded()
+
+            let quoted = try XCTUnwrap(descendants(view).compactMap { $0 as? StatusUIKitView }.last { $0 !== view })
+            let container = try XCTUnwrap(quoted.superview)
+            let attachment = try XCTUnwrap(descendants(quoted).first { $0.layer.borderWidth > 0 })
+            let frame = attachment.convert(attachment.bounds, to: container)
+            let radius = attachment.layer.cornerRadius
+            XCTAssertGreaterThanOrEqual(radius, 8)
+            XCTAssertEqual(frame.minX + radius, container.layer.cornerRadius, accuracy: 0.001)
+            XCTAssertEqual(container.bounds.maxX - frame.maxX + radius, container.layer.cornerRadius, accuracy: 0.001)
+            XCTAssertEqual(container.bounds.maxY - frame.maxY + radius, container.layer.cornerRadius, accuracy: 0.001,
+                           "Bottom corner of \(quotes.count) quoted post(s)")
+        }
+    }
+
     private func descendants(_ view: UIView) -> [UIView] {
         [view] + view.subviews.flatMap(descendants)
     }
@@ -636,7 +791,8 @@ final class StatusPostPresentationTests: XCTestCase {
     private func replyPost(_ id: String, text: String = "Reply body", user: UiProfile? = nil,
                            replyToHandle: String? = "@context", images: [UiMedia] = [], actions: [ActionMenu] = [],
                            translationDisplayState: TranslationDisplayState = .hidden,
-                           visibility: UiTimelineV2.PostVisibility? = nil, createdAt: UiDateTime? = nil) -> UiTimelineV2.Post {
+                           visibility: UiTimelineV2.PostVisibility? = nil, createdAt: UiDateTime? = nil,
+                           card: UiCard? = nil, communityNote: UiCommunityNote? = nil) -> UiTimelineV2.Post {
         let style = RenderTextStyle(link: nil, bold: false, italic: false, strikethrough: false,
                                     monospace: false, code: false, underline: false, small: false, time: false, imageLink: nil)
         let rich = UiRichText(renderRuns: text.isEmpty ? [] : [RenderContent.Text(runs: [RenderRun.Text(text: text, style: style)], block: RenderBlockStyle())],
@@ -644,10 +800,10 @@ final class StatusPostPresentationTests: XCTestCase {
         return UiTimelineV2.Post(platformId: "mastodon", images: images, sensitive: false, contentWarning: nil,
                                 user: user, platformIcon: IconType.Material(icon: .world), sourceLanguages: [], translationDisplayState: translationDisplayState,
                                 content: UiTranslatableText(original: rich, translation: nil), actions: actions, poll: nil,
-                                statusKey: MicroBlogKey(id: id, host: "example.invalid"), card: nil,
+                                statusKey: MicroBlogKey(id: id, host: "example.invalid"), card: card,
                                 createdAt: createdAt ?? KotlinInstant.companion.fromEpochMilliseconds(epochMilliseconds: 0).toUi(),
                                 emojiReactions: [], sourceChannel: nil, visibility: visibility, replyToHandle: replyToHandle,
                                 references: [], clickEvent: ClickEventNoop.shared, mediaClickPolicy: .openStatusMedia,
-                                accountType: AccountType.Guest.shared, itemKey: id, pluginId: nil, authorSubtitleInternal: nil, communityNote: nil)
+                                accountType: AccountType.Guest.shared, itemKey: id, pluginId: nil, authorSubtitleInternal: nil, communityNote: communityNote)
     }
 }

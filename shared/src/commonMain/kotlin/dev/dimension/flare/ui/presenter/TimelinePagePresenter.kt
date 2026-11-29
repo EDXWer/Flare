@@ -23,13 +23,14 @@ import dev.dimension.flare.data.repository.AccountRepository
 import dev.dimension.flare.data.repository.accountServiceFlow
 import dev.dimension.flare.di.koinInject
 import dev.dimension.flare.model.AccountType
+import dev.dimension.flare.ui.model.ClickEvent
 import dev.dimension.flare.ui.model.UiTimelineV2
 import dev.dimension.flare.ui.model.takeSuccess
 import dev.dimension.flare.ui.presenter.home.TimelinePresenter
 import dev.dimension.flare.ui.presenter.home.TimelinePresenterOptions
 import dev.dimension.flare.ui.presenter.home.TimelineState
 import dev.dimension.flare.ui.route.DeeplinkRoute
-import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
@@ -97,12 +98,7 @@ public class TimelinePagePresenter(
             override fun keepContextAnchor(item: UiTimelineV2): Boolean = item.statusKey == page.detailStatusKey
 
             override suspend fun transform(data: UiTimelineV2): UiTimelineV2 =
-                if (keepContextAnchor(data) && data is UiTimelineV2.TimelinePostItem && data.presentation.quotes.isNotEmpty()) {
-                    // The focused comment's replies are displayed as their own rows on this page.
-                    data.copy(presentation = data.presentation.copy(quotes = persistentListOf()))
-                } else {
-                    data
-                }
+                (data as? UiTimelineV2.TimelinePostItem)?.withoutRepliesOnPage(page) ?: data
         }
     }
 
@@ -138,6 +134,30 @@ public class TimelinePagePresenter(
             }
         }
     }
+}
+
+internal fun UiTimelineV2.TimelinePostItem.withoutRepliesOnPage(page: DeeplinkRoute.Timeline.Page): UiTimelineV2.TimelinePostItem {
+    if (statusKey != page.detailStatusKey) return this
+
+    fun ClickEvent?.opensCurrentPage(): Boolean {
+        val route =
+            (this as? ClickEvent.Deeplink)?.let { DeeplinkRoute.parse(it.url) } as? DeeplinkRoute.Timeline.Page
+                ?: return false
+        return route.accountType == page.accountType &&
+            route.pluginId == page.pluginId &&
+            route.platformId == page.platformId &&
+            route.packageHash == page.packageHash &&
+            route.pageId == page.pageId &&
+            route.detailStatusKey == page.detailStatusKey &&
+            // A refreshed comment can fill in an optional route parameter.
+            route.parameters.none { (key, value) -> page.parameters[key]?.let { it != value } == true }
+    }
+
+    // Older cached replies were stored as quotes pointing to this replies page.
+    val quotes = presentation.quotes.filterNot { it.clickEvent.opensCurrentPage() }
+    val preview = presentation.replyPreview?.takeUnless { it.target.opensCurrentPage() }
+    if (preview === presentation.replyPreview && quotes.size == presentation.quotes.size) return this
+    return copy(presentation = presentation.copy(quotes = quotes.toImmutableList(), replyPreview = preview))
 }
 
 @Composable

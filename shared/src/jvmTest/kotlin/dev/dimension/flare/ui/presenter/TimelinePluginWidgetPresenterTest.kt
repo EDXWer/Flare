@@ -57,6 +57,7 @@ import dev.dimension.flare.model.PlatformSpec
 import dev.dimension.flare.testPlatformRegistry
 import dev.dimension.flare.testPlatformRuntimeData
 import dev.dimension.flare.ui.humanizer.PlatformFormatter
+import dev.dimension.flare.ui.model.ClickEvent
 import dev.dimension.flare.ui.model.UiAccount
 import dev.dimension.flare.ui.model.UiPluginWidgetCard
 import dev.dimension.flare.ui.model.UiState
@@ -105,6 +106,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
+import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlin.time.Instant
@@ -120,10 +122,25 @@ class TimelinePluginWidgetPresenterTest {
             val focused = createSamplePost(id = "floor", text = "muted topic").copy(accountType = accountType)
             val filtered = createSamplePost(id = "filtered", text = "muted topic").copy(accountType = accountType)
             val visible = createSamplePost(id = "visible", text = "Visible reply").copy(accountType = accountType)
+            val quoted = createSamplePost(id = "quote", text = "Quoted post").copy(accountType = accountType)
+            val page =
+                DeeplinkRoute.Timeline.Page(
+                    accountType = accountType,
+                    pluginId = TEST_PLATFORM,
+                    platformId = TEST_PLATFORM,
+                    packageHash = "",
+                    pageId = "comments",
+                    title = UiText.Raw("Comments"),
+                    detailStatusKey = focused.statusKey,
+                )
             val thread =
                 UiTimelineV2.TimelinePostItem(
                     post = focused,
-                    presentation = UiTimelineV2.PostPresentation(quotes = persistentListOf(visible)),
+                    presentation =
+                        UiTimelineV2.PostPresentation(
+                            quotes = persistentListOf(quoted),
+                            replyPreview = UiTimelineV2.ReplyPreview(persistentListOf(visible), target = ClickEvent.Deeplink(page)),
+                        ),
                 )
             attachDataSource(
                 object : MicroblogDataSource by UnavailableMicroblogDataSource,
@@ -147,19 +164,11 @@ class TimelinePluginWidgetPresenterTest {
                         }
                 },
             )
-            val page =
-                DeeplinkRoute.Timeline.Page(
-                    accountType = accountType,
-                    pluginId = TEST_PLATFORM,
-                    platformId = TEST_PLATFORM,
-                    packageHash = "",
-                    pageId = "comments",
-                    title = UiText.Raw("Comments"),
-                    detailStatusKey = focused.statusKey,
-                )
             val list = observe(TimelinePagePresenter(page)).await { it.listState is PagingState.Success }.listState as PagingState.Success
             assertEquals(listOf(focused.statusKey, visible.statusKey), (0 until list.itemCount).map { list.peek(it)?.statusKey })
-            assertTrue((list.peek(0) as UiTimelineV2.TimelinePostItem).presentation.quotes.isEmpty())
+            val presentation = (list.peek(0) as UiTimelineV2.TimelinePostItem).presentation
+            assertNull(presentation.replyPreview)
+            assertEquals(listOf(quoted.statusKey), presentation.quotes.map { it.statusKey })
         }
 
     @Test

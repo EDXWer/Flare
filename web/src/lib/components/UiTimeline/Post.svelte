@@ -13,6 +13,7 @@
     import PostMediaGrid from "./post/PostMediaGrid.svelte";
     import PostPoll from "./post/PostPoll.svelte";
     import PostQuote from "./post/PostQuote.svelte";
+    import ReplyPreview from "./post/ReplyPreview.svelte";
     import PostReactions from "./post/PostReactions.svelte";
     import RichText from "$lib/components/RichText.svelte";
     import PostTopMessage from "./post/PostTopMessage.svelte";
@@ -32,6 +33,7 @@
         message = null,
         inlineParents = [],
         quotes = [],
+        replyPreview = null,
         withLeadingPadding = false,
         isParent = false,
         isDetail = false,
@@ -44,6 +46,7 @@
         message?: UiTimelineV2Message | null;
         inlineParents?: UiTimelineV2TimelinePostItem[];
         quotes?: UiTimelineV2Post[];
+        replyPreview?: UiTimelineV2TimelinePostItem["presentation"]["replyPreview"];
         withLeadingPadding?: boolean;
         isParent?: boolean;
         isDetail?: boolean;
@@ -168,6 +171,7 @@
     }
 </script>
 
+<!-- svelte-ignore a11y_no_noninteractive_tabindex (Only posts with a link role enter the tab order.) -->
 <div
     class:quote={isQuote}
     class:parent={isParent}
@@ -175,8 +179,7 @@
     class:full-width={!showSideAvatar}
     class:clickable={postClickable}
     class="timeline-post"
-    role="link"
-    aria-disabled={postClickable ? undefined : true}
+    role={postClickable ? "link" : undefined}
     tabindex={postClickable ? 0 : undefined}
     onclick={performPostClick}
     onkeydown={performPostKeydown}
@@ -319,7 +322,7 @@
                 {/if}
 
                 {#if quotes.length > 0 && !isQuote}
-                    <div class="quote-box rounded-box border border-base-300">
+                    <div class="post-quote-frame">
                         {#each quotes as quote, index (postKey(quote))}
                             <div class="quote-item">
                                 <PostQuote {quote} {appearance} {showOriginalWithTranslation} />
@@ -329,6 +332,12 @@
                             {/if}
                         {/each}
                     </div>
+                {/if}
+
+                {#if replyPreview && contentVisible && !isQuote}
+                    {#key postKey(post)}
+                        <ReplyPreview preview={replyPreview} {appearance} {showOriginalWithTranslation} {showMedia} />
+                    {/key}
                 {/if}
 
                 {#if post.communityNote}
@@ -346,7 +355,7 @@
                     <PostReactions reactions={post.emojiReactions} />
                 {/if}
 
-                {#if isDetail}
+                {#if isDetail && post.createdAt.isKnown}
                     <time class="detail-time" datetime={post.createdAt.full} title={post.createdAt.full}>
                         {post.createdAt.full}
                     </time>
@@ -374,8 +383,6 @@
         --post-parent-gap: 0.25rem;
         --post-corner-radius: var(--radius-box);
         --post-small-corner-radius: var(--radius-box);
-        --post-quote-padding: 0.5rem;
-        --post-embedded-radius: var(--radius-box);
         --post-bg: var(--color-base-100);
         --post-bg-soft: var(--color-base-200);
         --post-bg-muted: color-mix(
@@ -444,7 +451,6 @@
         --post-padding-x: 0;
         --post-padding-y: 0;
         --post-padding-bottom: 0;
-        --post-embedded-radius: var(--radius-box);
         --avatar-size: 2rem;
         border: 0;
         background: transparent;
@@ -571,7 +577,7 @@
     .media-shell {
         position: relative;
         overflow: hidden;
-        border-radius: var(--post-embedded-radius);
+        border-radius: var(--post-embedded-radius, var(--post-corner-radius));
         background: var(--post-bg-soft);
     }
 
@@ -601,12 +607,7 @@
         left: 0.55rem;
     }
 
-    .quote-box {
-        overflow: hidden;
-    }
-
     .quote-item {
-        --post-embedded-radius: var(--radius-box);
         padding: var(--post-quote-padding);
     }
 

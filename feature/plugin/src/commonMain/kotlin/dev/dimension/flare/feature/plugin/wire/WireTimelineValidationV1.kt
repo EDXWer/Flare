@@ -16,6 +16,12 @@ public fun TimelineItemV1.requireValid(depth: Int = 0) {
             presentation.inlineParents.forEach { it.requireValid(depth + 1) }
             presentation.quotes.forEach { it.requireValid() }
             presentation.repost?.requireValid()
+            presentation.replyPreview?.let { preview ->
+                require(preview.items.size <= 100) { "Too many reply preview items" }
+                require(preview.totalCount == null || preview.totalCount >= preview.items.size) { "Invalid reply count" }
+                preview.items.forEach { it.requireValid() }
+                preview.target?.requireValid()
+            }
         }
 
         is TimelineItemV1.Feed -> {

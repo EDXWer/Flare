@@ -34,6 +34,14 @@ final class StatusTranslateUIView: UIView, TimelineHeightProviding {
             summaryResult.preferredContentSizeCategory = preferredContentSizeCategory
         }
     }
+    var postLineSpacing: CGFloat = 1 {
+        didSet {
+            guard oldValue != postLineSpacing else { return }
+            contentTranslation.lineSpacing = postLineSpacing
+            invalidateIntrinsicContentSize()
+            setNeedsLayout()
+        }
+    }
     var onLocalHeightInvalidated: (() -> Void)?
 
     private let buttonRow = UIView()
@@ -367,6 +375,9 @@ final class StatusTranslateUIView: UIView, TimelineHeightProviding {
 }
 
 private final class TranslationResultView: UIView, TimelineHeightProviding {
+    var lineSpacing: CGFloat = 1 {
+        didSet { richText.lineSpacing = lineSpacing }
+    }
     var preferredContentSizeCategory: UIContentSizeCategory = .medium {
         didSet {
             richText.preferredContentSizeCategory = preferredContentSizeCategory
@@ -404,7 +415,7 @@ private final class TranslationResultView: UIView, TimelineHeightProviding {
                 lineLimit: nil,
                 isTextSelectionEnabled: false,
                 onOpenURL: nil,
-                lineSpacing: 1,
+                lineSpacing: lineSpacing,
                 baseTextColor: .flarePostLabel,
                 preferredContentSizeCategory: preferredContentSizeCategory,
                 contentKey: success.data.toTranslatableText().hashValue

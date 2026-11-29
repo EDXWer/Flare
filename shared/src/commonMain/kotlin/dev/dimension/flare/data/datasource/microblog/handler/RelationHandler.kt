@@ -395,6 +395,7 @@ public class RelationHandler(
                     presentation.message?.user?.key == userKey ||
                     presentation.inlineParents.any { it.containsUser(userKey) } ||
                     presentation.quotes.any { it.containsUser(userKey) } ||
+                    presentation.replyPreview?.items?.any { it.containsUser(userKey) } == true ||
                     presentation.repost?.containsUser(userKey) == true
             }
 

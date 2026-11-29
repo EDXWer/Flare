@@ -4,6 +4,7 @@ import de.jensklingenberg.ktorfit.converter.ResponseConverterFactory
 import de.jensklingenberg.ktorfit.ktorfit
 import dev.dimension.flare.common.JSON
 import dev.dimension.flare.data.datasource.guest.mastodon.GuestMastodonDataSource
+import dev.dimension.flare.data.datasource.microblog.paging.CacheableRemoteLoader
 import dev.dimension.flare.data.datasource.microblog.paging.PagingRequest
 import dev.dimension.flare.data.datasource.microblog.paging.notSupported
 import dev.dimension.flare.data.network.mastodon.api.InstanceResources
@@ -27,6 +28,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -47,7 +49,29 @@ class MastodonPostDetailTabsTest {
             assertEquals(listOf("replies", "reposted-by", "liked-by"), catalog.tabs.map { it.id })
             assertEquals("replies", catalog.replyTabId)
             assertTrue(catalog.tabs.first().includesPostContext)
+            val replies = assertIs<CacheableRemoteLoader<UiTimelineV2>>(catalog.tabs.first().loader(null))
+            assertEquals(assertIs<CacheableRemoteLoader<UiTimelineV2>>(source.context(statusKey)).pagingKey, replies.pagingKey)
         }
+
+    @Test
+    fun guestPostListCachesAreScopedToInstanceAndRequest() {
+        val source = GuestMastodonDataSource(host = host, locale = "en")
+        val otherInstance = GuestMastodonDataSource(host = "other.social", locale = "en")
+        val keys =
+            listOf(
+                source.homeTimeline(),
+                source.discoverStatuses(),
+                source.searchStatus("query"),
+                source.searchStatus("another query"),
+                source.context(statusKey),
+                source.context(statusKey.copy(id = "other-post")),
+                otherInstance.homeTimeline(),
+                otherInstance.discoverStatuses(),
+                otherInstance.searchStatus("query"),
+                otherInstance.context(statusKey.copy(host = "other.social")),
+            ).map { assertIs<CacheableRemoteLoader<UiTimelineV2>>(it).pagingKey }
+        assertEquals(keys.size, keys.toSet().size)
+    }
 
     @Test
     fun repostedByUsesLinkCursorForUserPages() =
@@ -156,7 +180,10 @@ class MastodonPostDetailTabsTest {
             val accountKey = MicroBlogKey("me", host)
             newClient(engine).use { client ->
                 assertFalse(catalog(client, accountKey).tabs.any { it.id == "quotes" })
-                val loader = catalog(client, accountKey, includeQuotes = true).tabs.single { it.id == "quotes" }.loader(null)
+                val quoteTab = catalog(client, accountKey, includeQuotes = true).tabs.single { it.id == "quotes" }
+                val loader = assertIs<CacheableRemoteLoader<UiTimelineV2>>(quoteTab.loader(null))
+                val otherViewer = catalog(client, accountKey.copy(id = "other"), includeQuotes = true).tabs.single { it.id == "quotes" }
+                assertNotEquals(loader.pagingKey, assertIs<CacheableRemoteLoader<UiTimelineV2>>(otherViewer.loader(null)).pagingKey)
 
                 val page = loader.load(20, PagingRequest.Refresh)
 

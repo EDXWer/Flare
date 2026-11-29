@@ -282,7 +282,7 @@ private struct TranslationConfigSettingsSectionsContent: View {
             editButton(field: .libreTranslateBaseUrl, value: state.presenter.state.libreTranslateBaseUrl)
             editButton(field: .libreTranslateApiKey, value: state.presenter.state.libreTranslateApiKey)
 
-        case .googleWeb, .plugin:
+        case .googleWeb, .plugin, .indexTranslate:
             EmptyView()
         }
     }
@@ -309,6 +309,8 @@ private struct TranslationConfigSettingsSectionsContent: View {
             "settings_plugins_title"
         case .ai:
             "AI"
+        case .indexTranslate:
+            "Index-Translate"
         case .googleWeb:
             "Google Translate (Web)"
         case .deepL:

@@ -111,61 +111,38 @@ internal fun AdaptiveGrid(
                         height
                     }
                 val gapPx = spacing.roundToPx().coerceIn(0, minOf(width, containerHeight))
+                val leadingWidth = (width - gapPx) / 2
+                val trailingWidth = width - gapPx - leadingWidth
+                val topHeight = (containerHeight - gapPx) / 2
+                val bottomHeight = containerHeight - gapPx - topHeight
 
                 val placeables =
-                    when (visibleMeasurables.size) {
-                        2 -> {
-                            val childWidth = (width - gapPx) / 2
-                            visibleMeasurables.map { child ->
-                                child.measure(
-                                    Constraints(
-                                        maxWidth = childWidth,
-                                        maxHeight = containerHeight,
-                                    ),
-                                )
-                            }
-                        }
+                    visibleMeasurables.mapIndexed { index, measurable ->
+                        val isLeadingColumn = if (visibleMeasurables.size == 3) index == 0 else index % 2 == 0
+                        val cellHeight =
+                            when (visibleMeasurables.size) {
+                                2 -> {
+                                    containerHeight
+                                }
 
-                        3 -> {
-                            val leftWidth = (width - gapPx) / 2
-                            val rightWidth = width - leftWidth - gapPx
-                            val rightHeight = (containerHeight - gapPx) / 2
-
-                            visibleMeasurables.mapIndexed { index, measurable ->
-                                when (index) {
-                                    0 -> {
-                                        measurable.measure(
-                                            Constraints(
-                                                maxWidth = leftWidth,
-                                                maxHeight = containerHeight,
-                                            ),
-                                        )
-                                    }
-
-                                    else -> {
-                                        measurable.measure(
-                                            Constraints(
-                                                maxWidth = rightWidth,
-                                                maxHeight = rightHeight,
-                                            ),
-                                        )
+                                3 -> {
+                                    when (index) {
+                                        0 -> containerHeight
+                                        1 -> topHeight
+                                        else -> bottomHeight
                                     }
                                 }
-                            }
-                        }
 
-                        else -> {
-                            val cellW = (width - gapPx) / 2
-                            val cellH = (containerHeight - gapPx) / 2
-                            visibleMeasurables.map { child ->
-                                child.measure(
-                                    Constraints(
-                                        maxWidth = cellW,
-                                        maxHeight = cellH,
-                                    ),
-                                )
+                                else -> {
+                                    if (index < 2) topHeight else bottomHeight
+                                }
                             }
-                        }
+                        measurable.measure(
+                            Constraints(
+                                maxWidth = if (isLeadingColumn) leadingWidth else trailingWidth,
+                                maxHeight = cellHeight,
+                            ),
+                        )
                     }
 
                 when (visibleMeasurables.size) {
@@ -234,24 +211,26 @@ internal fun AdaptiveGrid(
                 }
             }
 
-            val maxColumns = 3
-            val columns = maxColumns
-            val gapPx = spacing.roundToPx().coerceIn(0, constraints.maxWidth / (columns - 1))
-            val itemSize = (constraints.maxWidth - gapPx * (columns - 1)) / columns
+            val columns = 3
+            val width = constraints.maxWidth
+            val gapPx = spacing.roundToPx().coerceIn(0, width / (columns - 1))
+            val itemSize = (width - gapPx * (columns - 1)) / columns
             val rows = (visibleMeasurables.size + columns - 1) / columns
 
             val lastRowCount = visibleMeasurables.size - (rows - 1) * columns
-            val lastRowFlexible = lastRowCount != columns
+            val lastRowCellWidth = (width - gapPx * (lastRowCount - 1)) / lastRowCount
+
+            fun cellWidthForRow(row: Int): Int = if (row == rows - 1) lastRowCellWidth else itemSize
 
             val placeables =
                 visibleMeasurables.mapIndexed { index, measurable ->
-                    val isInLastRow = index / columns == rows - 1
-                    val isFlexible = lastRowFlexible && isInLastRow
+                    val column = index % columns
+                    val cellWidth = cellWidthForRow(index / columns)
                     val childWidth =
-                        if (isFlexible) {
-                            (constraints.maxWidth - gapPx * (lastRowCount - 1)) / lastRowCount
+                        if (column == columns - 1 || index == visibleMeasurables.lastIndex) {
+                            width - column * (cellWidth + gapPx)
                         } else {
-                            itemSize
+                            cellWidth
                         }
 
                     measurable.measure(
@@ -263,21 +242,10 @@ internal fun AdaptiveGrid(
                 }
 
             val totalHeight = rows * itemSize + gapPx * (rows - 1)
-            val lastIndex = placeables.lastIndex
-            val lastRow = lastIndex / columns
-            val lastCol = lastIndex % columns
-            val lastRowIsFlexible = lastRow == rows - 1 && lastRowFlexible
-            val lastRowColumns = if (lastRowIsFlexible) lastRowCount else columns
-            val lastCellWidth =
-                if (lastRowIsFlexible) {
-                    (constraints.maxWidth - gapPx * (lastRowColumns - 1)) / lastRowColumns
-                } else {
-                    itemSize
-                }
-            overflowX = lastCol * (lastCellWidth + gapPx)
-            overflowY = lastRow * (itemSize + gapPx)
-            overflowWidth = placeables[lastIndex].width
-            overflowHeight = placeables[lastIndex].height
+            overflowX = (lastRowCount - 1) * (lastRowCellWidth + gapPx)
+            overflowY = (rows - 1) * (itemSize + gapPx)
+            overflowWidth = placeables.last().width
+            overflowHeight = placeables.last().height
             val overflowPlaceables =
                 if (overflowCount > 0) {
                     overflowMeasurables.map {
@@ -287,21 +255,13 @@ internal fun AdaptiveGrid(
                     emptyList()
                 }
 
-            layout(constraints.maxWidth, totalHeight) {
+            layout(width, totalHeight) {
                 placeables.fastForEachIndexed { index, p ->
                     val row = index / columns
                     val col = index % columns
-                    val isLastRow = row == rows - 1 && lastRowFlexible
-                    val effectiveColumns = if (isLastRow) lastRowCount else columns
-                    val cellW =
-                        if (isLastRow) {
-                            (constraints.maxWidth - gapPx * (effectiveColumns - 1)) / effectiveColumns
-                        } else {
-                            itemSize
-                        }
 
                     p.placeRelative(
-                        x = col * (cellW + gapPx),
+                        x = col * (cellWidthForRow(row) + gapPx),
                         y = row * (itemSize + gapPx),
                     )
                 }

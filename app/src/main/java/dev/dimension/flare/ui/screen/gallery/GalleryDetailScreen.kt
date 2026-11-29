@@ -83,6 +83,7 @@ import dev.dimension.flare.ui.component.FlareScaffold
 import dev.dimension.flare.ui.component.FlareTopAppBar
 import dev.dimension.flare.ui.component.GalleryMedia
 import dev.dimension.flare.ui.component.GalleryTranslationButton
+import dev.dimension.flare.ui.component.LocalPostLineSpacing
 import dev.dimension.flare.ui.component.LocalTimelineAppearance
 import dev.dimension.flare.ui.component.NetworkImage
 import dev.dimension.flare.ui.component.RichText
@@ -776,6 +777,7 @@ private fun GalleryBody(
     val content = detail.content ?: return
     RichText(
         text = content,
+        postLineSpacing = LocalPostLineSpacing.current,
         modifier =
             modifier
                 .fillMaxWidth()

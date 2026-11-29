@@ -31,6 +31,8 @@
 				return m.settingsTranslationProviderPlugin();
 			case 'AI':
 				return m.settingsTranslationProviderAI();
+			case 'IndexTranslate':
+				return 'Index-Translate';
 			case 'GoogleWeb':
 				return m.settingsTranslationProviderGoogleWeb();
 			case 'DeepL':

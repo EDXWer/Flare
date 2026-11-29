@@ -5,8 +5,16 @@ import app.cash.molecule.RecompositionMode
 import app.cash.molecule.moleculeFlow
 import dev.dimension.flare.RobolectricTest
 import dev.dimension.flare.common.PagingState
+import dev.dimension.flare.model.AccountType
+import dev.dimension.flare.model.MicroBlogKey
+import dev.dimension.flare.ui.model.ClickEvent
+import dev.dimension.flare.ui.model.UiText
 import dev.dimension.flare.ui.model.UiTimelineV2
+import dev.dimension.flare.ui.model.UiTranslatableText
 import dev.dimension.flare.ui.presenter.home.TimelineState
+import dev.dimension.flare.ui.render.toUi
+import dev.dimension.flare.ui.render.toUiPlainText
+import dev.dimension.flare.ui.route.DeeplinkRoute
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -15,9 +23,62 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.time.Instant
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class TimelinePageRefreshTest : RobolectricTest() {
+    @Test
+    fun onlyPreviewsForTheCurrentReplyPageAreClearedFromItsAnchor() {
+        val key = MicroBlogKey("comment", "example.org")
+        val parent =
+            UiTimelineV2.Post(
+                platformId = "example",
+                images = persistentListOf(),
+                sensitive = false,
+                contentWarning = null,
+                user = null,
+                content = UiTranslatableText("Parent".toUiPlainText()),
+                actions = persistentListOf(),
+                poll = null,
+                statusKey = key,
+                card = null,
+                createdAt = Instant.fromEpochMilliseconds(0).toUi(),
+                clickEvent = ClickEvent.Noop,
+                accountType = AccountType.Guest,
+            )
+        val page =
+            DeeplinkRoute.Timeline.Page(
+                accountType = AccountType.Guest,
+                pluginId = "example",
+                platformId = "example",
+                packageHash = "",
+                pageId = "comment_replies",
+                title = UiText.Raw("Replies"),
+                parameters = mapOf("commentId" to key.id),
+                detailStatusKey = key,
+            )
+        val quote = parent.copy(statusKey = MicroBlogKey("quote", key.host))
+        val target = ClickEvent.Deeplink(page.copy(parameters = page.parameters + ("rootStatusId" to "root")))
+        val child = parent.copy(statusKey = MicroBlogKey("child", key.host), clickEvent = target)
+        val preview = UiTimelineV2.ReplyPreview(persistentListOf(child), target)
+        val item =
+            UiTimelineV2.TimelinePostItem(
+                parent,
+                UiTimelineV2.PostPresentation(quotes = persistentListOf(quote), replyPreview = preview),
+            )
+
+        val onReplyPage = item.withoutRepliesOnPage(page).presentation
+        assertNull(onReplyPage.replyPreview)
+        assertEquals(listOf(quote), onReplyPage.quotes)
+        assertEquals(item, item.withoutRepliesOnPage(page.copy(pageId = "context")))
+        assertEquals(item, item.withoutRepliesOnPage(page.copy(parameters = page.parameters + ("rootStatusId" to "another"))))
+        val inlineItem = item.copy(presentation = item.presentation.copy(replyPreview = preview.copy(target = null)))
+        assertEquals(inlineItem, inlineItem.withoutRepliesOnPage(page))
+        val legacyItem = item.copy(presentation = item.presentation.copy(quotes = persistentListOf(quote, child), replyPreview = null))
+        assertEquals(listOf(quote), legacyItem.withoutRepliesOnPage(page).presentation.quotes)
+    }
+
     @Test
     fun invalidationDuringInitialLoadWaitsForTheLatestRefreshableState() =
         runTest {

@@ -5,7 +5,7 @@ import FlareAppleCore
 struct StatusCardView: View {
     @Environment(\.openURL) private var openURL
     let data: UiCard
-    let cornerRadius: CGFloat
+    let shape: RoundedRectangle
 
     var body: some View {
         VStack(
@@ -45,9 +45,9 @@ struct StatusCardView: View {
             }
             .padding(8)
         }
-        .clipShape(.rect(cornerRadius: cornerRadius))
+        .clipShape(shape)
         .overlay(
-            RoundedRectangle(cornerRadius: cornerRadius)
+            shape
                 .stroke(Color.flareSeparator, lineWidth: 1)
         )
         .onTapGesture {
@@ -61,7 +61,7 @@ struct StatusCardView: View {
 struct StatusCompatCardView: View {
     @Environment(\.openURL) private var openURL
     let data: UiCard
-    let cornerRadius: CGFloat
+    let shape: RoundedRectangle
 
     var body: some View {
         HStack(
@@ -98,9 +98,9 @@ struct StatusCompatCardView: View {
             }
             .padding(8)
         }
-        .clipShape(.rect(cornerRadius: cornerRadius))
+        .clipShape(shape)
         .overlay(
-            RoundedRectangle(cornerRadius: cornerRadius)
+            shape
                 .stroke(Color.flareSeparator, lineWidth: 1)
         )
         .onTapGesture {

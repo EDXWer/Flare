@@ -10,6 +10,18 @@ import dev.dimension.flare.data.model.Theme
 import dev.dimension.flare.data.model.TimelineDisplayMode
 import dev.dimension.flare.data.model.TimelineMediaLayout
 import dev.dimension.flare.data.model.VideoAutoplay
+import kotlinx.serialization.Serializable
+
+@Serializable
+public enum class PostLineSpacing(
+    public val emOffset: Float,
+) {
+    Compact(-0.08f),
+    Standard(0f),
+    SlightlyWide(0.08f),
+    Wide(0.16f),
+    ExtraWide(0.24f),
+}
 
 @Immutable
 public data class GlobalAppearance(
@@ -26,6 +38,7 @@ public data class GlobalAppearance(
     val showBottomBarLabels: Boolean = AppearanceKeys.ShowBottomBarLabels.default,
     val deckMode: Boolean = AppearanceKeys.DeckMode.default,
     val showPostInMediaViewer: Boolean = AppearanceKeys.ShowPostInMediaViewer.default,
+    val postLineSpacing: PostLineSpacing = AppearanceKeys.PostLineSpacing.default,
 ) {
     public companion object {
         public val Default: GlobalAppearance = GlobalAppearance()
@@ -85,6 +98,7 @@ public fun AppearancePatch.toGlobalAppearance(): GlobalAppearance =
         showBottomBarLabels = get(AppearanceKeys.ShowBottomBarLabels),
         deckMode = get(AppearanceKeys.DeckMode),
         showPostInMediaViewer = get(AppearanceKeys.ShowPostInMediaViewer),
+        postLineSpacing = get(AppearanceKeys.PostLineSpacing),
     )
 
 public fun AppearancePatch.toTimelineAppearance(): TimelineAppearance = toTimelineAppearance(override = null)

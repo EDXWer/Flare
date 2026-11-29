@@ -1,6 +1,7 @@
 import UIKit
 import KotlinSharedUI
 import FlareAppleCore
+import FlareAppleUI
 
 /// UIKit port of `UserListView`.
 ///
@@ -16,7 +17,7 @@ final class UserListUIView: UIView, ManualLayoutMeasurable, TimelineHeightProvid
     }
 
     private static let spacing: CGFloat = 8
-    private static let quoteInset: CGFloat = 12
+    private static let quoteInset = StatusQuoteLayout.padding
 
     private var data: UiTimelineV2.UserList?
 
@@ -39,7 +40,7 @@ final class UserListUIView: UIView, ManualLayoutMeasurable, TimelineHeightProvid
         row.translatesAutoresizingMaskIntoConstraints = false
         scroll.addSubview(row)
 
-        quoteContainer.layer.cornerRadius = 16
+        quoteContainer.layer.cornerRadius = StatusQuoteLayout.cornerRadius
         quoteContainer.layer.borderWidth = 1
         quoteContainer.layer.borderColor = UIColor.separator.cgColor
         quoteContainer.layer.masksToBounds = true

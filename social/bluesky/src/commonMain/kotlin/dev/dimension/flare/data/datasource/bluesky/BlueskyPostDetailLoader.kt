@@ -6,6 +6,7 @@ import app.bsky.feed.GetLikesQueryParams
 import app.bsky.feed.GetQuotesQueryParams
 import app.bsky.feed.GetQuotesSort
 import app.bsky.feed.GetRepostedByQueryParams
+import dev.dimension.flare.data.datasource.microblog.paging.CacheableRemoteLoader
 import dev.dimension.flare.data.datasource.microblog.paging.PagingRequest
 import dev.dimension.flare.data.datasource.microblog.paging.PagingResult
 import dev.dimension.flare.data.datasource.microblog.paging.RemoteLoader
@@ -23,17 +24,23 @@ internal class BlueskyPostDetailLoader(
     private val accountKey: MicroBlogKey,
     private val getService: suspend () -> BlueskyService,
 ) {
-    fun quotes(sort: GetQuotesSort): RemoteLoader<UiTimelineV2> =
-        cursorLoader { limit, cursor ->
-            val response =
-                getQuotes(
-                    GetQuotesQueryParams(AtUri(statusKey.id), limit = limit, cursor = cursor, sort = sort),
-                ).requireResponse()
-            PagingResult(
-                data = response.posts.map(::FeedViewPost).renderWithDownloadUrls(accountKey),
-                nextKey = response.cursor,
-            )
+    fun quotes(sort: GetQuotesSort): CacheableRemoteLoader<UiTimelineV2> {
+        val loader =
+            cursorLoader { limit, cursor ->
+                val response =
+                    getQuotes(
+                        GetQuotesQueryParams(AtUri(statusKey.id), limit = limit, cursor = cursor, sort = sort),
+                    ).requireResponse()
+                PagingResult(
+                    data = response.posts.map(::FeedViewPost).renderWithDownloadUrls(accountKey),
+                    nextKey = response.cursor,
+                )
+            }
+        return object : CacheableRemoteLoader<UiTimelineV2>, RemoteLoader<UiTimelineV2> by loader {
+            override val pagingKey = "bluesky_quotes_${statusKey}_${accountKey}_${sort.value}"
+            override val collapseReplyChains = false
         }
+    }
 
     fun repostedBy(): RemoteLoader<UiTimelineV2> =
         cursorLoader { limit, cursor ->

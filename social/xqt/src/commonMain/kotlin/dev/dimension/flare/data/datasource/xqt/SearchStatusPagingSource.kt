@@ -1,14 +1,13 @@
 package dev.dimension.flare.data.datasource.xqt
 
 import dev.dimension.flare.common.encodeJson
-import dev.dimension.flare.data.database.cache.mapper.cursor
-import dev.dimension.flare.data.database.cache.mapper.isBottomEnd
 import dev.dimension.flare.data.database.cache.mapper.nextPageCursor
 import dev.dimension.flare.data.database.cache.mapper.tweets
+import dev.dimension.flare.data.datasource.microblog.paging.CacheableRemoteLoader
 import dev.dimension.flare.data.datasource.microblog.paging.PagingRequest
 import dev.dimension.flare.data.datasource.microblog.paging.PagingResult
-import dev.dimension.flare.data.datasource.microblog.paging.RemoteLoader
 import dev.dimension.flare.data.network.xqt.api.TweetApi
+import dev.dimension.flare.data.network.xqt.model.InstructionUnion
 import dev.dimension.flare.model.MicroBlogKey
 import dev.dimension.flare.ui.model.UiTimelineV2
 import dev.dimension.flare.ui.model.mapper.render
@@ -22,7 +21,7 @@ internal class SearchStatusPagingSource private constructor(
     private val accountKey: MicroBlogKey,
     private val query: String,
     private val quotedTweetId: String?,
-) : RemoteLoader<UiTimelineV2> {
+) : CacheableRemoteLoader<UiTimelineV2> {
     constructor(service: TweetApi, accountKey: MicroBlogKey, query: String) : this(service, accountKey, query, null)
 
     constructor(service: TweetApi, accountKey: MicroBlogKey, quotedPost: MicroBlogKey) : this(
@@ -31,6 +30,11 @@ internal class SearchStatusPagingSource private constructor(
         "quoted_tweet_id:${quotedPost.id}",
         quotedPost.id,
     )
+
+    override val pagingKey: String =
+        if (quotedTweetId == null) "xqt_search_${accountKey}_$query" else "xqt_quotes_${accountKey}_$quotedTweetId"
+
+    override val collapseReplyChains: Boolean = false
 
     override suspend fun load(
         pageSize: Int,
@@ -44,19 +48,10 @@ internal class SearchStatusPagingSource private constructor(
             }
         if (quotedTweetId != null) return loadQuotes(quotedTweetId, pageSize, cursor)
 
-        val instructions =
-            search(pageSize, cursor)
-                .body()
-                ?.data
-                ?.searchByRawQuery
-                ?.searchTimeline
-                ?.timeline
-                ?.instructions
-                .orEmpty()
+        val instructions = searchInstructions(pageSize, cursor)
         return PagingResult(
-            endOfPaginationReached = instructions.isBottomEnd(),
             data = instructions.tweets().mapNotNull { it.render(accountKey) },
-            nextKey = instructions.cursor(),
+            nextKey = instructions.nextPageCursor(cursor),
         )
     }
 
@@ -70,12 +65,7 @@ internal class SearchStatusPagingSource private constructor(
         val visitedCursors = mutableSetOf<String?>()
         while (true) {
             check(visitedCursors.add(cursor)) { "X quote search repeated a pagination cursor" }
-            val response = search(pageSize, cursor)
-            check(response.isSuccessful) { "X quote search failed with HTTP ${response.code}" }
-            val body = checkNotNull(response.body()) { "X quote search returned no response" }
-            check(body.errors.isNullOrEmpty()) { "X quote search failed: ${body.errors?.firstOrNull()?.message}" }
-
-            val instructions = body.data.searchByRawQuery.searchTimeline.timeline.instructions
+            val instructions = searchInstructions(pageSize, cursor)
             val quotes =
                 instructions
                     .tweets()
@@ -104,19 +94,27 @@ internal class SearchStatusPagingSource private constructor(
         }
     }
 
-    private suspend fun search(
+    private suspend fun searchInstructions(
         pageSize: Int,
         cursor: String?,
-    ) = service.getSearchTimeline(
-        variables =
-            SearchRequest(
-                rawQuery = query,
-                count = pageSize.toLong(),
-                cursor = cursor,
-                querySource = if (quotedTweetId == null) "typed_query" else "tdqt",
-            ).encodeJson(),
-        referer = "https://${accountKey.host}/search?q=${query.encodeURLQueryComponent()}",
-    )
+    ): List<InstructionUnion> {
+        val response =
+            service.getSearchTimeline(
+                variables =
+                    SearchRequest(
+                        rawQuery = query,
+                        count = pageSize.toLong(),
+                        cursor = cursor,
+                        querySource = if (quotedTweetId == null) "typed_query" else "tdqt",
+                    ).encodeJson(),
+                referer = "https://${accountKey.host}/search?q=${query.encodeURLQueryComponent()}",
+            )
+        val operation = if (quotedTweetId == null) "X search" else "X quote search"
+        check(response.isSuccessful) { "$operation failed with HTTP ${response.code}" }
+        val body = checkNotNull(response.body()) { "$operation returned no response" }
+        check(body.errors.isNullOrEmpty()) { "$operation failed: ${body.errors?.firstOrNull()?.message}" }
+        return body.data.searchByRawQuery.searchTimeline.timeline.instructions
+    }
 }
 
 @Serializable

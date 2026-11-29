@@ -5,6 +5,7 @@ import androidx.room3.useWriterConnection
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
 import dev.dimension.flare.data.database.buildCacheDatabase
+import dev.dimension.flare.data.database.cache.model.DbPagingTimeline
 import dev.dimension.flare.model.AccountType
 import dev.dimension.flare.model.MicroBlogKey
 import kotlinx.coroutines.flow.first
@@ -17,7 +18,6 @@ class CacheDatabaseDestructiveMigrationTest {
     @Test
     fun masterV56CacheWithoutMangaTablesIsSilentlyRebuiltAtCurrentVersion() =
         runTest {
-            assertEquals(57, CACHE_DATABASE_VERSION)
             val databasePath = Files.createTempFile("flare-cache-master-v56", ".db")
             val path = databasePath.toAbsolutePath().toString()
             val profileKey = MicroBlogKey("me", "example.social")
@@ -47,6 +47,26 @@ class CacheDatabaseDestructiveMigrationTest {
                 }
             } finally {
                 Files.deleteIfExists(databasePath)
+            }
+        }
+
+    @Test
+    fun version57KeepsCachedTimelineRowsWhenAddingReplyPreviews() =
+        runTest {
+            val file = Files.createTempFile("flare-cache-v57", ".db")
+            val path = file.toAbsolutePath().toString()
+            val row = DbPagingTimeline(pagingKey = "home", statusId = "cached-post", sortId = 42L)
+            try {
+                withCache(path) { it.pagingTimelineDao().insertNew(listOf(row)) }
+                BundledSQLiteDriver().open(path).use { connection ->
+                    connection.execSQL("ALTER TABLE DbPagingTimeline DROP COLUMN replyPreview")
+                    connection.execSQL("PRAGMA user_version = 57")
+                }
+                withCache(path) {
+                    assertEquals(row, it.pagingTimelineDao().getRow(row.pagingKey, row._id))
+                }
+            } finally {
+                Files.deleteIfExists(file)
             }
         }
 

@@ -6,6 +6,7 @@ import dev.dimension.flare.data.database.cache.connect
 import dev.dimension.flare.data.database.cache.mapper.saveToDatabase
 import dev.dimension.flare.data.database.cache.model.DbStatus
 import dev.dimension.flare.data.database.cache.model.TranslationDisplayOptions
+import dev.dimension.flare.data.database.cache.model.preTranslationStatuses
 import dev.dimension.flare.data.datasource.microblog.loader.PostLoader
 import dev.dimension.flare.data.datasource.microblog.paging.TimelinePagingMapper
 import dev.dimension.flare.data.datastore.AppDataStore
@@ -57,7 +58,7 @@ public class PostHandler(
                         )
                     saveToDatabase(database, listOf(item))
                     preTranslationService.enqueueStatuses(
-                        listOfNotNull(item.status.status.data) + item.status.references.mapNotNull { it.status?.data },
+                        item.preTranslationStatuses().distinctBy { it.id },
                         allowLongText = true,
                     )
                 }

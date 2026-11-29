@@ -21,6 +21,24 @@ public extension EnvironmentValues {
     @Entry var timelineMediaActionHandler: TimelineMediaActionHandler? = nil
 }
 
+extension EnvironmentValues {
+    @Entry var timelineQuoteAttachmentShape: RoundedRectangle? = nil
+}
+
+public enum StatusQuoteLayout {
+    public static let padding: CGFloat = 12
+    public static let attachmentCornerRadius: CGFloat = 8
+    public static let cornerRadius = padding + attachmentCornerRadius
+
+    static var shape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: cornerRadius, style: .circular)
+    }
+
+    static var attachmentShape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: attachmentCornerRadius, style: .circular)
+    }
+}
+
 public struct StatusReadingContent: Equatable {
     private let account: AccountType
     private let statusKey: MicroBlogKey
@@ -45,8 +63,11 @@ public struct StatusView: View {
     @Environment(\.timelineAppearance.expandContentWarning) private var expandContentWarning
     @Environment(\.timelineAppearance.lineLimit) private var appearanceLineLimit
     @Environment(\.timelineAppearance.mediaLayout) private var mediaLayout
+    @Environment(\.timelineAppearance.showMedia) private var appearanceShowsMedia
+    @Environment(\.timelineAppearance.showSensitiveContent) private var showSensitiveContent
     @Environment(\.timelineAppearance.aiConfig.agent) private var agentEnabled
     @Environment(\.timelineGalleryFallback) private var isGalleryFallback
+    @Environment(\.timelineQuoteAttachmentShape) private var quoteAttachmentShape
     @Environment(\.translateConfig) private var translateConfig
     @Environment(\.openURL) private var openURL
     @Environment(\.timelineMediaOpenAction) private var timelineMediaOpenAction
@@ -70,6 +91,7 @@ public struct StatusView: View {
     private let showParents: Bool
     private let inlineParents: [UiTimelineV2.TimelinePostItem]
     private let quotes: [UiTimelineV2.Post]
+    private let replyPreview: UiTimelineV2.ReplyPreview?
     private let allowsMediaCarousel: Bool
     private let carouselOuterHorizontalPadding: CGFloat
     @State private var revealedWarning: StatusReadingContent?
@@ -91,6 +113,7 @@ public struct StatusView: View {
         showParents: Bool = true,
         inlineParents: [UiTimelineV2.TimelinePostItem] = [],
         quotes: [UiTimelineV2.Post] = [],
+        replyPreview: UiTimelineV2.ReplyPreview? = nil,
         allowsMediaCarousel: Bool = false,
         carouselOuterHorizontalPadding: CGFloat = 0
     ) {
@@ -108,6 +131,7 @@ public struct StatusView: View {
         self.showParents = showParents
         self.inlineParents = inlineParents
         self.quotes = quotes
+        self.replyPreview = replyPreview
         self.allowsMediaCarousel = allowsMediaCarousel
         self.carouselOuterHorizontalPadding = carouselOuterHorizontalPadding
     }
@@ -119,7 +143,8 @@ public struct StatusView: View {
         let parents = inlineParents
         let user = data.user
         let hasFullWidthHeader = !usesSideAvatar && !isQuote && user != nil
-        let carouselEdgePadding: CGFloat = isQuote ? 12 : carouselOuterHorizontalPadding
+        let carouselEdgePadding = isQuote ? StatusQuoteLayout.padding : carouselOuterHorizontalPadding
+        let attachmentShape = quoteAttachmentShape ?? RoundedRectangle(cornerRadius: isQuote ? 12 : 16)
         let carouselLeadingPadding = carouselEdgePadding + (usesSideAvatar && user != nil ? 56 : 0)
         let replyToHandle = withLeadingPadding || (showParents && !parents.isEmpty) ? nil : data.replyToHandle
         let translationDisplayed = data.translationDisplayState == .translated
@@ -147,10 +172,11 @@ public struct StatusView: View {
         let quoteItems = self.quotes
         let hasQuotes = !quoteItems.isEmpty
         let showsQuotes = hasQuotes && !isQuote
+        let visibleReplyPreview = showsBody && showAttachments && !isQuote && !isGalleryFallback ? replyPreview : nil
         let showsCard = card != nil && showMedia && !hasImages && !hasQuotes && showLinkPreview
         let communityNote = showAttachments ? data.communityNote : nil
         let pluginWidgets = showsBody && showAttachments && !isQuote && !isGalleryFallback ? Array(data.pluginWidgets) : []
-        let showsAttachments = showsImages || showsCard || showsQuotes || communityNote != nil || !pluginWidgets.isEmpty
+        let showsAttachments = showsImages || showsCard || showsQuotes || visibleReplyPreview != nil || communityNote != nil || !pluginWidgets.isEmpty
         let sourceChannelName = data.sourceChannel?.name
         let emojiReactions = Array(data.emojiReactions)
         let hasEmojiReactions = showEmojiReactions && !emojiReactions.isEmpty
@@ -369,6 +395,7 @@ public struct StatusView: View {
                                                             overflowingTextIndexes.remove(index)
                                                         }
                                                     }
+                                                    .postRichTextLineSpacing()
                                                 }
                                             }
                                             if !overflowingTextIndexes.isEmpty, canExpandLineLimitedContent {
@@ -412,7 +439,7 @@ public struct StatusView: View {
                                 post: data,
                                 data: images,
                                 sensitive: sensitive,
-                                cornerRadius: isQuote ? 12 : 16,
+                                shape: attachmentShape,
                                 allowsCarousel: allowsMediaCarousel,
                                 carouselLeadingPadding: carouselLeadingPadding,
                                 carouselTrailingPadding: carouselEdgePadding
@@ -458,10 +485,10 @@ public struct StatusView: View {
 
                         if let card, showsCard {
                             if compatLinkPreview {
-                                StatusCompatCardView(data: card, cornerRadius: isQuote ? 12 : 16)
+                                StatusCompatCardView(data: card, shape: attachmentShape)
                                     .padding(.top, firstAttachmentSpacing)
                             } else {
-                                StatusCardView(data: card, cornerRadius: isQuote ? 12 : 16)
+                                StatusCardView(data: card, shape: attachmentShape)
                                     .padding(.top, firstAttachmentSpacing)
                             }
                         }
@@ -480,12 +507,26 @@ public struct StatusView: View {
                                     }
                                 }
                             }
-                            .padding(12)
+                            .environment(\.timelineQuoteAttachmentShape, StatusQuoteLayout.attachmentShape)
+                            .padding(StatusQuoteLayout.padding)
+                            .clipShape(StatusQuoteLayout.shape)
                             .overlay(
-                                RoundedRectangle(cornerRadius: 16)
+                                StatusQuoteLayout.shape
                                     .stroke(Color.flareSeparator, lineWidth: 1)
                             )
                             .padding(.top, showsImages ? 8 : firstAttachmentSpacing)
+                        }
+
+                        if let visibleReplyPreview {
+                            ReplyPreviewView(
+                                preview: visibleReplyPreview,
+                                showMedia: showMedia && appearanceShowsMedia,
+                                showSensitiveContent: showSensitiveContent,
+                                expandContentWarning: expandContentWarning,
+                                showOriginalWithTranslation: showOriginal
+                            )
+                            .id(data.stableItemKey)
+                            .padding(.top, showsImages || showsCard || showsQuotes ? 8 : firstAttachmentSpacing)
                         }
 
                         if let note = communityNote {
@@ -494,7 +535,7 @@ public struct StatusView: View {
                         }
 
                         if !pluginWidgets.isEmpty {
-                            let hasPrecedingAttachment = showsImages || showsCard || showsQuotes || communityNote != nil
+                            let hasPrecedingAttachment = showsImages || showsCard || showsQuotes || visibleReplyPreview != nil || communityNote != nil
                             PluginWidgetStackView(
                                 cards: pluginWidgets,
                                 postIdentity: "\(accountType):\(statusKey)"
@@ -573,7 +614,7 @@ public struct StatusView: View {
     private func communityNoteCard(_ note: UiCommunityNote) -> some View {
         let outline = Color.flareSeparator
         let borderWidth: CGFloat = 1
-        let cornerRadius: CGFloat = 12
+        let shape = quoteAttachmentShape ?? RoundedRectangle(cornerRadius: 12)
         let padding: CGFloat = 12
         let titleVerticalPadding: CGFloat = 8
         let title = Text(verbatim: note.title)
@@ -605,10 +646,10 @@ public struct StatusView: View {
                 .padding(.top, padding)
                 .padding(.bottom, padding - borderWidth)
         }
-        .clipShape(RoundedRectangle(cornerRadius: cornerRadius - borderWidth))
+        .clipShape(.rect(cornerRadius: max(0, shape.cornerSize.width - borderWidth), style: shape.style))
         .padding(borderWidth)
         .overlay {
-            RoundedRectangle(cornerRadius: cornerRadius)
+            shape
                 .strokeBorder(outline, lineWidth: borderWidth)
                 .allowsHitTesting(false)
         }
@@ -686,7 +727,7 @@ struct StatusMediaContent: View {
     let post: UiTimelineV2.Post
     let data: [any UiMedia]
     let sensitive: Bool
-    let cornerRadius: CGFloat
+    let shape: RoundedRectangle
     let allowsCarousel: Bool
     let carouselLeadingPadding: CGFloat
     let carouselTrailingPadding: CGFloat
@@ -697,7 +738,8 @@ struct StatusMediaContent: View {
                 post: post,
                 data: data,
                 sensitive: !(showSensitiveContent) && sensitive,
-                cornerRadius: cornerRadius,
+                cornerRadius: shape.cornerSize.width,
+                cornerStyle: shape.style,
                 allowsCarousel: allowsCarousel,
                 carouselLeadingPadding: carouselLeadingPadding,
                 carouselTrailingPadding: carouselTrailingPadding,

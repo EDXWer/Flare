@@ -89,6 +89,7 @@ struct UITimelineCollectionView: UIViewControllerRepresentable {
         controller.appearance = TimelineUIKitAppearance(
             timeline: timelineAppearance,
             fontSizeDiff: globalAppearance.fontSizeDiff,
+            postLineSpacing: globalAppearance.postLineSpacing,
             showOriginalWithTranslation: translateConfig.showOriginalWithTranslation
         )
         controller.aiTldrEnabled = aiConfig.tldr
@@ -1168,7 +1169,9 @@ final class UITimelineCollectionViewController: UIViewController, UICollectionVi
 
         guard let post = item.timelineContentPost, isTextOnly(post) else { return false }
         guard let presented = item as? UiTimelineV2.TimelinePostItem else { return true }
-        return presented.presentation.inlineParents.isEmpty && presented.presentation.quotes.allSatisfy(isTextOnly)
+        return presented.presentation.inlineParents.isEmpty &&
+            presented.presentation.replyPreview == nil &&
+            presented.presentation.quotes.allSatisfy(isTextOnly)
     }
 
     private func configurePlaceholderCell(_ cell: TimelinePlaceholderCollectionViewCell, index: Int, isHeader: Bool) {

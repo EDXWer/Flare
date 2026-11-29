@@ -66,6 +66,7 @@ private const val TIMELINE_WITH_STATUS_QUERY =
         "DbPagingTimeline.isGap AS isGap, " +
         "DbPagingTimeline.message AS message, " +
         "DbPagingTimeline.notificationKey AS notificationKey, " +
+        "DbPagingTimeline.replyPreview AS replyPreview, " +
         "DbPagingTimeline.messageRenderHash AS messageRenderHash, " +
         "DbPagingTimeline.semanticReferenceSignature AS semanticReferenceSignature, " +
         "DbPagingTimeline.presentationReferenceSignature AS presentationReferenceSignature, " +

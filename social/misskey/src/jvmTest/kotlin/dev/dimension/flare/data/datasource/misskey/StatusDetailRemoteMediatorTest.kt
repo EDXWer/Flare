@@ -3,6 +3,7 @@ package dev.dimension.flare.data.datasource.misskey
 import androidx.datastore.core.DataStore
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
+import dev.dimension.flare.data.datasource.microblog.paging.CacheableRemoteLoader
 import dev.dimension.flare.data.datasource.microblog.paging.PagingRequest
 import dev.dimension.flare.data.datasource.microblog.paging.PostContextLoader
 import dev.dimension.flare.data.model.ProxySettings
@@ -36,6 +37,7 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -248,7 +250,7 @@ class StatusDetailRemoteMediatorTest {
                 exchange.respond(page ?: "{}", status = if (page == null) 400 else 200)
             }
             val tabs = assertNotNull(createSource().postDetailTabs(statusKey))
-            val quotes = tabs.tabs.single { it.id == "quotes" }.loader(null)
+            val quotes = assertIs<CacheableRemoteLoader<UiTimelineV2>>(tabs.tabs.single { it.id == "quotes" }.loader(null))
             val quotePage = quotes.load(2, PagingRequest.Refresh)
             assertEquals(listOf("n40"), quotePage.data.map { it.statusKey.id })
             assertEquals("n30", quotePage.nextKey)
@@ -262,7 +264,8 @@ class StatusDetailRemoteMediatorTest {
             assertTrue(repeatedQuote.data.isEmpty())
             assertNull(repeatedQuote.nextKey)
 
-            val reposts = tabs.tabs.single { it.id == "reposts" }.loader(null)
+            val reposts = assertIs<CacheableRemoteLoader<UiTimelineV2>>(tabs.tabs.single { it.id == "reposts" }.loader(null))
+            assertNotEquals(quotes.pagingKey, reposts.pagingKey)
             val repostPage = reposts.load(2, PagingRequest.Refresh)
             assertEquals(listOf("n60", "n50"), repostPage.data.map { it.statusKey.id })
             val moreReposts = reposts.load(2, PagingRequest.Append(assertNotNull(repostPage.nextKey)))

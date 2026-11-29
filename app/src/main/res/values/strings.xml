@@ -178,8 +178,6 @@
     <string name="settings_about_discord_description">Join our Discord server</string>
     <string name="settings_about_line" translatable="false">Line</string>
     <string name="settings_about_line_description">Join our Line group</string>
-    <string name="settings_about_localization">Crowdin</string>
-    <string name="settings_about_localization_description">Help us translate Flare</string>
     <string name="settings_privacy_policy">Privacy Policy</string>
     <string name="settings_side_panel">Side Panel customization</string>
     <string name="settings_side_panel_description">Customize the side panel</string>
@@ -260,6 +258,7 @@
     <string name="settings_ai_config_translate_provider_libretranslate">LibreTranslate</string>
     <string name="settings_ai_config_translate_provider_libretranslate_base_url">LibreTranslate Base URL</string>
     <string name="settings_ai_config_translate_provider_libretranslate_api_key">LibreTranslate API Key</string>
+    <string name="settings_ai_config_translate_provider_index_translate" translatable="false">Index-Translate</string>
     <string name="settings_translation_title">Translation</string>
     <string name="settings_translation_description">Choose translation services and auto-translate behavior</string>
     <string name="settings_translation_auto_excluded_languages">Languages to skip for auto-translate</string>
@@ -442,6 +441,14 @@
     <string name="settings_appearance_font_size_diff_description">Adjust the app font size</string>
     <string name="settings_appearance_font_size_diff_decrease">Decrease</string>
     <string name="settings_appearance_font_size_diff_increase">Increase</string>
+    <string name="settings_post_line_spacing">Post line spacing</string>
+    <string name="settings_post_line_spacing_compact">Compact</string>
+    <string name="settings_post_line_spacing_default">Default</string>
+    <string name="settings_post_line_spacing_slightly_wide">Slightly wide</string>
+    <string name="settings_post_line_spacing_wide">Wide</string>
+    <string name="settings_post_line_spacing_extra_wide">Extra wide</string>
+    <string name="settings_post_line_spacing_decrease">Decrease post line spacing</string>
+    <string name="settings_post_line_spacing_increase">Increase post line spacing</string>
     <string name="settings_appearance_bottombar_style">Bottom bar style</string>
     <string name="settings_appearance_bottombar_style_description">Choose how the bottom navigation bar looks</string>
     <string name="settings_appearance_bottombar_style_floating">Floating</string>

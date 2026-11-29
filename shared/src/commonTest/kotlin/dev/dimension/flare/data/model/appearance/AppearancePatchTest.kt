@@ -28,6 +28,24 @@ import kotlin.test.assertTrue
 
 class AppearancePatchTest {
     @Test
+    fun postLineSpacingIsAStoredGlobalPreference() {
+        val previousSettings =
+            AppearancePatch.EMPTY
+                .set(AppearanceKeys.FontSizeDiff, 2f)
+                .set(AppearanceKeys.LineHeightDiff, 4f)
+                .toBag()
+                .toPatch()
+        assertEquals(PostLineSpacing.Standard, previousSettings.toGlobalAppearance().postLineSpacing)
+
+        for (spacing in PostLineSpacing.entries) {
+            val stored = previousSettings.set(AppearanceKeys.PostLineSpacing, spacing).toBag().toPatch()
+            assertEquals(spacing, stored.toGlobalAppearance().postLineSpacing)
+            assertEquals(2f, stored.toGlobalAppearance().fontSizeDiff)
+            assertEquals(4f, stored.toGlobalAppearance().lineHeightDiff)
+        }
+    }
+
+    @Test
     fun postActionsStretchByDefaultOnNativeAndPreserveSavedStyle() {
         val expected = if (isWebPlatform) PostActionStyle.LeftAligned else PostActionStyle.Stretch
         assertEquals(expected, TimelineAppearance.Default.postActionStyle)
@@ -260,6 +278,7 @@ class AppearancePatchTest {
                 AppearanceKeys.ShowBottomBarLabels,
                 AppearanceKeys.DeckMode,
                 AppearanceKeys.ShowPostInMediaViewer,
+                AppearanceKeys.PostLineSpacing,
                 AppearanceKeys.ExpandContentWarning,
                 AppearanceKeys.LimitSingleMediaHeight,
                 AppearanceKeys.MediaLayout,

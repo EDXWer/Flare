@@ -520,7 +520,7 @@ grants, authenticated HTTP, scheduling and structured results.
 
 `flare.datasource.timeline-page/v1` registers `capabilities.timelinePage.load`.
 It accepts `{ pageId, page: PageRequestV1 }` and returns `PageV1<TimelineItemV1>`.
-`PostV1.target` and quote posts can select the new `timelinePage` navigation target
+`PostV1.target` and `PostPresentationV1.replyPreview.target` can use the `timelinePage` navigation target
 with `pageId`, a required `WireTextV1` title and optional string parameters.
 The Host binds plugin/package/account identity; target parameters live only in
 `page.parameters`. This capability does not register any home tab or catalog.

@@ -347,6 +347,7 @@
     <string name="settings_ai_config_translate_provider_libretranslate">LibreTranslate</string>
     <string name="settings_ai_config_translate_provider_libretranslate_base_url">LibreTranslate Base URL</string>
     <string name="settings_ai_config_translate_provider_libretranslate_api_key">LibreTranslate API Key</string>
+    <string name="settings_ai_config_translate_provider_index_translate" translatable="false">Index-Translate</string>
 
     <string name="settings_translation_title">Translation</string>
     <string name="settings_translation_description">Choose translation services and auto-translate behavior</string>
@@ -467,8 +468,6 @@
     <string name="settings_about_telegram_description">Join our Telegram group</string>
     <string name="settings_about_discord" translatable="false">Discord</string>
     <string name="settings_about_discord_description">Join our Discord server</string>
-    <string name="settings_about_localization">Crowdin</string>
-    <string name="settings_about_localization_description">Help us translate Flare</string>
     <string name="settings_privacy_policy">Privacy Policy</string>
 
     <string name="users">Users</string>

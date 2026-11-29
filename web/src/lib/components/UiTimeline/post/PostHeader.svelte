@@ -93,7 +93,7 @@
 					<PlatformIcon icon={post.platformIcon} size="1em" />
 				</span>
 			{/if}
-			{#if !detailHeader}
+			{#if !detailHeader && post.createdAt.isKnown}
 				<time datetime={post.createdAt.full} title={post.createdAt.full}>
 					{appearance.absoluteTimestamp ? post.createdAt.absolute : post.createdAt.relative}
 				</time>

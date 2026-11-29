@@ -35,6 +35,7 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
     private var showParents: Bool = true
     private var inlineParents: [UiTimelineV2.TimelinePostItem] = []
     private var quotes: [UiTimelineV2.Post] = []
+    private var replyPreview: UiTimelineV2.ReplyPreview?
     private var allowsMediaCarousel: Bool = false
     private var carouselOuterHorizontalPadding: CGFloat = 0
     private var appearance = StatusUIKitAppearance(timeline: TimelineAppearance.companion.Default)
@@ -58,6 +59,7 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
         let parentRenderHashes: [Int32]
         let quoteKeys: [MicroBlogKey]
         let quoteRenderHashes: [Int32]
+        let replyPreviewRenderHash: Int32?
         let allowsMediaCarousel: Bool
         let carouselOuterHorizontalPadding: CGFloat
         let appearance: StatusUIKitAppearance
@@ -66,6 +68,7 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
             data: UiTimelineV2.Post,
             inlineParents: [UiTimelineV2.TimelinePostItem],
             quotes: [UiTimelineV2.Post],
+            replyPreview: UiTimelineV2.ReplyPreview?,
             appearance: StatusUIKitAppearance,
             isDetail: Bool,
             isQuote: Bool,
@@ -96,6 +99,7 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
             self.parentRenderHashes = inlineParents.map { $0.renderHash }
             self.quoteKeys = quotes.map(\.statusKey)
             self.quoteRenderHashes = quotes.map { $0.renderHash }
+            self.replyPreviewRenderHash = replyPreview?.renderHash
             self.allowsMediaCarousel = allowsMediaCarousel
             self.carouselOuterHorizontalPadding = carouselOuterHorizontalPadding
             self.appearance = appearance
@@ -149,6 +153,7 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
     private var compatCardViewStorage: StatusCompatCardUIView?
     private var communityNoteViewStorage: CommunityNoteUIView?
     private var pluginWidgetHostViewStorage: TimelineHostedAccessoryView?
+    private var replyPreviewHostViewStorage: TimelineHostedAccessoryView?
 
     private struct PluginWidgetHostKey: Hashable {
         let accountTypeKey: String
@@ -406,6 +411,7 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
         showParents: Bool = true,
         inlineParents: [UiTimelineV2.TimelinePostItem] = [],
         quotes: [UiTimelineV2.Post] = [],
+        replyPreview: UiTimelineV2.ReplyPreview? = nil,
         allowsMediaCarousel: Bool = false,
         carouselOuterHorizontalPadding: CGFloat = 0
     ) {
@@ -420,6 +426,7 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
             data: data,
             inlineParents: inlineParents,
             quotes: quotes,
+            replyPreview: replyPreview,
             appearance: appearance,
             isDetail: isDetail,
             isQuote: isQuote,
@@ -452,6 +459,7 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
         self.showParents = showParents
         self.inlineParents = inlineParents
         self.quotes = quotes
+        self.replyPreview = replyPreview
         self.allowsMediaCarousel = allowsMediaCarousel
         self.carouselOuterHorizontalPadding = carouselOuterHorizontalPadding
         self.appearance = appearance
@@ -467,6 +475,7 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
         expand = false
         inlineParents = []
         quotes = []
+        replyPreview = nil
 
         mediaViewStorage?.prepareForPoolRemoval()
         actionsViewStorage?.prepareForPoolRemoval()
@@ -504,6 +513,7 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
 
         pluginWidgetHostViewStorage?.removeFromSuperview()
         pluginWidgetHostViewStorage = nil
+        replyPreviewHostViewStorage = nil
 
         invalidateIntrinsicContentSize()
         setNeedsLayout()
@@ -547,7 +557,7 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
             container.prepareForFitting(width: width)
         }
 
-        let quoteWidth = max(contentWidth - 24, 1)
+        let quoteWidth = max(contentWidth - StatusQuoteLayout.padding * 2, 1)
         if let quotesContainerStorage {
             quotesContainerStorage.bounds = CGRect(x: 0, y: 0, width: contentWidth, height: quotesContainerStorage.bounds.height)
         }
@@ -693,7 +703,7 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
             let childX = isCarousel ? -carouselEdgePadding : contentX
             let h: CGFloat
             if let hosted = child as? TimelineHostedAccessoryView {
-                if assignFrames, !isQuote, let data, !data.pluginWidgets.isEmpty {
+                if hosted === pluginWidgetHostViewStorage, assignFrames, !isQuote, let data, !data.pluginWidgets.isEmpty {
                     updatePluginWidgetHostView(hosted, data: data, width: width)
                 }
                 let fitted = hosted.fittingHeight(for: childWidth)
@@ -715,10 +725,10 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
         let isText = child is RichTextUIView || child === translateViewStorage
         let isPrecedingAttachment = previousChild === mediaViewStorage || previousChild === normalCardViewStorage ||
             previousChild === compatCardViewStorage || previousChild === quotesContainerStorage ||
-            previousChild === communityNoteViewStorage
+            previousChild === replyPreviewHostViewStorage || previousChild === communityNoteViewStorage
         let isAttachment = child === mediaViewStorage || child === normalCardViewStorage ||
             child === compatCardViewStorage || child === quotesContainerStorage ||
-            child === communityNoteViewStorage || child === pluginWidgetHostViewStorage
+            child === replyPreviewHostViewStorage || child === communityNoteViewStorage || child === pluginWidgetHostViewStorage
         if followsHeader && !usesSideAvatar && !isQuote { return 8 }
         if followsHeader && isText { return isQuote ? 4 : 2 }
         if child === actionsContainerStorage { return 2 }
@@ -758,7 +768,7 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
     }
 
     private var carouselEdgePadding: CGFloat {
-        isQuote ? 12 : carouselOuterHorizontalPadding
+        isQuote ? StatusQuoteLayout.padding : carouselOuterHorizontalPadding
     }
 
     private var showsReplyContext: Bool {
@@ -944,6 +954,7 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
         }
 
         // main body
+        let postLineSpacing = appearance.postLineSpacing.richTextLineSpacing(fontSize: postBodyFont.pointSize)
         if showsBody {
             let bodyLineLimit: Int?
             let collapseAboveLineCount: Int?
@@ -969,7 +980,7 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
                     lineLimit: bodyLineLimit,
                     isTextSelectionEnabled: bodySelectionEnabled,
                     onOpenURL: openURL,
-                    lineSpacing: 1,
+                    lineSpacing: postLineSpacing,
                     baseTextColor: .flarePostLabel,
                     preferredContentSizeCategory: appearance.preferredContentSizeCategory,
                     collapseAboveLineCount: collapseAboveLineCount
@@ -1005,6 +1016,7 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
         if isDetail, showTranslate {
             let translateView = resolvedTranslateView()
             translateView.preferredContentSizeCategory = appearance.preferredContentSizeCategory
+            translateView.postLineSpacing = postLineSpacing
             translateView.content = data.content.original
             translateView.contentWarning = data.contentWarning?.original
             translateView.isSummaryAvailable = aiTldrEnabled
@@ -1014,15 +1026,16 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
             items.append(translateView)
         }
 
+        let attachmentCornerRadius = isQuote ? StatusQuoteLayout.attachmentCornerRadius : 16
+
         // media grid
         if !data.images.isEmpty, showMediaInput {
-            let corner: CGFloat = isQuote ? 12 : 16
             let mediaView = resolvedMediaView()
             updateSingleMediaHeightLimit()
             mediaView.configure(
                 data: data.images,
                 sensitive: data.sensitive,
-                cornerRadius: corner,
+                cornerRadius: attachmentCornerRadius,
                 appearanceShowMedia: appearance.showMedia,
                 appearanceShowSensitive: appearance.showSensitiveContent,
                 appearanceExpandMediaSize: appearance.expandMediaSize,
@@ -1063,16 +1076,15 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
            data.images.isEmpty,
            quotes.isEmpty,
            appearance.showLinkPreview {
-            let corner: CGFloat = isQuote ? 12 : 16
             if appearance.compatLinkPreview {
-                let compatCardView = resolvedCompatCardView(cornerRadius: corner)
-                compatCardView.layer.cornerRadius = corner
+                let compatCardView = resolvedCompatCardView(cornerRadius: attachmentCornerRadius)
+                compatCardView.layer.cornerRadius = attachmentCornerRadius
                 compatCardView.configure(data: card, preferredContentSizeCategory: appearance.preferredContentSizeCategory)
                 compatCardView.onOpenURL = { [weak self] in self?.openURL?($0) }
                 items.append(compatCardView)
             } else {
-                let normalCardView = resolvedNormalCardView(cornerRadius: corner)
-                normalCardView.layer.cornerRadius = corner
+                let normalCardView = resolvedNormalCardView(cornerRadius: attachmentCornerRadius)
+                normalCardView.layer.cornerRadius = attachmentCornerRadius
                 normalCardView.configure(data: card, preferredContentSizeCategory: appearance.preferredContentSizeCategory)
                 normalCardView.onOpenURL = { [weak self] in self?.openURL?($0) }
                 items.append(normalCardView)
@@ -1087,12 +1099,38 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
             updateQuotes(quotes: [])
         }
 
+        if let replyPreview, showsBody, !isQuote {
+            let view = replyPreviewHostViewStorage ?? makeHostedAccessory()
+            replyPreviewHostViewStorage = view
+            view.update(AnyView(
+                ReplyPreviewView(
+                    preview: replyPreview,
+                    showMedia: showMediaInput && appearance.showMedia,
+                    showSensitiveContent: appearance.showSensitiveContent,
+                    expandContentWarning: appearance.expandContentWarning,
+                    showOriginalWithTranslation: appearance.showOriginalWithTranslation,
+                    absoluteTimestamp: appearance.absoluteTimestamp,
+                    postLineSpacing: appearance.postLineSpacing
+                )
+                .id(data.stableItemKey)
+                .dynamicTypeSize(DynamicTypeSize(appearance.preferredContentSizeCategory) ?? .large)
+                .environment(\.openURL, OpenURLAction { [weak self] url in
+                    self?.openURL?(url)
+                    return .handled
+                })
+            ))
+            items.append(view)
+        } else {
+            replyPreviewHostViewStorage = nil
+        }
+
         if let note = data.communityNote {
             let view = communityNoteViewStorage ?? CommunityNoteUIView()
             communityNoteViewStorage = view
             view.configure(
                 note,
                 isDetail: isDetail,
+                cornerRadius: isQuote ? StatusQuoteLayout.attachmentCornerRadius : 12,
                 preferredContentSizeCategory: appearance.preferredContentSizeCategory,
                 onOpenURL: { [weak self] url in self?.openURL?(url) }
             )
@@ -1100,23 +1138,8 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
         }
 
         if showsBody, !isQuote, !data.pluginWidgets.isEmpty {
-            let view = pluginWidgetHostViewStorage ?? {
-                let hosted = TimelineHostedAccessoryView()
-                hosted.onHeightChanged = { [weak self, weak hosted] in
-                    guard let self, let hosted, hosted.superview === self, hosted.bounds.width > 1 else { return }
-                    let fitted = ceil(hosted.fittingHeight(for: hosted.bounds.width))
-                    guard fitted.isFinite, fitted > 0, abs(fitted - hosted.bounds.height) > 0.5 else { return }
-                    self.notifyLocalHeightInvalidated()
-                    if let cell = self.firstSuperview(of: UICollectionViewCell.self),
-                       let timeline = cell.firstSuperview(of: TimelineCollectionView.self) {
-                        timeline.layoutAfterLocalHeightChange(in: cell)
-                    } else {
-                        self.invalidateContainingCollectionLayout()
-                    }
-                }
-                pluginWidgetHostViewStorage = hosted
-                return hosted
-            }()
+            let view = pluginWidgetHostViewStorage ?? makeHostedAccessory()
+            pluginWidgetHostViewStorage = view
             updatePluginWidgetHostView(view, data: data, width: bounds.width)
             items.append(view)
         } else {
@@ -1480,6 +1503,23 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
         onLocalHeightInvalidated?()
     }
 
+    private func makeHostedAccessory() -> TimelineHostedAccessoryView {
+        let hosted = TimelineHostedAccessoryView()
+        hosted.onHeightChanged = { [weak self, weak hosted] in
+            guard let self, let hosted, hosted.superview === self, hosted.bounds.width > 1 else { return }
+            let fitted = ceil(hosted.fittingHeight(for: hosted.bounds.width))
+            guard fitted.isFinite, fitted > 0, abs(fitted - hosted.bounds.height) > 0.5 else { return }
+            self.notifyLocalHeightInvalidated()
+            if let cell = self.firstSuperview(of: UICollectionViewCell.self),
+               let timeline = cell.firstSuperview(of: TimelineCollectionView.self) {
+                timeline.layoutAfterLocalHeightChange(in: cell)
+            } else {
+                self.invalidateContainingCollectionLayout()
+            }
+        }
+        return hosted
+    }
+
     private func updatePluginWidgetHostView(
         _ view: TimelineHostedAccessoryView,
         data: UiTimelineV2.Post,
@@ -1695,13 +1735,12 @@ private final class ActionsContainerView: UIView, ManualLayoutMeasurable, Timeli
 
 private final class QuotesContainerView: UIView, ManualLayoutMeasurable, TimelineHeightProviding {
     private var managedChildren: [UIView] = []
-    private static let padding: CGFloat = 12
     private static let spacing: CGFloat = 8
     private static let dividerHeight: CGFloat = 1.0 / UIScreen.main.scale
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        layer.cornerRadius = 16
+        layer.cornerRadius = StatusQuoteLayout.cornerRadius
         layer.borderWidth = 1
         useSeparatorBorderColor()
         clipsToBounds = true
@@ -1716,7 +1755,7 @@ private final class QuotesContainerView: UIView, ManualLayoutMeasurable, Timelin
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        let p = Self.padding
+        let p = StatusQuoteLayout.padding
         let contentWidth = max(bounds.width - p * 2, 0)
         var y = p
         for (i, child) in managedChildren.enumerated() {
@@ -1726,6 +1765,11 @@ private final class QuotesContainerView: UIView, ManualLayoutMeasurable, Timelin
                 y += Self.dividerHeight
             } else {
                 let h = childHeight(of: child, for: contentWidth)
+                if i == managedChildren.count - 1 {
+                    // Place any fractional point left by the dividers before the final quote.
+                    let fittedHeight = y + h + p
+                    y += max(0, min(bounds.height, ceil(fittedHeight)) - fittedHeight)
+                }
                 child.frame = CGRect(x: p, y: y, width: contentWidth, height: h)
                 y += h
             }
@@ -1741,7 +1785,7 @@ private final class QuotesContainerView: UIView, ManualLayoutMeasurable, Timelin
 
     func timelineHeight(for width: CGFloat) -> CGFloat? {
         guard width > 0, width.isFinite else { return nil }
-        let p = Self.padding
+        let p = StatusQuoteLayout.padding
         let contentWidth = max(width - p * 2, 0)
         var h = p
         for (i, child) in managedChildren.enumerated() {
@@ -1779,13 +1823,11 @@ private final class CommunityNoteUIView: UIView, TimelineHeightProviding {
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        layer.cornerRadius = 12
         layer.borderWidth = Self.borderWidth
         useSeparatorBorderColor()
         clipsToBounds = true
 
         titleBand.backgroundColor = .separator
-        titleBand.layer.cornerRadius = layer.cornerRadius - Self.borderWidth
         titleBand.layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
         titleBand.clipsToBounds = true
         titleBand.accessibilityTraits = [.header, .link]
@@ -1804,9 +1846,12 @@ private final class CommunityNoteUIView: UIView, TimelineHeightProviding {
     func configure(
         _ note: UiCommunityNote,
         isDetail: Bool,
+        cornerRadius: CGFloat,
         preferredContentSizeCategory: UIContentSizeCategory,
         onOpenURL: @escaping (URL) -> Void
     ) {
+        layer.cornerRadius = cornerRadius
+        titleBand.layer.cornerRadius = max(0, cornerRadius - Self.borderWidth)
         let titleURL = note.url.flatMap(URL.init(string:))
         openTitle = titleURL.map { url in { onOpenURL(url) } }
         titleBand.isUserInteractionEnabled = titleURL != nil

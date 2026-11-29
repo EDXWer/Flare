@@ -14,6 +14,7 @@ import dev.dimension.flare.data.database.cache.model.DbPagingKey
 import dev.dimension.flare.data.database.cache.model.DbPagingTimeline
 import dev.dimension.flare.data.database.cache.model.DbPagingTimelineWithStatus
 import dev.dimension.flare.data.database.cache.model.DbStatus
+import dev.dimension.flare.data.database.cache.model.preTranslationStatuses
 import dev.dimension.flare.data.datasource.microblog.MixedRemoteMediator
 import dev.dimension.flare.data.translation.NoopPreTranslationService
 import dev.dimension.flare.data.translation.PreTranslationService
@@ -53,6 +54,7 @@ internal open class TimelineRemoteMediator(
     private val accountKeys: Set<MicroBlogKey> = emptySet(),
     private val refreshSession: HomeTimelineRefreshSessions.Session? = null,
     private val retainedHome: suspend () -> TimelineRemoteMediator? = { null },
+    private val forceInitialRefresh: Boolean = false,
 ) : BasePagingRemoteMediator<
         OffsetFromStartPagingKey,
         TimelinePageItem,
@@ -86,8 +88,7 @@ internal open class TimelineRemoteMediator(
     }
 
     override suspend fun initialize(): InitializeAction {
-        val hasCache = database.pagingTimelineDao().anyPaging(pagingKey)
-        if (!hasCache) {
+        if (forceInitialRefresh || !database.pagingTimelineDao().anyPaging(pagingKey)) {
             return InitializeAction.LAUNCH_INITIAL_REFRESH
         }
 
@@ -725,23 +726,15 @@ internal open class TimelineRemoteMediator(
         if (staleTimeline.isNotEmpty()) {
             database.pagingTimelineDao().delete(staleTimeline)
         }
-        enqueuePreTranslation(dataToSave)
     }
+
+    override fun onCacheSaved(data: List<DbPagingTimelineWithStatus>) = enqueuePreTranslation(data)
 
     protected fun enqueuePreTranslation(dataToSave: List<DbPagingTimelineWithStatus>) {
         preTranslationService.enqueueStatuses(
             dataToSave
-                .flatMap { item ->
-                    listOfNotNull(item.status.status.data) +
-                            item.status.references.mapNotNull { it.status?.data } +
-                            item.presentationReferences.flatMap { reference ->
-                                listOfNotNull(reference.status?.status?.data) +
-                                        reference.status
-                                            ?.references
-                                            .orEmpty()
-                                            .mapNotNull { it.status?.data }
-                            }
-                }.distinctBy { it.id },
+                .flatMap(DbPagingTimelineWithStatus::preTranslationStatuses)
+                .distinctBy { it.id },
             allowLongText = allowLongText,
         )
     }

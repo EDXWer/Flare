@@ -34,6 +34,7 @@ import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Clock
 
 class StatusCommentRemoteMediatorTest {
     @Test
@@ -201,7 +202,7 @@ class StatusCommentRemoteMediatorTest {
             val source =
                 VVODataSource(
                     accountKey = accountKey,
-                    credentialFlow = flowOf(VVoCredential(chocolate = "MLOGIN=1; SUB=example")),
+                    credentialFlow = flowOf(freshCredential()),
                     httpClientFactory = mockClient { request ->
                         assertEquals("/comments/hotFlowChild", request.url.encodedPath)
                         assertEquals("900", request.url.parameters["cid"])
@@ -316,7 +317,7 @@ class StatusCommentRemoteMediatorTest {
             val source =
                 VVODataSource(
                     accountKey = accountKey,
-                    credentialFlow = flowOf(VVoCredential(chocolate = "MLOGIN=1; SUB=example")),
+                    credentialFlow = flowOf(freshCredential()),
                     httpClientFactory = mockClient { request ->
                         assertEquals("/api/comments/reply", request.url.encodedPath)
                         replied = true
@@ -475,6 +476,9 @@ class StatusCommentRemoteMediatorTest {
             credentialFlow = flowOf(VVoCredential(chocolate = "MLOGIN=1; SUB=example")),
             httpClientFactory = mockClient(webResponse),
         )
+
+    private fun freshCredential() =
+        VVoCredential(chocolate = "MLOGIN=1; SUB=example", lastCookieRefreshEpochMillis = Clock.System.now().toEpochMilliseconds())
 
     private val accountKey = MicroBlogKey(id = "23", host = "m.weibo.cn")
     private val statusKey = MicroBlogKey(id = "5357831171867297", host = "m.weibo.cn")

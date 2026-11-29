@@ -862,18 +862,22 @@ final class StatusMediaUIView: UIView, TimelineHeightProviding, UICollectionView
     private func layoutGrid() {
         let frames = gridFrames(for: grid.bounds.width)
         let bottom = frames.last?.maxY ?? 0
+        let bottomRounding = max(0, min(grid.bounds.height, ceil(bottom)) - bottom)
         for (view, frame) in zip(cellPool.prefix(visibleItemCount), frames) {
+            let touchesBottom = frame.maxY >= bottom - 0.5
             var corners: CACornerMask = []
             if frame.minX == 0 {
                 if frame.minY == 0 { corners.insert(.layerMinXMinYCorner) }
-                if frame.maxY >= bottom - 0.5 { corners.insert(.layerMinXMaxYCorner) }
+                if touchesBottom { corners.insert(.layerMinXMaxYCorner) }
             }
             if frame.maxX >= grid.bounds.width - 0.5 {
                 if frame.minY == 0 { corners.insert(.layerMaxXMinYCorner) }
-                if frame.maxY >= bottom - 0.5 { corners.insert(.layerMaxXMaxYCorner) }
+                if touchesBottom { corners.insert(.layerMaxXMaxYCorner) }
             }
             view.layer.maskedCorners = corners
-            view.frame = frame
+            var fittedFrame = frame
+            if touchesBottom { fittedFrame.size.height += bottomRounding }
+            view.frame = fittedFrame
         }
     }
 

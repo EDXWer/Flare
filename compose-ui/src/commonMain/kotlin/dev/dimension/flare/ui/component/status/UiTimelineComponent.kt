@@ -471,6 +471,7 @@ private fun UserListContent(
         val status = data.post
         if (status != null) {
             CompositionLocalProvider(
+                LocalStatusQuoteAttachmentShape provides StatusComponentDefaults.quoteAttachmentShape,
                 LocalTimelineAppearance provides
                     LocalTimelineAppearance.current.copy(
                         postActionStyle = PostActionStyle.Hidden,
@@ -483,10 +484,9 @@ private fun UserListContent(
                             .border(
                                 FlareDividerDefaults.thickness,
                                 color = FlareDividerDefaults.color,
-                                shape = PlatformTheme.shapes.medium,
-                            ).clip(
-                                shape = PlatformTheme.shapes.medium,
-                            ).padding(StatusComponentDefaults.quotePadding),
+                                shape = StatusComponentDefaults.quoteShape,
+                            ).clip(StatusComponentDefaults.quoteShape)
+                            .padding(StatusComponentDefaults.quotePadding),
                     isQuote = true,
                 )
             }
@@ -613,6 +613,7 @@ private fun StatusContent(
                             bottom = 8.dp,
                         ),
                 quotes = presentation.quotes,
+                replyPreview = presentation.replyPreview,
             )
         }
     }

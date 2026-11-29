@@ -269,12 +269,26 @@ internal class PluginWireMapperV1(
                                 .flatMap { parent ->
                                     val mapped = timelinePost(parent)
                                     mapped.presentation.inlineParents +
-                                        mapped.copy(presentation = mapped.presentation.copy(inlineParents = persistentListOf()))
+                                        mapped.copy(
+                                            presentation =
+                                                mapped.presentation.copy(
+                                                    inlineParents = persistentListOf(),
+                                                    replyPreview = null,
+                                                ),
+                                        )
                                 }.distinctBy { parent -> parent.statusKey }
                                 .toImmutableList(),
                         quotes = it.quotes.map { post -> post.toUiPost() }.toImmutableList(),
                         repost = it.repost?.toUiPost(),
                         notificationKey = it.notificationKey?.let { key -> rowKey("notification", key) },
+                        replyPreview =
+                            it.replyPreview?.let { preview ->
+                                val items = preview.items.map { reply -> reply.toUiPost() }.distinctBy { reply -> reply.statusKey }
+                                val target = preview.target?.let(::target) as? ClickEvent.Deeplink
+                                UiTimelineV2
+                                    .ReplyPreview(items.toImmutableList(), target, preview.totalCount)
+                                    .takeIf { items.isNotEmpty() || target != null }
+                            },
                     )
                 },
         )

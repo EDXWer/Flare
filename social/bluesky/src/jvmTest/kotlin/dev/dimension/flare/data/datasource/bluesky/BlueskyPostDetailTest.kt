@@ -2,6 +2,7 @@ package dev.dimension.flare.data.datasource.bluesky
 
 import com.sun.net.httpserver.HttpServer
 import dev.dimension.flare.common.TestFormatter
+import dev.dimension.flare.data.datasource.microblog.paging.CacheableRemoteLoader
 import dev.dimension.flare.data.datasource.microblog.paging.PagingRequest
 import dev.dimension.flare.data.datasource.microblog.paging.PostContextLoader
 import dev.dimension.flare.data.platform.BlueskyCredential
@@ -19,6 +20,7 @@ import java.net.InetSocketAddress
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -95,8 +97,12 @@ class BlueskyPostDetailTest {
             }) { source ->
                 val quotes = assertNotNull(source.postDetailTabs(focalKey)).tabs.single { it.id == "quotes" }
                 assertEquals("latest", quotes.filter?.defaultOptionId)
-                for (sort in listOf("latest", "top")) {
-                    val loader = quotes.loader(sort)
+                val loaders =
+                    listOf("latest", "top").associateWith { sort ->
+                        assertIs<CacheableRemoteLoader<UiTimelineV2>>(quotes.loader(sort))
+                    }
+                assertNotEquals(loaders.getValue("latest").pagingKey, loaders.getValue("top").pagingKey)
+                for ((sort, loader) in loaders) {
                     val first = loader.load(20, PagingRequest.Refresh)
                     val next = loader.load(20, PagingRequest.Append(assertNotNull(first.nextKey)))
                     assertEquals(listOf(postUri("$sort-first"), postUri("$sort-second")), (first.data + next.data).map { it.statusKey.id })

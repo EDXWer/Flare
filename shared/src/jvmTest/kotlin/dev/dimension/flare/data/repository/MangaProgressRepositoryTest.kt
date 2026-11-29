@@ -37,6 +37,7 @@ import kotlinx.serialization.json.Json
 import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 class MangaProgressRepositoryTest {
     @Test
@@ -286,7 +287,7 @@ class MangaProgressRepositoryTest {
     @Test
     fun cacheRebuildFromV56CreatesMangaProgressTablesAndDecodesUnknownDirectionDefensively() =
         runTest {
-            assertEquals(57, CACHE_DATABASE_VERSION)
+            assertTrue(CACHE_DATABASE_VERSION > 56)
             val dbPath = Files.createTempFile("flare-cache-v56-rebuild", ".db")
             val path = dbPath.toAbsolutePath().toString()
             val owner = AccountType.GuestPlugin("MangaPlugin", "api.manga.example")
