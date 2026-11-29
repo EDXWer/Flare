@@ -284,6 +284,10 @@ public sealed class UiTimelineV2 {
                     append(" ")
                     append(quote.searchText)
                 }
+                presentation.replyPreview?.items?.forEach { reply ->
+                    append(" ")
+                    append(reply.searchText)
+                }
                 presentation.repost?.let { repost ->
                     append(" ")
                     append(repost.searchText)
@@ -310,7 +314,36 @@ public sealed class UiTimelineV2 {
         val quotes: SerializableImmutableList<Post> = persistentListOf(),
         val repost: Post? = null,
         val notificationKey: MicroBlogKey? = null,
-    )
+        val replyPreview: ReplyPreview? = null,
+    ) {
+        public constructor(
+            message: Message?,
+            inlineParents: SerializableImmutableList<TimelinePostItem>,
+            quotes: SerializableImmutableList<Post>,
+            repost: Post?,
+            notificationKey: MicroBlogKey?,
+        ) : this(message, inlineParents, quotes, repost, notificationKey, replyPreview = null)
+    }
+
+    @Serializable
+    @Immutable
+    public data class ReplyPreview public constructor(
+        val items: SerializableImmutableList<Post>,
+        val target: ClickEvent? = null,
+        val totalCount: Long? = null,
+    ) {
+        val collapsedItemCount: Int get() = 2
+        val canExpandInline: Boolean get() = target !is ClickEvent.Deeplink && items.size > collapsedItemCount
+        val actionCount: Long? get() = totalCount?.takeIf { it > 0 && (target is ClickEvent.Deeplink || it == items.size.toLong()) }
+
+        val renderHash: Int by lazy {
+            renderHashBuilder()
+                .add(items.renderSummaryHash { it.renderHash })
+                .add(target)
+                .add(totalCount)
+                .build()
+        }
+    }
 
     @Serializable
     @Immutable
@@ -676,6 +709,7 @@ private fun UiTimelineV2.PostPresentation.renderSummaryHash(): Int =
         .add(inlineParents.renderSummaryHash { it.renderHash })
         .add(quotes.renderSummaryHash { it.renderSummaryHash() })
         .add(repost?.renderSummaryHash())
+        .add(replyPreview?.renderHash)
         .build()
 
 private fun UiProfile.renderSummaryHash(): Int =

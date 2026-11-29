@@ -8,6 +8,102 @@ import FlareAppleUI
 
 @MainActor
 final class StatusPostPresentationTests: XCTestCase {
+    func testReplyPreviewFitsNativeTimelineAndClearsOnReuse() async throws {
+        let host = "weibo.com"
+        let now = Int64(Date().timeIntervalSince1970 * 1000)
+        func post(_ id: String, name: String, text: String, minutesAgo: Int64 = 5) -> UiTimelineV2.Post {
+            let date = KotlinInstant.companion.fromEpochMilliseconds(epochMilliseconds: now - minutesAgo * 60_000).toUi()
+            let displayName = replyPost(id + "-name", text: name).content.original
+            let user = UiProfile(
+                key: MicroBlogKey(id: id, host: host),
+                handle: UiHandle(raw: id, host: host, displayOverride: "@\(id)"),
+                avatar: nil as UiMediaImage?, nameInternal: displayName, platformId: "VVo",
+                platformIcon: IconType.Material(icon: .world), clickEvent: ClickEventNoop.shared,
+                banner: nil, description: nil, sourceLanguages: [], translationDisplayState: .hidden,
+                matrices: UiProfile.Matrices(fansCount: 0, followsCount: 0, statusesCount: 0, platformFansCount: nil),
+                mark: [], bottomContent: nil, pluginId: nil, clearedMarks: [], url: nil
+            )
+            return replyPost(id, text: text, user: user, replyToHandle: nil, createdAt: date)
+        }
+
+        let root = post("linzhou", name: "林舟", text: "傍晚的海边很安静，想找一条能看日落的散步路线。")
+        let preview = UiTimelineV2.ReplyPreview(
+            items: [
+                post("xiaoman", name: "小满", text: "从旧灯塔往西走，快到栈道时就能看到整片海。", minutesAgo: 4),
+                post("haifeng", name: "海风记事", text: "可以提前半小时到，太阳下山之后海面还会亮一会儿。", minutesAgo: 2),
+                post("shanyu", name: "山屿", text: "记得带外套。", minutesAgo: 1)
+            ],
+            target: ClickEventDeeplink(url: "https://weibo.example/replies"),
+            totalCount: KotlinLong(value: 8)
+        )
+        let row = UiTimelineV2.TimelinePostItem(
+            post: root,
+            presentation: UiTimelineV2.PostPresentation(
+                message: nil, inlineParents: [], quotes: [], repost: nil, notificationKey: nil, replyPreview: preview
+            ),
+            itemKey: root.itemKey
+        )
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.overrideUserInterfaceStyle = .light
+        let controller = UIViewController()
+        controller.view.backgroundColor = .systemBackground
+        window.rootViewController = controller
+        window.isHidden = false
+        defer { window.isHidden = true }
+
+        let view = TimelineUIView(frame: .zero)
+        view.backgroundColor = .systemBackground
+        controller.view.addSubview(view)
+        let width: CGFloat = 386
+        func configure(_ item: UiTimelineV2) throws -> CGFloat {
+            view.configure(data: item)
+            view.prepareForFitting(width: width)
+            let height = try XCTUnwrap(view.timelineHeight(for: width))
+            view.frame = CGRect(x: 8, y: 84, width: width, height: height)
+            view.layoutIfNeeded()
+            return height
+        }
+        let withoutPreview = try configure(root)
+        let withPreview = try configure(row)
+        let hosted = try XCTUnwrap(descendants(view).compactMap { $0 as? TimelineHostedAccessoryView }.first)
+        XCTAssertGreaterThan(withPreview, withoutPreview + 70)
+        XCTAssertGreaterThanOrEqual(hosted.bounds.height, hosted.fittingHeight(for: hosted.bounds.width))
+
+        await Task.yield()
+        view.layoutIfNeeded()
+        let capture = UIGraphicsImageRenderer(bounds: view.bounds).image { _ in
+            view.drawHierarchy(in: view.bounds, afterScreenUpdates: true)
+        }
+        let attachment = XCTAttachment(image: capture)
+        attachment.name = "weibo-reply-preview-ios"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+
+        XCTAssertEqual(try configure(root), withoutPreview, accuracy: 1)
+        XCTAssertNil(hosted.superview)
+    }
+
+    func testReplyPreviewRemeasuresWhenPostLineSpacingChanges() throws {
+        let view = StatusUIKitView()
+        let root = replyPost("root", replyToHandle: nil)
+        let reply = replyPost("reply", text: "First line\nSecond line\nThird line", replyToHandle: nil)
+        let preview = UiTimelineV2.ReplyPreview(items: [reply], target: nil, totalCount: nil)
+        let width: CGFloat = 260
+
+        func height(for spacing: PostLineSpacing) throws -> CGFloat {
+            let appearance = StatusUIKitAppearance(timeline: TimelineAppearance.companion.Default, postLineSpacing: spacing)
+            view.configure(data: root, appearance: appearance, showTranslate: false, replyPreview: preview)
+            view.prepareForFitting(width: width)
+            let hosted = try XCTUnwrap(descendants(view).compactMap { $0 as? TimelineHostedAccessoryView }.first)
+            return hosted.fittingHeight(for: width)
+        }
+
+        let standardHeight = try height(for: .standard)
+        XCTAssertGreaterThan(try height(for: .extraWide), standardHeight)
+        XCTAssertEqual(try height(for: .standard), standardHeight, accuracy: 0.5)
+    }
+
     func testLongRepostNameLeavesRoomForTheLocalizedLabel() throws {
         let name = "サムライ忍者GREENTEA / 原田くくま🥷🇯🇵"
         let style = RenderTextStyle(link: nil, bold: false, italic: false, strikethrough: false,

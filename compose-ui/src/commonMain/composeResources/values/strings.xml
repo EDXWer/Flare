@@ -606,6 +606,9 @@
     <string name="status_detail_by_popularity">By popularity</string>
     <string name="status_detail_by_time">By time</string>
     <string name="status_detail_replies">Replies</string>
+    <string name="reply_preview_view_all">View all replies</string>
+    <string name="reply_preview_view_all_count">View all replies (%1$d)</string>
+    <string name="reply_preview_show_more">Show more replies</string>
     <string name="status_detail_quotes">Quotes</string>
     <string name="status_detail_relevance">Most relevant</string>
     <string name="status_detail_recency">Latest</string>

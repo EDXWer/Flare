@@ -259,15 +259,17 @@ internal class FanboxCommentsLoader(
                                     postKey = statusKey,
                                     imageHeaders = imageHeaders,
                                 )
-                            }.toImmutableList()
+                            }.distinctBy { it.statusKey }
+                            .toImmutableList()
                     if (replies.isNotEmpty()) {
-                        UiTimelineV2.TimelinePostItem(
-                            post = post,
-                            presentation =
-                                UiTimelineV2.PostPresentation(
-                                    quotes = replies,
-                                ),
-                        ).bindMediaProxy()
+                        UiTimelineV2
+                            .TimelinePostItem(
+                                post = post,
+                                presentation =
+                                    UiTimelineV2.PostPresentation(
+                                        replyPreview = UiTimelineV2.ReplyPreview(items = replies, totalCount = replies.size.toLong()),
+                                    ),
+                            ).bindMediaProxy()
                     } else {
                         post
                     }

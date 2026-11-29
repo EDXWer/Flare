@@ -29,6 +29,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
@@ -104,6 +105,9 @@ import kotlin.time.Clock
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 
+private val replyPreviewFixtureTime = Instant.parse("2024-01-02T03:04:05Z")
+private val replyPreviewFixtureLabels = (1..5).associate { (replyPreviewFixtureTime - it.minutes) to "${it}m" }
+
 class StatusHeaderSpacingTest {
     @get:Rule
     val compose = createComposeRule()
@@ -117,7 +121,7 @@ class StatusHeaderSpacingTest {
                         object : PlatformFormatter {
                             override fun formatNumber(number: Long) = number.toString()
 
-                            override fun formatRelativeInstant(instant: Instant) = "5m"
+                            override fun formatRelativeInstant(instant: Instant) = replyPreviewFixtureLabels[instant] ?: "5m"
 
                             override fun formatFullInstant(instant: Instant) = "5m"
 
@@ -132,6 +136,215 @@ class StatusHeaderSpacingTest {
     @After
     fun tearDown() {
         stopKoin()
+    }
+
+    @Test
+    fun replyPreviewOpensAThreadOrExpandsInPlaceAlongsideQuotes() {
+        fun post(
+            id: String,
+            name: String,
+            text: String,
+            host: String,
+            minutesAgo: Int = 5,
+        ): UiTimelineV2.Post {
+            val user =
+                createSampleUser().copy(
+                    key = MicroBlogKey(id, host),
+                    handle = UiHandle(id, host, displayOverride = "@$id"),
+                    nameInternal = name.toUiPlainText(),
+                    avatar = null,
+                )
+            return createSampleStatus(user).copy(
+                statusKey = MicroBlogKey(id, host),
+                content = UiTranslatableText(text.toUiPlainText()),
+                createdAt = (replyPreviewFixtureTime - minutesAgo.minutes).toUi(),
+            )
+        }
+
+        val output = System.getenv("FLARE_REPLY_PREVIEW_DIR")?.let(::File)
+        val thumbnail =
+            System
+                .getenv("FLARE_REPLY_PREVIEW_THUMBNAIL")
+                ?.let {
+                    File(it)
+                        .toURI()
+                        .toString()
+                        .toUiImage()
+                        ?.copy(description = "Coastline photo")
+                }
+        val target = ClickEvent.Deeplink("https://weibo.example/replies")
+        val vvo = "weibo.com"
+        val fanbox = "fanbox.cc"
+        val weibo =
+            UiTimelineV2.TimelinePostItem(
+                post = post("linzhou", "林舟", "傍晚的海边很安静，想找一条能看日落的散步路线。", vvo),
+                presentation =
+                    UiTimelineV2.PostPresentation(
+                        replyPreview =
+                            UiTimelineV2.ReplyPreview(
+                                items =
+                                    persistentListOf(
+                                        post("xiaoman", "小满", "从旧灯塔往西走，快到栈道时就能看到整片海。", vvo, minutesAgo = 4)
+                                            .copy(images = thumbnail?.let { persistentListOf(it) } ?: persistentListOf()),
+                                        post("haifeng", "海风记事", "可以提前半小时到，太阳下山之后海面还会亮一会儿。", vvo, minutesAgo = 2),
+                                        post("shanyu", "山屿", "记得带件外套，晚上风有点大。", vvo, minutesAgo = 1),
+                                    ),
+                                target = target,
+                                totalCount = 8,
+                            ),
+                    ),
+            )
+        val fanboxPost =
+            UiTimelineV2.TimelinePostItem(
+                post = post("mei", "Mei", "The new color studies are lovely. The warm shadows make the whole scene feel softer.", fanbox),
+                presentation =
+                    UiTimelineV2.PostPresentation(
+                        replyPreview =
+                            UiTimelineV2.ReplyPreview(
+                                items =
+                                    persistentListOf(
+                                        post(
+                                            "yuki",
+                                            "Yuki",
+                                            "Thank you! I used a little violet in the shadows this time.",
+                                            fanbox,
+                                            minutesAgo = 4,
+                                        ),
+                                        post(
+                                            "nora",
+                                            "Nora",
+                                            "The color swatches in the last panel were really helpful.",
+                                            fanbox,
+                                            minutesAgo = 2,
+                                        ),
+                                        post("haru", "Haru", "I tried the same palette in my sketchbook.", fanbox, minutesAgo = 1),
+                                    ),
+                                totalCount = 3,
+                            ),
+                    ),
+            )
+        val quote =
+            UiTimelineV2.TimelinePostItem(
+                post = post("river", "River", "Keeping this idea for my next sketch.", "example.social"),
+                presentation =
+                    UiTimelineV2.PostPresentation(
+                        quotes =
+                            persistentListOf(
+                                post("alex", "Alex", "Try drawing the same place at three different times of day.", "example.social"),
+                            ),
+                    ),
+            )
+        var visible by mutableStateOf(weibo)
+        val opened = mutableListOf<String>()
+        val uriHandler =
+            object : UriHandler {
+                override fun openUri(uri: String) {
+                    opened += uri
+                }
+            }
+
+        compose.setContent {
+            FluentTheme(colors = lightColors()) {
+                CompositionLocalProvider(
+                    LocalTimelineAppearance provides TimelineAppearance(showPlatformLogo = false),
+                    LocalNetworkImageAllowHardware provides false,
+                    LocalDensity provides Density(1.5f),
+                    LocalUriHandler provides uriHandler,
+                ) {
+                    Box(
+                        Modifier
+                            .width(432.dp)
+                            .background(PlatformTheme.colorScheme.card)
+                            .testTag("reply-preview-capture")
+                            .padding(vertical = 6.dp),
+                    ) {
+                        StatusItem(visible)
+                    }
+                }
+            }
+        }
+
+        fun text(value: String) = compose.onNodeWithText(value, useUnmergedTree = true)
+
+        fun assertTimestamps(
+            item: UiTimelineV2.TimelinePostItem,
+            visibleReplyCount: Int,
+        ) {
+            val replies = checkNotNull(item.presentation.replyPreview).items
+            val timestamps = listOf(item.post.createdAt.relative) + replies.map { it.createdAt.relative }
+            val expectedCounts = timestamps.take(visibleReplyCount + 1).groupingBy { it }.eachCount()
+            timestamps.distinct().forEach { timestamp ->
+                compose.onAllNodesWithText(timestamp, useUnmergedTree = true).assertCountEquals(expectedCounts[timestamp] ?: 0)
+            }
+        }
+
+        fun capture(name: String) {
+            if (output == null) return
+            val pixels = compose.onNodeWithTag("reply-preview-capture").captureToImage().toPixelMap()
+            val image = BufferedImage(pixels.width, pixels.height, BufferedImage.TYPE_INT_ARGB)
+            for (y in 0 until pixels.height) for (x in 0 until pixels.width) image.setRGB(x, y, pixels[x, y].toArgb())
+            ImageIO.write(image, "png", File(output, name))
+        }
+
+        text("小满").assertIsDisplayed()
+        text("海风记事").assertIsDisplayed()
+        text("山屿").assertDoesNotExist()
+        assertTimestamps(weibo, visibleReplyCount = 2)
+        if (thumbnail != null && output != null) {
+            val photo = compose.onNodeWithContentDescription("Coastline photo", useUnmergedTree = true)
+            compose.waitUntil(timeoutMillis = 5_000) {
+                val pixels = photo.captureToImage().toPixelMap()
+                pixels[pixels.width / 2, pixels.height / 4] != pixels[pixels.width / 2, pixels.height * 3 / 4]
+            }
+        }
+        capture("weibo-reply-preview-desktop.png")
+        text("View all replies (8)").performTouchInput { click() }
+        compose.runOnIdle { assertEquals(listOf(target.url), opened) }
+
+        compose.runOnIdle { visible = fanboxPost }
+        text("Haru").assertDoesNotExist()
+        assertTimestamps(fanboxPost, visibleReplyCount = 2)
+        capture("fanbox-reply-preview-desktop.png")
+        text("View all replies (3)").performSemanticsAction(SemanticsActions.OnClick) { it() }
+        text("Haru").assertIsDisplayed()
+        assertTimestamps(fanboxPost, visibleReplyCount = 3)
+        capture("fanbox-replies-expanded-desktop.png")
+        text("Show less").performTouchInput { click() }
+        text("Haru").assertDoesNotExist()
+        assertTimestamps(fanboxPost, visibleReplyCount = 2)
+        compose.runOnIdle { assertEquals(listOf(target.url), opened) }
+
+        compose.runOnIdle { visible = quote }
+        text("Try drawing the same place at three different times of day.").assertIsDisplayed()
+        text("View all replies (3)").assertDoesNotExist()
+        capture("standard-quote-desktop.png")
+    }
+
+    @Test
+    fun targetlessReplyCanRevealAndHideItsContentWarning() {
+        val reply =
+            createSampleStatus(createSampleUser()).copy(
+                clickEvent = ClickEvent.Noop,
+                contentWarning = UiTranslatableText("Spoiler warning".toUiPlainText()),
+                content = UiTranslatableText("Hidden reply".toUiPlainText()),
+                createdAt = Instant.fromEpochMilliseconds(Instant.DISTANT_PAST.toEpochMilliseconds()).toUi(),
+            )
+        compose.setContent {
+            FluentTheme(colors = lightColors()) {
+                CompositionLocalProvider(LocalTimelineAppearance provides TimelineAppearance(expandContentWarning = false)) {
+                    ReplyPreviewComponent(UiTimelineV2.ReplyPreview(persistentListOf(reply)), showMedia = true)
+                }
+            }
+        }
+
+        fun text(value: String) = compose.onNodeWithText(value, useUnmergedTree = true)
+        text("Spoiler warning").assertIsDisplayed()
+        text(reply.createdAt.relative).assertDoesNotExist()
+        text("Hidden reply").assertDoesNotExist()
+        text("Show more").performTouchInput { click() }
+        text("Hidden reply").assertIsDisplayed()
+        text("Show less").performTouchInput { click() }
+        text("Hidden reply").assertDoesNotExist()
     }
 
     @Test

@@ -205,7 +205,7 @@ internal fun FanboxCommentItem.toUiTimeline(
         poll = null,
         statusKey = statusKey,
         card = null,
-        createdAt = parseFanboxInstant(createdDatetime).toUi(),
+        createdAt = (Instant.parseOrNull(createdDatetime) ?: Instant.DISTANT_PAST).toUi(),
         visibility = null,
         clickEvent = user?.let { ClickEvent.Deeplink(it.profileRoute(accountKey, null)) } ?: ClickEvent.Noop,
         mediaClickPolicy = UiTimelineV2.Post.MediaClickPolicy.OpenPostClickEvent,

@@ -543,6 +543,16 @@ interface PostPresentationV1 {
   repost?: PostV1;
   /** Stable event identity; distinct notifications about one post must use different keys. */
   notificationKey?: EntityKeyV1;
+  /** Compact replies for a top-level timeline post. Ignored inside inlineParents. */
+  replyPreview?: ReplyPreviewV1;
+}
+interface ReplyPreviewV1 {
+  /** Up to 100 replies in display order. The host initially shows two. */
+  items: PostV1[];
+  /** Opens the full reply list. Omit this to expand the supplied items in place. */
+  target?: NavigationTargetV1;
+  /** Total reply count, if known. This must be at least the number of items. */
+  totalCount?: number;
 }
 type NavigationTargetV1 =
   | { type: "timelinePage"; pageId: string; title: WireTextV1; parameters?: Record<string, string> }

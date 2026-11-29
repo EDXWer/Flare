@@ -249,6 +249,7 @@ final class TimelineUIView: UIView, ManualLayoutMeasurable, TimelineHeightProvid
                 aiTldrEnabled: aiTldrEnabled,
                 inlineParents: Array(item.presentation.inlineParents),
                 quotes: Array(item.presentation.quotes),
+                replyPreview: item.presentation.replyPreview,
                 allowsMediaCarousel: true,
                 carouselOuterHorizontalPadding: TimelineHorizontalInsets.content
             )
@@ -473,7 +474,7 @@ final class TimelineUIView: UIView, ManualLayoutMeasurable, TimelineHeightProvid
         switch onEnum(of: data) {
         case .feed:
             return feedView.estimatedHeight(for: width)
-        case .timelinePostItem(let item) where !item.presentation.quotes.isEmpty:
+        case .timelinePostItem(let item) where !item.presentation.quotes.isEmpty || item.presentation.replyPreview != nil:
             prepareForFitting(width: width)
             return sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height + 1
         case .userList:

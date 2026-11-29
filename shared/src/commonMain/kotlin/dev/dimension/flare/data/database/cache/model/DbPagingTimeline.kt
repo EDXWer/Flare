@@ -11,7 +11,9 @@ import dev.dimension.flare.common.decodeProtobuf
 import dev.dimension.flare.common.encodeProtobuf
 import dev.dimension.flare.model.MicroBlogKey
 import dev.dimension.flare.model.ReferenceType
+import dev.dimension.flare.ui.model.ClickEvent
 import dev.dimension.flare.ui.model.UiTimelineV2
+import kotlinx.serialization.Serializable
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
 
@@ -37,6 +39,8 @@ internal data class DbPagingTimeline(
     val presentationReferenceSignature: String = "",
     val contentRevision: Long = 0,
     val notificationKey: MicroBlogKey? = null,
+    @ColumnInfo(typeAffinity = ColumnInfo.BLOB)
+    val replyPreview: DbReplyPreview? = null,
     @PrimaryKey
     val _id: String = createId(pagingKey, statusId),
 ) {
@@ -47,6 +51,12 @@ internal data class DbPagingTimeline(
         ): String = "${pagingKey.length}:$pagingKey$statusId"
     }
 }
+
+@Serializable
+internal data class DbReplyPreview(
+    val target: ClickEvent? = null,
+    val totalCount: Long? = null,
+)
 
 @Entity(
     tableName = "timeline_item_presentation_reference",
@@ -69,6 +79,7 @@ internal enum class DbTimelineItemPresentationType {
     InlineParent,
     Quote,
     Repost,
+    ReplyPreviewItem,
 }
 
 @Entity
@@ -142,6 +153,18 @@ internal data class DbStatusWithUser(
     val translations: List<DbTranslation> = emptyList(),
 )
 
+internal fun DbPagingTimelineWithStatus.preTranslationStatuses(): List<DbStatus> =
+    buildList {
+        add(statusData)
+        references.mapNotNullTo(this) { it.status?.data }
+        presentationReferences.forEach { reference ->
+            reference.status?.let {
+                add(it.status.data)
+                it.references.mapNotNullTo(this) { it.status?.data }
+            }
+        }
+    }
+
 internal data class DbStatusReferenceWithStatus(
     @Embedded
     val reference: DbStatusReference,
@@ -193,6 +216,12 @@ internal class StatusConverter {
 
     @ColumnTypeConverter
     fun toTimelineMessage(value: ByteArray?): UiTimelineV2.Message? = value?.decodeProtobuf<UiTimelineV2.Message>()
+
+    @ColumnTypeConverter
+    fun fromReplyPreview(value: DbReplyPreview?): ByteArray? = value?.encodeProtobuf()
+
+    @ColumnTypeConverter
+    fun toReplyPreview(value: ByteArray?): DbReplyPreview? = value?.decodeProtobuf<DbReplyPreview>()
 
     @ColumnTypeConverter
     fun fromTimestamp(value: Instant): Long = value.toEpochMilliseconds()

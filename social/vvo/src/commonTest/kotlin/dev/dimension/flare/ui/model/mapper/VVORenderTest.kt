@@ -122,9 +122,11 @@ class VVORenderTest {
             )
         val renderedComment = assertIs<UiTimelineV2.TimelinePostItem>(comment.render(accountKey))
         assertEquals("发布于 北京", renderedComment.contentPostOrNull()?.authorSubtitle)
+        assertTrue(renderedComment.presentation.quotes.isEmpty())
         assertEquals(
             "发布于 上海",
-            renderedComment.presentation.quotes
+            assertNotNull(renderedComment.presentation.replyPreview)
+                .items
                 .single()
                 .authorSubtitle,
         )
@@ -367,7 +369,9 @@ class VVORenderTest {
         val expectedDetail =
             DeeplinkRoute.Status.Detail(
                 statusKey = MicroBlogKey("51001", accountKey.host),
-                accountType = dev.dimension.flare.model.AccountType.Specific(accountKey),
+                accountType =
+                    dev.dimension.flare.model.AccountType
+                        .Specific(accountKey),
             )
         assertEquals(
             expectedDetail,
@@ -394,7 +398,15 @@ class VVORenderTest {
             JSON.decodeFromString<Comment>(
                 """{"id":"701","status":{"id":"51001","mid":"51001","bid":"51001","text":"原博"}}""",
             )
-        val notificationPost = assertNotNull(notificationComment.render(accountKey).contentPostOrNull())
+        val notificationItem = assertIs<UiTimelineV2.TimelinePostItem>(notificationComment.render(accountKey))
+        val notificationPost = notificationItem.post
+        assertEquals(
+            "51001",
+            notificationItem.presentation.quotes
+                .single()
+                .statusKey.id,
+        )
+        assertNull(notificationItem.presentation.replyPreview)
         assertEquals(
             expectedDetail,
             DeeplinkRoute.parse(assertIs<dev.dimension.flare.ui.model.ClickEvent.Deeplink>(notificationPost.clickEvent).url),
@@ -402,17 +414,24 @@ class VVORenderTest {
 
         val floorComment =
             JSON.decodeFromString<Comment>(
-                """{"id":"801","comments":[{"id":"802","text":"子回复","status":{"id":"51001","mid":"51001"}}]}""",
+                """{"id":"801","total_number":4,"comments":[{"id":"802","text":"子回复","status":{"id":"51001","mid":"51001"}}]}""",
             )
         val renderedFloor = assertIs<UiTimelineV2.TimelinePostItem>(floorComment.render(accountKey, rootStatusId = "51001"))
         val expectedPage =
             DeeplinkRoute.Timeline.Page(
-                accountType = dev.dimension.flare.model.AccountType.Specific(accountKey),
+                accountType =
+                    dev.dimension.flare.model.AccountType
+                        .Specific(accountKey),
                 pluginId = "VVo",
                 platformId = "VVo",
                 packageHash = "",
                 pageId = "comment_replies",
-                title = dev.dimension.flare.ui.model.UiStrings.Comments.let { dev.dimension.flare.ui.model.UiText.Localized(it) },
+                title =
+                    dev.dimension.flare.ui.model.UiStrings.Comments
+                        .let {
+                            dev.dimension.flare.ui.model.UiText
+                                .Localized(it)
+                        },
                 parameters = mapOf("commentId" to "801", "rootStatusId" to "51001"),
                 detailStatusKey = MicroBlogKey("801", accountKey.host),
             )
@@ -420,11 +439,17 @@ class VVORenderTest {
             expectedPage,
             DeeplinkRoute.parse(assertIs<dev.dimension.flare.ui.model.ClickEvent.Deeplink>(renderedFloor.post.clickEvent).url),
         )
+        val preview = assertNotNull(renderedFloor.presentation.replyPreview)
+        val reply = preview.items.single()
+        assertEquals(4L, preview.totalCount)
+        assertEquals(Instant.DISTANT_PAST, reply.createdAt.value)
+        assertTrue(renderedFloor.post.references.isEmpty())
+        assertEquals(renderedFloor.post.clickEvent, preview.target)
         assertEquals(
             expectedPage,
             DeeplinkRoute.parse(
                 assertIs<dev.dimension.flare.ui.model.ClickEvent.Deeplink>(
-                    renderedFloor.presentation.quotes.single().clickEvent,
+                    reply.clickEvent,
                 ).url,
             ),
         )

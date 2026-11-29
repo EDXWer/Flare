@@ -109,7 +109,7 @@ test('PostHeader aligns all top-right icons and spinner to 1em text size', () =>
 					translationDisplayState: state,
 					platformId: 'X',
 					platformIcon: { type: 'Material', icon: 'X' },
-					createdAt: { full: '2026-11-23 12:00', absolute: '12:00', relative: '5m' },
+					createdAt: { isKnown: true, full: '2026-11-23 12:00', absolute: '12:00', relative: '5m' },
 				},
 				appearance,
 				sideAvatarVisible: true,
@@ -124,6 +124,21 @@ test('PostHeader aligns all top-right icons and spinner to 1em text size', () =>
 			assert.doesNotMatch(body, /loading-xs/);
 		}
 	}
+});
+
+test('PostHeader omits the timestamp when a comment has no known date', () => {
+	const { body } = render(PostHeader, {
+		props: {
+			post: {
+				user: { name: 'Alex', clickEvent: { type: 'Noop' } },
+				createdAt: { isKnown: false, full: 'Unknown date' },
+			},
+			appearance: { showTranslateButton: false, showPlatformLogo: false, fullWidthPost: false },
+			sideAvatarVisible: true,
+			quoteHeader: false,
+		},
+	});
+	assert.doesNotMatch(body, /<time\b/);
 });
 
 test('Feed aligns top-right translation icons and spinner to 1em text size', () => {

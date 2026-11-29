@@ -15,8 +15,8 @@ private typealias PlatformImage = NSImage
 
 public extension PostLineSpacing {
     /// The input to the rich text renderers, which apply the shared multiplier.
-    func richTextLineSpacing(fontSize: CGFloat) -> CGFloat {
-        max(0, 1 + fontSize * CGFloat(emOffset) / RichText.lineSpacingMultiplier)
+    func richTextLineSpacing(fontSize: CGFloat, defaultSpacing: CGFloat = 1) -> CGFloat {
+        max(0, defaultSpacing + fontSize * CGFloat(emOffset) / RichText.lineSpacingMultiplier)
     }
 }
 

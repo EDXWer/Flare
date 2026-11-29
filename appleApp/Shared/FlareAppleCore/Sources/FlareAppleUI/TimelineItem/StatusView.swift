@@ -63,6 +63,8 @@ public struct StatusView: View {
     @Environment(\.timelineAppearance.expandContentWarning) private var expandContentWarning
     @Environment(\.timelineAppearance.lineLimit) private var appearanceLineLimit
     @Environment(\.timelineAppearance.mediaLayout) private var mediaLayout
+    @Environment(\.timelineAppearance.showMedia) private var appearanceShowsMedia
+    @Environment(\.timelineAppearance.showSensitiveContent) private var showSensitiveContent
     @Environment(\.timelineAppearance.aiConfig.agent) private var agentEnabled
     @Environment(\.timelineGalleryFallback) private var isGalleryFallback
     @Environment(\.timelineQuoteAttachmentShape) private var quoteAttachmentShape
@@ -89,6 +91,7 @@ public struct StatusView: View {
     private let showParents: Bool
     private let inlineParents: [UiTimelineV2.TimelinePostItem]
     private let quotes: [UiTimelineV2.Post]
+    private let replyPreview: UiTimelineV2.ReplyPreview?
     private let allowsMediaCarousel: Bool
     private let carouselOuterHorizontalPadding: CGFloat
     @State private var revealedWarning: StatusReadingContent?
@@ -110,6 +113,7 @@ public struct StatusView: View {
         showParents: Bool = true,
         inlineParents: [UiTimelineV2.TimelinePostItem] = [],
         quotes: [UiTimelineV2.Post] = [],
+        replyPreview: UiTimelineV2.ReplyPreview? = nil,
         allowsMediaCarousel: Bool = false,
         carouselOuterHorizontalPadding: CGFloat = 0
     ) {
@@ -127,6 +131,7 @@ public struct StatusView: View {
         self.showParents = showParents
         self.inlineParents = inlineParents
         self.quotes = quotes
+        self.replyPreview = replyPreview
         self.allowsMediaCarousel = allowsMediaCarousel
         self.carouselOuterHorizontalPadding = carouselOuterHorizontalPadding
     }
@@ -167,10 +172,11 @@ public struct StatusView: View {
         let quoteItems = self.quotes
         let hasQuotes = !quoteItems.isEmpty
         let showsQuotes = hasQuotes && !isQuote
+        let visibleReplyPreview = showsBody && showAttachments && !isQuote && !isGalleryFallback ? replyPreview : nil
         let showsCard = card != nil && showMedia && !hasImages && !hasQuotes && showLinkPreview
         let communityNote = showAttachments ? data.communityNote : nil
         let pluginWidgets = showsBody && showAttachments && !isQuote && !isGalleryFallback ? Array(data.pluginWidgets) : []
-        let showsAttachments = showsImages || showsCard || showsQuotes || communityNote != nil || !pluginWidgets.isEmpty
+        let showsAttachments = showsImages || showsCard || showsQuotes || visibleReplyPreview != nil || communityNote != nil || !pluginWidgets.isEmpty
         let sourceChannelName = data.sourceChannel?.name
         let emojiReactions = Array(data.emojiReactions)
         let hasEmojiReactions = showEmojiReactions && !emojiReactions.isEmpty
@@ -511,13 +517,25 @@ public struct StatusView: View {
                             .padding(.top, showsImages ? 8 : firstAttachmentSpacing)
                         }
 
+                        if let visibleReplyPreview {
+                            ReplyPreviewView(
+                                preview: visibleReplyPreview,
+                                showMedia: showMedia && appearanceShowsMedia,
+                                showSensitiveContent: showSensitiveContent,
+                                expandContentWarning: expandContentWarning,
+                                showOriginalWithTranslation: showOriginal
+                            )
+                            .id(data.stableItemKey)
+                            .padding(.top, showsImages || showsCard || showsQuotes ? 8 : firstAttachmentSpacing)
+                        }
+
                         if let note = communityNote {
                             communityNoteCard(note)
                                 .padding(.top, firstAttachmentSpacing)
                         }
 
                         if !pluginWidgets.isEmpty {
-                            let hasPrecedingAttachment = showsImages || showsCard || showsQuotes || communityNote != nil
+                            let hasPrecedingAttachment = showsImages || showsCard || showsQuotes || visibleReplyPreview != nil || communityNote != nil
                             PluginWidgetStackView(
                                 cards: pluginWidgets,
                                 postIdentity: "\(accountType):\(statusKey)"
