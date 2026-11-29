@@ -164,46 +164,59 @@ internal class VVODirectMessageLoader(
         roomKey: MicroBlogKey,
         message: String,
         image: UploadMedia? = null,
-    ): UiDMItem =
-        messageRequest {
-            val peerUid = roomKey.peerUid()
-            require(message.isNotBlank())
-            val st = sessionToken()
-            val fileId = image?.let { uploadImage(peerUid, it, st) }
-            val baseline = history(peerUid, count = 1).entries()
-            val before = baseline.mapNotNull { it.messageId?.toULong() }.maxOrNull()
-            val response =
-                try {
-                    service.directMessageApi().postDirectMessage(
-                        uid = peerUid,
-                        content = message,
-                        st = st,
-                        fileId = fileId,
-                        mediaType = if (fileId == null) null else 1,
-                    )
-                } catch (error: CancellationException) {
-                    throw error
-                } catch (error: ClientRequestException) {
-                    if (error.response.status != HttpStatusCode.RequestTimeout) throw error
-                    null
-                } catch (_: Exception) {
-                    null
-                }
-            response?.takeIf { it.ok != null }?.requireSuccess()
-            val sent =
-                response
-                    ?.data
-                    ?.let {
-                        runCatching { JSON.decodeFromJsonElement<DirectMessageData>(it) }.getOrNull()
-                    }?.confirmedMessage(roomKey, peerUid, message, before, fileId)
-            val confirmed =
+    ): UiDMItem {
+        val (peerUid, before, fileId, response) =
+            messageRequest {
+                val peerUid = roomKey.peerUid()
+                require(message.isNotBlank())
+                val st = sessionToken()
+                val fileId = image?.let { uploadImage(peerUid, it, st) }
+                val baseline = history(peerUid, count = 1).entries()
+                val before = baseline.mapNotNull { it.messageId?.toULong() }.maxOrNull()
+                val response =
+                    try {
+                        service.directMessageApi().postDirectMessage(
+                            uid = peerUid,
+                            content = message,
+                            st = st,
+                            fileId = fileId,
+                            mediaType = if (fileId == null) null else 1,
+                        )
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (error: ClientRequestException) {
+                        if (error.response.status != HttpStatusCode.RequestTimeout) throw error
+                        null
+                    } catch (_: Exception) {
+                        null
+                    }
+                response?.takeIf { it.ok != null || it.httpCode == 401L }?.requireSuccess()
+                MessageSubmission(peerUid, before, fileId, response)
+            }
+        // The POST may already have delivered the message when confirmation needs to reauthenticate.
+        val confirmed =
+            messageRequest {
+                val sent =
+                    response
+                        ?.data
+                        ?.let {
+                            runCatching { JSON.decodeFromJsonElement<DirectMessageData>(it) }.getOrNull()
+                        }?.confirmedMessage(roomKey, peerUid, message, before, fileId)
                 sent ?: checkNotNull(
                     history(peerUid, CHAT_PAGE_SIZE, sinceId = before?.toString())
                         .confirmedMessage(roomKey, peerUid, message, before, fileId),
                 ) { "Weibo did not confirm the sent message" }
-            // An outbound receipt can be newer than an incoming message that has not been fetched yet.
-            confirmed.copy(remoteCursor = null)
-        }
+            }
+        // An outbound receipt can be newer than an incoming message that has not been fetched yet.
+        return confirmed.copy(remoteCursor = null)
+    }
+
+    private data class MessageSubmission(
+        val peerUid: String,
+        val before: ULong?,
+        val fileId: String?,
+        val response: VVOResponse<JsonElement>?,
+    )
 
     private suspend fun uploadImage(
         peerUid: String,
@@ -375,7 +388,31 @@ internal class VVODirectMessageLoader(
     }
 
     // Response exceptions and decoding failures may include private message bodies.
-    private suspend inline fun <T> messageRequest(request: () -> T): T =
+    private suspend inline fun <T> messageRequest(request: () -> T): T {
+        val attemptedCredential = service.activeCredential()
+        return try {
+            request()
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: LoginExpiredException) {
+            if (service.recoverSession(accountKey, attemptedCredential)) {
+                return retryRecoveredMessageRequest(request)
+            }
+            throw error
+        } catch (error: ClientRequestException) {
+            if (error.response.status == HttpStatusCode.Unauthorized) {
+                if (service.recoverSession(accountKey, attemptedCredential)) {
+                    return retryRecoveredMessageRequest(request)
+                }
+                throw loginExpired()
+            }
+            error("Weibo direct message request failed (${error.response.status.value})")
+        } catch (_: Exception) {
+            error("Weibo direct message request failed")
+        }
+    }
+
+    private inline fun <T> retryRecoveredMessageRequest(request: () -> T): T =
         try {
             request()
         } catch (error: CancellationException) {

@@ -129,7 +129,7 @@ internal fun UiTimelineV2.Post.Visibility.toVvoVisible(): String? =
 internal class VVODataSource(
     override val accountKey: MicroBlogKey,
     credentialFlow: Flow<VVoCredential>,
-    private val updateCredential: suspend (VVoCredential) -> Unit = {},
+    private val replaceCredential: suspend (VVoCredential, VVoCredential) -> Boolean = { _, _ -> false },
     private val httpClientFactory: ((HttpClientConfig<*>.() -> Unit) -> HttpClient)? = null,
 ) : AuthenticatedMicroblogDataSource,
     NotificationTimelineDataSource,
@@ -161,14 +161,19 @@ internal class VVODataSource(
     private val cacheLookup: MicroblogCacheLookup by koinInject()
     private val service by lazy {
         val proxy = ProxyRef.forAccount(accountKey)
+        val silentCookieRenewer =
+            org.koin.mp.KoinPlatformTools
+                .defaultContext()
+                .getOrNull()
+                ?.getOrNull<dev.dimension.flare.data.repository.SilentWebCookieRenewer>()
         VVOService(
             proxy = proxy,
+            accountKey = accountKey,
+            silentCookieRenewer = silentCookieRenewer,
             credentialFlow = credentialFlow,
             httpClientFactory = httpClientFactory ?: { ktorClient(proxy, config = it) },
             refreshCookieWhenStale = true,
-            onCredentialRefreshed = { credential ->
-                updateCredential(credential)
-            },
+            replaceCredential = replaceCredential,
         )
     }
 
