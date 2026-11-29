@@ -38,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerIcon
@@ -248,6 +249,9 @@ public fun CommonStatusComponent(
         val showsImages = item.images.isNotEmpty() && showMedia
         val showsCard = item.card != null && appearanceSettings.showLinkPreview && item.images.isEmpty() && quotes.isEmpty()
         val showsQuotes = quotes.isNotEmpty() && !isQuote
+        val quoteAttachmentShape = if (isQuote) LocalStatusQuoteAttachmentShape.current else null
+        val defaultAttachmentShape = PlatformTheme.shapes.medium
+        val attachmentShape = quoteAttachmentShape ?: if (isQuote) PlatformTheme.shapes.small else defaultAttachmentShape
         val communityNote = item.communityNote
         val showsPluginWidgets = showsBody && !isQuote && !isGalleryFallback && item.pluginWidgets.isNotEmpty()
         val showsAttachments = showsImages || showsCard || showsQuotes || communityNote != null || showsPluginWidgets
@@ -543,7 +547,7 @@ public fun CommonStatusComponent(
                     Spacer(modifier = Modifier.height(firstAttachmentSpacing))
                     StatusMediasComponent(
                         item,
-                        isQuote = isQuote,
+                        shape = attachmentShape,
                         allowMediaCarousel = allowMediaCarousel,
                         carouselLeadingPadding = carouselLeadingPadding,
                         carouselTrailingPadding = carouselEdgePadding,
@@ -565,20 +569,9 @@ public fun CommonStatusComponent(
                                     .border(
                                         FlareDividerDefaults.thickness,
                                         color = FlareDividerDefaults.color,
-                                        shape =
-                                            if (isQuote) {
-                                                PlatformTheme.shapes.small
-                                            } else {
-                                                PlatformTheme.shapes.medium
-                                            },
-                                    ).clip(
-                                        shape =
-                                            if (isQuote) {
-                                                PlatformTheme.shapes.small
-                                            } else {
-                                                PlatformTheme.shapes.medium
-                                            },
-                                    ).pointerHoverIcon(PointerIcon.Hand)
+                                        shape = attachmentShape,
+                                    ).clip(attachmentShape)
+                                    .pointerHoverIcon(PointerIcon.Hand)
                                     .clickable {
                                         uriHandler.openUri(card.url)
                                     }.fillMaxWidth(),
@@ -597,7 +590,7 @@ public fun CommonStatusComponent(
 
                 communityNote?.let { note ->
                     Spacer(modifier = Modifier.height(firstAttachmentSpacing))
-                    StatusCommunityNoteComponent(note)
+                    StatusCommunityNoteComponent(note, quoteAttachmentShape ?: defaultAttachmentShape)
                 }
 
                 if (showsPluginWidgets) {
@@ -653,7 +646,10 @@ public fun CommonStatusComponent(
     }
 
 @Composable
-private fun StatusCommunityNoteComponent(note: UiCommunityNote) {
+private fun StatusCommunityNoteComponent(
+    note: UiCommunityNote,
+    shape: Shape,
+) {
     val uriHandler = LocalUriHandler.current
     val textColor = if (SystemUtils.isAndroid) PlatformTheme.colorScheme.onCard else PlatformContentColor.current
     val outline =
@@ -665,7 +661,6 @@ private fun StatusCommunityNoteComponent(note: UiCommunityNote) {
         } else {
             FlareDividerDefaults.color
         }
-    val shape = PlatformTheme.shapes.medium
     val titleLink =
         note.url?.let { url ->
             Modifier.pointerHoverIcon(PointerIcon.Hand).clickable { uriHandler.openUri(url) }
@@ -722,7 +717,7 @@ private fun StatusCommunityNoteComponent(note: UiCommunityNote) {
 @Composable
 internal fun StatusMediasComponent(
     item: UiTimelineV2.Post,
-    isQuote: Boolean,
+    shape: Shape,
     allowMediaCarousel: Boolean,
     carouselLeadingPadding: Dp,
     carouselTrailingPadding: Dp,
@@ -762,12 +757,7 @@ internal fun StatusMediasComponent(
             data = item.images,
             onMediaClick = onMediaClick,
             sensitive = item.sensitive,
-            shape =
-                if (isQuote) {
-                    PlatformTheme.shapes.small
-                } else {
-                    PlatformTheme.shapes.medium
-                },
+            shape = shape,
             allowCarousel = allowMediaCarousel,
             carouselLeadingPadding = carouselLeadingPadding,
             carouselTrailingPadding = carouselTrailingPadding,
@@ -812,13 +802,12 @@ private fun StatusQuoteComponent(
                 .border(
                     FlareDividerDefaults.thickness,
                     color = FlareDividerDefaults.color,
-                    shape = PlatformTheme.shapes.medium,
-                ).clip(
-                    shape = PlatformTheme.shapes.medium,
-                ),
+                    shape = StatusComponentDefaults.quoteShape,
+                ).clip(StatusComponentDefaults.quoteShape),
     ) {
         Column {
             CompositionLocalProvider(
+                LocalStatusQuoteAttachmentShape provides StatusComponentDefaults.quoteAttachmentShape,
                 LocalTimelineAppearance provides
                     LocalTimelineAppearance.current.copy(
                         postActionStyle = PostActionStyle.Hidden,

@@ -629,6 +629,40 @@ final class StatusPostPresentationTests: XCTestCase {
         XCTAssertNil(overlay.superview)
     }
 
+    func testQuotedAttachmentsShareTheContainerCornerCenter() throws {
+        let row = try XCTUnwrap(makeTimelineTestRow(1, mediaCount: 1) as? UiTimelineV2.TimelinePostItem)
+        let parent = replyPost("parent", replyToHandle: nil)
+        let media = replyPost("media", replyToHandle: nil, images: row.post.images)
+        let card = replyPost("card", replyToHandle: nil,
+                             card: UiCard(title: "Link preview", description: nil, media: nil, url: "https://example.invalid"))
+        let note = replyPost("note", replyToHandle: nil,
+                             communityNote: UiCommunityNote(title: "Community Note", url: nil, body: row.post.content.original))
+        let helper = TimelinePresentationAppearancePatchHelper.shared
+
+        for (quotes, compat) in [([media], false), ([card], false), ([card], true), ([note], false), ([card, media], false)] {
+            var patch = helper.setExpandMediaSize(patch: helper.empty, value: false)
+            patch = helper.setCompatLinkPreview(patch: patch, value: compat)
+            let appearance = helper.resolve(base: TimelineAppearance.companion.Default, patch: patch)
+            let view = StatusUIKitView()
+            view.configure(data: parent, appearance: StatusUIKitAppearance(timeline: appearance),
+                           showTranslate: false, quotes: quotes)
+            view.prepareForFitting(width: 382)
+            view.frame = CGRect(x: 0, y: 0, width: 382, height: try XCTUnwrap(view.timelineHeight(for: 382)))
+            view.layoutIfNeeded()
+
+            let quoted = try XCTUnwrap(descendants(view).compactMap { $0 as? StatusUIKitView }.last { $0 !== view })
+            let container = try XCTUnwrap(quoted.superview)
+            let attachment = try XCTUnwrap(descendants(quoted).first { $0.layer.borderWidth > 0 })
+            let frame = attachment.convert(attachment.bounds, to: container)
+            let radius = attachment.layer.cornerRadius
+            XCTAssertGreaterThanOrEqual(radius, 8)
+            XCTAssertEqual(frame.minX + radius, container.layer.cornerRadius, accuracy: 0.001)
+            XCTAssertEqual(container.bounds.maxX - frame.maxX + radius, container.layer.cornerRadius, accuracy: 0.001)
+            XCTAssertEqual(container.bounds.maxY - frame.maxY + radius, container.layer.cornerRadius, accuracy: 0.001,
+                           "Bottom corner of \(quotes.count) quoted post(s)")
+        }
+    }
+
     private func descendants(_ view: UIView) -> [UIView] {
         [view] + view.subviews.flatMap(descendants)
     }
@@ -636,7 +670,8 @@ final class StatusPostPresentationTests: XCTestCase {
     private func replyPost(_ id: String, text: String = "Reply body", user: UiProfile? = nil,
                            replyToHandle: String? = "@context", images: [UiMedia] = [], actions: [ActionMenu] = [],
                            translationDisplayState: TranslationDisplayState = .hidden,
-                           visibility: UiTimelineV2.PostVisibility? = nil, createdAt: UiDateTime? = nil) -> UiTimelineV2.Post {
+                           visibility: UiTimelineV2.PostVisibility? = nil, createdAt: UiDateTime? = nil,
+                           card: UiCard? = nil, communityNote: UiCommunityNote? = nil) -> UiTimelineV2.Post {
         let style = RenderTextStyle(link: nil, bold: false, italic: false, strikethrough: false,
                                     monospace: false, code: false, underline: false, small: false, time: false, imageLink: nil)
         let rich = UiRichText(renderRuns: text.isEmpty ? [] : [RenderContent.Text(runs: [RenderRun.Text(text: text, style: style)], block: RenderBlockStyle())],
@@ -644,10 +679,10 @@ final class StatusPostPresentationTests: XCTestCase {
         return UiTimelineV2.Post(platformId: "mastodon", images: images, sensitive: false, contentWarning: nil,
                                 user: user, platformIcon: IconType.Material(icon: .world), sourceLanguages: [], translationDisplayState: translationDisplayState,
                                 content: UiTranslatableText(original: rich, translation: nil), actions: actions, poll: nil,
-                                statusKey: MicroBlogKey(id: id, host: "example.invalid"), card: nil,
+                                statusKey: MicroBlogKey(id: id, host: "example.invalid"), card: card,
                                 createdAt: createdAt ?? KotlinInstant.companion.fromEpochMilliseconds(epochMilliseconds: 0).toUi(),
                                 emojiReactions: [], sourceChannel: nil, visibility: visibility, replyToHandle: replyToHandle,
                                 references: [], clickEvent: ClickEventNoop.shared, mediaClickPolicy: .openStatusMedia,
-                                accountType: AccountType.Guest.shared, itemKey: id, pluginId: nil, authorSubtitleInternal: nil, communityNote: nil)
+                                accountType: AccountType.Guest.shared, itemKey: id, pluginId: nil, authorSubtitleInternal: nil, communityNote: communityNote)
     }
 }

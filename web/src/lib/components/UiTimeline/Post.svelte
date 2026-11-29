@@ -319,7 +319,7 @@
                 {/if}
 
                 {#if quotes.length > 0 && !isQuote}
-                    <div class="quote-box rounded-box border border-base-300">
+                    <div class="post-quote-frame">
                         {#each quotes as quote, index (postKey(quote))}
                             <div class="quote-item">
                                 <PostQuote {quote} {appearance} {showOriginalWithTranslation} />
@@ -374,8 +374,6 @@
         --post-parent-gap: 0.25rem;
         --post-corner-radius: var(--radius-box);
         --post-small-corner-radius: var(--radius-box);
-        --post-quote-padding: 0.5rem;
-        --post-embedded-radius: var(--radius-box);
         --post-bg: var(--color-base-100);
         --post-bg-soft: var(--color-base-200);
         --post-bg-muted: color-mix(
@@ -444,7 +442,6 @@
         --post-padding-x: 0;
         --post-padding-y: 0;
         --post-padding-bottom: 0;
-        --post-embedded-radius: var(--radius-box);
         --avatar-size: 2rem;
         border: 0;
         background: transparent;
@@ -571,7 +568,7 @@
     .media-shell {
         position: relative;
         overflow: hidden;
-        border-radius: var(--post-embedded-radius);
+        border-radius: var(--post-embedded-radius, var(--post-corner-radius));
         background: var(--post-bg-soft);
     }
 
@@ -601,12 +598,7 @@
         left: 0.55rem;
     }
 
-    .quote-box {
-        overflow: hidden;
-    }
-
     .quote-item {
-        --post-embedded-radius: var(--radius-box);
         padding: var(--post-quote-padding);
     }
 
