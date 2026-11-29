@@ -5,7 +5,7 @@
 	let { note }: { note: UiCommunityNote } = $props();
 </script>
 
-<div class="community-note rounded-box overflow-hidden border border-base-300">
+<div class="community-note overflow-hidden border border-base-300">
 	<h3 class="title">
 		{#if note.url}
 			<a href={note.url} target="_blank" rel="noopener noreferrer">{note.title}</a>
@@ -18,6 +18,7 @@
 
 <style>
 	.community-note {
+		border-radius: var(--post-embedded-radius, var(--radius-box));
 		color: var(--post-text-readable, var(--color-base-content));
 	}
 

@@ -11,6 +11,7 @@ struct StatusMediaView: View {
     let sensitive: Bool
     let onMediaClicked: (any UiMedia, Int) -> Void
     let cornerRadius: CGFloat
+    private let cornerStyle: RoundedCornerStyle
     let allowsCarousel: Bool
     let carouselLeadingPadding: CGFloat
     let carouselTrailingPadding: CGFloat
@@ -35,6 +36,7 @@ struct StatusMediaView: View {
         data: [any UiMedia],
         sensitive: Bool,
         cornerRadius: CGFloat,
+        cornerStyle: RoundedCornerStyle = .continuous,
         allowsCarousel: Bool,
         carouselLeadingPadding: CGFloat,
         carouselTrailingPadding: CGFloat,
@@ -46,6 +48,7 @@ struct StatusMediaView: View {
         self.sensitive = sensitive
         self.onMediaClicked = onMediaClicked
         self.cornerRadius = cornerRadius
+        self.cornerStyle = cornerStyle
         self.allowsCarousel = allowsCarousel
         self.carouselLeadingPadding = carouselLeadingPadding
         self.carouselTrailingPadding = carouselTrailingPadding
@@ -54,6 +57,10 @@ struct StatusMediaView: View {
     }
 
     private var showsBlur: Bool { sensitive && isBlur }
+
+    private var mediaShape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: cornerRadius, style: cornerStyle)
+    }
 
     var body: some View {
         mediaContent
@@ -113,7 +120,7 @@ struct StatusMediaView: View {
             }
         }
         .if(!usesCarousel) { view in
-            view.clipShape(.rect(cornerRadius: cornerRadius))
+            view.clipShape(mediaShape)
         }
         .onChange(of: usesCarousel) { _, _ in
             activeCarouselIndex = nil
@@ -185,8 +192,8 @@ struct StatusMediaView: View {
                                     isSelected: index == (activeCarouselIndex ?? 0)
                                 ))
                                 .frame(width: itemSize.width, height: itemSize.height)
-                                .clipShape(.rect(cornerRadius: cornerRadius))
-                                .overlay { mediaOutline(RoundedRectangle(cornerRadius: cornerRadius)) }
+                                .clipShape(mediaShape)
+                                .overlay { mediaOutline(mediaShape) }
                                 .id(index)
                             }
                         }
@@ -282,7 +289,8 @@ struct StatusMediaView: View {
             topLeadingRadius: index == 0 ? cornerRadius : 0,
             bottomLeadingRadius: index == bottomStart ? cornerRadius : 0,
             bottomTrailingRadius: index == count - 1 ? cornerRadius : 0,
-            topTrailingRadius: index == topEnd ? cornerRadius : 0
+            topTrailingRadius: index == topEnd ? cornerRadius : 0,
+            style: cornerStyle
         )
     }
 

@@ -6,6 +6,7 @@ import dev.dimension.flare.data.database.cache.model.TranslationDisplayMode
 import dev.dimension.flare.data.database.cache.model.TranslationEntityType
 import dev.dimension.flare.data.database.cache.model.TranslationPayload
 import dev.dimension.flare.data.database.cache.model.TranslationStatus
+import dev.dimension.flare.data.datastore.model.AppSettings
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
@@ -13,6 +14,10 @@ import kotlin.time.Duration.Companion.minutes
 internal object PreTranslationStoreSupport {
     const val DEFAULT_PRE_TRANSLATION_MAX_ITEMS: Int = 8
     const val DEFAULT_PRE_TRANSLATION_MAX_INPUT_TOKENS: Int = 6000
+
+    // The hosted gateway timed out on eight-item Index-Translate batches.
+    private const val INDEX_TRANSLATE_MAX_ITEMS: Int = 4
+
     const val PRE_TRANSLATION_BATCH_MAX_ATTEMPTS: Int = 2
     const val FAILED_STALE_IN_FLIGHT_REASON: String = "stale_in_flight"
     const val SKIPPED_AI_SAME_LANGUAGE_REASON: String = "ai_same_language"
@@ -50,13 +55,21 @@ internal object PreTranslationStoreSupport {
             payload = candidate.sourceDocument,
         )
 
-    fun chunkCandidatesForBatching(candidates: List<PreparedTranslationCandidate>): List<List<PreparedTranslationCandidate>> {
+    fun chunkCandidatesForBatching(
+        candidates: List<PreparedTranslationCandidate>,
+        provider: AppSettings.TranslateConfig.Provider,
+    ): List<List<PreparedTranslationCandidate>> {
+        val maxItems =
+            when (provider) {
+                AppSettings.TranslateConfig.Provider.IndexTranslate -> INDEX_TRANSLATE_MAX_ITEMS
+                else -> DEFAULT_PRE_TRANSLATION_MAX_ITEMS
+            }
         val result = mutableListOf<List<PreparedTranslationCandidate>>()
         val current = mutableListOf<PreparedTranslationCandidate>()
         var currentTokenEstimate = 0
         candidates.forEach { candidate ->
             val itemTokens = PreTranslationPayloadSupport.estimatedTokens(candidate.sourceDocument)
-            val wouldExceedCount = current.size >= DEFAULT_PRE_TRANSLATION_MAX_ITEMS
+            val wouldExceedCount = current.size >= maxItems
             val wouldExceedTokens =
                 current.isNotEmpty() &&
                     currentTokenEstimate + itemTokens > DEFAULT_PRE_TRANSLATION_MAX_INPUT_TOKENS

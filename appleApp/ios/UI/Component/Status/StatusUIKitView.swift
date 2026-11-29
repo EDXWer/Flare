@@ -557,7 +557,7 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
             container.prepareForFitting(width: width)
         }
 
-        let quoteWidth = max(contentWidth - 24, 1)
+        let quoteWidth = max(contentWidth - StatusQuoteLayout.padding * 2, 1)
         if let quotesContainerStorage {
             quotesContainerStorage.bounds = CGRect(x: 0, y: 0, width: contentWidth, height: quotesContainerStorage.bounds.height)
         }
@@ -768,7 +768,7 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
     }
 
     private var carouselEdgePadding: CGFloat {
-        isQuote ? 12 : carouselOuterHorizontalPadding
+        isQuote ? StatusQuoteLayout.padding : carouselOuterHorizontalPadding
     }
 
     private var showsReplyContext: Bool {
@@ -1024,15 +1024,16 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
             items.append(translateView)
         }
 
+        let attachmentCornerRadius = isQuote ? StatusQuoteLayout.attachmentCornerRadius : 16
+
         // media grid
         if !data.images.isEmpty, showMediaInput {
-            let corner: CGFloat = isQuote ? 12 : 16
             let mediaView = resolvedMediaView()
             updateSingleMediaHeightLimit()
             mediaView.configure(
                 data: data.images,
                 sensitive: data.sensitive,
-                cornerRadius: corner,
+                cornerRadius: attachmentCornerRadius,
                 appearanceShowMedia: appearance.showMedia,
                 appearanceShowSensitive: appearance.showSensitiveContent,
                 appearanceExpandMediaSize: appearance.expandMediaSize,
@@ -1073,16 +1074,15 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
            data.images.isEmpty,
            quotes.isEmpty,
            appearance.showLinkPreview {
-            let corner: CGFloat = isQuote ? 12 : 16
             if appearance.compatLinkPreview {
-                let compatCardView = resolvedCompatCardView(cornerRadius: corner)
-                compatCardView.layer.cornerRadius = corner
+                let compatCardView = resolvedCompatCardView(cornerRadius: attachmentCornerRadius)
+                compatCardView.layer.cornerRadius = attachmentCornerRadius
                 compatCardView.configure(data: card, preferredContentSizeCategory: appearance.preferredContentSizeCategory)
                 compatCardView.onOpenURL = { [weak self] in self?.openURL?($0) }
                 items.append(compatCardView)
             } else {
-                let normalCardView = resolvedNormalCardView(cornerRadius: corner)
-                normalCardView.layer.cornerRadius = corner
+                let normalCardView = resolvedNormalCardView(cornerRadius: attachmentCornerRadius)
+                normalCardView.layer.cornerRadius = attachmentCornerRadius
                 normalCardView.configure(data: card, preferredContentSizeCategory: appearance.preferredContentSizeCategory)
                 normalCardView.onOpenURL = { [weak self] in self?.openURL?($0) }
                 items.append(normalCardView)
@@ -1127,6 +1127,7 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
             view.configure(
                 note,
                 isDetail: isDetail,
+                cornerRadius: isQuote ? StatusQuoteLayout.attachmentCornerRadius : 12,
                 preferredContentSizeCategory: appearance.preferredContentSizeCategory,
                 onOpenURL: { [weak self] url in self?.openURL?(url) }
             )
@@ -1731,13 +1732,12 @@ private final class ActionsContainerView: UIView, ManualLayoutMeasurable, Timeli
 
 private final class QuotesContainerView: UIView, ManualLayoutMeasurable, TimelineHeightProviding {
     private var managedChildren: [UIView] = []
-    private static let padding: CGFloat = 12
     private static let spacing: CGFloat = 8
     private static let dividerHeight: CGFloat = 1.0 / UIScreen.main.scale
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        layer.cornerRadius = 16
+        layer.cornerRadius = StatusQuoteLayout.cornerRadius
         layer.borderWidth = 1
         useSeparatorBorderColor()
         clipsToBounds = true
@@ -1752,7 +1752,7 @@ private final class QuotesContainerView: UIView, ManualLayoutMeasurable, Timelin
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        let p = Self.padding
+        let p = StatusQuoteLayout.padding
         let contentWidth = max(bounds.width - p * 2, 0)
         var y = p
         for (i, child) in managedChildren.enumerated() {
@@ -1762,6 +1762,11 @@ private final class QuotesContainerView: UIView, ManualLayoutMeasurable, Timelin
                 y += Self.dividerHeight
             } else {
                 let h = childHeight(of: child, for: contentWidth)
+                if i == managedChildren.count - 1 {
+                    // Place any fractional point left by the dividers before the final quote.
+                    let fittedHeight = y + h + p
+                    y += max(0, min(bounds.height, ceil(fittedHeight)) - fittedHeight)
+                }
                 child.frame = CGRect(x: p, y: y, width: contentWidth, height: h)
                 y += h
             }
@@ -1777,7 +1782,7 @@ private final class QuotesContainerView: UIView, ManualLayoutMeasurable, Timelin
 
     func timelineHeight(for width: CGFloat) -> CGFloat? {
         guard width > 0, width.isFinite else { return nil }
-        let p = Self.padding
+        let p = StatusQuoteLayout.padding
         let contentWidth = max(width - p * 2, 0)
         var h = p
         for (i, child) in managedChildren.enumerated() {
@@ -1815,13 +1820,11 @@ private final class CommunityNoteUIView: UIView, TimelineHeightProviding {
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        layer.cornerRadius = 12
         layer.borderWidth = Self.borderWidth
         useSeparatorBorderColor()
         clipsToBounds = true
 
         titleBand.backgroundColor = .separator
-        titleBand.layer.cornerRadius = layer.cornerRadius - Self.borderWidth
         titleBand.layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
         titleBand.clipsToBounds = true
         titleBand.accessibilityTraits = [.header, .link]
@@ -1840,9 +1843,12 @@ private final class CommunityNoteUIView: UIView, TimelineHeightProviding {
     func configure(
         _ note: UiCommunityNote,
         isDetail: Bool,
+        cornerRadius: CGFloat,
         preferredContentSizeCategory: UIContentSizeCategory,
         onOpenURL: @escaping (URL) -> Void
     ) {
+        layer.cornerRadius = cornerRadius
+        titleBand.layer.cornerRadius = max(0, cornerRadius - Self.borderWidth)
         let titleURL = note.url.flatMap(URL.init(string:))
         openTitle = titleURL.map { url in { onOpenURL(url) } }
         titleBand.isUserInteractionEnabled = titleURL != nil

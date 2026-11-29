@@ -669,7 +669,7 @@ final class TimelineMediaPreviewTests: XCTestCase {
                 post: post,
                 data: [video],
                 sensitive: true,
-                cornerRadius: 12,
+                shape: .rect(cornerRadius: 12),
                 allowsCarousel: false,
                 carouselLeadingPadding: 0,
                 carouselTrailingPadding: 0,

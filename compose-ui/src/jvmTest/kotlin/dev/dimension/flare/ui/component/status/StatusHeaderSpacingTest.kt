@@ -15,7 +15,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
@@ -45,6 +47,7 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import compose.icons.FontAwesomeIcons
 import compose.icons.fontawesomeicons.Solid
@@ -1288,6 +1291,20 @@ class StatusHeaderSpacingTest {
     @Test
     fun quotedMediaOnlyPostUsesTenDpGap() {
         assertMediaSpacing(isQuote = true)
+    }
+
+    @Test
+    fun quoteCornerRadiusDifferenceMatchesRenderedPadding() {
+        for (density in listOf(Density(1.35f), Density(2.625f))) {
+            val outerSize = Size(360f, 260f)
+            val inset = with(density) { StatusComponentDefaults.quotePadding.roundToPx().toFloat() }
+            val innerSize = Size(outerSize.width - 2 * inset, outerSize.height - 2 * inset)
+            val outer = StatusComponentDefaults.quoteShape.createOutline(outerSize, LayoutDirection.Ltr, density) as Outline.Rounded
+            val inner =
+                StatusComponentDefaults.quoteAttachmentShape.createOutline(innerSize, LayoutDirection.Ltr, density) as Outline.Rounded
+
+            assertEquals(inset, outer.roundRect.topLeftCornerRadius.x - inner.roundRect.topLeftCornerRadius.x, 0.001f)
+        }
     }
 
     @Test

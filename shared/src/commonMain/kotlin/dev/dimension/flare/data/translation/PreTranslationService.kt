@@ -585,7 +585,7 @@ internal class OnlinePreTranslationService(
         candidates: List<PreparedTranslationCandidate>,
     ) {
         PreTranslationStoreSupport
-            .chunkCandidatesForBatching(candidates)
+            .chunkCandidatesForBatching(candidates, settings.appSettings.translateConfig.provider)
             .forEach { batch ->
                 translateBatch(
                     session = session,

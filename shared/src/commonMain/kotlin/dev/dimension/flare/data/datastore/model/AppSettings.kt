@@ -80,6 +80,10 @@ public data class AppSettings(
             public data object AI : Provider
 
             @Serializable
+            @SerialName("IndexTranslate")
+            public data object IndexTranslate : Provider
+
+            @Serializable
             @SerialName("Google")
             public data object GoogleWeb : Provider
 
