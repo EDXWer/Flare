@@ -18,6 +18,7 @@ import dev.dimension.flare.ui.component.platform.PlatformTextStyle
 import dev.dimension.flare.ui.render.UiDateTime
 import kotlinx.collections.immutable.ImmutableMap
 import kotlinx.collections.immutable.persistentMapOf
+import kotlin.time.Instant
 
 @Composable
 public fun DateTimeText(
@@ -41,6 +42,8 @@ public fun DateTimeText(
     style: TextStyle = PlatformTextStyle.current,
     fullTime: Boolean = false,
 ) {
+    if (data.value <= Instant.DISTANT_PAST) return
+
     val appearanceSettings = LocalTimelineAppearance.current
     PlatformText(
         text =

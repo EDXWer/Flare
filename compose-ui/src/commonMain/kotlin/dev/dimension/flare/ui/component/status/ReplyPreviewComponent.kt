@@ -1,6 +1,5 @@
 package dev.dimension.flare.ui.component.status
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -17,9 +16,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import dev.dimension.flare.compose.ui.Res
 import dev.dimension.flare.compose.ui.mastodon_item_show_less
@@ -27,7 +30,8 @@ import dev.dimension.flare.compose.ui.mastodon_item_show_more
 import dev.dimension.flare.compose.ui.reply_preview_show_more
 import dev.dimension.flare.compose.ui.reply_preview_view_all
 import dev.dimension.flare.compose.ui.reply_preview_view_all_count
-import dev.dimension.flare.ui.component.HorizontalDivider
+import dev.dimension.flare.ui.component.DateTimeText
+import dev.dimension.flare.ui.component.FlareDividerDefaults
 import dev.dimension.flare.ui.component.LocalTimelineAppearance
 import dev.dimension.flare.ui.component.NetworkImage
 import dev.dimension.flare.ui.component.RichText
@@ -49,18 +53,22 @@ internal fun ReplyPreviewComponent(
     var expanded by rememberSaveable(target) { mutableStateOf(false) }
     val isExpanded = expanded && preview.canExpandInline
     val items = if (isExpanded) preview.items else preview.items.take(preview.collapsedItemCount)
+    val guideColor = FlareDividerDefaults.color
     Column(
         modifier =
             Modifier
                 .fillMaxWidth()
-                .clip(PlatformTheme.shapes.medium)
-                .background(PlatformTheme.colorScheme.cardAlt)
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+                .drawBehind {
+                    if (items.isNotEmpty()) {
+                        val width = 1.dp.toPx()
+                        val start = if (layoutDirection == LayoutDirection.Ltr) 0f else size.width - width
+                        drawRect(guideColor, topLeft = Offset(start, 0f), size = Size(width, size.height))
+                    }
+                }.padding(start = 12.dp, top = 2.dp, bottom = 2.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        items.forEachIndexed { index, reply ->
+        items.forEach { reply ->
             key(reply.accountType, reply.statusKey) {
-                if (index > 0) HorizontalDivider()
                 ReplyPreviewRow(reply, limitText = target != null, showMedia = showMedia)
             }
         }
@@ -75,9 +83,9 @@ internal fun ReplyPreviewComponent(
                 }
             PlatformText(
                 text = label,
-                style = PlatformTheme.typography.body,
+                style = PlatformTheme.typography.caption,
                 color = PlatformTheme.colorScheme.primary,
-                fontWeight = FontWeight.SemiBold,
+                fontWeight = FontWeight.Medium,
                 modifier =
                     Modifier
                         .clickable(role = Role.Button) {
@@ -143,6 +151,11 @@ private fun ReplyPreviewRow(
                             .padding(vertical = 4.dp),
                 )
             }
+            DateTimeText(
+                data = reply.createdAt,
+                style = PlatformTheme.typography.caption,
+                color = PlatformTheme.colorScheme.caption,
+            )
         }
         if (thumbnail != null) {
             NetworkImage(

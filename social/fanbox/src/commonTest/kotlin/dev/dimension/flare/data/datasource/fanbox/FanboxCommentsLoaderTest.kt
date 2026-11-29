@@ -16,6 +16,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Instant
 
 class FanboxCommentsLoaderTest {
     private val accountKey = MicroBlogKey(id = "account", host = "fanbox.cc")
@@ -54,6 +55,7 @@ class FanboxCommentsLoaderTest {
                                                 id = "12430051",
                                                 parentCommentId = "12427633",
                                                 rootCommentId = "12427633",
+                                                createdDatetime = "",
                                             ),
                                         ),
                                 ),
@@ -81,6 +83,8 @@ class FanboxCommentsLoaderTest {
             assertTrue(root.presentation.quotes.isEmpty())
             val preview = assertNotNull(root.presentation.replyPreview)
             assertNull(preview.target)
+            assertEquals(Instant.parse("2024-01-02T03:04:05Z"), preview.items[0].createdAt.value)
+            assertEquals(Instant.DISTANT_PAST, preview.items[1].createdAt.value)
             assertEquals(
                 listOf("12430903", "12430051"),
                 preview.items.map { reply ->
@@ -170,10 +174,11 @@ class FanboxCommentsLoaderTest {
         parentCommentId: String = "",
         rootCommentId: String = "",
         replies: List<FanboxCommentItem> = emptyList(),
+        createdDatetime: String = "2024-01-02T03:04:05+00:00",
     ): FanboxCommentItem =
         FanboxCommentItem(
             body = "Comment $id",
-            createdDatetime = "2024-01-02T03:04:05+00:00",
+            createdDatetime = createdDatetime,
             id = id,
             parentCommentId = parentCommentId,
             rootCommentId = rootCommentId,

@@ -29,7 +29,7 @@
 	const actionCount = $derived(hasTarget || preview.actionCount === preview.items.length ? preview.actionCount : null);
 </script>
 
-<div class="reply-preview">
+<div class="reply-preview" class:has-replies={items.length > 0}>
 	{#each items as reply (postKey(reply))}
 		{@const key = postKey(reply)}
 		{@const clickable = deepLink.canPerformClickEvent(reply.clickEvent)}
@@ -95,6 +95,9 @@
 						{warningRevealed ? m.postShowLess() : m.postShowMore()}
 					</button>
 				{/if}
+				<div class="reply-time" title={reply.createdAt.full}>
+					{appearance.absoluteTimestamp ? reply.createdAt.absolute : reply.createdAt.relative}
+				</div>
 			</div>
 			{#if thumbnail?.type === 'Image'}
 				<img src={thumbnail.previewUrl} alt={thumbnail.description ?? ''} loading="lazy" />
@@ -128,25 +131,23 @@
 <style>
 	.reply-preview {
 		display: grid;
-		gap: 0.5rem;
+		gap: 0.375rem;
 		min-width: 0;
-		padding: 0.75rem;
-		border-radius: var(--post-corner-radius);
-		background: var(--post-bg-soft);
+		padding-block: 0.125rem;
+		padding-inline-start: 0.75rem;
 		color: var(--post-text-readable);
 		font-size: 0.86rem;
 		line-height: 1.42;
+	}
+
+	.reply-preview.has-replies {
+		border-inline-start: 1px solid var(--color-base-300);
 	}
 
 	.reply-row {
 		display: flex;
 		align-items: flex-start;
 		gap: 0.5rem;
-	}
-
-	.reply-row + .reply-row {
-		border-block-start: 1px solid var(--color-base-300);
-		padding-block-start: 0.5rem;
 	}
 
 	.reply-row.clickable {
@@ -162,6 +163,12 @@
 	.reply-name {
 		margin-block-end: 0.125rem;
 		font-weight: 600;
+	}
+
+	.reply-time {
+		margin-block-start: 0.125rem;
+		color: var(--post-text-muted);
+		font-size: 0.75rem;
 	}
 
 	.limited {
@@ -185,6 +192,11 @@
 		color: var(--post-primary);
 		font-weight: 600;
 		cursor: pointer;
+	}
+
+	.reply-preview > button {
+		font-size: 0.78rem;
+		font-weight: 500;
 	}
 
 	button:hover {

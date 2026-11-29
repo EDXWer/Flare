@@ -440,14 +440,16 @@ class VVORenderTest {
             DeeplinkRoute.parse(assertIs<dev.dimension.flare.ui.model.ClickEvent.Deeplink>(renderedFloor.post.clickEvent).url),
         )
         val preview = assertNotNull(renderedFloor.presentation.replyPreview)
+        val reply = preview.items.single()
         assertEquals(4L, preview.totalCount)
+        assertEquals(Instant.DISTANT_PAST, reply.createdAt.value)
         assertTrue(renderedFloor.post.references.isEmpty())
         assertEquals(renderedFloor.post.clickEvent, preview.target)
         assertEquals(
             expectedPage,
             DeeplinkRoute.parse(
                 assertIs<dev.dimension.flare.ui.model.ClickEvent.Deeplink>(
-                    preview.items.single().clickEvent,
+                    reply.clickEvent,
                 ).url,
             ),
         )

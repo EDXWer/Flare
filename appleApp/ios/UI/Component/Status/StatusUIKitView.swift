@@ -1106,7 +1106,8 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
                     showMedia: showMediaInput && appearance.showMedia,
                     showSensitiveContent: appearance.showSensitiveContent,
                     expandContentWarning: appearance.expandContentWarning,
-                    showOriginalWithTranslation: appearance.showOriginalWithTranslation
+                    showOriginalWithTranslation: appearance.showOriginalWithTranslation,
+                    absoluteTimestamp: appearance.absoluteTimestamp
                 )
                 .id(data.stableItemKey)
                 .dynamicTypeSize(DynamicTypeSize(appearance.preferredContentSizeCategory) ?? .large)

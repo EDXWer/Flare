@@ -10,10 +10,9 @@ import FlareAppleUI
 final class StatusPostPresentationTests: XCTestCase {
     func testReplyPreviewFitsNativeTimelineAndClearsOnReuse() async throws {
         let host = "weibo.com"
-        let date = KotlinInstant.companion.fromEpochMilliseconds(
-            epochMilliseconds: Int64(Date().timeIntervalSince1970 * 1000) - 180_000
-        ).toUi()
-        func post(_ id: String, name: String, text: String) -> UiTimelineV2.Post {
+        let now = Int64(Date().timeIntervalSince1970 * 1000)
+        func post(_ id: String, name: String, text: String, minutesAgo: Int64 = 5) -> UiTimelineV2.Post {
+            let date = KotlinInstant.companion.fromEpochMilliseconds(epochMilliseconds: now - minutesAgo * 60_000).toUi()
             let displayName = replyPost(id + "-name", text: name).content.original
             let user = UiProfile(
                 key: MicroBlogKey(id: id, host: host),
@@ -30,9 +29,9 @@ final class StatusPostPresentationTests: XCTestCase {
         let root = post("linzhou", name: "林舟", text: "傍晚的海边很安静，想找一条能看日落的散步路线。")
         let preview = UiTimelineV2.ReplyPreview(
             items: [
-                post("xiaoman", name: "小满", text: "从旧灯塔往西走，快到栈道时就能看到整片海。"),
-                post("haifeng", name: "海风记事", text: "可以提前半小时到，太阳下山之后海面还会亮一会儿。"),
-                post("shanyu", name: "山屿", text: "记得带外套。")
+                post("xiaoman", name: "小满", text: "从旧灯塔往西走，快到栈道时就能看到整片海。", minutesAgo: 4),
+                post("haifeng", name: "海风记事", text: "可以提前半小时到，太阳下山之后海面还会亮一会儿。", minutesAgo: 2),
+                post("shanyu", name: "山屿", text: "记得带外套。", minutesAgo: 1)
             ],
             target: ClickEventDeeplink(url: "https://weibo.example/replies"),
             totalCount: KotlinLong(value: 8)

@@ -27,6 +27,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
@@ -101,6 +102,9 @@ import kotlin.time.Clock
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 
+private val replyPreviewFixtureTime = Instant.parse("2024-01-02T03:04:05Z")
+private val replyPreviewFixtureLabels = (1..5).associate { (replyPreviewFixtureTime - it.minutes) to "${it}m" }
+
 class StatusHeaderSpacingTest {
     @get:Rule
     val compose = createComposeRule()
@@ -114,7 +118,7 @@ class StatusHeaderSpacingTest {
                         object : PlatformFormatter {
                             override fun formatNumber(number: Long) = number.toString()
 
-                            override fun formatRelativeInstant(instant: Instant) = "5m"
+                            override fun formatRelativeInstant(instant: Instant) = replyPreviewFixtureLabels[instant] ?: "5m"
 
                             override fun formatFullInstant(instant: Instant) = "5m"
 
@@ -138,6 +142,7 @@ class StatusHeaderSpacingTest {
             name: String,
             text: String,
             host: String,
+            minutesAgo: Int = 5,
         ): UiTimelineV2.Post {
             val user =
                 createSampleUser().copy(
@@ -149,6 +154,7 @@ class StatusHeaderSpacingTest {
             return createSampleStatus(user).copy(
                 statusKey = MicroBlogKey(id, host),
                 content = UiTranslatableText(text.toUiPlainText()),
+                createdAt = (replyPreviewFixtureTime - minutesAgo.minutes).toUi(),
             )
         }
 
@@ -175,10 +181,10 @@ class StatusHeaderSpacingTest {
                             UiTimelineV2.ReplyPreview(
                                 items =
                                     persistentListOf(
-                                        post("xiaoman", "小满", "从旧灯塔往西走，快到栈道时就能看到整片海。", vvo)
+                                        post("xiaoman", "小满", "从旧灯塔往西走，快到栈道时就能看到整片海。", vvo, minutesAgo = 4)
                                             .copy(images = thumbnail?.let { persistentListOf(it) } ?: persistentListOf()),
-                                        post("haifeng", "海风记事", "可以提前半小时到，太阳下山之后海面还会亮一会儿。", vvo),
-                                        post("shanyu", "山屿", "记得带件外套，晚上风有点大。", vvo),
+                                        post("haifeng", "海风记事", "可以提前半小时到，太阳下山之后海面还会亮一会儿。", vvo, minutesAgo = 2),
+                                        post("shanyu", "山屿", "记得带件外套，晚上风有点大。", vvo, minutesAgo = 1),
                                     ),
                                 target = target,
                                 totalCount = 8,
@@ -194,9 +200,21 @@ class StatusHeaderSpacingTest {
                             UiTimelineV2.ReplyPreview(
                                 items =
                                     persistentListOf(
-                                        post("yuki", "Yuki", "Thank you! I used a little violet in the shadows this time.", fanbox),
-                                        post("nora", "Nora", "The color swatches in the last panel were really helpful.", fanbox),
-                                        post("haru", "Haru", "I tried the same palette in my sketchbook.", fanbox),
+                                        post(
+                                            "yuki",
+                                            "Yuki",
+                                            "Thank you! I used a little violet in the shadows this time.",
+                                            fanbox,
+                                            minutesAgo = 4,
+                                        ),
+                                        post(
+                                            "nora",
+                                            "Nora",
+                                            "The color swatches in the last panel were really helpful.",
+                                            fanbox,
+                                            minutesAgo = 2,
+                                        ),
+                                        post("haru", "Haru", "I tried the same palette in my sketchbook.", fanbox, minutesAgo = 1),
                                     ),
                                 totalCount = 3,
                             ),
@@ -245,6 +263,18 @@ class StatusHeaderSpacingTest {
 
         fun text(value: String) = compose.onNodeWithText(value, useUnmergedTree = true)
 
+        fun assertTimestamps(
+            item: UiTimelineV2.TimelinePostItem,
+            visibleReplyCount: Int,
+        ) {
+            val replies = checkNotNull(item.presentation.replyPreview).items
+            val timestamps = listOf(item.post.createdAt.relative) + replies.map { it.createdAt.relative }
+            val expectedCounts = timestamps.take(visibleReplyCount + 1).groupingBy { it }.eachCount()
+            timestamps.distinct().forEach { timestamp ->
+                compose.onAllNodesWithText(timestamp, useUnmergedTree = true).assertCountEquals(expectedCounts[timestamp] ?: 0)
+            }
+        }
+
         fun capture(name: String) {
             if (output == null) return
             val pixels = compose.onNodeWithTag("reply-preview-capture").captureToImage().toPixelMap()
@@ -256,6 +286,7 @@ class StatusHeaderSpacingTest {
         text("小满").assertIsDisplayed()
         text("海风记事").assertIsDisplayed()
         text("山屿").assertDoesNotExist()
+        assertTimestamps(weibo, visibleReplyCount = 2)
         if (thumbnail != null && output != null) {
             val photo = compose.onNodeWithContentDescription("Coastline photo", useUnmergedTree = true)
             compose.waitUntil(timeoutMillis = 5_000) {
@@ -269,12 +300,15 @@ class StatusHeaderSpacingTest {
 
         compose.runOnIdle { visible = fanboxPost }
         text("Haru").assertDoesNotExist()
+        assertTimestamps(fanboxPost, visibleReplyCount = 2)
         capture("fanbox-reply-preview-desktop.png")
         text("View all replies (3)").performSemanticsAction(SemanticsActions.OnClick) { it() }
         text("Haru").assertIsDisplayed()
+        assertTimestamps(fanboxPost, visibleReplyCount = 3)
         capture("fanbox-replies-expanded-desktop.png")
         text("Show less").performTouchInput { click() }
         text("Haru").assertDoesNotExist()
+        assertTimestamps(fanboxPost, visibleReplyCount = 2)
         compose.runOnIdle { assertEquals(listOf(target.url), opened) }
 
         compose.runOnIdle { visible = quote }
@@ -290,6 +324,7 @@ class StatusHeaderSpacingTest {
                 clickEvent = ClickEvent.Noop,
                 contentWarning = UiTranslatableText("Spoiler warning".toUiPlainText()),
                 content = UiTranslatableText("Hidden reply".toUiPlainText()),
+                createdAt = Instant.fromEpochMilliseconds(Instant.DISTANT_PAST.toEpochMilliseconds()).toUi(),
             )
         compose.setContent {
             FluentTheme(colors = lightColors()) {
@@ -301,6 +336,7 @@ class StatusHeaderSpacingTest {
 
         fun text(value: String) = compose.onNodeWithText(value, useUnmergedTree = true)
         text("Spoiler warning").assertIsDisplayed()
+        text(reply.createdAt.relative).assertDoesNotExist()
         text("Hidden reply").assertDoesNotExist()
         text("Show more").performTouchInput { click() }
         text("Hidden reply").assertIsDisplayed()

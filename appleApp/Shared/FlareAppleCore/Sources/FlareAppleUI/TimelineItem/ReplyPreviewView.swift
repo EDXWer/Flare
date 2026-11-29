@@ -12,30 +12,30 @@ public struct ReplyPreviewView: View {
     private let showSensitiveContent: Bool
     private let expandContentWarning: Bool
     private let showOriginalWithTranslation: Bool
+    private let absoluteTimestampOverride: Bool?
 
     public init(
         preview: UiTimelineV2.ReplyPreview,
         showMedia: Bool,
         showSensitiveContent: Bool,
         expandContentWarning: Bool,
-        showOriginalWithTranslation: Bool
+        showOriginalWithTranslation: Bool,
+        absoluteTimestamp: Bool? = nil
     ) {
         self.preview = preview
         self.showMedia = showMedia
         self.showSensitiveContent = showSensitiveContent
         self.expandContentWarning = expandContentWarning
         self.showOriginalWithTranslation = showOriginalWithTranslation
+        self.absoluteTimestampOverride = absoluteTimestamp
     }
 
     public var body: some View {
         let target = preview.target as? ClickEventDeeplink
         let isExpanded = expanded && preview.canExpandInline
         let items = isExpanded ? Array(preview.items) : Array(preview.items.prefix(Int(preview.collapsedItemCount)))
-        VStack(alignment: .leading, spacing: 8) {
-            ForEach(Array(items.enumerated()), id: \.offset) { index, reply in
-                if index > 0 {
-                    Divider()
-                }
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(items, id: \.stableItemKey) { reply in
                 replyRow(reply, limitText: target != nil)
             }
 
@@ -48,17 +48,25 @@ public struct ReplyPreviewView: View {
                     }
                 } label: {
                     actionLabel(isExpanded: isExpanded, hasTarget: target != nil)
-                        .font(.subheadline.weight(.semibold))
+                        .font(.footnote.weight(.medium))
                         .foregroundStyle(Color.accentColor)
                         .padding(.vertical, 4)
                 }
                 .buttonStyle(.plain)
             }
         }
-        .padding(12)
+        .padding(.leading, 12)
+        .padding(.vertical, 2)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .flareTextBackground(.flareSecondarySystemBackground)
-        .background(Color.flareSecondarySystemBackground, in: RoundedRectangle(cornerRadius: 12))
+        .overlay(alignment: .leading) {
+            if !items.isEmpty {
+                Rectangle()
+                    .fill(Color.flareSeparator)
+                    .frame(width: 1)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
     }
 
     @ViewBuilder
@@ -117,6 +125,18 @@ public struct ReplyPreviewView: View {
                     }
                     .buttonStyle(.plain)
                 }
+                let date = reply.createdAt
+                Group {
+                    if let absoluteTimestampOverride {
+                        if date.displayDate != nil {
+                            Text(absoluteTimestampOverride && !date.shouldShowFull ? date.absolute : date.relative)
+                        }
+                    } else {
+                        DateTimeText(data: date)
+                    }
+                }
+                .font(.caption)
+                .flareSecondaryText()
             }
             .font(.subheadline)
             .frame(maxWidth: .infinity, alignment: .leading)
