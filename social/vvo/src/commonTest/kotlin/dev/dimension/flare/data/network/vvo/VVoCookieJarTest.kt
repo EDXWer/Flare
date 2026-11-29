@@ -169,6 +169,34 @@ class VVoCookieJarTest {
     }
 
     @Test
+    fun replacesAndExpiresCookiesWhenOnlyTheHostOnlyFlagChanges() {
+        val mobile = Url("https://m.weibo.cn/")
+        val api = Url("https://m.weibo.cn/api/config")
+        val subdomain = Url("https://test.m.weibo.cn/")
+        val desktop = Url("https://weibo.com/")
+        val jar =
+            VVoCookieJar(
+                listOf(
+                    VVoStoredCookie("SUB", "old", "m.weibo.cn", hostOnly = true),
+                    VVoStoredCookie("SUB", "api", "m.weibo.cn", hostOnly = true, path = "/api"),
+                    VVoStoredCookie("SUB", "desktop", "weibo.com", hostOnly = false),
+                ),
+            )
+
+        assertNull(jar.cookieHeaderFor(subdomain, now))
+        assertTrue(jar.applySetCookies(mobile, listOf("SUB=rotated; Domain=m.weibo.cn; Path=/; Secure"), now))
+        assertEquals("SUB=rotated", jar.cookieHeaderFor(mobile, now))
+        assertEquals("SUB=rotated", jar.cookieHeaderFor(subdomain, now))
+        assertEquals(3, jar.toStoredCookies(now).size)
+
+        assertTrue(jar.applySetCookies(mobile, listOf("SUB=deleted; Max-Age=0; Path=/"), now))
+        assertNull(jar.cookieHeaderFor(mobile, now))
+        assertNull(jar.cookieHeaderFor(subdomain, now))
+        assertEquals("SUB=api", jar.cookieHeaderFor(api, now))
+        assertEquals("SUB=desktop", jar.cookieHeaderFor(desktop, now))
+    }
+
+    @Test
     fun hasLongLivedSsoCookiesAndProbeUrlListCoverExpectedOrigins() {
         assertEquals(
             listOf(

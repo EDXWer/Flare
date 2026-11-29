@@ -108,7 +108,7 @@ internal class VVoCookieJar(
         for (rawHeader in setCookieHeaders) {
             val parsed = parseSetCookieHeader(rawHeader, requestUrl, nowEpochMillis) ?: continue
             if (parsed.expired) {
-                changed = entries.removeAll { it.hasSameScopeAs(parsed.cookie) } || changed
+                changed = entries.removeAll { it.hasSameKeyAs(parsed.cookie) } || changed
             } else {
                 changed = upsertExact(parsed.cookie) || changed
             }
@@ -180,7 +180,7 @@ internal class VVoCookieJar(
                     httpOnly = seed.httpOnly,
                     domainInferred = domainsInferred,
                 )
-            if (domainsInferred && entries.any { it.hasSameScopeAs(stored) && it.value == stored.value }) continue
+            if (domainsInferred && entries.any { it.hasSameKeyAs(stored) && it.value == stored.value }) continue
             changed = upsertExact(stored) || changed
         }
         return changed
@@ -228,7 +228,7 @@ internal class VVoCookieJar(
     }
 
     private fun upsertExact(cookie: VVoStoredCookie): Boolean {
-        val index = entries.indexOfFirst { it.hasSameScopeAs(cookie) }
+        val index = entries.indexOfFirst { it.hasSameKeyAs(cookie) }
         return if (index >= 0) {
             val previous = entries[index]
             entries[index] = cookie
@@ -295,8 +295,8 @@ internal class VVoCookieJar(
     }
 }
 
-private fun VVoStoredCookie.hasSameScopeAs(other: VVoStoredCookie): Boolean =
-    name == other.name && domain == other.domain && hostOnly == other.hostOnly && path == other.path
+private fun VVoStoredCookie.hasSameKeyAs(other: VVoStoredCookie): Boolean =
+    name == other.name && domain == other.domain && path == other.path
 
 private fun VVoStoredCookie.toSilentSeedCookie(): SilentSeedCookie =
     SilentSeedCookie(name, value, domain, hostOnly, path, expiresAtEpochMillis, secure, httpOnly)
