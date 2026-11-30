@@ -1,5 +1,6 @@
 package dev.dimension.flare.ui.component.status
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -19,9 +20,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import dev.dimension.flare.compose.ui.Res
@@ -30,6 +33,8 @@ import dev.dimension.flare.compose.ui.mastodon_item_show_more
 import dev.dimension.flare.compose.ui.reply_preview_show_more
 import dev.dimension.flare.compose.ui.reply_preview_view_all
 import dev.dimension.flare.compose.ui.reply_preview_view_all_count
+import dev.dimension.flare.ui.component.AvatarComponent
+import dev.dimension.flare.ui.component.AvatarComponentDefaults
 import dev.dimension.flare.ui.component.DateTimeText
 import dev.dimension.flare.ui.component.FlareDividerDefaults
 import dev.dimension.flare.ui.component.LocalPostLineSpacing
@@ -128,8 +133,45 @@ private fun ReplyPreviewRow(
         verticalAlignment = Alignment.Top,
     ) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            reply.user?.name?.let {
-                RichText(it, maxLines = 1, fontWeight = FontWeight.SemiBold, textStyle = PlatformTheme.typography.body)
+            reply.user?.let { user ->
+                val subtitle = reply.authorSubtitle
+                val showSubtitle = subtitle.isNotBlank()
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    AvatarComponent(
+                        data = user.avatar,
+                        size = AvatarComponentDefaults.compatSize,
+                        modifier = Modifier.background(PlatformTheme.colorScheme.outline),
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        RichText(
+                            user.name,
+                            modifier =
+                                Modifier.alignByBaseline().layout { measurable, constraints ->
+                                    val maxWidth =
+                                        if (showSubtitle && constraints.hasBoundedWidth) {
+                                            (constraints.maxWidth * 0.6f).toInt().coerceAtLeast(constraints.minWidth)
+                                        } else {
+                                            constraints.maxWidth
+                                        }
+                                    val name = measurable.measure(constraints.copy(maxWidth = maxWidth))
+                                    layout(name.width, name.height) { name.placeRelative(0, 0) }
+                                },
+                            maxLines = 1,
+                            fontWeight = FontWeight.SemiBold,
+                            textStyle = PlatformTheme.typography.body,
+                        )
+                        if (showSubtitle) {
+                            PlatformText(
+                                text = subtitle,
+                                modifier = Modifier.alignByBaseline(),
+                                style = PlatformTheme.typography.caption,
+                                color = StatusComponentDefaults.secondaryColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
             }
             contents.forEach { text ->
                 if (!text.isEmpty) {
