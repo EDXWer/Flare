@@ -146,13 +146,14 @@ class StatusHeaderSpacingTest {
             text: String,
             host: String,
             minutesAgo: Int = 5,
+            avatar: UiMedia.Image? = null,
         ): UiTimelineV2.Post {
             val user =
                 createSampleUser().copy(
                     key = MicroBlogKey(id, host),
-                    handle = UiHandle(id, host, displayOverride = "@$id"),
+                    handle = UiHandle(id, host),
                     nameInternal = name.toUiPlainText(),
-                    avatar = null,
+                    avatar = avatar,
                 )
             return createSampleStatus(user).copy(
                 statusKey = MicroBlogKey(id, host),
@@ -185,8 +186,18 @@ class StatusHeaderSpacingTest {
                                 items =
                                     persistentListOf(
                                         post("xiaoman", "小满", "从旧灯塔往西走，快到栈道时就能看到整片海。", vvo, minutesAgo = 4)
-                                            .copy(images = thumbnail?.let { persistentListOf(it) } ?: persistentListOf()),
-                                        post("haifeng", "海风记事", "可以提前半小时到，太阳下山之后海面还会亮一会儿。", vvo, minutesAgo = 2),
+                                            .copy(
+                                                images = thumbnail?.let { persistentListOf(it) } ?: persistentListOf(),
+                                                authorSubtitleInternal = "发布于 北京",
+                                            ),
+                                        post(
+                                            "haifeng",
+                                            "海风记事",
+                                            "可以提前半小时到，太阳下山之后海面还会亮一会儿。",
+                                            vvo,
+                                            minutesAgo = 2,
+                                            avatar = thumbnail,
+                                        ),
                                         post("shanyu", "山屿", "记得带件外套，晚上风有点大。", vvo, minutesAgo = 1),
                                     ),
                                 target = target,
@@ -209,6 +220,7 @@ class StatusHeaderSpacingTest {
                                             "Thank you! I used a little violet in the shadows this time.",
                                             fanbox,
                                             minutesAgo = 4,
+                                            avatar = thumbnail,
                                         ),
                                         post(
                                             "nora",
@@ -287,7 +299,9 @@ class StatusHeaderSpacingTest {
         }
 
         text("小满").assertIsDisplayed()
+        text("发布于 北京").assertIsDisplayed()
         text("海风记事").assertIsDisplayed()
+        text("@haifeng@$vvo").assertIsDisplayed()
         text("山屿").assertDoesNotExist()
         assertTimestamps(weibo, visibleReplyCount = 2)
         if (thumbnail != null && output != null) {
@@ -307,6 +321,7 @@ class StatusHeaderSpacingTest {
         capture("fanbox-reply-preview-desktop.png")
         text("View all replies (3)").performSemanticsAction(SemanticsActions.OnClick) { it() }
         text("Haru").assertIsDisplayed()
+        text("@haru@$fanbox").assertIsDisplayed()
         assertTimestamps(fanboxPost, visibleReplyCount = 3)
         capture("fanbox-replies-expanded-desktop.png")
         text("Show less").performTouchInput { click() }
@@ -318,6 +333,35 @@ class StatusHeaderSpacingTest {
         text("Try drawing the same place at three different times of day.").assertIsDisplayed()
         text("View all replies (3)").assertDoesNotExist()
         capture("standard-quote-desktop.png")
+    }
+
+    @Test
+    fun replyPreviewKeepsTheAuthorSubtitleVisibleBesideALongName() {
+        val user =
+            createSampleUser().copy(
+                nameInternal = "A very long reply author name ".repeat(6).trim().toUiPlainText(),
+                handle = UiHandle("mei", "fanbox.cc"),
+                avatar = null,
+            )
+        val reply = createSampleStatus(user)
+
+        compose.setContent {
+            FluentTheme(colors = lightColors()) {
+                CompositionLocalProvider(
+                    LocalDensity provides Density(1f),
+                    LocalTimelineAppearance provides TimelineAppearance(),
+                ) {
+                    Box(Modifier.width(260.dp)) {
+                        ReplyPreviewComponent(UiTimelineV2.ReplyPreview(persistentListOf(reply)), showMedia = false)
+                    }
+                }
+            }
+        }
+
+        val subtitle = compose.onNodeWithText(reply.authorSubtitle, useUnmergedTree = true)
+        val width = subtitle.fetchSemanticsNode().boundsInRoot.width
+        assertTrue(width >= 40f, "The subtitle needs visible space in the author line, measured $width px")
+        subtitle.assertIsDisplayed()
     }
 
     @Test

@@ -19,6 +19,7 @@ public struct ReplyPreviewView: View {
     private let showOriginalWithTranslation: Bool
     private let absoluteTimestampOverride: Bool?
     private let postLineSpacingOverride: PostLineSpacing?
+    private let avatarShapeOverride: AvatarShape?
 
     public init(
         preview: UiTimelineV2.ReplyPreview,
@@ -27,7 +28,8 @@ public struct ReplyPreviewView: View {
         expandContentWarning: Bool,
         showOriginalWithTranslation: Bool,
         absoluteTimestamp: Bool? = nil,
-        postLineSpacing: PostLineSpacing? = nil
+        postLineSpacing: PostLineSpacing? = nil,
+        avatarShape: AvatarShape? = nil
     ) {
         self.preview = preview
         self.showMedia = showMedia
@@ -36,6 +38,7 @@ public struct ReplyPreviewView: View {
         self.showOriginalWithTranslation = showOriginalWithTranslation
         self.absoluteTimestampOverride = absoluteTimestamp
         self.postLineSpacingOverride = postLineSpacing
+        self.avatarShapeOverride = avatarShape
     }
 
     public var body: some View {
@@ -110,10 +113,23 @@ public struct ReplyPreviewView: View {
 
         return HStack(alignment: .top, spacing: 8) {
             VStack(alignment: .leading, spacing: 2) {
-                if let name = reply.user?.name {
-                    RichText(text: name, usesDisplayNameFont: true)
-                        .fontWeight(.semibold)
+                if let user = reply.user {
+                    let subtitle = reply.authorSubtitle
+                    HStack(spacing: 6) {
+                        AvatarView(data: user.avatar, avatarShape: avatarShapeOverride)
+                            .frame(width: 20, height: 20)
+                            .accessibilityHidden(true)
+                        HStack(alignment: .firstTextBaseline, spacing: 4) {
+                            RichText(text: user.name, usesDisplayNameFont: true)
+                                .fontWeight(.semibold)
+                            if !subtitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                Text(subtitle)
+                                    .font(.caption)
+                                    .flareSecondaryText()
+                            }
+                        }
                         .lineLimit(1)
+                    }
                 }
                 ForEach(Array(contents.filter { !$0.isEmpty }.enumerated()), id: \.offset) { _, text in
                     RichText(text: text)
