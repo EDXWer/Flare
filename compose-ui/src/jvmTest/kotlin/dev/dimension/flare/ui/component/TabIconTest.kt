@@ -107,4 +107,67 @@ class TabIconTest {
             for (x in 0 until actual.width) assertEquals(expected[x, y], actual[x, y], "pixel $x,$y")
         }
     }
+
+    @Test
+    fun missingImagesWithExplicitFallbackRenderTheFallbackMaterialIcon() {
+        composeRule.setContent {
+            FluentTheme {
+                Column(Modifier.background(Color.White)) {
+                    TabIcon(
+                        IconType.Url("file:///plugins/missing.png", fallback = UiIcon.List),
+                        "Forum",
+                        modifier = Modifier.testTag("actual"),
+                        size = 24.dp,
+                    )
+                    TabIcon(
+                        UiIcon.List.asType(),
+                        "Forum",
+                        modifier = Modifier.testTag("expected"),
+                        size = 24.dp,
+                    )
+                }
+            }
+        }
+        composeRule.waitUntil { requests.size == 1 }
+        composeRule.waitForIdle()
+        val actual = composeRule.onNodeWithTag("actual").captureToImage().toPixelMap()
+        val expected = composeRule.onNodeWithTag("expected").captureToImage().toPixelMap()
+        assertEquals(expected.width, actual.width)
+        assertEquals(expected.height, actual.height)
+        for (y in 0 until actual.height) {
+            for (x in 0 until actual.width) assertEquals(expected[x, y], actual[x, y], "pixel $x,$y")
+        }
+    }
+
+    @Test
+    fun remoteImagesWithExplicitFallbackWaitForProxySnapshotBeforeFailing() {
+        val url = "https://cdn.example/forum.png"
+        composeRule.setContent {
+            FluentTheme {
+                Column(Modifier.background(Color.White)) {
+                    TabIcon(
+                        IconType.Url(url, fallback = UiIcon.List),
+                        "Forum",
+                        modifier = Modifier.testTag("actual"),
+                        size = 24.dp,
+                    )
+                    TabIcon(
+                        UiIcon.List.asType(),
+                        "Forum",
+                        modifier = Modifier.testTag("expected"),
+                        size = 24.dp,
+                    )
+                }
+            }
+        }
+        composeRule.waitUntil { url in requests }
+        composeRule.waitForIdle()
+        val actual = composeRule.onNodeWithTag("actual").captureToImage().toPixelMap()
+        val expected = composeRule.onNodeWithTag("expected").captureToImage().toPixelMap()
+        assertEquals(expected.width, actual.width)
+        assertEquals(expected.height, actual.height)
+        for (y in 0 until actual.height) {
+            for (x in 0 until actual.width) assertEquals(expected[x, y], actual[x, y], "pixel $x,$y")
+        }
+    }
 }

@@ -41,9 +41,8 @@ public struct TabIcon: View {
                 .frame(width: size, height: size)
                 .id("\(avatar.accountKey.id)@\(avatar.accountKey.host)")
         case .url(let url):
-            NetworkImage(data: UiMediaImage(url: url.url, proxy: ProxyRef.Global.shared), contentMode: .fit)
-                .frame(width: size, height: size)
-                .clipShape(RoundedRectangle(cornerRadius: min(faviconCornerRadius, size * 0.2), style: .continuous))
+            UrlTabIcon(url: url.url, fallback: url.fallback, size: size)
+                .id(url.url)
         case .mixed(let mixed):
             if iconOnly {
                 MaterialTabIcon(icon: mixed.icon)
@@ -80,6 +79,28 @@ public extension TabIcon {
         iconOnly: Bool = false
     ) {
         self.init(icon: tabItem.icon, size: size, iconOnly: iconOnly)
+    }
+}
+
+private struct UrlTabIcon: View {
+    let url: String
+    let fallback: UiIcon?
+    let size: CGFloat
+    @State private var failed = false
+
+    var body: some View {
+        if failed, let fallback {
+            MaterialTabIcon(icon: fallback)
+                .frame(width: size, height: size)
+        } else {
+            NetworkImage(
+                data: UiMediaImage(url: url, proxy: ProxyRef.Global.shared),
+                contentMode: fallback == nil ? .fit : .fill,
+                onImageFailure: fallback == nil ? nil : { failed = true }
+            )
+            .frame(width: size, height: size)
+            .clipShape(RoundedRectangle(cornerRadius: min(faviconCornerRadius, size * 0.2), style: .continuous))
+        }
     }
 }
 

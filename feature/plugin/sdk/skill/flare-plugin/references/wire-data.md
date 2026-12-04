@@ -233,7 +233,9 @@ video downloadUrl. URLs must be credential-free HTTPS, including nested content.
 
 For declared like, repost and reply controls, the Host prefers
 `actions[].count`. When that count is absent it uses the corresponding
-`favouritesCount`, `repostsCount` or `repliesCount`.
+`favouritesCount`, `repostsCount` or `repliesCount`. A disabled `Reply`
+descriptor (`enabled: false`) with a count (or `repliesCount`) renders as a
+read-only counter even when `compose` is unavailable or in guest mode.
 
 Polls have 2..100 options, zero-based ownVotes, multiple, optional expiresAt,
 enabled and actionToken. The Host calculates percentages and renders its normal
@@ -330,7 +332,7 @@ credentials in `flare.credential`, and do not encode URLs that bypass origin che
 | GalleryV1 | key, title, createdAt, url, nonempty images; all MediaV1 types are supported; orientation defaults vertical |
 | MangaV1 | key, title, optional image-only cover, author/authors/artists, status, content, url, updatedAt, readingDirection, mutually exclusive tags/tagGroups, mutually exclusive ascending chapters/chapterGroups |
 | MangaPagesV1 | 1..2,000 MangaPageV1 items; optional offset/totalCount (1..50,000)/nextCursor/endReached (defaults true); each page supplies strictly one of image/gif media or pageToken (when manga.pageImage is negotiated) |
-| TimelineDescriptorV1 | id, title as WireText, icon; display defaults List; optional string parameters |
+| TimelineDescriptorV1 | id, title as WireText, icon; display defaults List; optional string parameters and HTTPS iconUrl (requires mediaNetwork; falls back to icon) |
 | TimelineSectionV1 | id, title as WireText, timelines as PageV1 of descriptors |
 
 Gallery orientations are `horizontal`/`vertical`. These enum spellings intentionally

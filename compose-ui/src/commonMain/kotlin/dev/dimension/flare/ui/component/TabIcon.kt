@@ -8,17 +8,22 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.painter.ColorPainter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImage
+import coil3.request.NullRequestData
 import dev.dimension.flare.compose.ui.Res
 import dev.dimension.flare.compose.ui.all_rss_feeds_title
 import dev.dimension.flare.compose.ui.antenna_title
@@ -266,15 +271,52 @@ public fun TabIcon(
         }
 
         is IconType.Url -> {
-            NetworkImage(
-                remember(icon.url) { icon.url.toUiImage(proxy = ProxyRef.Global) },
-                contentDescription = contentDescription,
-                modifier =
-                    modifier
-                        .size(size)
-                        .clip(FavIconShape),
-                contentScale = ContentScale.Fit,
-            )
+            val media = remember(icon.url) { icon.url.toUiImage(proxy = ProxyRef.Global) }
+            val fallback = icon.fallback
+            if (fallback == null) {
+                NetworkImage(
+                    media,
+                    contentDescription = contentDescription,
+                    modifier =
+                        modifier
+                            .size(size)
+                            .clip(FavIconShape),
+                    contentScale = ContentScale.Fit,
+                )
+            } else {
+                val allowHardware = LocalNetworkImageAllowHardware.current
+                val shareObserver = shareImageObserver(media?.url)
+                val placeholderColor = PlatformTheme.colorScheme.outline
+                val request = rememberMediaImageRequest(media, crossfade = allowHardware && shareObserver == null)
+                var failed by remember(icon.url, request) { mutableStateOf(false) }
+                if (failed || media == null) {
+                    FAIcon(
+                        imageVector = fallback.toImageVector(),
+                        contentDescription = contentDescription,
+                        modifier = modifier.size(size),
+                        tint = color,
+                    )
+                } else {
+                    AsyncImage(
+                        onLoading = shareObserver,
+                        onSuccess = shareObserver,
+                        onError = { state ->
+                            if (state.result.request.data != NullRequestData) {
+                                failed = true
+                            }
+                            shareObserver?.invoke(state)
+                        },
+                        model = request,
+                        contentDescription = contentDescription,
+                        contentScale = ContentScale.Crop,
+                        placeholder = remember(placeholderColor) { ColorPainter(placeholderColor) },
+                        modifier =
+                            modifier
+                                .size(size)
+                                .clip(FavIconShape),
+                    )
+                }
+            }
         }
 
         is IconType.FavIcon -> {

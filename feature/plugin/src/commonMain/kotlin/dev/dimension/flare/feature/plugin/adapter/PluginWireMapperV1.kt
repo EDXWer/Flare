@@ -22,6 +22,7 @@ import dev.dimension.flare.feature.plugin.wire.DirectMessageV1
 import dev.dimension.flare.feature.plugin.wire.GalleryOrientationV1
 import dev.dimension.flare.feature.plugin.wire.GalleryV1
 import dev.dimension.flare.feature.plugin.wire.HashtagV1
+import dev.dimension.flare.feature.plugin.wire.HostIconV1
 import dev.dimension.flare.feature.plugin.wire.MangaChapterV1
 import dev.dimension.flare.feature.plugin.wire.MangaPageV1
 import dev.dimension.flare.feature.plugin.wire.MangaPagesRequestV1
@@ -111,6 +112,16 @@ internal class PluginWireMapperV1(
 ) {
     private val accountType: AccountType = accountKey?.let(AccountType::Specific) ?: AccountType.GuestPlugin(platformId, originHost)
     private val mediaProxy = ProxyRef.forAccountType(accountType)
+
+    fun tabIcon(
+        icon: HostIconV1,
+        iconUrl: String?,
+    ): IconType {
+        val fallback = icon.toUiIcon()
+        val resolvedUrl = iconUrl?.trim()?.takeIf(String::isNotBlank) ?: return fallback.asType()
+        requireMediaUrl(resolvedUrl)
+        return IconType.Url(url = resolvedUrl, fallback = fallback)
+    }
 
     fun cachedProfile(value: ProfileV1): UiProfile =
         profile(
@@ -900,38 +911,47 @@ internal class PluginWireMapperV1(
                     } ?: 0
                 val item = semanticPostActionMenu(key, semantic, descriptor.actionToken, count, accountKey)
                 directActions += item.copy(enabled = enabled, clickEvent = if (enabled) item.clickEvent else ClickEvent.Noop)
-            } else if (descriptor.action in setOf(SemanticActionV1.Reply, SemanticActionV1.Quote) &&
+            } else if (descriptor.action == SemanticActionV1.Reply) {
+                val canComposeReply =
+                    capabilities.composeCapability != null &&
+                        accountKey != null &&
+                        ComposeType.Reply in supportedComposeTypes
+                val count = descriptor.count ?: repliesCount
+                if (canComposeReply || (!descriptor.enabled && count != null)) {
+                    val enabled = descriptor.enabled && canComposeReply
+                    directActions +=
+                        ActionMenu.Item(
+                            icon = UiIcon.Reply,
+                            text = ActionMenu.Item.Text.Localized(ActionMenu.Item.Text.Localized.Type.Reply),
+                            enabled = enabled,
+                            count = count?.let(::UiNumber),
+                            clickEvent =
+                                if (enabled) {
+                                    ClickEvent.Deeplink(DeeplinkRoute.Compose.Reply(requireNotNull(accountKey), key))
+                                } else {
+                                    ClickEvent.Noop
+                                },
+                            actionFamily = PostActionFamily.Reply,
+                        )
+                }
+            } else if (descriptor.action == SemanticActionV1.Quote &&
                 capabilities.composeCapability != null &&
-                accountKey != null
+                accountKey != null &&
+                ComposeType.Quote in supportedComposeTypes
             ) {
-                val quote = descriptor.action == SemanticActionV1.Quote
-                val type = if (quote) ComposeType.Quote else ComposeType.Reply
-                if (type !in supportedComposeTypes) return@forEach
                 directActions +=
                     ActionMenu.Item(
-                        icon = if (quote) UiIcon.Retweet else UiIcon.Reply,
-                        text =
-                            ActionMenu.Item.Text.Localized(
-                                if (quote) ActionMenu.Item.Text.Localized.Type.Quote else ActionMenu.Item.Text.Localized.Type.Reply,
-                            ),
+                        icon = UiIcon.Retweet,
+                        text = ActionMenu.Item.Text.Localized(ActionMenu.Item.Text.Localized.Type.Quote),
                         enabled = descriptor.enabled,
-                        count = (descriptor.count ?: repliesCount.takeUnless { quote })?.let(::UiNumber),
+                        count = descriptor.count?.let(::UiNumber),
                         clickEvent =
                             if (descriptor.enabled) {
-                                ClickEvent.Deeplink(
-                                    if (quote) {
-                                        DeeplinkRoute.Compose.Quote(
-                                            accountKey,
-                                            key,
-                                        )
-                                    } else {
-                                        DeeplinkRoute.Compose.Reply(accountKey, key)
-                                    },
-                                )
+                                ClickEvent.Deeplink(DeeplinkRoute.Compose.Quote(accountKey, key))
                             } else {
                                 ClickEvent.Noop
                             },
-                        actionFamily = if (quote) PostActionFamily.Quote else PostActionFamily.Reply,
+                        actionFamily = PostActionFamily.Quote,
                     )
             } else if (descriptor.action == SemanticActionV1.Delete && accountKey != null &&
                 capabilities.hasOperation(PluginAbiV1.Capabilities.POST, "delete")

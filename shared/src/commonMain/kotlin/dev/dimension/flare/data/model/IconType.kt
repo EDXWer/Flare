@@ -20,7 +20,10 @@ public sealed class IconType {
     @Serializable
     public data class Url(
         val url: String,
-    ) : IconType()
+        val fallback: UiIcon? = null,
+    ) : IconType() {
+        public constructor(url: String) : this(url = url, fallback = null)
+    }
 
     @Immutable
     @Serializable

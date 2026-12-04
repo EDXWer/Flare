@@ -472,6 +472,7 @@ type SemanticActionV1 =
   | "Delete" | "Reply" | "Quote" | "Follow" | "Unfollow" | "Block" | "Unblock" | "Mute" | "Unmute"
   | "Vote" | "React" | "Unreact" | "AcceptFollowRequest" | "RejectFollowRequest";
 /** Semantic Host control. enabled defaults true; active/count remain meaningful when disabled.
+ * A disabled Reply action with a count (or PostV1.repliesCount) displays a read-only count without requiring compose.
  * actionToken is bounded opaque mutation data, not a page cursor or credential store.
  */
 interface ActionDescriptorV1 {
@@ -885,6 +886,8 @@ interface TimelineDescriptorV1 {
   icon: HostIconV1;
   display?: "List" | "Grid";
   parameters?: Record<string, string>;
+  /** Optional HTTPS image URL for this tab icon (requires permissions.mediaNetwork). Falls back to icon when missing or unavailable. */
+  iconUrl?: string;
 }
 interface TimelineSectionV1 { id: string; title: WireTextV1; timelines: PageV1<TimelineDescriptorV1> }
 type EmptyRequestV1 = Record<string, never>;

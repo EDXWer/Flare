@@ -25,7 +25,11 @@ class PlatformIconSerializationTest {
 
     @Test
     fun platformIconsSurviveProfileAndPostCachesAndChatCards() {
-        listOf(UiIcon.Mastodon.asType(), IconType.Url("file:///plugins/platform-logo.png")).forEach { icon ->
+        listOf(
+            UiIcon.Mastodon.asType(),
+            IconType.Url("file:///plugins/platform-logo.png"),
+            IconType.Url("https://example.com/forum.png", fallback = UiIcon.List),
+        ).forEach { icon ->
             val user = createSampleUser().copy(platformIcon = icon)
             val post = createSampleStatus(user)
             assertEquals(icon, post.platformIcon)
