@@ -271,6 +271,7 @@ struct ProfileScreen: View {
     
     @ViewBuilder
     var compatBody: some View {
+        let usesCard = FlareTabBarStyle(timelineDisplayMode: timelineDisplayMode) == .pill
         if shouldGateBlockedProfile {
             ScrollView {
                 ProfileHeader(
@@ -284,8 +285,8 @@ struct ProfileScreen: View {
                     onFollowingClick: onFollowingClick,
                     onFansClick: onFansClick
                 )
-                .padding(.bottom)
-                .plainProfileAccessory()
+                .padding(.bottom, usesCard ? 0 : nil)
+                .profileAccessory(usesCard: usesCard, isHeader: true)
                 BlockedProfileGate {
                     showBlockedProfileContent = true
                 }
@@ -324,11 +325,11 @@ struct ProfileScreen: View {
                             onFollowingClick: onFollowingClick,
                             onFansClick: onFansClick
                         )
-                        .plainProfileAccessory()
+                        .profileAccessory(usesCard: usesCard, isHeader: true)
                         ProfileTabsLoadingPlaceholder()
-                            .plainProfileAccessory()
+                            .profileAccessory(usesCard: usesCard, isHeader: false)
                         ProfileTimelineUIKitLoadingPlaceholder(columnCount: 1)
-                            .padding(.top, timelineDisplayMode == .plain ? 0 : 8)
+                            .padding(.top, usesCard ? FlarePillTabMetrics.cardSpacing : 0)
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -422,12 +423,36 @@ struct ProfileScreen: View {
 }
 
 private extension View {
-    func plainProfileAccessory() -> some View {
-        self
-            .environment(\.profileUsesPlainStyle, true)
-            .frame(maxWidth: .infinity)
-            .flareTextBackground(.flareSystemBackground)
-            .background(Color.flareSystemBackground)
+    @ViewBuilder
+    func profileAccessory(usesCard: Bool, isHeader: Bool) -> some View {
+        if usesCard {
+            self
+                .environment(\.profileUsesPlainStyle, true)
+                .modifier(ProfileCompactHeaderCard(enabled: isHeader))
+                .frame(maxWidth: .infinity)
+        } else {
+            self
+                .environment(\.profileUsesPlainStyle, true)
+                .frame(maxWidth: .infinity)
+                .flareTextBackground(.flareSystemBackground)
+                .background(Color.flareSystemBackground)
+        }
+    }
+}
+
+/// Compact card timelines show the profile header as a post-style card. The bottom
+/// padding plus the pill row's own inset keeps equal space above and below the tabs.
+private struct ProfileCompactHeaderCard: ViewModifier {
+    let enabled: Bool
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content
+                .flareProfileHeaderCard()
+                .padding(.bottom, FlarePillTabMetrics.cardSpacing)
+        } else {
+            content
+        }
     }
 }
 
@@ -642,7 +667,7 @@ private struct ProfileTimelineCollectionView: UIViewControllerRepresentable {
         }
         controller.setAccessories(header: accessories.header, picker: accessories.picker)
         controller.setBackgroundColor(
-            appearance.usesCardBackground || timelineColumnCount > 1
+            !appearance.isPlainTimelineDisplayMode || timelineColumnCount > 1
                 ? .systemGroupedBackground
                 : .systemBackground
         )
@@ -750,6 +775,10 @@ private struct ProfileTimelineCollectionView: UIViewControllerRepresentable {
             )
             if headerSignature != newHeaderSignature {
                 headerSignature = newHeaderSignature
+                // Card timelines render the compact header as a post-style card; plain keeps the full-bleed sheet.
+                let usesCardHeader = FlareTabBarStyle(timelineDisplayMode: timelineAppearance.timelineDisplayMode) == .pill
+                headerView.setBaseBackgroundColor(usesCardHeader ? nil : .systemBackground)
+                pickerView.setBaseBackgroundColor(usesCardHeader ? nil : .systemBackground)
                 headerView.update(
                     AnyView(
                         VStack(spacing: 0) {
@@ -762,7 +791,8 @@ private struct ProfileTimelineCollectionView: UIViewControllerRepresentable {
                                 onFollowingClick: onFollowingClick,
                                 onFansClick: onFansClick
                             )
-                            if newHeaderSignature.showsTimelineDivider {
+                            .modifier(ProfileCompactHeaderCard(enabled: usesCardHeader))
+                            if newHeaderSignature.showsTimelineDivider && !usesCardHeader {
                                 Divider()
                                     .padding(.top, 8)
                             }
@@ -816,10 +846,10 @@ private struct ProfileTimelineCollectionView: UIViewControllerRepresentable {
             pageRecords[tabID] = record
             let controller = record.controller
             controller.appearance = appearance
-            controller.usesGroupedBackgroundOverride = appearance.usesCardBackground || timelineColumnCount > 1
+            controller.usesGroupedBackgroundOverride = !appearance.isPlainTimelineDisplayMode || timelineColumnCount > 1
             controller.networkKind = networkKind
             controller.extendsContentUnderTopBars = extendsContentUnderTopBars
-            controller.timelineCardTopSpacing = extendsContentUnderTopBars ? 8 : 0
+            controller.timelineCardTopSpacing = extendsContentUnderTopBars ? FlarePillTabMetrics.cardSpacing : 0
             controller.topScrollIndicatorInset = 0
             controller.suppressInitialRefreshIndicator = true
             controller.restoresScrollAnchorOnSnapshotChanges = false
@@ -1735,6 +1765,7 @@ private final class ProfileHostedAccessoryView: UIView {
     private let host = UIHostingController(rootView: AnyView(EmptyView()))
     private let ignoresSafeArea: Bool
     private var hidesBaseBackground = false
+    private var baseBackgroundColor: UIColor? = .systemBackground
 
     init(ignoresSafeArea: Bool) {
         self.ignoresSafeArea = ignoresSafeArea
@@ -1764,6 +1795,13 @@ private final class ProfileHostedAccessoryView: UIView {
     func setBaseBackgroundHidden(_ hidden: Bool) {
         guard hidesBaseBackground != hidden else { return }
         hidesBaseBackground = hidden
+        updateBaseBackground()
+    }
+
+    /// Plain profiles paint a system-background sheet; card profiles let the grouped page show through.
+    func setBaseBackgroundColor(_ color: UIColor?) {
+        guard baseBackgroundColor != color else { return }
+        baseBackgroundColor = color
         updateBaseBackground()
     }
 
@@ -1798,8 +1836,9 @@ private final class ProfileHostedAccessoryView: UIView {
     }
 
     private func updateBaseBackground() {
-        traitOverrides[FlareTextBackgroundTrait.self] = hidesBaseBackground ? nil : .systemBackground
-        backgroundColor = hidesBaseBackground ? .clear : .systemBackground
+        let color = hidesBaseBackground ? nil : baseBackgroundColor
+        traitOverrides[FlareTextBackgroundTrait.self] = color
+        backgroundColor = color ?? .clear
     }
 
     private func findParentViewController() -> UIViewController? {

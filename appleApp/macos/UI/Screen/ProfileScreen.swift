@@ -16,6 +16,7 @@ struct ProfileScreen: View {
 
     @State private var presenter: KotlinPresenter<ProfileState>
     @State private var tabSelection = ProfileTabSelection()
+    @State private var isTabBarPinned = false
 
     init(
         accountType: AccountType,
@@ -55,9 +56,13 @@ struct ProfileScreen: View {
         case .error: 0
         }
         let showsTabBar = tabCount.map { $0 > 1 } ?? true
+        let tabStyle = FlareTabBarStyle(timelineDisplayMode: timelineDisplayMode)
+        let usesCardHeader = tabStyle == .pill
+        let usesPlainSheet = usesPlainProfileStyle && !usesCardHeader
+        let headerSpacing: CGFloat = usesPlainSheet && showsTabBar ? 0 : 12
 
         return ScrollView {
-            VStack(spacing: usesPlainProfileStyle && showsTabBar ? 0 : 12) {
+            VStack(spacing: headerSpacing) {
                 VStack(spacing: 0) {
                     ProfileHeader(
                         user: presenter.state.userState,
@@ -70,13 +75,20 @@ struct ProfileScreen: View {
                         onFollowingClick: onFollowingClick,
                         onFansClick: onFansClick
                     )
-                    if usesPlainProfileStyle && tabCount == 1 {
+                    if usesPlainSheet && tabCount == 1 {
                         Divider()
                             .padding(.top, 8)
                     }
                 }
-                .environment(\.profileUsesPlainStyle, usesPlainProfileStyle)
-                .background(usesPlainProfileStyle ? Color.flareSystemBackground : .clear)
+                .environment(\.profileUsesPlainStyle, usesPlainProfileStyle || usesCardHeader)
+                .modifier(MacProfileHeaderCard(enabled: usesCardHeader))
+                .background(usesPlainSheet ? Color.flareSystemBackground : .clear)
+                .onGeometryChange(for: Bool.self) { proxy in
+                    let frame = proxy.frame(in: .scrollView(axis: .vertical))
+                    return usesCardHeader && frame.height > 0 && frame.maxY + headerSpacing <= 0
+                } action: { pinned in
+                    isTabBarPinned = pinned
+                }
 
                 LazyVStack(spacing: 12, pinnedViews: [.sectionHeaders]) {
                     Section {
@@ -91,14 +103,14 @@ struct ProfileScreen: View {
                             ProfileTimelineLoadingPlaceholder()
                         }
                     } header: {
-                        profileTabPinnedHeader(usesPlainProfileStyle: usesPlainProfileStyle)
+                        profileTabPinnedHeader(style: tabStyle, usesPlainProfileStyle: usesPlainProfileStyle)
                     }
                 }
             }
             .padding(.bottom, 16)
         }
         .navigationTitle(title)
-        .background(timelineDisplayMode == .card ? Color(.secondarySystemFill) : Color(.windowBackgroundColor))
+        .background(usesCardHeader ? Color(.secondarySystemFill) : Color(.windowBackgroundColor))
         .detectScrolling()
         .onSuccessOf(of: tabsState) { tabs in
             tabSelection.update(availableIDs: tabs.cast(ProfileState.Tab.self).map(\.id))
@@ -176,29 +188,35 @@ struct ProfileScreen: View {
     }
 
     @ViewBuilder
-    private func profileTabPinnedHeader(usesPlainProfileStyle: Bool) -> some View {
-        let background = usesPlainProfileStyle ? AnyShapeStyle(Color.flareSystemBackground) : AnyShapeStyle(.bar)
-        switch onEnum(of: presenter.state.tabs) {
-        case .loading:
-            ProfileTabsLoadingPlaceholder()
-                .frame(maxWidth: .infinity)
-                .environment(\.profileUsesPlainStyle, usesPlainProfileStyle)
-                .background(background)
-                .overlay(alignment: .bottom) {
-                    if !usesPlainProfileStyle {
-                        Divider()
-                    }
-                }
-        case .success(let tabState):
-            let tabs = tabState.data.cast(ProfileState.Tab.self)
-            if tabs.count > 1 {
-                ProfileTabBar(tabs: tabs, selectedTab: $tabSelection[indexIn: tabs.map(\.id)])
+    private func profileTabPinnedHeader(style: FlareTabBarStyle, usesPlainProfileStyle: Bool) -> some View {
+        Group {
+            switch onEnum(of: presenter.state.tabs) {
+            case .loading:
+                ProfileTabsLoadingPlaceholder()
                     .frame(maxWidth: .infinity)
                     .environment(\.profileUsesPlainStyle, usesPlainProfileStyle)
-                    .background(background)
+                    .overlay(alignment: .bottom) {
+                        if !usesPlainProfileStyle && style.showsDivider {
+                            Divider()
+                        }
+                    }
+            case .success(let tabState):
+                let tabs = tabState.data.cast(ProfileState.Tab.self)
+                if tabs.count > 1 {
+                    ProfileTabBar(tabs: tabs, selectedTab: $tabSelection[indexIn: tabs.map(\.id)])
+                        .frame(maxWidth: .infinity)
+                        .environment(\.profileUsesPlainStyle, usesPlainProfileStyle)
+                }
+            case .error:
+                EmptyView()
             }
-        case .error:
-            EmptyView()
+        }
+        .background {
+            if style.showsDivider && usesPlainProfileStyle {
+                Color.flareSystemBackground
+            } else if style.showsDivider || isTabBarPinned {
+                Rectangle().fill(.bar)
+            }
         }
     }
 
@@ -285,6 +303,21 @@ struct ProfileWithUserNameAndHostScreen: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .navigationTitle(String(localized: "profile_title", defaultValue: "Profile", bundle: .main))
+    }
+}
+
+/// Card timelines show the profile header as one post-style card, inset like the timeline cards.
+private struct MacProfileHeaderCard: ViewModifier {
+    let enabled: Bool
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content
+                .flareProfileHeaderCard()
+                .padding(.top, TimelineHorizontalInsets.card)
+        } else {
+            content
+        }
     }
 }
 
