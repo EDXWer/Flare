@@ -30,13 +30,11 @@ import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridS
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.SecondaryScrollableTabRow
@@ -86,6 +84,7 @@ import dev.dimension.flare.ui.component.FAIcon
 import dev.dimension.flare.ui.component.FlareScaffold
 import dev.dimension.flare.ui.component.FlareTopAppBar
 import dev.dimension.flare.ui.component.LocalTimelineAppearance
+import dev.dimension.flare.ui.component.PillTab
 import dev.dimension.flare.ui.component.ProfileHeader
 import dev.dimension.flare.ui.component.ProfileHeaderLoading
 import dev.dimension.flare.ui.component.ProfileMenu
@@ -111,6 +110,7 @@ import dev.dimension.flare.ui.component.status.statusLoadingPlaceholders
 import dev.dimension.flare.ui.model.ClickContext
 import dev.dimension.flare.ui.model.UiMedia
 import dev.dimension.flare.ui.model.UiRelation
+import dev.dimension.flare.ui.model.UiState
 import dev.dimension.flare.ui.model.UiText
 import dev.dimension.flare.ui.model.UiTimelineV2
 import dev.dimension.flare.ui.model.contentPostOrNull
@@ -217,22 +217,21 @@ private fun ProfileErrorScreen(onBack: () -> Unit) {
 
 @Composable
 private fun ProfileLoadingScreen(onBack: () -> Unit) {
-    val headerBackground =
-        profileHeaderBackground(
-            plainProfile =
-                !isBigScreen() &&
-                    LocalTimelineAppearance.current.timelineDisplayMode == TimelineDisplayMode.Plain,
-        )
+    val isCompact = !isBigScreen()
+    val isPlain = LocalTimelineAppearance.current.timelineDisplayMode == TimelineDisplayMode.Plain
+    val headerBackground = profileHeaderBackground(plainProfile = isCompact && isPlain)
     FlareScaffold {
         LazyColumn(
             contentPadding = it,
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             item {
-                ProfileHeaderLoading(
-                    withStatusBarHeight = false,
-                    modifier = Modifier.background(headerBackground),
-                )
+                CompactProfileHeaderCard(enabled = isCompact && !isPlain) {
+                    ProfileHeaderLoading(
+                        withStatusBarHeight = false,
+                        modifier = Modifier.background(headerBackground),
+                    )
+                }
             }
             items(5) {
                 StatusPlaceholder(
@@ -307,11 +306,18 @@ internal fun ProfileScreen(
     val splitState = rememberSplitPaneState(initialIsSplit = isBigScreen())
     val isSplit = splitState.mode.isSplit
     val profilePrimaryWidthStrategy = rememberProfilePrimaryWidthStrategy(horizontalPadding = 32.dp)
-    val plainProfile = !isSplit
-    val plainTabs =
-        plainProfile && LocalTimelineAppearance.current.timelineDisplayMode == TimelineDisplayMode.Plain
-    // Phone + non-plain timelines render the header as a post-like card, so tabs drop the header fill.
-    val cardProfileHeader = plainProfile && !plainTabs
+    val isPlain = LocalTimelineAppearance.current.timelineDisplayMode == TimelineDisplayMode.Plain
+    val plainTabs = !isSplit && isPlain
+    val cardProfileHeader = !isSplit && !isPlain
+    val showsProfileContent = !isBlockedProfile || showBlockedProfileContent
+    val showsTabRow =
+        showsProfileContent &&
+            when (val tabs = state.tabs) {
+                is UiState.Loading -> true
+                is UiState.Success -> tabs.data.size > 1
+                is UiState.Error -> false
+            }
+    val headerBottomSpacing = if (cardProfileHeader && showsTabRow) ProfileCardHeaderBottomSpacing else 0.dp
     val headerBackground = profileHeaderBackground(plainTabs)
     val tabSpacing = if (plainTabs) 0.dp else 8.dp
     val profileTabHeight =
@@ -435,7 +441,7 @@ internal fun ProfileScreen(
             }
         }
         val tabAndPagerContent: @Composable (Dp) -> Unit = { bottomInset ->
-            if (isBlockedProfile && !showBlockedProfileContent) {
+            if (!showsProfileContent) {
                 BlockedProfileGate(
                     onShow = {
                         showBlockedProfileContent = true
@@ -579,9 +585,9 @@ internal fun ProfileScreen(
                                     modifier =
                                         Modifier
                                             .background(headerBackground)
-                                            .padding(bottom = if (cardProfileHeader) ProfileCardHeaderBottomSpacing else 0.dp),
+                                            .padding(bottom = headerBottomSpacing),
                                 ) {
-                                    val header: @Composable () -> Unit = {
+                                    CompactProfileHeaderCard(enabled = cardProfileHeader) {
                                         ProfileHeader(
                                             state = state.state,
                                             menu = {
@@ -603,14 +609,7 @@ internal fun ProfileScreen(
                                             onFansListClick = onFansListClick,
                                         )
                                     }
-                                    if (cardProfileHeader) {
-                                        AdaptiveCard(modifier = Modifier.padding(horizontal = ProfileCardHeaderHorizontalPadding)) {
-                                            header()
-                                        }
-                                    } else {
-                                        header()
-                                    }
-                                    if (!isBlockedProfile || showBlockedProfileContent) {
+                                    if (showsProfileContent) {
                                         state.state.tabs.onSuccess { tabs ->
                                             if (tabs.size == 1 && plainTabs) {
                                                 HorizontalDivider(modifier = Modifier.padding(top = 8.dp))
@@ -711,6 +710,21 @@ private val ProfileCardHeaderHorizontalPadding = 8.dp
 private val ProfileCardHeaderBottomSpacing = 16.dp
 
 @Composable
+private fun CompactProfileHeaderCard(
+    enabled: Boolean,
+    content: @Composable () -> Unit,
+) {
+    if (enabled) {
+        AdaptiveCard(
+            modifier = Modifier.padding(horizontal = ProfileCardHeaderHorizontalPadding),
+            content = content,
+        )
+    } else {
+        content()
+    }
+}
+
+@Composable
 internal fun ProfileTabRow(
     titles: List<UiText>,
     currentPage: Int,
@@ -735,19 +749,21 @@ internal fun ProfileTabRow(
             }
         },
     ) {
-        val tabModifier = if (plainProfile) Modifier.heightIn(min = tabHeight) else Modifier.clip(CircleShape)
         val tabColors = MaterialTheme.colorScheme
-        val contentColor = LocalContentColor.current
         titles.forEachIndexed { index, title ->
-            Tab(
-                modifier = tabModifier,
-                selected = selectedIndex == index,
-                selectedContentColor = if (plainProfile) tabColors.primary else contentColor,
-                unselectedContentColor = if (plainProfile) tabColors.onSurfaceVariant else contentColor,
-                onClick = { onTabSelected(index) },
-            ) {
-                dev.dimension.flare.ui.component
-                    .Text(text = title, modifier = Modifier.padding(8.dp))
+            if (plainProfile) {
+                Tab(
+                    modifier = Modifier.heightIn(min = tabHeight),
+                    selected = selectedIndex == index,
+                    selectedContentColor = tabColors.primary,
+                    unselectedContentColor = tabColors.onSurfaceVariant,
+                    onClick = { onTabSelected(index) },
+                ) {
+                    dev.dimension.flare.ui.component
+                        .Text(text = title, modifier = Modifier.padding(8.dp))
+                }
+            } else {
+                PillTab(title = title, selected = selectedIndex == index, onClick = { onTabSelected(index) })
             }
         }
     }

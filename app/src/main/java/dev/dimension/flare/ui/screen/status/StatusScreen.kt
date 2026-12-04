@@ -4,10 +4,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SecondaryScrollableTabRow
 import androidx.compose.material3.Tab
@@ -23,7 +21,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
@@ -39,6 +36,7 @@ import dev.dimension.flare.ui.component.FlareScaffold
 import dev.dimension.flare.ui.component.FlareTopAppBar
 import dev.dimension.flare.ui.component.LocalGlobalAppearance
 import dev.dimension.flare.ui.component.LocalTimelineAppearance
+import dev.dimension.flare.ui.component.PillTab
 import dev.dimension.flare.ui.component.RefreshContainer
 import dev.dimension.flare.ui.component.TabRowIndicator
 import dev.dimension.flare.ui.component.adaptive.AdaptiveSplitLayout
@@ -247,17 +245,11 @@ private fun StatusDetailTabs(
         state.tabs.forEachIndexed { index, tab ->
             val selected = index == selectedIndex
             if (pillTabs) {
-                // Mirror ProfileTabRow's pill tabs so both screens share height and typography.
-                val contentColor = LocalContentColor.current
-                Tab(
-                    modifier = Modifier.clip(CircleShape),
+                PillTab(
+                    title = tab.title,
                     selected = selected,
                     onClick = { state.selectTab(tab.id) },
-                    selectedContentColor = contentColor,
-                    unselectedContentColor = contentColor,
-                ) {
-                    FlareText(text = tab.title, modifier = Modifier.padding(8.dp))
-                }
+                )
                 return@forEachIndexed
             }
             Tab(
