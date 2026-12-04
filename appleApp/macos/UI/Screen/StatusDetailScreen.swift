@@ -140,31 +140,24 @@ struct StatusDetailScreen: View {
     }
 
     private func controls(_ state: StatusContextPresenterState) -> some View {
-        HStack(spacing: 8) {
+        let style = FlareTabBarStyle(timelineDisplayMode: timelineDisplayMode)
+        return HStack(spacing: 8) {
             if state.tabs.count > 1 {
                 ScrollView(.horizontal) {
-                    HStack(spacing: 16) {
+                    HStack(spacing: style == .pill ? FlarePillTabMetrics.spacing : 16) {
                         ForEach(state.tabs, id: \.id) { tab in
                             let selected = tab.id == state.selectedTabId
                             Button {
                                 state.selectTab(id: tab.id)
                             } label: {
-                                Text(verbatim: tab.title.text)
-                                    .foregroundStyle(selected ? Color.primary : Color.secondary)
-                                    .padding(.vertical, 12)
-                                    .overlay(alignment: .bottom) {
-                                        if selected {
-                                            Capsule()
-                                                .fill(Color.accentColor)
-                                                .frame(height: 3)
-                                        }
-                                    }
+                                tabLabel(tab.title.text, selected: selected, style: style)
                             }
                             .buttonStyle(.plain)
                             .accessibilityAddTraits(selected ? .isSelected : [])
                         }
                     }
-                    .padding(.horizontal, 16)
+                    .padding(.horizontal, style == .pill ? FlarePillTabMetrics.edgeInset : 16)
+                    .padding(.vertical, style == .pill ? FlarePillTabMetrics.rowVerticalPadding : 0)
                 }
                 .scrollIndicators(.hidden)
             } else {
@@ -198,7 +191,35 @@ struct StatusDetailScreen: View {
         .frame(minHeight: 40)
         .background(.bar)
         .overlay(alignment: .bottom) {
-            Divider()
+            if style.showsDivider {
+                Divider()
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func tabLabel(_ title: String, selected: Bool, style: FlareTabBarStyle) -> some View {
+        switch style {
+        case .underline:
+            Text(verbatim: title)
+                .foregroundStyle(selected ? Color.primary : Color.secondary)
+                .padding(.vertical, 12)
+                .overlay(alignment: .bottom) {
+                    if selected {
+                        Capsule()
+                            .fill(Color.accentColor)
+                            .frame(height: 3)
+                    }
+                }
+        case .pill:
+            Text(verbatim: title)
+                .foregroundStyle(selected ? Color.primary : Color.secondary)
+                .flarePillTabLabel()
+                .background {
+                    if selected {
+                        FlarePillTabIndicator()
+                    }
+                }
         }
     }
 
