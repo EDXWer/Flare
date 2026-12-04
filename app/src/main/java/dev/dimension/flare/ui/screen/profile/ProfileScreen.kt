@@ -75,6 +75,7 @@ import compose.icons.fontawesomeicons.solid.ShareNodes
 import dev.dimension.flare.R
 import dev.dimension.flare.common.PagingState
 import dev.dimension.flare.common.refreshSuspend
+import dev.dimension.flare.data.model.TimelineDisplayMode
 import dev.dimension.flare.data.model.VideoAutoplay
 import dev.dimension.flare.model.AccountType
 import dev.dimension.flare.model.MicroBlogKey
@@ -216,7 +217,12 @@ private fun ProfileErrorScreen(onBack: () -> Unit) {
 
 @Composable
 private fun ProfileLoadingScreen(onBack: () -> Unit) {
-    val headerBackground = profileHeaderBackground(plainProfile = !isBigScreen())
+    val headerBackground =
+        profileHeaderBackground(
+            plainProfile =
+                !isBigScreen() &&
+                    LocalTimelineAppearance.current.timelineDisplayMode == TimelineDisplayMode.Plain,
+        )
     FlareScaffold {
         LazyColumn(
             contentPadding = it,
@@ -302,14 +308,18 @@ internal fun ProfileScreen(
     val isSplit = splitState.mode.isSplit
     val profilePrimaryWidthStrategy = rememberProfilePrimaryWidthStrategy(horizontalPadding = 32.dp)
     val plainProfile = !isSplit
-    val headerBackground = profileHeaderBackground(plainProfile)
-    val tabSpacing = if (plainProfile) 0.dp else 8.dp
+    val plainTabs =
+        plainProfile && LocalTimelineAppearance.current.timelineDisplayMode == TimelineDisplayMode.Plain
+    // Phone + non-plain timelines render the header as a post-like card, so tabs drop the header fill.
+    val cardProfileHeader = plainProfile && !plainTabs
+    val headerBackground = profileHeaderBackground(plainTabs)
+    val tabSpacing = if (plainTabs) 0.dp else 8.dp
     val profileTabHeight =
         with(LocalDensity.current) {
             val height =
                 MaterialTheme.typography.bodyLarge.lineHeight
                     .toDp() + 16.dp
-            if (plainProfile) height.coerceAtLeast(48.dp) else height
+            if (plainTabs) height.coerceAtLeast(48.dp) else height
         }
     val scrollBehavior =
         if (isSplit) {
@@ -468,7 +478,7 @@ internal fun ProfileScreen(
                             ProfileTabRow(
                                 titles = tabs.map { it.name },
                                 currentPage = pagerState.currentPage,
-                                plainProfile = plainProfile,
+                                plainProfile = plainTabs,
                                 tabHeight = profileTabHeight,
                                 headerBackground = headerBackground,
                                 onTabSelected = { index -> scope.launch { pagerState.animateScrollToPage(index) } },
@@ -565,30 +575,44 @@ internal fun ProfileScreen(
                             state = nestedScrollState,
                             contentTopPadding = padding.calculateTopPadding(),
                             header = {
-                                Column(modifier = Modifier.background(headerBackground)) {
-                                    ProfileHeader(
-                                        state = state.state,
-                                        menu = {
-                                            Spacer(modifier = Modifier.width(screenHorizontalPadding))
-                                        },
-                                        onAvatarClick = {
-                                            state.state.userState.onSuccess {
+                                Column(
+                                    modifier =
+                                        Modifier
+                                            .background(headerBackground)
+                                            .padding(bottom = if (cardProfileHeader) ProfileCardHeaderBottomSpacing else 0.dp),
+                                ) {
+                                    val header: @Composable () -> Unit = {
+                                        ProfileHeader(
+                                            state = state.state,
+                                            menu = {
+                                                Spacer(modifier = Modifier.width(screenHorizontalPadding))
+                                            },
+                                            onAvatarClick = {
+                                                state.state.userState.onSuccess {
 //                                                onMediaClick(it.avatar)
-                                            }
-                                        },
-                                        onBannerClick = {
-                                            state.state.userState.onSuccess {
+                                                }
+                                            },
+                                            onBannerClick = {
+                                                state.state.userState.onSuccess {
 //                                                it.banner?.let { it1 -> onMediaClick(it1) }
-                                            }
-                                        },
-                                        isBigScreen = false,
-                                        useCard = false,
-                                        onFollowListClick = onFollowListClick,
-                                        onFansListClick = onFansListClick,
-                                    )
+                                                }
+                                            },
+                                            isBigScreen = false,
+                                            useCard = false,
+                                            onFollowListClick = onFollowListClick,
+                                            onFansListClick = onFansListClick,
+                                        )
+                                    }
+                                    if (cardProfileHeader) {
+                                        AdaptiveCard(modifier = Modifier.padding(horizontal = ProfileCardHeaderHorizontalPadding)) {
+                                            header()
+                                        }
+                                    } else {
+                                        header()
+                                    }
                                     if (!isBlockedProfile || showBlockedProfileContent) {
                                         state.state.tabs.onSuccess { tabs ->
-                                            if (tabs.size == 1) {
+                                            if (tabs.size == 1 && plainTabs) {
                                                 HorizontalDivider(modifier = Modifier.padding(top = 8.dp))
                                             }
                                         }
@@ -678,6 +702,13 @@ internal fun ProfileScreen(
         )
     }
 }
+
+// Matches the card timeline's horizontal inset so the header lines up with post cards.
+private val ProfileCardHeaderHorizontalPadding = 8.dp
+
+// Pill tabs sit 16dp above the first post (8dp row spacing + 8dp list top padding);
+// mirror that gap between the header card and the tabs.
+private val ProfileCardHeaderBottomSpacing = 16.dp
 
 @Composable
 internal fun ProfileTabRow(
