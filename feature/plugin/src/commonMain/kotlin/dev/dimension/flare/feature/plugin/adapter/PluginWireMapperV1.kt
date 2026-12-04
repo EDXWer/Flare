@@ -120,7 +120,7 @@ internal class PluginWireMapperV1(
         val fallback = icon.toUiIcon()
         val resolvedUrl = iconUrl?.trim()?.takeIf(String::isNotBlank) ?: return fallback.asType()
         requireMediaUrl(resolvedUrl)
-        return IconType.Url(url = resolvedUrl, fallback = fallback)
+        return IconType.Url(url = resolvedUrl, fallback = fallback, proxy = mediaProxy, pluginId = pluginId)
     }
 
     fun cachedProfile(value: ProfileV1): UiProfile =

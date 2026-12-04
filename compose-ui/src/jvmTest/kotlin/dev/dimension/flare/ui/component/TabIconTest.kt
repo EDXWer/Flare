@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -18,11 +19,16 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.dp
+import coil3.ColorImage
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
+import coil3.decode.DataSource
 import coil3.intercept.Interceptor
 import coil3.request.ErrorResult
+import coil3.request.SuccessResult
+import dev.dimension.flare.common.decodeJson
 import dev.dimension.flare.data.model.IconType
+import dev.dimension.flare.ui.model.PluginMediaPermissions
 import dev.dimension.flare.ui.model.UiIcon
 import dev.dimension.flare.ui.model.asType
 import io.github.composefluent.FluentTheme
@@ -40,6 +46,7 @@ class TabIconTest {
     @get:Rule
     val composeRule = createComposeRule()
     private val requests = CopyOnWriteArrayList<String>()
+    private val forumIcon = "https://cdn.example/pinned-forum.png"
 
     @Before
     fun setUp() {
@@ -50,7 +57,11 @@ class TabIconTest {
                     add(
                         Interceptor { chain ->
                             requests += chain.request.data.toString()
-                            ErrorResult(null, chain.request, IOException("Missing local icon"))
+                            if (chain.request.data == forumIcon) {
+                                SuccessResult(ColorImage(0xffff0000.toInt(), 24, 24), chain.request, DataSource.MEMORY)
+                            } else {
+                                ErrorResult(null, chain.request, IOException("Missing icon"))
+                            }
                         },
                     )
                 }.build()
@@ -60,6 +71,41 @@ class TabIconTest {
     @After
     fun tearDown() {
         SingletonImageLoader.reset()
+    }
+
+    @Test
+    fun restoredPluginIconFollowsItsCurrentMediaGrant() {
+        val owner = "test.pinned-forum"
+        val icon = """{"url":"$forumIcon","fallback":"List","pluginId":"$owner"}""".decodeJson<IconType.Url>()
+        PluginMediaPermissions.register(owner, false)
+        try {
+            composeRule.setContent {
+                FluentTheme {
+                    CompositionLocalProvider(LocalNetworkImageAllowHardware provides false) {
+                        Column {
+                            TabIcon(icon, modifier = Modifier.testTag("forum"))
+                            TabIcon(IconType.Url("file:///control.png"))
+                        }
+                    }
+                }
+            }
+            composeRule.waitUntil { "file:///control.png" in requests }
+            composeRule.waitForIdle()
+            assertEquals(0, requests.count { it == forumIcon })
+
+            fun centerColor(): Color {
+                val pixels = composeRule.onNodeWithTag("forum").captureToImage().toPixelMap()
+                return pixels[pixels.width / 2, pixels.height / 2]
+            }
+            val fallbackColor = centerColor()
+            PluginMediaPermissions.register(owner, true)
+            composeRule.waitUntil { centerColor() == Color.Red }
+            PluginMediaPermissions.register(owner, false)
+            composeRule.waitUntil { centerColor() == fallbackColor }
+            assertEquals(1, requests.count { it == forumIcon })
+        } finally {
+            PluginMediaPermissions.register(owner, false)
+        }
     }
 
     @Test

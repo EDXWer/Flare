@@ -8,7 +8,10 @@ import io.ktor.http.URLProtocol
 import io.ktor.http.Url
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.collections.immutable.toImmutableMap
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlin.native.HiddenFromObjC
 
@@ -29,6 +32,8 @@ public object PluginMediaPermissions {
     }
 
     public fun isAllowed(pluginId: String): Boolean = grants.value[pluginId] == true
+
+    internal fun observe(pluginId: String): Flow<Boolean> = grants.map { it[pluginId] == true }.distinctUntilChanged()
 }
 
 internal fun UiMedia.allowedForPlugin(pluginId: String?): Boolean =

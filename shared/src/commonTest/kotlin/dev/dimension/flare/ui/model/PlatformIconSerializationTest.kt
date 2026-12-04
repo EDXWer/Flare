@@ -5,6 +5,8 @@ import dev.dimension.flare.common.decodeProtobuf
 import dev.dimension.flare.common.encodeJson
 import dev.dimension.flare.common.encodeProtobuf
 import dev.dimension.flare.data.model.IconType
+import dev.dimension.flare.data.model.ProxyRef
+import dev.dimension.flare.model.MicroBlogKey
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
@@ -25,10 +27,11 @@ class PlatformIconSerializationTest {
 
     @Test
     fun platformIconsSurviveProfileAndPostCachesAndChatCards() {
+        val forumAccount = ProxyRef.Account(MicroBlogKey("me", "forums.example"))
         listOf(
             UiIcon.Mastodon.asType(),
             IconType.Url("file:///plugins/platform-logo.png"),
-            IconType.Url("https://example.com/forum.png", fallback = UiIcon.List),
+            IconType.Url("https://example.com/forum.png", UiIcon.List, forumAccount, "example.forums"),
         ).forEach { icon ->
             val user = createSampleUser().copy(platformIcon = icon)
             val post = createSampleStatus(user)

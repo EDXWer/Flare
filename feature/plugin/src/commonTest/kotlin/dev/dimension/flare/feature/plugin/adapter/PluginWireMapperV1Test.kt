@@ -455,7 +455,11 @@ class PluginWireMapperV1Test {
                 iconUrl = url,
             )
         descriptor.requireValid()
-        assertEquals(IconType.Url(url = url, fallback = UiIcon.List), mapper.tabIcon(descriptor.icon, descriptor.iconUrl))
+        val account = MicroBlogKey("me", "local.example")
+        assertEquals(
+            IconType.Url(url, UiIcon.List, ProxyRef.Account(account), "test.plugin"),
+            mapper.tabIcon(descriptor.icon, descriptor.iconUrl),
+        )
         assertEquals(IconType.Material(UiIcon.List), mapper.tabIcon(descriptor.icon, null))
         assertEquals(IconType.Material(UiIcon.List), mapper.tabIcon(descriptor.icon, "   "))
 

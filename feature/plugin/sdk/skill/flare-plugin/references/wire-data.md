@@ -236,6 +236,8 @@ For declared like, repost and reply controls, the Host prefers
 `favouritesCount`, `repostsCount` or `repliesCount`. A disabled `Reply`
 descriptor (`enabled: false`) with a count (or `repliesCount`) renders as a
 read-only counter even when `compose` is unavailable or in guest mode.
+The action row and More menu show the number when the user enables counts and
+the value is positive. A zero count keeps the disabled Reply action visible.
 
 Polls have 2..100 options, zero-based ownVotes, multiple, optional expiresAt,
 enabled and actionToken. The Host calculates percentages and renders its normal
@@ -334,6 +336,9 @@ credentials in `flare.credential`, and do not encode URLs that bypass origin che
 | MangaPagesV1 | 1..2,000 MangaPageV1 items; optional offset/totalCount (1..50,000)/nextCursor/endReached (defaults true); each page supplies strictly one of image/gif media or pageToken (when manga.pageImage is negotiated) |
 | TimelineDescriptorV1 | id, title as WireText, icon; display defaults List; optional string parameters and HTTPS iconUrl (requires mediaNetwork; falls back to icon) |
 | TimelineSectionV1 | id, title as WireText, timelines as PageV1 of descriptors |
+
+Pinned catalog tabs use the account's media proxy for `iconUrl`. If the plugin
+loses `mediaNetwork`, the Host displays `icon` and stops loading the remote image.
 
 Gallery orientations are `horizontal`/`vertical`. These enum spellings intentionally
 differ from manifest notification filter IDs and List/Grid display values.

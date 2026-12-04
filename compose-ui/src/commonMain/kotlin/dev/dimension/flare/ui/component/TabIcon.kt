@@ -7,7 +7,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -271,7 +273,12 @@ public fun TabIcon(
         }
 
         is IconType.Url -> {
-            val media = remember(icon.url) { icon.url.toUiImage(proxy = ProxyRef.Global) }
+            val media =
+                if (icon.pluginId == null) {
+                    remember(icon) { icon.image }
+                } else {
+                    key(icon) { remember { icon.observeImage() }.collectAsState(initial = null).value }
+                }
             val fallback = icon.fallback
             if (fallback == null) {
                 NetworkImage(

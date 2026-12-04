@@ -934,7 +934,8 @@ class PluginDetailCapabilityTest {
                     .load(20, PagingRequest.Refresh)
                     .data
             assertEquals(2, candidates.size)
-            assertEquals(IconType.Url(url = avatarUrl, fallback = UiIcon.List), candidates[0].icon)
+            val proxy = ProxyRef.Account(MicroBlogKey("account-1", "plugin.example"))
+            assertEquals(IconType.Url(avatarUrl, UiIcon.List, proxy, PLUGIN_ID), candidates[0].icon)
             assertEquals(IconType.Material(UiIcon.Featured), candidates[1].icon)
 
             val disallowed =

@@ -1459,7 +1459,7 @@ private fun PlatformDropdownMenuScope.StatusActionItemMenu(
         text = {
             subActions.text?.let {
                 PlatformText(
-                    text = it.asString(),
+                    text = subActions.menuTitle(it.asString(), LocalTimelineAppearance.current.showNumbers),
                     color = color,
                 )
             }

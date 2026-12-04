@@ -164,6 +164,7 @@ struct TimelineUIKitAppearance: Equatable {
 
 struct GalleryUIKitAppearance: Equatable {
     let showMedia: Bool
+    let showNumbers: Bool
     let postLineSpacing: PostLineSpacing
     let avatarShape: AvatarShape
     let avatarShapeID: String
@@ -173,6 +174,7 @@ struct GalleryUIKitAppearance: Equatable {
 
     init(timeline: TimelineAppearance, postLineSpacing: PostLineSpacing = .standard, showOriginalWithTranslation: Bool = false) {
         showMedia = timeline.showMedia
+        showNumbers = timeline.showNumbers
         self.postLineSpacing = postLineSpacing
         avatarShape = timeline.avatarShape
         avatarShapeID = timeline.avatarShape.name
@@ -183,6 +185,7 @@ struct GalleryUIKitAppearance: Equatable {
 
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.showMedia == rhs.showMedia &&
+            lhs.showNumbers == rhs.showNumbers &&
             lhs.postLineSpacing == rhs.postLineSpacing &&
             lhs.avatarShapeID == rhs.avatarShapeID &&
             lhs.postActionLayoutID == rhs.postActionLayoutID &&

@@ -6,6 +6,7 @@ import dev.dimension.flare.data.datasource.microblog.paging.CacheableRemoteLoade
 import dev.dimension.flare.data.datasource.microblog.paging.RemoteLoader
 import dev.dimension.flare.data.datasource.microblog.paging.notSupported
 import dev.dimension.flare.data.model.IconType
+import dev.dimension.flare.data.model.ProxyRef
 import dev.dimension.flare.data.model.TimelineDisplayMode
 import dev.dimension.flare.data.model.appearance.AppearanceBag
 import dev.dimension.flare.data.model.appearance.AppearanceKeys
@@ -374,6 +375,17 @@ internal data class TimelineSourceRef(
     val ownerPlatformId: String? = null,
 )
 
+// Early catalog pins stored the URL and fallback. Their source still identifies the plugin and account.
+private fun TimelineSourceRef.restoreCatalogIcon(icon: IconType): IconType {
+    if (icon !is IconType.Url || icon.pluginId != null || icon.fallback == null ||
+        !specId.startsWith("plugin:") || !specId.endsWith(":catalog")
+    ) {
+        return icon
+    }
+    val account = ownerAccountKey ?: return icon.fallback.asType()
+    return icon.copy(pluginId = specId.removePrefix("plugin:").substringBefore(':'), proxy = ProxyRef.forAccount(account))
+}
+
 internal fun TimelineSourceRef.toSlot(
     slotId: String = id,
     presentation: TimelinePresentation = TimelinePresentation(),
@@ -634,7 +646,7 @@ internal class TimelineResolver(
                     source = content.source,
                     presentation = slot.presentation,
                     title = slot.title,
-                    icon = slot.icon,
+                    icon = content.source.restoreCatalogIcon(slot.icon),
                     appearancePatch = slot.presentation.appearance,
                     enabled = slot.presentation.enabled,
                 )
