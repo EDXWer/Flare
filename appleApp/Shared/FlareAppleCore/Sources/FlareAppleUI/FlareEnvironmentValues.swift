@@ -36,4 +36,6 @@ public extension EnvironmentValues {
     @Entry var networkKind: NetworkKind = .cellular
     @Entry var isMultipleColumn = false
     @Entry var profileUsesPlainStyle = false
+    /// Keeps the profile banner full-bleed and draws a post-style card behind the rest of the header.
+    @Entry var profileHeaderCardBelowBanner = false
 }

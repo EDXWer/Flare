@@ -306,15 +306,15 @@ struct ProfileWithUserNameAndHostScreen: View {
     }
 }
 
-/// Card timelines show the profile header as one post-style card, inset like the timeline cards.
+/// Card timelines keep the banner full-bleed and show the rest of the profile header as a
+/// post-style card, inset like the timeline cards.
 private struct MacProfileHeaderCard: ViewModifier {
     let enabled: Bool
 
     func body(content: Content) -> some View {
         if enabled {
             content
-                .flareProfileHeaderCard()
-                .padding(.top, TimelineHorizontalInsets.card)
+                .environment(\.profileHeaderCardBelowBanner, true)
         } else {
             content
         }

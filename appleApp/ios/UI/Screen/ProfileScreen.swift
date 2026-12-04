@@ -440,15 +440,16 @@ private extension View {
     }
 }
 
-/// Compact card timelines show the profile header as a post-style card. The bottom
-/// padding plus the pill row's own inset keeps equal space above and below the tabs.
+/// Compact card timelines keep the banner full-bleed and show the rest of the profile
+/// header as a post-style card. The bottom padding plus the pill row's own inset keeps
+/// equal space above and below the tabs.
 private struct ProfileCompactHeaderCard: ViewModifier {
     let enabled: Bool
 
     func body(content: Content) -> some View {
         if enabled {
             content
-                .flareProfileHeaderCard()
+                .environment(\.profileHeaderCardBelowBanner, true)
                 .padding(.bottom, FlarePillTabMetrics.cardSpacing)
         } else {
             content

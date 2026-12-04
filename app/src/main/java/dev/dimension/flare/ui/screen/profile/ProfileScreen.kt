@@ -226,12 +226,11 @@ private fun ProfileLoadingScreen(onBack: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             item {
-                CompactProfileHeaderCard(enabled = isCompact && !isPlain) {
-                    ProfileHeaderLoading(
-                        withStatusBarHeight = false,
-                        modifier = Modifier.background(headerBackground),
-                    )
-                }
+                ProfileHeaderLoading(
+                    withStatusBarHeight = false,
+                    modifier = Modifier.background(headerBackground),
+                    cardBelowBanner = isCompact && !isPlain,
+                )
             }
             items(5) {
                 StatusPlaceholder(
@@ -587,28 +586,27 @@ internal fun ProfileScreen(
                                             .background(headerBackground)
                                             .padding(bottom = headerBottomSpacing),
                                 ) {
-                                    CompactProfileHeaderCard(enabled = cardProfileHeader) {
-                                        ProfileHeader(
-                                            state = state.state,
-                                            menu = {
-                                                Spacer(modifier = Modifier.width(screenHorizontalPadding))
-                                            },
-                                            onAvatarClick = {
-                                                state.state.userState.onSuccess {
+                                    ProfileHeader(
+                                        state = state.state,
+                                        menu = {
+                                            Spacer(modifier = Modifier.width(screenHorizontalPadding))
+                                        },
+                                        onAvatarClick = {
+                                            state.state.userState.onSuccess {
 //                                                onMediaClick(it.avatar)
-                                                }
-                                            },
-                                            onBannerClick = {
-                                                state.state.userState.onSuccess {
+                                            }
+                                        },
+                                        onBannerClick = {
+                                            state.state.userState.onSuccess {
 //                                                it.banner?.let { it1 -> onMediaClick(it1) }
-                                                }
-                                            },
-                                            isBigScreen = false,
-                                            useCard = false,
-                                            onFollowListClick = onFollowListClick,
-                                            onFansListClick = onFansListClick,
-                                        )
-                                    }
+                                            }
+                                        },
+                                        isBigScreen = false,
+                                        useCard = false,
+                                        cardBelowBanner = cardProfileHeader,
+                                        onFollowListClick = onFollowListClick,
+                                        onFansListClick = onFansListClick,
+                                    )
                                     if (showsProfileContent) {
                                         state.state.tabs.onSuccess { tabs ->
                                             if (tabs.size == 1 && plainTabs) {
@@ -702,27 +700,9 @@ internal fun ProfileScreen(
     }
 }
 
-// Matches the card timeline's horizontal inset so the header lines up with post cards.
-private val ProfileCardHeaderHorizontalPadding = 8.dp
-
 // Pill tabs sit 16dp above the first post (8dp row spacing + 8dp list top padding);
 // mirror that gap between the header card and the tabs.
 private val ProfileCardHeaderBottomSpacing = 16.dp
-
-@Composable
-private fun CompactProfileHeaderCard(
-    enabled: Boolean,
-    content: @Composable () -> Unit,
-) {
-    if (enabled) {
-        AdaptiveCard(
-            modifier = Modifier.padding(horizontal = ProfileCardHeaderHorizontalPadding),
-            content = content,
-        )
-    } else {
-        content()
-    }
-}
 
 @Composable
 internal fun ProfileTabRow(
