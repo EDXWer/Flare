@@ -71,18 +71,4 @@ public extension View {
         return paddedLabel
         #endif
     }
-
-    /// Wraps a full profile header (banner, avatar, bio) in a post-style card.
-    ///
-    /// The banner is clipped to the card's continuous corners so the header reads
-    /// as one surface with the timeline cards below it.
-    func flareProfileHeaderCard() -> some View {
-        ListCardView {
-            // The header has no bottom inset of its own; match its 16pt side padding inside the card.
-            self
-                .padding(.bottom)
-        }
-        .clipShape(RoundedRectangle(cornerRadius: ListCardMetrics.cornerRadius, style: .continuous))
-        .padding(.horizontal, TimelineHorizontalInsets.card)
-    }
 }

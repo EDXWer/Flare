@@ -28,6 +28,7 @@ private extension FollowButtonState {
 public struct CommonProfileHeader: View {
     @Environment(\.timelineAppearance.timelineDisplayMode) private var timelineDisplayMode
     @Environment(\.profileUsesPlainStyle) private var profileUsesPlainStyle
+    @Environment(\.profileHeaderCardBelowBanner) private var cardBelowBanner
     @Environment(\.openURL) private var openURL
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -188,6 +189,7 @@ public struct CommonProfileHeader: View {
                 }
             }
             .padding(.horizontal)
+            .modifier(ProfileHeaderBodyCard(enabled: cardBelowBanner, bannerHeight: headerHeight))
         }
     }
 
@@ -282,6 +284,37 @@ public struct CommonProfileHeader: View {
                 onFollowingClick: onFollowingClick,
                 onFansClick: onFansClick
             )
+        }
+    }
+}
+
+/// Draws a post-style card behind everything below the full-bleed banner. The card is a
+/// background layer so the avatar can straddle the banner and the card without clipping.
+private struct ProfileHeaderBodyCard: ViewModifier {
+    let enabled: Bool
+    let bannerHeight: CGFloat
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content
+                // Match the 16pt side padding at the bottom of the card.
+                .padding(.bottom)
+                .flareTextBackground(.flareSecondarySystemGroupedBackground)
+                .background(alignment: .top) {
+                    // Square top edge so the card meets the banner without a corner gap.
+                    UnevenRoundedRectangle(
+                        cornerRadii: RectangleCornerRadii(
+                            bottomLeading: ListCardMetrics.cornerRadius,
+                            bottomTrailing: ListCardMetrics.cornerRadius
+                        ),
+                        style: .continuous
+                    )
+                    .fill(Color.flareSecondarySystemGroupedBackground)
+                    .padding(.top, bannerHeight)
+                }
+                .padding(.horizontal, TimelineHorizontalInsets.card)
+        } else {
+            content
         }
     }
 }
