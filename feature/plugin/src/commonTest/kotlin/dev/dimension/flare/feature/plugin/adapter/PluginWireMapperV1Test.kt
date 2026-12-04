@@ -17,6 +17,7 @@ import dev.dimension.flare.feature.plugin.wire.EntityKeyV1
 import dev.dimension.flare.feature.plugin.wire.FeedSourceV1
 import dev.dimension.flare.feature.plugin.wire.FeedV1
 import dev.dimension.flare.feature.plugin.wire.GalleryV1
+import dev.dimension.flare.feature.plugin.wire.HostIconV1
 import dev.dimension.flare.feature.plugin.wire.MangaChapterGroupV1
 import dev.dimension.flare.feature.plugin.wire.MangaChapterV1
 import dev.dimension.flare.feature.plugin.wire.MangaPageV1
@@ -41,6 +42,7 @@ import dev.dimension.flare.feature.plugin.wire.RichTextFormatV1
 import dev.dimension.flare.feature.plugin.wire.RichTextV1
 import dev.dimension.flare.feature.plugin.wire.SemanticActionV1
 import dev.dimension.flare.feature.plugin.wire.SocialListV1
+import dev.dimension.flare.feature.plugin.wire.TimelineDescriptorV1
 import dev.dimension.flare.feature.plugin.wire.TimelineItemV1
 import dev.dimension.flare.feature.plugin.wire.VisibilityV1
 import dev.dimension.flare.feature.plugin.wire.WireTextV1
@@ -370,6 +372,103 @@ class PluginWireMapperV1Test {
         assertEquals(ClickEvent.Deeplink(DeeplinkRoute.Compose.Quote(account, MicroBlogKey(post.key.id, post.key.host))), quote.clickEvent)
         val unsupported = createMapper(account, supportedComposeTypes = setOf(ComposeType.New, ComposeType.Reply)).post(value).post
         assertEquals(false, unsupported.actions.filterIsInstance<ActionMenu.Item>().any { it.actionFamily == PostActionFamily.Quote })
+    }
+
+    @Test
+    fun disabledReplyActionDisplaysReadOnlyCountWithoutComposeOrAccount() {
+        val account = MicroBlogKey("me", "local.example")
+        val explicitCount =
+            post.copy(
+                actions = listOf(ActionDescriptorV1(SemanticActionV1.Reply, enabled = false, count = 42)),
+            )
+        val fallbackCount =
+            post.copy(
+                repliesCount = 7,
+                actions = listOf(ActionDescriptorV1(SemanticActionV1.Reply, enabled = false)),
+            )
+        val enabledWithoutCompose =
+            post.copy(
+                repliesCount = 7,
+                actions = listOf(ActionDescriptorV1(SemanticActionV1.Reply, enabled = true)),
+            )
+        val disabledWithoutCount =
+            post.copy(
+                actions = listOf(ActionDescriptorV1(SemanticActionV1.Reply, enabled = false)),
+            )
+
+        listOf(
+            createMapper(account, composeAvailable = false),
+            createMapper(account, supportedComposeTypes = setOf(ComposeType.New)),
+            createMapper(null, composeAvailable = false),
+        ).forEach { readOnlyMapper ->
+            val explicitItem =
+                readOnlyMapper
+                    .post(explicitCount)
+                    .post
+                    .actions
+                    .filterIsInstance<ActionMenu.Item>()
+                    .single { it.actionFamily == PostActionFamily.Reply }
+            assertEquals(false, explicitItem.enabled)
+            assertEquals(UiNumber(42), explicitItem.count)
+            assertEquals(ClickEvent.Noop, explicitItem.clickEvent)
+
+            val fallbackItem =
+                readOnlyMapper
+                    .post(fallbackCount)
+                    .post
+                    .actions
+                    .filterIsInstance<ActionMenu.Item>()
+                    .single { it.actionFamily == PostActionFamily.Reply }
+            assertEquals(false, fallbackItem.enabled)
+            assertEquals(UiNumber(7), fallbackItem.count)
+            assertEquals(ClickEvent.Noop, fallbackItem.clickEvent)
+
+            assertEquals(
+                false,
+                readOnlyMapper
+                    .post(enabledWithoutCompose)
+                    .post
+                    .actions
+                    .filterIsInstance<ActionMenu.Item>()
+                    .any { it.actionFamily == PostActionFamily.Reply },
+            )
+            assertEquals(
+                false,
+                readOnlyMapper
+                    .post(disabledWithoutCount)
+                    .post
+                    .actions
+                    .filterIsInstance<ActionMenu.Item>()
+                    .any { it.actionFamily == PostActionFamily.Reply },
+            )
+        }
+    }
+
+    @Test
+    fun timelineDescriptorIconUrlRequiresHttpsAndMediaNetworkPermission() {
+        val url = "https://remote.example/forum-avatar.png"
+        val descriptor =
+            TimelineDescriptorV1(
+                id = "forum-1",
+                title = WireTextV1(value = "Forum"),
+                icon = HostIconV1.List,
+                iconUrl = url,
+            )
+        descriptor.requireValid()
+        val account = MicroBlogKey("me", "local.example")
+        assertEquals(
+            IconType.Url(url, UiIcon.List, ProxyRef.Account(account), "test.plugin"),
+            mapper.tabIcon(descriptor.icon, descriptor.iconUrl),
+        )
+        assertEquals(IconType.Material(UiIcon.List), mapper.tabIcon(descriptor.icon, null))
+        assertEquals(IconType.Material(UiIcon.List), mapper.tabIcon(descriptor.icon, "   "))
+
+        val withoutMedia = createMapper(MicroBlogKey("me", "local.example"), mediaNetwork = false)
+        assertFailsWith<IllegalArgumentException> { withoutMedia.tabIcon(descriptor.icon, descriptor.iconUrl) }
+        assertFailsWith<IllegalArgumentException> { descriptor.copy(iconUrl = "http://remote.example/insecure.png").requireValid() }
+        assertFailsWith<IllegalArgumentException> {
+            descriptor.copy(iconUrl = "https://user:pass@remote.example/avatar.png").requireValid()
+        }
     }
 
     @Test
@@ -1111,6 +1210,7 @@ class PluginWireMapperV1Test {
         accountKey: MicroBlogKey?,
         mediaNetwork: Boolean = true,
         postMutationAvailable: Boolean = true,
+        composeAvailable: Boolean = true,
         platformIcon: IconType = UiIcon.World.asType(),
         supportedComposeTypes: Set<ComposeType> = ComposeType.entries.toSet(),
         profileAvailable: Boolean = true,
@@ -1134,7 +1234,15 @@ class PluginWireMapperV1Test {
                         PluginAbiV1.knownCapabilityOperations
                             .filterKeys {
                                 (profileAvailable || it != PluginAbiV1.Capabilities.PROFILE) &&
-                                    (mangaAvailable || it != PluginAbiV1.Capabilities.MANGA)
+                                    (mangaAvailable || it != PluginAbiV1.Capabilities.MANGA) &&
+                                    (
+                                        composeAvailable ||
+                                            (
+                                                it != PluginAbiV1.Capabilities.COMPOSE &&
+                                                    it != PluginAbiV1.Capabilities.COMPOSE_V1 &&
+                                                    it != PluginAbiV1.Capabilities.COMPOSE_V3
+                                            )
+                                    )
                             }.mapValues { (id, operations) ->
                                 when (id) {
                                     PluginAbiV1.Capabilities.POST -> if (!postMutationAvailable) operations - "mutate" else operations

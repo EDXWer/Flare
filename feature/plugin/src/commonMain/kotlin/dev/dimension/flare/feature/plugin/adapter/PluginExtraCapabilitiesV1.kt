@@ -189,12 +189,14 @@ internal class PluginExtraCapabilitiesV1(
         MangaAdapter()
     }
 
-    val pinnableTabs: PinnableTimelineTabDataSource? by lazy {
+    internal val dynamicTabCatalog: DynamicTabCatalog? by lazy {
         val account = accountKey ?: return@lazy null
         val spec = dynamicTimelineSpec ?: return@lazy null
         if (!capabilities.hasOperation(PluginAbiV1.Capabilities.TAB_CATALOG, "page")) return@lazy null
         DynamicTabCatalog(account, spec)
     }
+
+    val pinnableTabs: PinnableTimelineTabDataSource? get() = dynamicTabCatalog
 
     internal suspend fun applyRelation(value: RelationV1) {
         val adapter = relation as? RelationAdapter ?: return
@@ -961,11 +963,11 @@ internal class PluginExtraCapabilitiesV1(
         }
     }
 
-    private inner class DynamicTabCatalog(
+    internal inner class DynamicTabCatalog(
         account: MicroBlogKey,
         spec: TimelineSpec<PluginTimelineDataV1>,
     ) : PinnableTimelineTabDataSource {
-        private val loader =
+        internal val loader =
             object : RemoteLoader<TimelineCandidate<*>> {
                 override suspend fun load(
                     pageSize: Int,
@@ -990,7 +992,7 @@ internal class PluginExtraCapabilitiesV1(
                             section.timelines.items.map { timeline ->
                                 val data = PluginTimelineDataV1(account, timeline.id, timeline.parameters)
                                 val title = timeline.title.toUiText(plugin.installed.pluginId)
-                                val icon = timeline.icon.toUiIcon().asType()
+                                val icon = mapper.tabIcon(timeline.icon, timeline.iconUrl)
                                 when (timeline.display) {
                                     TimelineDisplayV1.List -> spec.candidate(data, title, icon)
                                     TimelineDisplayV1.Grid -> spec.galleryCandidate(data, title, icon)

@@ -6,6 +6,19 @@ import FlareAppleUI
 
 @MainActor
 final class StatusActionLayoutTests: XCTestCase {
+    func testReadOnlyReplyMenuUsesTheCountPreferenceAndStaysDisabled() throws {
+        let view = StatusActionsUIView()
+        for (count, showNumbers, title) in [(15, true, "Reply 15"), (15, false, "Reply"), (0, true, "Reply")] {
+            let reply = ActionMenu.Item(updateKey: "", icon: .reply, text: ActionMenuItemTextRaw(text: "Reply"),
+                                        count: UiNumber(value: Int64(count)), color: nil,
+                                        clickEvent: ClickEventNoop.shared, actionFamily: .reply, enabled: false)
+            let menu = view.contextMenu(data: [reply], postActionLayout: PostActionLayoutConfig.companion.Default, showNumbers: showNumbers)
+            let action = try XCTUnwrap(menu.children.first as? UIAction)
+            XCTAssertEqual(action.title, title)
+            XCTAssertTrue(action.attributes.contains(.disabled))
+        }
+    }
+
     func testPostActionsKeepTheirHitHeightWithCompactIconsAndCounts() {
         for fontSize: CGFloat in [17, 33, 53] {
             let body = StatusActionLayoutMetrics(fontSize: fontSize, scale: 3)

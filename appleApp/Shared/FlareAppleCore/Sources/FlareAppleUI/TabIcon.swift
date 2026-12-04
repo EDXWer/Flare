@@ -41,9 +41,8 @@ public struct TabIcon: View {
                 .frame(width: size, height: size)
                 .id("\(avatar.accountKey.id)@\(avatar.accountKey.host)")
         case .url(let url):
-            NetworkImage(data: UiMediaImage(url: url.url, proxy: ProxyRef.Global.shared), contentMode: .fit)
-                .frame(width: size, height: size)
-                .clipShape(RoundedRectangle(cornerRadius: min(faviconCornerRadius, size * 0.2), style: .continuous))
+            UrlTabIcon(icon: url, size: size)
+                .id(url)
         case .mixed(let mixed):
             if iconOnly {
                 MaterialTabIcon(icon: mixed.icon)
@@ -80,6 +79,46 @@ public extension TabIcon {
         iconOnly: Bool = false
     ) {
         self.init(icon: tabItem.icon, size: size, iconOnly: iconOnly)
+    }
+}
+
+private struct UrlTabIcon: View {
+    let icon: IconType.Url
+    let size: CGFloat
+    @State private var pluginImage: UiMediaImage?
+    @State private var failedRevision: UInt64?
+
+    var body: some View {
+        if icon.pluginId == nil {
+            content(icon.image)
+        } else {
+            content(pluginImage)
+                .task {
+                    for await image in icon.observeImage() {
+                        guard !Task.isCancelled else { return }
+                        pluginImage = image
+                        failedRevision = nil
+                    }
+                }
+                .onDisappear { pluginImage = nil }
+        }
+    }
+
+    @ViewBuilder
+    private func content(_ image: UiMediaImage?) -> some View {
+        let revision = ProxyMediaImages.shared.revision
+        if let fallback = icon.fallback, image == nil || failedRevision == revision {
+            MaterialTabIcon(icon: fallback)
+                .frame(width: size, height: size)
+        } else {
+            NetworkImage(
+                data: image,
+                contentMode: icon.fallback == nil ? .fit : .fill,
+                onImageFailure: icon.fallback == nil ? nil : { failedRevision = revision }
+            )
+            .frame(width: size, height: size)
+            .clipShape(RoundedRectangle(cornerRadius: min(faviconCornerRadius, size * 0.2), style: .continuous))
+        }
     }
 }
 

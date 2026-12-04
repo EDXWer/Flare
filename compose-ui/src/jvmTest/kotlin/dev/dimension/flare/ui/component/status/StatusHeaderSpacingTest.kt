@@ -31,6 +31,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -53,6 +54,8 @@ import compose.icons.FontAwesomeIcons
 import compose.icons.fontawesomeicons.Solid
 import compose.icons.fontawesomeicons.solid.Retweet
 import dev.dimension.flare.data.datasource.microblog.ActionMenu
+import dev.dimension.flare.data.datasource.microblog.PostActionFamily
+import dev.dimension.flare.data.datasource.microblog.PostActionLayoutConfig
 import dev.dimension.flare.data.model.IconType
 import dev.dimension.flare.data.model.PostActionStyle
 import dev.dimension.flare.data.model.TimelineDisplayMode
@@ -72,6 +75,7 @@ import dev.dimension.flare.ui.model.TranslationDisplayState
 import dev.dimension.flare.ui.model.UiHandle
 import dev.dimension.flare.ui.model.UiIcon
 import dev.dimension.flare.ui.model.UiMedia
+import dev.dimension.flare.ui.model.UiNumber
 import dev.dimension.flare.ui.model.UiTimelineV2
 import dev.dimension.flare.ui.model.UiTranslatableText
 import dev.dimension.flare.ui.model.createSampleStatus
@@ -552,6 +556,45 @@ class StatusHeaderSpacingTest {
             ImageIO.write(screenshot, "png", File(directory, "compose-components.png"))
             File(directory, "compose-component-bounds.txt").writeText("body=$bodyBounds\nmedia=$media\nquote=$quoteFrame\nactions=$actions")
         }
+    }
+
+    @Test
+    fun readOnlyReplyInMoreShowsPositiveCountsWhenNumbersAreEnabled() {
+        var count by mutableStateOf(15L)
+        var showNumbers by mutableStateOf(true)
+        val layout =
+            PostActionLayoutConfig(
+                enabled = true,
+                primary = persistentListOf(),
+                overflow = persistentListOf(PostActionFamily.Reply),
+            )
+        compose.setContent {
+            FluentTheme {
+                val appearance = TimelineAppearance(showNumbers = showNumbers, postActionLayout = layout)
+                CompositionLocalProvider(LocalTimelineAppearance provides appearance) {
+                    StatusActions(
+                        persistentListOf(
+                            ActionMenu.Item(
+                                icon = UiIcon.Reply,
+                                text = ActionMenu.Item.Text.Localized(ActionMenu.Item.Text.Localized.Type.Reply),
+                                count = UiNumber(count),
+                                actionFamily = PostActionFamily.Reply,
+                                enabled = false,
+                            ),
+                        ),
+                    )
+                }
+            }
+        }
+        compose.onNodeWithContentDescription("More").performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNodeWithText("Reply 15").assertIsDisplayed().assertIsNotEnabled()
+        compose.runOnIdle { showNumbers = false }
+        compose.onNodeWithText("Reply").assertIsDisplayed().assertIsNotEnabled()
+        compose.runOnIdle {
+            showNumbers = true
+            count = 0
+        }
+        compose.onNodeWithText("Reply").assertIsDisplayed().assertIsNotEnabled()
     }
 
     @Test

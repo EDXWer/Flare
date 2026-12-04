@@ -9,6 +9,47 @@ import FlareAppleUI
 
 @MainActor
 final class ProxyImageLifecycleTests: XCTestCase {
+    func testFailedTabIconRetriesAtTheSameURLAfterItsAccountRouteChanges() async throws {
+        let presenter = KotlinPresenter(presenter: ProxySettingsPresenter())
+        let account = MicroBlogKey(id: UUID().uuidString, host: "tab-icons.example")
+        try await eventually { presenter.state.settings is UiStateSuccess<ProxySettings> }
+        let original = try XCTUnwrap((presenter.state.settings as? UiStateSuccess<ProxySettings>)?.data.global)
+        addTeardownBlock { @MainActor in
+            try await self.select(.inherit, account: account, presenter: presenter)
+            presenter.state.select(accountKey: nil, policy: original)
+            try await self.eventually { (presenter.state.settings as? UiStateSuccess<ProxySettings>)?.data.global == original }
+        }
+        try await select(.system, presenter: presenter)
+        try await select(.direct, account: account, presenter: presenter)
+        let server = try PendingImageServer()
+        defer { server.stop() }
+        try await eventually { (server.listener.port?.rawValue ?? 0) > 0 }
+        let icon = IconType.Url(url: server.url, fallback: .list, proxy: ProxyRef.Account(accountKey: account), pluginId: nil)
+        let loading = ShareImageLoading()
+        let host = UIHostingController(rootView: TabIcon(icon: icon, size: 32).environment(\.shareImageLoading, loading))
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true; window.rootViewController = nil; previous?.makeKey() }
+
+        try await eventually { server.requests.count == 1 }
+        server.requests[0].connection.cancel()
+        // The failed request leaves the share tracker when the fallback replaces the image.
+        let deadline = ContinuousClock.now.advanced(by: .seconds(10))
+        while true {
+            do { try await loading.awaitReady(); break }
+            catch StatusShareRenderError.mediaUnavailable where ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+        }
+        try await select(.inherit, account: account, presenter: presenter)
+        try await eventually { server.requests.count == 2 }
+        server.complete()
+        try await loading.awaitReady()
+    }
+
     func testInlineEmojiRetriesAfterRouteChangeWithoutReconfiguringText() async throws {
         let presenter = KotlinPresenter(presenter: ProxySettingsPresenter())
         addTeardownBlock { @MainActor in try await self.select(.system, presenter: presenter) }

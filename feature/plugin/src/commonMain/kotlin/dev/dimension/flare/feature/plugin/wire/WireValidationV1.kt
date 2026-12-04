@@ -525,6 +525,7 @@ private fun String.requireStrictMangaHttpsUrl(message: String) {
 public fun TimelineDescriptorV1.requireValid() {
     require(id.isWireName()) { "Invalid timeline ID" }
     title.requireValid()
+    iconUrl.requireHttpsUrl()
     require(parameters.size <= 32) { "Too many timeline parameters" }
     require(parameters.all { (key, value) -> key.isWireName() && value.length <= 4_096 }) { "Invalid timeline parameter" }
 }
