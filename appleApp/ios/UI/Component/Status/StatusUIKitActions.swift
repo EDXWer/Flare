@@ -265,7 +265,7 @@ final class StatusActionsUIView: UIView, ManualLayoutMeasurable, TimelineHeightP
     private func makeItemButton(item: ActionMenu.Item, position: Int, isFixedWidth: Bool) -> UIView {
         let title: String?
         if useText, let text = item.text?.resolvedString {
-            title = text
+            title = item.menuTitle(label: text, showNumbers: showNumbers)
         } else if showNumbers, let count = item.count?.humanized, !count.isEmpty {
             title = count
         } else {
@@ -337,7 +337,7 @@ final class StatusActionsUIView: UIView, ManualLayoutMeasurable, TimelineHeightP
                     completion([])
                     return
                 }
-                completion(self.buildMenu(from: group.actions))
+                completion(self.buildMenu(from: group.actions, showNumbers: self.showNumbers))
             }
         ])
         return control
@@ -358,7 +358,7 @@ final class StatusActionsUIView: UIView, ManualLayoutMeasurable, TimelineHeightP
         return view
     }
 
-    private func buildMenu(from actions: [ActionMenu]) -> [UIMenuElement] {
+    private func buildMenu(from actions: [ActionMenu], showNumbers: Bool) -> [UIMenuElement] {
 
         var children: [UIMenuElement] = []
         var section: [UIMenuElement] = []
@@ -373,12 +373,7 @@ final class StatusActionsUIView: UIView, ManualLayoutMeasurable, TimelineHeightP
         for action in actions {
             switch onEnum(of: action) {
             case .item(let item):
-                let title: String
-                if let text = item.text?.resolvedString {
-                    title = text
-                } else {
-                    title = ""
-                }
+                let title = item.menuTitle(label: item.text?.resolvedString ?? "", showNumbers: showNumbers)
                 let image = item.icon.flatMap { UIImage(fontAwesome: $0.fontAwesomeIcon) }
                 var attributes: UIMenuElement.Attributes = item.color == .red ? .destructive : []
                 if !item.enabled {
@@ -402,7 +397,7 @@ final class StatusActionsUIView: UIView, ManualLayoutMeasurable, TimelineHeightP
                 } else {
                     subtitle = ""
                 }
-                section.append(UIMenu(title: subtitle, children: buildMenu(from: g.actions)))
+                section.append(UIMenu(title: subtitle, children: buildMenu(from: g.actions, showNumbers: showNumbers)))
             case .divider:
                 hasDivider = true
                 flushSection()
@@ -415,9 +410,9 @@ final class StatusActionsUIView: UIView, ManualLayoutMeasurable, TimelineHeightP
         return section
     }
 
-    func contextMenu(data: [ActionMenu], postActionLayout: PostActionLayoutConfig) -> UIMenu {
+    func contextMenu(data: [ActionMenu], postActionLayout: PostActionLayoutConfig, showNumbers: Bool) -> UIMenu {
         let actions = castActionMenus(PostActionLayoutHelpers.shared.apply(actions: data, config: postActionLayout))
-        return UIMenu(children: buildMenu(from: actions))
+        return UIMenu(children: buildMenu(from: actions, showNumbers: showNumbers))
     }
 
     private func makeLauncher() -> AppleUriLauncher {

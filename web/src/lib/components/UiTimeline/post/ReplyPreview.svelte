@@ -5,6 +5,7 @@
 	import { m } from '$lib/paraglide/messages.js';
 	import type { UiTimelineV2TimelinePostItem } from '@flare/web-presenters/timeline.svelte';
 	import { SvelteMap } from 'svelte/reactivity';
+	import PostAvatar from './PostAvatar.svelte';
 	import { postKey, shouldIgnorePostContainerClick } from './postUtils';
 
 	let {
@@ -75,7 +76,17 @@
 		>
 			<div class="reply-text">
 				{#if reply.user}
-					<div class="reply-name"><RichText text={reply.user.name} /></div>
+					{@const subtitle = reply.authorSubtitle}
+					{@const hasSubtitle = subtitle.trim().length > 0}
+					<div class="reply-author">
+						<PostAvatar user={reply.user} placement="reply" avatarShape={appearance.avatarShape} />
+						<div class="reply-author-text" class:has-subtitle={hasSubtitle}>
+							<RichText text={reply.user.name} className="reply-name" maxLines={1} />
+							{#if hasSubtitle}
+								<span class="reply-subtitle" title={subtitle}>{subtitle}</span>
+							{/if}
+						</div>
+					</div>
 				{/if}
 				{#each contents as content}
 					{#if !content.isEmpty}
@@ -162,15 +173,43 @@
 		overflow-wrap: anywhere;
 	}
 
-	.reply-name {
+	.reply-author {
+		display: flex;
+		align-items: center;
+		gap: 0.375rem;
 		margin-block-end: 0.125rem;
 		font-weight: 600;
 	}
 
+	.reply-author-text {
+		display: flex;
+		min-width: 0;
+		flex: 1;
+		align-items: baseline;
+		gap: 0.25rem;
+	}
+
+	.reply-author-text.has-subtitle :global(.reply-name) {
+		max-width: 60%;
+		flex-shrink: 0;
+	}
+
+	.reply-subtitle {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		font-weight: 400;
+	}
+
+	.reply-subtitle,
 	.reply-time {
-		margin-block-start: 0.125rem;
 		color: var(--post-text-muted);
 		font-size: 0.75rem;
+	}
+
+	.reply-time {
+		margin-block-start: 0.125rem;
 	}
 
 	.limited {

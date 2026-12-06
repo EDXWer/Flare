@@ -115,6 +115,7 @@ public fun ProfileHeader(
     modifier: Modifier = Modifier,
     isBigScreen: Boolean = false,
     useCard: Boolean = !isBigScreen(),
+    cardBelowBanner: Boolean = false,
 ) {
     // Keep an open menu attached when the loaded header replaces its placeholder.
     val currentMenu by rememberUpdatedState(menu)
@@ -126,7 +127,12 @@ public fun ProfileHeader(
         }
     when (val userState = state.userState) {
         is UiState.Loading -> {
-            ProfileHeaderLoading(modifier = modifier, withStatusBarHeight = true, menu = headerMenu)
+            ProfileHeaderLoading(
+                modifier = modifier,
+                withStatusBarHeight = true,
+                menu = headerMenu,
+                cardBelowBanner = cardBelowBanner,
+            )
         }
 
         is UiState.Error -> {
@@ -146,6 +152,7 @@ public fun ProfileHeader(
                 menu = headerMenu,
                 expandMatrices = isBigScreen,
                 useCard = useCard,
+                cardBelowBanner = cardBelowBanner,
                 onAvatarClick = onAvatarClick,
                 onBannerClick = onBannerClick,
                 onFollowListClick = onFollowListClick,
@@ -170,6 +177,7 @@ private fun ProfileHeaderSuccess(
     onFollowListClick: (userKey: MicroBlogKey) -> Unit,
     onFansListClick: (userKey: MicroBlogKey) -> Unit,
     useCard: Boolean,
+    cardBelowBanner: Boolean,
     modifier: Modifier = Modifier,
     expandMatrices: Boolean = false,
 ) {
@@ -182,6 +190,7 @@ private fun ProfileHeaderSuccess(
         userKey = user.key,
         handle = user.handle,
         useCard = useCard,
+        cardBelowBanner = cardBelowBanner,
         headerTrailing = {
             isMe.onSuccess {
                 if (!it) {
@@ -449,6 +458,7 @@ public fun ProfileHeaderLoading(
     withStatusBarHeight: Boolean,
     modifier: Modifier = Modifier,
     menu: @Composable RowScope.() -> Unit = {},
+    cardBelowBanner: Boolean = false,
 ) {
     val statusBarHeight =
         with(LocalDensity.current) {
@@ -465,7 +475,7 @@ public fun ProfileHeaderLoading(
         modifier =
             modifier
 //                .background(MaterialTheme.colorScheme.surfaceColorAtElevation(3.dp))
-                .padding(bottom = 8.dp),
+                .padding(bottom = if (cardBelowBanner) 0.dp else 8.dp),
     ) {
         Box(
             modifier =
@@ -474,11 +484,15 @@ public fun ProfileHeaderLoading(
                     .height(actualBannerHeight)
                     .placeholder(true),
         )
+        if (cardBelowBanner) {
+            ProfileHeaderBodyCard(bannerHeight = actualBannerHeight)
+        }
         // avatar
         Column(
             modifier =
                 Modifier
-                    .fillMaxWidth(),
+                    .fillMaxWidth()
+                    .profileHeaderBodyInset(cardBelowBanner),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Row(

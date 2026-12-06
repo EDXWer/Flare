@@ -170,6 +170,7 @@ public data class TimelineDescriptorV1(
     val icon: HostIconV1,
     val display: TimelineDisplayV1 = TimelineDisplayV1.List,
     val parameters: Map<String, String> = emptyMap(),
+    val iconUrl: String? = null,
 )
 
 @Serializable

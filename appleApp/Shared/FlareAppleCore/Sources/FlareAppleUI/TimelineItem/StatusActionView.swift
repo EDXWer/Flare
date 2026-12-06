@@ -233,7 +233,7 @@ public struct StatusActionItemView: View {
 
     private var resolvedTitle: String? {
         if useText, let text = data.text?.resolvedString {
-            return text
+            return data.menuTitle(label: text, showNumbers: showNumbers)
         } else if showNumbers, let count = data.count?.humanized, !count.isEmpty {
             return count
         }

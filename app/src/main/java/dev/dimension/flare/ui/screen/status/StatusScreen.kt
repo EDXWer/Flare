@@ -1,6 +1,7 @@
 package dev.dimension.flare.ui.screen.status
 
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -35,7 +36,9 @@ import dev.dimension.flare.ui.component.FlareScaffold
 import dev.dimension.flare.ui.component.FlareTopAppBar
 import dev.dimension.flare.ui.component.LocalGlobalAppearance
 import dev.dimension.flare.ui.component.LocalTimelineAppearance
+import dev.dimension.flare.ui.component.PillTab
 import dev.dimension.flare.ui.component.RefreshContainer
+import dev.dimension.flare.ui.component.TabRowIndicator
 import dev.dimension.flare.ui.component.adaptive.AdaptiveSplitLayout
 import dev.dimension.flare.ui.component.adaptive.PrimaryWidthStrategy
 import dev.dimension.flare.ui.component.adaptive.SplitPaneMode
@@ -150,8 +153,8 @@ internal fun StatusDetailScreenContent(
                             statusDetail(
                                 state = state,
                                 statusKey = statusKey,
-                                tabs = { StatusDetailTabs(state) },
-                                controlsDivider = { HorizontalDivider() },
+                                tabs = { StatusDetailTabs(state, pillTabs = !plainMode) },
+                                controlsDivider = { StatusDetailControlsDivider(plainMode) },
                             )
                         }
                     },
@@ -186,8 +189,8 @@ internal fun StatusDetailScreenContent(
                             statusDetailBodyItems(
                                 state = state,
                                 statusKey = statusKey,
-                                tabs = { StatusDetailTabs(state) },
-                                controlsDivider = { HorizontalDivider() },
+                                tabs = { StatusDetailTabs(state, pillTabs = !plainMode) },
+                                controlsDivider = { StatusDetailControlsDivider(plainMode) },
                                 suppressMirroredHeaderError = true,
                             )
                         }
@@ -198,27 +201,57 @@ internal fun StatusDetailScreenContent(
     }
 }
 
+// Card grids already inset items by 8dp, so this lines pills up with ProfileTabRow's 16dp edge.
+private val StatusDetailPillTabEdgePadding = 8.dp
+
+// Card grids add 2dp between items; padding the pill row by 14dp on both sides
+// keeps a 16dp gap above and below, matching the profile pill tabs.
+private val StatusDetailPillTabVerticalPadding = 14.dp
+
+@Composable
+private fun StatusDetailControlsDivider(plainMode: Boolean) {
+    if (plainMode) {
+        HorizontalDivider()
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun StatusDetailTabs(state: StatusContextPresenter.State) {
+private fun StatusDetailTabs(
+    state: StatusContextPresenter.State,
+    pillTabs: Boolean,
+) {
     val selectedIndex = state.tabs.indexOfFirst { it.id == state.selectedTabId }
     SecondaryScrollableTabRow(
         selectedTabIndex = selectedIndex.coerceAtLeast(0),
+        modifier = if (pillTabs) Modifier.padding(vertical = StatusDetailPillTabVerticalPadding) else Modifier,
         containerColor = Color.Transparent,
-        edgePadding = 4.dp,
+        edgePadding = if (pillTabs) StatusDetailPillTabEdgePadding else 4.dp,
         minTabWidth = 48.dp,
         divider = {},
         indicator = {
             if (selectedIndex >= 0) {
-                TabRowDefaults.SecondaryIndicator(
-                    modifier = Modifier.tabIndicatorOffset(selectedIndex),
-                    height = 2.dp,
-                )
+                if (pillTabs) {
+                    TabRowIndicator(selectedIndex)
+                } else {
+                    TabRowDefaults.SecondaryIndicator(
+                        modifier = Modifier.tabIndicatorOffset(selectedIndex),
+                        height = 2.dp,
+                    )
+                }
             }
         },
     ) {
         state.tabs.forEachIndexed { index, tab ->
             val selected = index == selectedIndex
+            if (pillTabs) {
+                PillTab(
+                    title = tab.title,
+                    selected = selected,
+                    onClick = { state.selectTab(tab.id) },
+                )
+                return@forEachIndexed
+            }
             Tab(
                 selected = selected,
                 onClick = { state.selectTab(tab.id) },

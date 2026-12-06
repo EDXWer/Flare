@@ -31,6 +31,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -53,6 +54,8 @@ import compose.icons.FontAwesomeIcons
 import compose.icons.fontawesomeicons.Solid
 import compose.icons.fontawesomeicons.solid.Retweet
 import dev.dimension.flare.data.datasource.microblog.ActionMenu
+import dev.dimension.flare.data.datasource.microblog.PostActionFamily
+import dev.dimension.flare.data.datasource.microblog.PostActionLayoutConfig
 import dev.dimension.flare.data.model.IconType
 import dev.dimension.flare.data.model.PostActionStyle
 import dev.dimension.flare.data.model.TimelineDisplayMode
@@ -72,6 +75,7 @@ import dev.dimension.flare.ui.model.TranslationDisplayState
 import dev.dimension.flare.ui.model.UiHandle
 import dev.dimension.flare.ui.model.UiIcon
 import dev.dimension.flare.ui.model.UiMedia
+import dev.dimension.flare.ui.model.UiNumber
 import dev.dimension.flare.ui.model.UiTimelineV2
 import dev.dimension.flare.ui.model.UiTranslatableText
 import dev.dimension.flare.ui.model.createSampleStatus
@@ -146,13 +150,14 @@ class StatusHeaderSpacingTest {
             text: String,
             host: String,
             minutesAgo: Int = 5,
+            avatar: UiMedia.Image? = null,
         ): UiTimelineV2.Post {
             val user =
                 createSampleUser().copy(
                     key = MicroBlogKey(id, host),
-                    handle = UiHandle(id, host, displayOverride = "@$id"),
+                    handle = UiHandle(id, host),
                     nameInternal = name.toUiPlainText(),
-                    avatar = null,
+                    avatar = avatar,
                 )
             return createSampleStatus(user).copy(
                 statusKey = MicroBlogKey(id, host),
@@ -185,8 +190,18 @@ class StatusHeaderSpacingTest {
                                 items =
                                     persistentListOf(
                                         post("xiaoman", "小满", "从旧灯塔往西走，快到栈道时就能看到整片海。", vvo, minutesAgo = 4)
-                                            .copy(images = thumbnail?.let { persistentListOf(it) } ?: persistentListOf()),
-                                        post("haifeng", "海风记事", "可以提前半小时到，太阳下山之后海面还会亮一会儿。", vvo, minutesAgo = 2),
+                                            .copy(
+                                                images = thumbnail?.let { persistentListOf(it) } ?: persistentListOf(),
+                                                authorSubtitleInternal = "发布于 北京",
+                                            ),
+                                        post(
+                                            "haifeng",
+                                            "海风记事",
+                                            "可以提前半小时到，太阳下山之后海面还会亮一会儿。",
+                                            vvo,
+                                            minutesAgo = 2,
+                                            avatar = thumbnail,
+                                        ),
                                         post("shanyu", "山屿", "记得带件外套，晚上风有点大。", vvo, minutesAgo = 1),
                                     ),
                                 target = target,
@@ -209,6 +224,7 @@ class StatusHeaderSpacingTest {
                                             "Thank you! I used a little violet in the shadows this time.",
                                             fanbox,
                                             minutesAgo = 4,
+                                            avatar = thumbnail,
                                         ),
                                         post(
                                             "nora",
@@ -287,7 +303,9 @@ class StatusHeaderSpacingTest {
         }
 
         text("小满").assertIsDisplayed()
+        text("发布于 北京").assertIsDisplayed()
         text("海风记事").assertIsDisplayed()
+        text("@haifeng@$vvo").assertIsDisplayed()
         text("山屿").assertDoesNotExist()
         assertTimestamps(weibo, visibleReplyCount = 2)
         if (thumbnail != null && output != null) {
@@ -307,6 +325,7 @@ class StatusHeaderSpacingTest {
         capture("fanbox-reply-preview-desktop.png")
         text("View all replies (3)").performSemanticsAction(SemanticsActions.OnClick) { it() }
         text("Haru").assertIsDisplayed()
+        text("@haru@$fanbox").assertIsDisplayed()
         assertTimestamps(fanboxPost, visibleReplyCount = 3)
         capture("fanbox-replies-expanded-desktop.png")
         text("Show less").performTouchInput { click() }
@@ -318,6 +337,35 @@ class StatusHeaderSpacingTest {
         text("Try drawing the same place at three different times of day.").assertIsDisplayed()
         text("View all replies (3)").assertDoesNotExist()
         capture("standard-quote-desktop.png")
+    }
+
+    @Test
+    fun replyPreviewKeepsTheAuthorSubtitleVisibleBesideALongName() {
+        val user =
+            createSampleUser().copy(
+                nameInternal = "A very long reply author name ".repeat(6).trim().toUiPlainText(),
+                handle = UiHandle("mei", "fanbox.cc"),
+                avatar = null,
+            )
+        val reply = createSampleStatus(user)
+
+        compose.setContent {
+            FluentTheme(colors = lightColors()) {
+                CompositionLocalProvider(
+                    LocalDensity provides Density(1f),
+                    LocalTimelineAppearance provides TimelineAppearance(),
+                ) {
+                    Box(Modifier.width(260.dp)) {
+                        ReplyPreviewComponent(UiTimelineV2.ReplyPreview(persistentListOf(reply)), showMedia = false)
+                    }
+                }
+            }
+        }
+
+        val subtitle = compose.onNodeWithText(reply.authorSubtitle, useUnmergedTree = true)
+        val width = subtitle.fetchSemanticsNode().boundsInRoot.width
+        assertTrue(width >= 40f, "The subtitle needs visible space in the author line, measured $width px")
+        subtitle.assertIsDisplayed()
     }
 
     @Test
@@ -508,6 +556,45 @@ class StatusHeaderSpacingTest {
             ImageIO.write(screenshot, "png", File(directory, "compose-components.png"))
             File(directory, "compose-component-bounds.txt").writeText("body=$bodyBounds\nmedia=$media\nquote=$quoteFrame\nactions=$actions")
         }
+    }
+
+    @Test
+    fun readOnlyReplyInMoreShowsPositiveCountsWhenNumbersAreEnabled() {
+        var count by mutableStateOf(15L)
+        var showNumbers by mutableStateOf(true)
+        val layout =
+            PostActionLayoutConfig(
+                enabled = true,
+                primary = persistentListOf(),
+                overflow = persistentListOf(PostActionFamily.Reply),
+            )
+        compose.setContent {
+            FluentTheme {
+                val appearance = TimelineAppearance(showNumbers = showNumbers, postActionLayout = layout)
+                CompositionLocalProvider(LocalTimelineAppearance provides appearance) {
+                    StatusActions(
+                        persistentListOf(
+                            ActionMenu.Item(
+                                icon = UiIcon.Reply,
+                                text = ActionMenu.Item.Text.Localized(ActionMenu.Item.Text.Localized.Type.Reply),
+                                count = UiNumber(count),
+                                actionFamily = PostActionFamily.Reply,
+                                enabled = false,
+                            ),
+                        ),
+                    )
+                }
+            }
+        }
+        compose.onNodeWithContentDescription("More").performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNodeWithText("Reply 15").assertIsDisplayed().assertIsNotEnabled()
+        compose.runOnIdle { showNumbers = false }
+        compose.onNodeWithText("Reply").assertIsDisplayed().assertIsNotEnabled()
+        compose.runOnIdle {
+            showNumbers = true
+            count = 0
+        }
+        compose.onNodeWithText("Reply").assertIsDisplayed().assertIsNotEnabled()
     }
 
     @Test

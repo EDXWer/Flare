@@ -850,7 +850,8 @@ final class UIGalleryTimelineController: UIViewController, UICollectionViewDeleg
             self.actionMenuBuilder.onOpenURL = self.openURL
             return self.actionMenuBuilder.contextMenu(
                 data: Array(post.actions),
-                postActionLayout: self.appearance.postActionLayout
+                postActionLayout: self.appearance.postActionLayout,
+                showNumbers: self.appearance.showNumbers
             )
         }
     }

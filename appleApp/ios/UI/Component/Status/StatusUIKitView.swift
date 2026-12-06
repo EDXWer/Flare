@@ -1110,7 +1110,8 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
                     expandContentWarning: appearance.expandContentWarning,
                     showOriginalWithTranslation: appearance.showOriginalWithTranslation,
                     absoluteTimestamp: appearance.absoluteTimestamp,
-                    postLineSpacing: appearance.postLineSpacing
+                    postLineSpacing: appearance.postLineSpacing,
+                    avatarShape: appearance.avatarShape
                 )
                 .id(data.stableItemKey)
                 .dynamicTypeSize(DynamicTypeSize(appearance.preferredContentSizeCategory) ?? .large)

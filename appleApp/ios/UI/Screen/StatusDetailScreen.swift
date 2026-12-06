@@ -115,11 +115,13 @@ struct StatusDetailScreen: View {
             filters: state.filters.map { .init(id: $0.id, title: $0.title.text) },
             selectedTab: state.selectedTabId, selectedFilter: state.selectedFilterId, isFilteredEmpty: isFilteredEmpty
         )
-        let key: [AnyHashable] = [selection, environment.colorScheme, environment.colorSchemeContrast,
+        let style = FlareTabBarStyle(timelineDisplayMode: timelineDisplayMode)
+        let key: [AnyHashable] = [selection, style, environment.colorScheme, environment.colorSchemeContrast,
             environment.dynamicTypeSize, environment.locale, environment.layoutDirection, environment.isEnabled,
             environment.font, environment.legibilityWeight]
         controlsView.update(AnyView(StatusDetailControls(
             selection: selection,
+            style: style,
             selectTab: { [presenter] in presenter.state.selectTab(id: $0) },
             selectFilter: { [presenter] in presenter.state.selectFilter(id: $0) }
         ).environment(\.self, environment)), key: key)
@@ -142,37 +144,29 @@ private struct StatusDetailControls: View {
     }
 
     let selection: Selection
+    let style: FlareTabBarStyle
     let selectTab: (String) -> Void
     let selectFilter: (String) -> Void
 
     var body: some View {
+        let showsPillTabs = style == .pill && selection.tabs.count > 1
         VStack(spacing: 0) {
             HStack(spacing: 8) {
                 if selection.tabs.count > 1 {
                     ScrollView(.horizontal) {
-                        HStack(spacing: 0) {
+                        HStack(spacing: style == .pill ? FlarePillTabMetrics.spacing : 0) {
                             ForEach(selection.tabs) { tab in
                                 let selected = selection.selectedTab == tab.id
                                 Button {
                                     selectTab(tab.id)
                                 } label: {
-                                    Text(tab.title)
-                                        .foregroundStyle(selected ? Color.primary : Color.secondary)
-                                        .fontWeight(selected ? .semibold : .regular)
-                                        .padding(.horizontal, 12)
-                                        .frame(minHeight: 44)
-                                        .contentShape(Rectangle())
-                                        .overlay(alignment: .bottom) {
-                                            if selected {
-                                                Capsule().fill(Color.accentColor).frame(height: 2)
-                                            }
-                                        }
+                                    tabLabel(tab.title, selected: selected)
                                 }
                                 .buttonStyle(.plain)
                                 .accessibilityAddTraits(selected ? .isSelected : [])
                             }
                         }
-                        .padding(.leading, 4)
+                        .padding(.leading, style == .pill ? FlarePillTabMetrics.edgeInset : 4)
                     }
                     .scrollIndicators(.hidden)
                 } else {
@@ -212,7 +206,10 @@ private struct StatusDetailControls: View {
             }
             .fixedSize(horizontal: false, vertical: true)
             .frame(minHeight: 44)
-            Divider()
+            .padding(.vertical, showsPillTabs ? FlarePillTabMetrics.cardSpacing : 0)
+            if style.showsDivider {
+                Divider()
+            }
             if selection.isFilteredEmpty {
                 Text("status_detail_filter_empty")
                     .font(.footnote)
@@ -221,6 +218,34 @@ private struct StatusDetailControls: View {
                     .padding(16)
                     .frame(maxWidth: .infinity)
             }
+        }
+    }
+
+    @ViewBuilder
+    private func tabLabel(_ title: String, selected: Bool) -> some View {
+        switch style {
+        case .underline:
+            Text(title)
+                .foregroundStyle(selected ? Color.primary : Color.secondary)
+                .fontWeight(selected ? .semibold : .regular)
+                .padding(.horizontal, 12)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+                .overlay(alignment: .bottom) {
+                    if selected {
+                        Capsule().fill(Color.accentColor).frame(height: 2)
+                    }
+                }
+        case .pill:
+            Text(title)
+                .foregroundStyle(selected ? Color.primary : Color.secondary)
+                .flarePillTabLabel()
+                .background {
+                    if selected {
+                        FlarePillTabIndicator()
+                    }
+                }
+                .flarePillTabRowItem()
         }
     }
 }

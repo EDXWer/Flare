@@ -18,7 +18,11 @@ import dev.dimension.flare.data.datasource.microblog.list.ListMetaData
 import dev.dimension.flare.data.datasource.microblog.loader.RelationActionType
 import dev.dimension.flare.data.datasource.microblog.paging.CacheableRemoteLoader
 import dev.dimension.flare.data.datasource.microblog.paging.PagingRequest
+import dev.dimension.flare.data.datasource.microblog.paging.notSupported
+import dev.dimension.flare.data.model.IconType
 import dev.dimension.flare.data.model.ProxyRef
+import dev.dimension.flare.data.model.tab.TimelineLoaderFactory
+import dev.dimension.flare.data.model.tab.TimelineSpec
 import dev.dimension.flare.feature.plugin.abi.PluginAbiV1
 import dev.dimension.flare.feature.plugin.host.PluginHttpTransport
 import dev.dimension.flare.feature.plugin.host.PluginTransportBodyV1
@@ -45,9 +49,11 @@ import dev.dimension.flare.model.ReferenceType
 import dev.dimension.flare.ui.model.ClickContext
 import dev.dimension.flare.ui.model.ClickEvent
 import dev.dimension.flare.ui.model.UiDMItem
+import dev.dimension.flare.ui.model.UiIcon
 import dev.dimension.flare.ui.model.UiMangaDetail
 import dev.dimension.flare.ui.model.UiMangaPage
 import dev.dimension.flare.ui.model.UiMedia
+import dev.dimension.flare.ui.model.UiNumber
 import dev.dimension.flare.ui.model.UiText
 import dev.dimension.flare.ui.model.UiTimelineV2
 import dev.dimension.flare.ui.model.UriLauncher
@@ -884,6 +890,120 @@ class PluginDetailCapabilityTest {
             val prepend =
                 authenticated(install(MANIFEST.replace("\"directions\": [\"refresh\"]", "\"directions\": [\"refresh\", \"newer\"]")))
             assertTrue(assertIs<CacheableRemoteLoader<*>>(prepend.timeline("dynamic-feed")).supportPrepend)
+        }
+
+    @Test
+    fun tabCatalogIconUrlFlowsToCandidatesAndRequiresMediaNetworkPermission() =
+        runBlocking<Unit> {
+            val avatarUrl = "https://cdn.example/forums/tieba.png"
+            val script =
+                SCRIPT.replace(
+                    "page() { return { items: [] }; },",
+                    """
+                    page() {
+                      return {
+                        items: [{
+                          id: "forums",
+                          title: { value: "Forums" },
+                          timelines: {
+                            items: [
+                              { id: "dynamic-feed", title: { value: "With icon" }, icon: "List", iconUrl: "$avatarUrl", parameters: { kind: "photos" } },
+                              { id: "dynamic-feed", title: { value: "Material fallback" }, icon: "Featured", parameters: { kind: "details" } }
+                            ],
+                            endReached: true
+                          }
+                        }],
+                        endReached: true
+                      };
+                    },
+                    """.trimIndent(),
+                )
+            val dynamicSpec =
+                TimelineSpec(
+                    id = "plugin:$PLUGIN_ID:catalog",
+                    title = UiText.Raw("Catalog"),
+                    icon = IconType.Material(UiIcon.World),
+                    serializer = PluginTimelineDataV1.serializer(),
+                    targetId = { data -> "${data.accountKey}:${data.timelineId}:${data.parameters.entries.sortedBy { it.key }}" },
+                    loaderFactory = TimelineLoaderFactory { _, _ -> flowOf(notSupported()) },
+                )
+            val allowed = authenticated(install(MANIFEST, script), dynamicTimelineSpec = dynamicSpec)
+            val candidates =
+                requireNotNull(allowed.extraCapabilities.dynamicTabCatalog)
+                    .loader
+                    .load(20, PagingRequest.Refresh)
+                    .data
+            assertEquals(2, candidates.size)
+            val proxy = ProxyRef.Account(MicroBlogKey("account-1", "plugin.example"))
+            assertEquals(IconType.Url(avatarUrl, UiIcon.List, proxy, PLUGIN_ID), candidates[0].icon)
+            assertEquals(IconType.Material(UiIcon.Featured), candidates[1].icon)
+
+            val disallowed =
+                authenticated(
+                    install(MANIFEST.replace("\"mediaNetwork\": true", "\"mediaNetwork\": false"), script),
+                    dynamicTimelineSpec = dynamicSpec,
+                )
+            assertFailsWith<IllegalArgumentException> {
+                requireNotNull(disallowed.extraCapabilities.dynamicTabCatalog)
+                    .loader
+                    .load(20, PagingRequest.Refresh)
+            }
+        }
+
+    @Test
+    fun readOnlyDisabledReplyActionRendersCountWithoutComposeInAccountAndGuestModes() =
+        runBlocking<Unit> {
+            val manifest =
+                MANIFEST.replace(
+                    "\"capabilities\": {",
+                    "\"guest\": {\"enabled\": true}, \"capabilities\": {",
+                )
+            val script =
+                SCRIPT.replace(
+                    "return { items: [{ type: \"post\", post: { key: { id: \"post-1\", host: \"plugin.example\" }, author: profile, createdAt: \"2026-01-01T00:00:00Z\", content: { value: \"Dynamic\" } } }] };",
+                    """
+                    return {
+                      items: [{
+                        type: "post",
+                        post: {
+                          key: { id: "post-1", host: "plugin.example" },
+                          author: profile,
+                          createdAt: "2026-01-01T00:00:00Z",
+                          content: { value: "Read-only reply count" },
+                          repliesCount: 15,
+                          actions: [
+                            { action: "Reply", enabled: false, count: 15 },
+                            { action: "Favourite", enabled: false, count: 99 }
+                          ]
+                        }
+                      }]
+                    };
+                    """.trimIndent(),
+                )
+            val plugin = install(manifest, script)
+            val sources =
+                listOf(
+                    authenticated(plugin),
+                    PluginDataSourceV1.guest(plugin, runtimePool, ORIGIN, "en", emptyMap(), null),
+                )
+            for (source in sources) {
+                assertNull(source.capabilitySet.compose)
+                val post =
+                    assertIs<UiTimelineV2.TimelinePostItem>(
+                        source
+                            .timeline("dynamic-feed", mapOf("kind" to "photos"))
+                            .load(20, PagingRequest.Refresh)
+                            .data
+                            .single(),
+                    ).post
+                val reply =
+                    post.actions
+                        .filterIsInstance<ActionMenu.Item>()
+                        .single { it.actionFamily == PostActionFamily.Reply }
+                assertFalse(reply.enabled)
+                assertEquals(UiNumber(15), reply.count)
+                assertEquals(ClickEvent.Noop, reply.clickEvent)
+            }
         }
 
     @Test
@@ -2315,6 +2435,7 @@ class PluginDetailCapabilityTest {
         unavailableOperations: Map<String, Set<String>> = emptyMap(),
         accountKey: MicroBlogKey = MicroBlogKey("account-1", "plugin.example"),
         origin: String = ORIGIN,
+        dynamicTimelineSpec: TimelineSpec<PluginTimelineDataV1>? = null,
     ): PluginDataSourceV1 {
         val success =
             LoginSuccessV1(
@@ -2332,7 +2453,7 @@ class PluginDetailCapabilityTest {
             runtimePool = runtimePool,
             context = MemoryPlatformContext(accountKey, plugin.accountCredential(success)),
             timelineSpecs = emptyMap(),
-            dynamicTimelineSpec = null,
+            dynamicTimelineSpec = dynamicTimelineSpec,
             coroutineScope = scope,
         )
     }

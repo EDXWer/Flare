@@ -42,13 +42,14 @@ public struct ProfileTabBar: View {
     }
 
     public var body: some View {
+        let style = FlareTabBarStyle(timelineDisplayMode: timelineDisplayMode)
         ZStack(alignment: .bottom) {
-            if profileUsesPlainStyle || (timelineDisplayMode == .plain && !isMultipleColumn) {
+            if style.showsDivider && (profileUsesPlainStyle || !isMultipleColumn) {
                 Divider()
             }
 
             ScrollView(.horizontal) {
-                HStack {
+                HStack(spacing: style == .pill ? FlarePillTabMetrics.spacing : nil) {
                     ForEach(Array(tabs.enumerated()), id: \.element.id) { index, tab in
                         Button {
                             if selectionProgress == nil {
@@ -60,7 +61,7 @@ public struct ProfileTabBar: View {
                             }
                         } label: {
                             let title = profileTabTitle(for: tab)
-                            Text(title)
+                            let label = Text(title)
                                 .foregroundStyle(Color.secondary)
                                 .overlay {
                                     Text(title)
@@ -72,34 +73,52 @@ public struct ProfileTabBar: View {
                                         .opacity(tabEmphasis(at: index))
                                         .accessibilityHidden(true)
                                 }
-                                .padding(.vertical, 12)
+                                .modifier(ProfileTabLabelPadding(style: style))
                                 .anchorPreference(
                                     key: ProfileTabFramePreferenceKey.self,
                                     value: .bounds
                                 ) { anchor in
                                     [index: anchor]
                                 }
-                                .padding(.horizontal, 8)
+                            if style == .pill {
+                                label.flarePillTabRowItem()
+                            } else {
+                                label.padding(.horizontal, 8)
+                            }
                         }
                         .buttonStyle(.plain)
                         .accessibilityAddTraits(selectedTab == index ? [.isSelected] : [])
                     }
                 }
-                .padding(.horizontal, 8)
+                .padding(.horizontal, style == .pill ? FlarePillTabMetrics.edgeInset : 8)
             }
             .scrollIndicators(.hidden)
         }
         .frame(maxWidth: .infinity)
-        .overlayPreferenceValue(ProfileTabFramePreferenceKey.self) { anchors in
-            GeometryReader { proxy in
-                if let frame = indicatorFrame(anchors: anchors, proxy: proxy) {
-                    Capsule()
-                        .fill(Color.accentColor)
-                        .frame(width: frame.width, height: 3)
-                        .position(x: frame.midX, y: proxy.size.height - 1.5)
+        .backgroundPreferenceValue(ProfileTabFramePreferenceKey.self) { anchors in
+            if style == .pill {
+                GeometryReader { proxy in
+                    if let frame = indicatorFrame(anchors: anchors, proxy: proxy) {
+                        FlarePillTabIndicator()
+                            .frame(width: frame.width, height: frame.height)
+                            .position(x: frame.midX, y: frame.midY)
+                    }
                 }
+                .allowsHitTesting(false)
             }
-            .allowsHitTesting(false)
+        }
+        .overlayPreferenceValue(ProfileTabFramePreferenceKey.self) { anchors in
+            if style == .underline {
+                GeometryReader { proxy in
+                    if let frame = indicatorFrame(anchors: anchors, proxy: proxy) {
+                        Capsule()
+                            .fill(Color.accentColor)
+                            .frame(width: frame.width, height: 3)
+                            .position(x: frame.midX, y: proxy.size.height - 1.5)
+                    }
+                }
+                .allowsHitTesting(false)
+            }
         }
         .clipped()
     }
@@ -140,6 +159,19 @@ public struct ProfileTabBar: View {
     }
 }
 
+private struct ProfileTabLabelPadding: ViewModifier {
+    let style: FlareTabBarStyle
+
+    func body(content: Content) -> some View {
+        switch style {
+        case .underline:
+            content.padding(.vertical, 12)
+        case .pill:
+            content.flarePillTabLabel()
+        }
+    }
+}
+
 private struct ProfileTabFramePreferenceKey: PreferenceKey {
     static let defaultValue: [Int: Anchor<CGRect>] = [:]
 
@@ -167,28 +199,42 @@ public struct ProfileTabsLoadingPlaceholder: View {
     public init() {}
 
     public var body: some View {
+        let style = FlareTabBarStyle(timelineDisplayMode: timelineDisplayMode)
         ZStack(alignment: .bottom) {
-            if profileUsesPlainStyle || (timelineDisplayMode == .plain && !isMultipleColumn) {
+            if style.showsDivider && (profileUsesPlainStyle || !isMultipleColumn) {
                 Divider()
             }
 
             ScrollView(.horizontal) {
-                HStack {
+                HStack(spacing: style == .pill ? FlarePillTabMetrics.spacing : nil) {
                     ForEach(placeholderTitles.indices, id: \.self) { index in
-                        Text(verbatim: placeholderTitles[index])
-                            .flareSecondaryText()
-                            .padding(.vertical, 12)
-                            .overlay(alignment: .bottom) {
-                                if index == 0 {
-                                    Capsule()
-                                        .fill(.placeholder)
-                                        .frame(height: 3)
+                        switch style {
+                        case .underline:
+                            Text(verbatim: placeholderTitles[index])
+                                .flareSecondaryText()
+                                .padding(.vertical, 12)
+                                .overlay(alignment: .bottom) {
+                                    if index == 0 {
+                                        Capsule()
+                                            .fill(.placeholder)
+                                            .frame(height: 3)
+                                    }
                                 }
-                            }
-                            .padding(.horizontal, 8)
+                                .padding(.horizontal, 8)
+                        case .pill:
+                            Text(verbatim: placeholderTitles[index])
+                                .flareSecondaryText()
+                                .flarePillTabLabel()
+                                .background {
+                                    if index == 0 {
+                                        FlarePillTabIndicator(isPlaceholder: true)
+                                    }
+                                }
+                                .flarePillTabRowItem()
+                        }
                     }
                 }
-                .padding(.horizontal, 8)
+                .padding(.horizontal, style == .pill ? FlarePillTabMetrics.edgeInset : 8)
             }
             .scrollIndicators(.hidden)
         }
