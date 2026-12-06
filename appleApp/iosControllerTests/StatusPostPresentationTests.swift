@@ -66,9 +66,13 @@ final class StatusPostPresentationTests: XCTestCase {
         }
         let withoutPreview = try configure(root)
         let withPreview = try configure(row)
-        let hosted = try XCTUnwrap(descendants(view).compactMap { $0 as? TimelineHostedAccessoryView }.first)
+        let previewView = try XCTUnwrap(descendants(view).compactMap { $0 as? ReplyPreviewUIView }.first)
         XCTAssertGreaterThan(withPreview, withoutPreview + 70)
-        XCTAssertGreaterThanOrEqual(hosted.bounds.height, hosted.fittingHeight(for: hosted.bounds.width))
+        XCTAssertGreaterThanOrEqual(previewView.bounds.height, try XCTUnwrap(previewView.timelineHeight(for: previewView.bounds.width)))
+        // Every visible row must fit inside the preview so no text is clipped by the cell.
+        for row in previewView.subviews where !row.isHidden {
+            XCTAssertLessThanOrEqual(row.frame.maxY, previewView.bounds.height + 0.5)
+        }
 
         await Task.yield()
         view.layoutIfNeeded()
@@ -81,7 +85,7 @@ final class StatusPostPresentationTests: XCTestCase {
         add(attachment)
 
         XCTAssertEqual(try configure(root), withoutPreview, accuracy: 1)
-        XCTAssertNil(hosted.superview)
+        XCTAssertNil(previewView.superview)
     }
 
     func testReplyPreviewRemeasuresWhenPostLineSpacingChanges() throws {
@@ -95,13 +99,40 @@ final class StatusPostPresentationTests: XCTestCase {
             let appearance = StatusUIKitAppearance(timeline: TimelineAppearance.companion.Default, postLineSpacing: spacing)
             view.configure(data: root, appearance: appearance, showTranslate: false, replyPreview: preview)
             view.prepareForFitting(width: width)
-            let hosted = try XCTUnwrap(descendants(view).compactMap { $0 as? TimelineHostedAccessoryView }.first)
-            return hosted.fittingHeight(for: width)
+            let preview = try XCTUnwrap(descendants(view).compactMap { $0 as? ReplyPreviewUIView }.first)
+            return try XCTUnwrap(preview.timelineHeight(for: width))
         }
 
         let standardHeight = try height(for: .standard)
         XCTAssertGreaterThan(try height(for: .extraWide), standardHeight)
         XCTAssertEqual(try height(for: .standard), standardHeight, accuracy: 0.5)
+    }
+
+    func testReplyPreviewInlineExpansionGrowsSynchronously() throws {
+        let view = StatusUIKitView()
+        let root = replyPost("root", replyToHandle: nil)
+        let preview = UiTimelineV2.ReplyPreview(
+            items: [replyPost("a", replyToHandle: nil), replyPost("b", replyToHandle: nil), replyPost("c", replyToHandle: nil)],
+            target: nil,
+            totalCount: nil
+        )
+        let width: CGFloat = 320
+        var invalidations = 0
+        view.onLocalHeightInvalidated = { invalidations += 1 }
+        view.configure(data: root, appearance: StatusUIKitAppearance(timeline: TimelineAppearance.companion.Default),
+                       showTranslate: false, replyPreview: preview)
+        view.prepareForFitting(width: width)
+        let collapsed = try XCTUnwrap(view.timelineHeight(for: width))
+        view.frame = CGRect(x: 0, y: 0, width: width, height: collapsed)
+        view.layoutIfNeeded()
+
+        let previewView = try XCTUnwrap(descendants(view).compactMap { $0 as? ReplyPreviewUIView }.first)
+        let button = try XCTUnwrap(previewView.subviews.compactMap { $0 as? UIButton }.first { !$0.isHidden })
+        button.sendActions(for: .primaryActionTriggered)
+
+        XCTAssertEqual(invalidations, 1)
+        let expanded = try XCTUnwrap(view.timelineHeight(for: width))
+        XCTAssertGreaterThan(expanded, collapsed)
     }
 
     func testLongRepostNameLeavesRoomForTheLocalizedLabel() throws {

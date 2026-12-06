@@ -455,6 +455,143 @@ class VVORenderTest {
         )
     }
 
+    @Test
+    fun webCommentExtractsImagesFromUrlStructAndDirectPicInfos() {
+        val urlStructComment =
+            JSON.decodeFromString<Comment>(
+                """
+                {
+                  "id": "910",
+                  "text": "带图评论",
+                  "text_raw": "带图评论 http://t.cn/A6pic1",
+                  "pic_num": 1,
+                  "url_struct": [
+                    {
+                      "short_url": "http://t.cn/A6pic1",
+                      "url_title": "查看图片",
+                      "url_type": 39,
+                      "pic_ids": ["pid1"],
+                      "pic_infos": {
+                        "pid1": {
+                          "thumbnail": {"url": "//wx4.sinaimg.cn/thumbnail/pid1.jpg"},
+                          "bmiddle": {"url": "http://wx4.sinaimg.cn/bmiddle/pid1.jpg"},
+                          "large": {"url": "https://wx4.sinaimg.cn/large/pid1.jpg"},
+                          "woriginal": {"url": "https://wx4.sinaimg.cn/woriginal/pid1.jpg"}
+                        }
+                      }
+                    }
+                  ]
+                }
+                """.trimIndent(),
+            )
+        val renderedUrlStruct = assertIs<UiTimelineV2.Post>(urlStructComment.render(accountKey, rootStatusId = "51001"))
+        val image = assertIs<UiMedia.Image>(renderedUrlStruct.images.single())
+        assertEquals("https://wx4.sinaimg.cn/large/pid1.jpg", image.url)
+        assertEquals("https://wx4.sinaimg.cn/bmiddle/pid1.jpg", image.previewUrl)
+        assertEquals(ProxyRef.Account(accountKey), image.proxy)
+
+        val directPicInfosComment =
+            JSON.decodeFromString<Comment>(
+                """
+                {
+                  "id": "911",
+                  "text": "多图评论",
+                  "pic_num": 2,
+                  "pic_ids": ["second", "first"],
+                  "pic_infos": {
+                    "first": {
+                      "bmiddle": {"url": "https://wx1.sinaimg.cn/bmiddle/first.jpg", "width": 440, "height": 330},
+                      "large": {"url": "https://wx1.sinaimg.cn/large/first.jpg", "width": 1200, "height": 900}
+                    },
+                    "second": {
+                      "original": {"url": "https://wx2.sinaimg.cn/original/second.jpg", "width": 800, "height": 600}
+                    }
+                  }
+                }
+                """.trimIndent(),
+            )
+        val renderedDirect = assertIs<UiTimelineV2.Post>(directPicInfosComment.render(accountKey, rootStatusId = "51001"))
+        assertEquals(2, renderedDirect.images.size)
+        val firstOrdered = assertIs<UiMedia.Image>(renderedDirect.images[0])
+        assertEquals("https://wx2.sinaimg.cn/original/second.jpg", firstOrdered.url)
+        assertEquals(800f, firstOrdered.width)
+        assertEquals(600f, firstOrdered.height)
+        val secondOrdered = assertIs<UiMedia.Image>(renderedDirect.images[1])
+        assertEquals("https://wx1.sinaimg.cn/large/first.jpg", secondOrdered.url)
+        assertEquals("https://wx1.sinaimg.cn/bmiddle/first.jpg", secondOrdered.previewUrl)
+        assertEquals(1200f, secondOrdered.width)
+        assertEquals(900f, secondOrdered.height)
+
+        val emptyArraysComment =
+            JSON.decodeFromString<Comment>("""{"id":"912","text":"纯文本","pic_infos":[],"url_struct":[]}""")
+        assertTrue(assertIs<UiTimelineV2.Post>(emptyArraysComment.render(accountKey)).images.isEmpty())
+    }
+
+    @Test
+    fun webReplyDoesNotInheritParentCommentImageFromUrlStruct() {
+        val parentPicEntry =
+            """
+            {
+              "short_url": "http://t.cn/parentPic",
+              "url_title": "查看图片",
+              "url_type": 39,
+              "pic_ids": ["parentPid"],
+              "pic_infos": {
+                "parentPid": {
+                  "bmiddle": {"url": "https://wx1.sinaimg.cn/bmiddle/parentPid.jpg"},
+                  "large": {"url": "https://wx1.sinaimg.cn/large/parentPid.jpg"}
+                }
+              }
+            }
+            """.trimIndent()
+        val ownPicEntry =
+            """
+            {
+              "short_url": "http://t.cn/ownPic",
+              "url_title": "查看图片",
+              "url_type": 39,
+              "pic_ids": ["ownPid"],
+              "pic_infos": {
+                "ownPid": {
+                  "bmiddle": {"url": "https://wx2.sinaimg.cn/bmiddle/ownPid.jpg"},
+                  "large": {"url": "https://wx2.sinaimg.cn/large/ownPid.jpg"}
+                }
+              }
+            }
+            """.trimIndent()
+
+        val textOnlyReply =
+            JSON.decodeFromString<Comment>(
+                """
+                {
+                  "id": "920",
+                  "text": "回复@楼上: 哈哈",
+                  "text_raw": "回复@楼上: 哈哈",
+                  "pic_num": 0,
+                  "url_struct": [$parentPicEntry]
+                }
+                """.trimIndent(),
+            )
+        assertTrue(assertIs<UiTimelineV2.Post>(textOnlyReply.render(accountKey, rootStatusId = "51001")).images.isEmpty())
+
+        val replyWithOwnPic =
+            JSON.decodeFromString<Comment>(
+                """
+                {
+                  "id": "921",
+                  "text": "回复@楼上: 看我的图",
+                  "text_raw": "回复@楼上: 看我的图 http://t.cn/ownPic",
+                  "pic_num": 1,
+                  "url_struct": [$parentPicEntry, $ownPicEntry]
+                }
+                """.trimIndent(),
+            )
+        val renderedReply = assertIs<UiTimelineV2.Post>(replyWithOwnPic.render(accountKey, rootStatusId = "51001"))
+        val ownImage = assertIs<UiMedia.Image>(renderedReply.images.single())
+        assertEquals("https://wx2.sinaimg.cn/large/ownPid.jpg", ownImage.url)
+        assertEquals("https://wx2.sinaimg.cn/bmiddle/ownPid.jpg", ownImage.previewUrl)
+    }
+
     private fun createStatus(
         id: String,
         user: User,

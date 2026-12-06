@@ -153,7 +153,7 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
     private var compatCardViewStorage: StatusCompatCardUIView?
     private var communityNoteViewStorage: CommunityNoteUIView?
     private var pluginWidgetHostViewStorage: TimelineHostedAccessoryView?
-    private var replyPreviewHostViewStorage: TimelineHostedAccessoryView?
+    private var replyPreviewViewStorage: ReplyPreviewUIView?
 
     private struct PluginWidgetHostKey: Hashable {
         let accountTypeKey: String
@@ -513,7 +513,7 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
 
         pluginWidgetHostViewStorage?.removeFromSuperview()
         pluginWidgetHostViewStorage = nil
-        replyPreviewHostViewStorage = nil
+        replyPreviewViewStorage?.prepareForReuse()
 
         invalidateIntrinsicContentSize()
         setNeedsLayout()
@@ -725,10 +725,10 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
         let isText = child is RichTextUIView || child === translateViewStorage
         let isPrecedingAttachment = previousChild === mediaViewStorage || previousChild === normalCardViewStorage ||
             previousChild === compatCardViewStorage || previousChild === quotesContainerStorage ||
-            previousChild === replyPreviewHostViewStorage || previousChild === communityNoteViewStorage
+            previousChild === replyPreviewViewStorage || previousChild === communityNoteViewStorage
         let isAttachment = child === mediaViewStorage || child === normalCardViewStorage ||
             child === compatCardViewStorage || child === quotesContainerStorage ||
-            child === replyPreviewHostViewStorage || child === communityNoteViewStorage || child === pluginWidgetHostViewStorage
+            child === replyPreviewViewStorage || child === communityNoteViewStorage || child === pluginWidgetHostViewStorage
         if followsHeader && !usesSideAvatar && !isQuote { return 8 }
         if followsHeader && isText { return isQuote ? 4 : 2 }
         if child === actionsContainerStorage { return 2 }
@@ -1100,29 +1100,24 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
         }
 
         if let replyPreview, showsBody, !isQuote {
-            let view = replyPreviewHostViewStorage ?? makeHostedAccessory()
-            replyPreviewHostViewStorage = view
-            view.update(AnyView(
-                ReplyPreviewView(
-                    preview: replyPreview,
+            let view = resolvedReplyPreviewView()
+            view.configure(
+                preview: replyPreview,
+                ownerKey: data.stableItemKey,
+                configuration: ReplyPreviewUIView.Configuration(
                     showMedia: showMediaInput && appearance.showMedia,
                     showSensitiveContent: appearance.showSensitiveContent,
                     expandContentWarning: appearance.expandContentWarning,
                     showOriginalWithTranslation: appearance.showOriginalWithTranslation,
                     absoluteTimestamp: appearance.absoluteTimestamp,
                     postLineSpacing: appearance.postLineSpacing,
-                    avatarShape: appearance.avatarShape
+                    avatarShape: appearance.avatarShape,
+                    preferredContentSizeCategory: appearance.preferredContentSizeCategory
                 )
-                .id(data.stableItemKey)
-                .dynamicTypeSize(DynamicTypeSize(appearance.preferredContentSizeCategory) ?? .large)
-                .environment(\.openURL, OpenURLAction { [weak self] url in
-                    self?.openURL?(url)
-                    return .handled
-                })
-            ))
+            )
             items.append(view)
         } else {
-            replyPreviewHostViewStorage = nil
+            replyPreviewViewStorage?.prepareForReuse()
         }
 
         if let note = data.communityNote {
@@ -1287,6 +1282,9 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
         if !(data != nil && isDetail && showTranslate) {
             translateViewStorage?.prepareForPoolRemoval()
         }
+        if replyPreview == nil || isQuote {
+            replyPreviewViewStorage?.prepareForReuse()
+        }
         trimParentContainers(activeCount: activeParentCount)
         trimQuoteChildren(activeCount: activeQuoteCount)
         trimQuoteDividers(activeCount: max(0, activeQuoteCount - 1))
@@ -1323,6 +1321,9 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
         }
         if !(data != nil && isDetail && showTranslate) {
             translateViewStorage?.prepareForPoolRemoval()
+        }
+        if replyPreview == nil || isQuote {
+            replyPreviewViewStorage?.prepareForReuse()
         }
         trimParentContainers(activeCount: activeParentCount)
         trimQuoteChildren(activeCount: activeQuoteCount)
@@ -1418,6 +1419,10 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
             return false
         }
 
+        if touchedView.firstSuperview(of: ReplyPreviewUIView.self) != nil {
+            return false
+        }
+
         if let nestedStatus = touchedView.firstSuperview(of: StatusUIKitView.self),
            nestedStatus !== self {
             return false
@@ -1502,6 +1507,24 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
         invalidateIntrinsicContentSize()
         setNeedsLayout()
         onLocalHeightInvalidated?()
+    }
+
+    private func resolvedReplyPreviewView() -> ReplyPreviewUIView {
+        if let view = replyPreviewViewStorage { return view }
+        let view = ReplyPreviewUIView()
+        view.onOpenURL = { [weak self] url in self?.openURL?(url) }
+        view.onLocalHeightChanged = { [weak self] in
+            guard let self else { return }
+            self.notifyLocalHeightInvalidated()
+            if let cell = self.firstSuperview(of: UICollectionViewCell.self),
+               let timeline = cell.firstSuperview(of: TimelineCollectionView.self) {
+                timeline.layoutAfterLocalHeightChange(in: cell)
+            } else {
+                self.invalidateContainingCollectionLayout()
+            }
+        }
+        replyPreviewViewStorage = view
+        return view
     }
 
     private func makeHostedAccessory() -> TimelineHostedAccessoryView {

@@ -264,6 +264,106 @@ class StatusCommentRemoteMediatorTest {
         }
 
     @Test
+    fun threadRootKeepsCachedCommentImageWhenRootCommentOmitsPic() =
+        runTest {
+            val cached =
+                dev.dimension.flare.common.JSON
+                    .decodeFromString<dev.dimension.flare.data.network.vvo.model.Comment>(
+                        """{"id":"900","text":"带图评论","pic":{"pid":"p1","url":"https://wx1.sinaimg.cn/orj360/p1.jpg","large":{"url":"https://wx1.sinaimg.cn/large/p1.jpg"}}}""",
+                    ).render(accountKey, statusKey.id)
+                    .contentPostOrNull()!!
+            assertEquals(1, cached.images.size)
+
+            fun loader(rootJson: String) =
+                CommentChildRemoteMediator(
+                    service = service { """{"ok":1,"rootComment":[$rootJson],"data":[]}""" },
+                    commentKey = cached.statusKey,
+                    accountKey = accountKey,
+                    rootStatusId = statusKey.id,
+                    cachedRootComment = { cached },
+                )
+
+            val withoutPic = loader("""{"id":"900","text":"带图评论"}""").load(20, PagingRequest.Refresh)
+            val root = assertNotNull(withoutPic.data.first().contentPostOrNull())
+            assertEquals(cached.images, root.images)
+
+            val withOwnPic =
+                loader(
+                    """{"id":"900","text":"带图评论","pic":{"pid":"p2","url":"https://wx1.sinaimg.cn/orj360/p2.jpg"}}""",
+                ).load(20, PagingRequest.Refresh)
+            val fresh = assertNotNull(withOwnPic.data.first().contentPostOrNull())
+            assertEquals(1, fresh.images.size)
+            assertNotEquals(cached.images, fresh.images)
+        }
+
+    @Test
+    fun webCommentsExtractUrlStructImagesAndRepliesPagePreservesThem() =
+        runTest {
+            val picUrlStruct =
+                """
+                {
+                  "short_url": "http://t.cn/A6webPic",
+                  "url_title": "查看图片",
+                  "url_type": 39,
+                  "pic_ids": ["pWeb1"],
+                  "pic_infos": {
+                    "pWeb1": {
+                      "bmiddle": {"url": "https://wx3.sinaimg.cn/bmiddle/pWeb1.jpg"},
+                      "large": {"url": "https://wx3.sinaimg.cn/large/pWeb1.jpg"}
+                    }
+                  }
+                }
+                """.trimIndent()
+            val webService =
+                service {
+                    """
+                    {
+                      "ok": 1,
+                      "data": [
+                        {
+                          "id": "950",
+                          "text": "主评论带图",
+                          "text_raw": "主评论带图 http://t.cn/A6webPic",
+                          "pic_num": 1,
+                          "total_number": 1,
+                          "url_struct": [$picUrlStruct],
+                          "comments": [
+                            {
+                              "id": "951",
+                              "text": "子回复无图",
+                              "text_raw": "子回复无图",
+                              "pic_num": 0,
+                              "url_struct": [$picUrlStruct]
+                            }
+                          ]
+                        }
+                      ],
+                      "max_id": 0
+                    }
+                    """.trimIndent()
+                }
+            val commentsPage = StatusCommentRemoteMediator(webService, statusKey, accountKey).load(20, PagingRequest.Refresh)
+            val item = assertIs<UiTimelineV2.TimelinePostItem>(commentsPage.data.single())
+            val commentImage = assertIs<dev.dimension.flare.ui.model.UiMedia.Image>(item.post.images.single())
+            assertEquals("https://wx3.sinaimg.cn/large/pWeb1.jpg", commentImage.url)
+            assertEquals("https://wx3.sinaimg.cn/bmiddle/pWeb1.jpg", commentImage.previewUrl)
+            val replyPreview = assertNotNull(item.presentation.replyPreview)
+            assertTrue(replyPreview.items.single().images.isEmpty())
+
+            val childLoader =
+                CommentChildRemoteMediator(
+                    service = service { """{"ok":1,"rootComment":[{"id":"950","text":"主评论带图"}],"data":[{"id":"951","text":"子回复无图"}]}""" },
+                    commentKey = item.post.statusKey,
+                    accountKey = accountKey,
+                    rootStatusId = statusKey.id,
+                    cachedRootComment = { item.post },
+                )
+            val repliesPage = childLoader.load(20, PagingRequest.Refresh)
+            val rootOnRepliesPage = assertNotNull(repliesPage.data.first().contentPostOrNull())
+            assertEquals(item.post.images, rootOnRepliesPage.images)
+        }
+
+    @Test
     fun commentRepliesFallsBackToCachedRootOnNoDataAndStopsOnNonAdvancingCursor() =
         runTest {
             val commentKey = MicroBlogKey("900", accountKey.host)
