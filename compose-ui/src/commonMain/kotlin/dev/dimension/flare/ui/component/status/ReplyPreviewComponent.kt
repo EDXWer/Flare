@@ -34,7 +34,7 @@ import dev.dimension.flare.compose.ui.reply_preview_show_more
 import dev.dimension.flare.compose.ui.reply_preview_view_all
 import dev.dimension.flare.compose.ui.reply_preview_view_all_count
 import dev.dimension.flare.ui.component.AvatarComponent
-import dev.dimension.flare.ui.component.AvatarComponentDefaults
+import dev.dimension.flare.ui.component.AvatarScaleRole
 import dev.dimension.flare.ui.component.DateTimeText
 import dev.dimension.flare.ui.component.FlareDividerDefaults
 import dev.dimension.flare.ui.component.LocalPostLineSpacing
@@ -42,6 +42,7 @@ import dev.dimension.flare.ui.component.LocalTimelineAppearance
 import dev.dimension.flare.ui.component.NetworkImage
 import dev.dimension.flare.ui.component.RichText
 import dev.dimension.flare.ui.component.platform.PlatformText
+import dev.dimension.flare.ui.component.scaledAvatarSize
 import dev.dimension.flare.ui.model.ClickEvent
 import dev.dimension.flare.ui.model.TranslationDisplayState
 import dev.dimension.flare.ui.model.UiMedia
@@ -139,7 +140,7 @@ private fun ReplyPreviewRow(
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     AvatarComponent(
                         data = user.avatar,
-                        size = AvatarComponentDefaults.compatSize,
+                        size = scaledAvatarSize(AvatarScaleRole.Inline),
                         modifier = Modifier.background(PlatformTheme.colorScheme.outline),
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {

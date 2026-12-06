@@ -128,7 +128,7 @@ final class StatusShareTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(100))
         XCTAssertNil(logo.image, "A failed plugin image must not become a World icon")
         let iconSize = UIFont.preferredFont(forTextStyle: .body,
-            compatibleWith: UITraitCollection(preferredContentSizeCategory: .medium)).pointSize - 2
+            compatibleWith: UITraitCollection(preferredContentSizeCategory: .large)).pointSize - 2
         XCTAssertEqual(view.intrinsicContentSize, CGSize(width: iconSize, height: iconSize))
     }
 
@@ -152,7 +152,7 @@ final class StatusShareTests: XCTestCase {
         }
         let image = try XCTUnwrap(logo.image)
         let iconSize = UIFont.preferredFont(forTextStyle: .body,
-            compatibleWith: UITraitCollection(preferredContentSizeCategory: .medium)).pointSize - 2
+            compatibleWith: UITraitCollection(preferredContentSizeCategory: .large)).pointSize - 2
         XCTAssertEqual(image.size.width, iconSize, accuracy: 1)
         XCTAssertLessThanOrEqual(try XCTUnwrap(image.cgImage).width, Int(iconSize * view.traitCollection.displayScale) + 1)
         XCTAssertEqual(view.sizeThatFits(CGSize(width: 100, height: 20)), size)

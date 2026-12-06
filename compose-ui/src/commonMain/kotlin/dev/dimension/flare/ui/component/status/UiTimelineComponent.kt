@@ -218,7 +218,7 @@ import dev.dimension.flare.data.model.PostActionStyle
 import dev.dimension.flare.data.model.TimelineDisplayMode
 import dev.dimension.flare.model.MicroBlogKey
 import dev.dimension.flare.model.vvoHost
-import dev.dimension.flare.ui.component.AvatarComponentDefaults
+import dev.dimension.flare.ui.component.AvatarScaleRole
 import dev.dimension.flare.ui.component.FAIcon
 import dev.dimension.flare.ui.component.FlareDividerDefaults
 import dev.dimension.flare.ui.component.LocalTimelineAppearance
@@ -228,6 +228,7 @@ import dev.dimension.flare.ui.component.platform.PlatformCard
 import dev.dimension.flare.ui.component.platform.PlatformFilledTonalButton
 import dev.dimension.flare.ui.component.platform.PlatformText
 import dev.dimension.flare.ui.component.platform.PlatformTextStyle
+import dev.dimension.flare.ui.component.scaledAvatarSize
 import dev.dimension.flare.ui.component.toImageVector
 import dev.dimension.flare.ui.model.ClickContext
 import dev.dimension.flare.ui.model.UiTimelineV2
@@ -507,6 +508,7 @@ private fun StatusContent(
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         if (presentation.inlineParents.any()) {
+            val postAvatarSize = scaledAvatarSize(AvatarScaleRole.Post)
             Layout(
                 content = {
                     CompositionLocalProvider(
@@ -544,12 +546,12 @@ private fun StatusContent(
                                 .padding(
                                     start = StatusComponentDefaults.horizontalPadding,
                                 ).padding(
-                                    start = StatusComponentDefaults.avatarSize / 2,
+                                    start = postAvatarSize / 2,
                                 ).padding(
-                                    top = StatusComponentDefaults.avatarSize / 2,
+                                    top = postAvatarSize / 2,
                                 ).let {
                                     if (presentation.message == null) {
-                                        it.offset(y = StatusComponentDefaults.avatarSize / 2)
+                                        it.offset(y = postAvatarSize / 2)
                                     } else {
                                         it
                                     }
@@ -795,6 +797,7 @@ private fun TopMessageComponent(
                         )
                     }.let {
                         if (!appearance.fullWidthPost && !topMessageOnly) {
+                            val avatarSize = scaledAvatarSize(if (isPost) AvatarScaleRole.Post else AvatarScaleRole.Standard)
                             it.padding(
                                 start =
                                     if (usePostStyle) {
@@ -803,10 +806,9 @@ private fun TopMessageComponent(
                                                 PlatformTheme.typography.postBody.fontSize
                                                     .toDp()
                                             }
-                                        val avatarSize = if (isPost) StatusComponentDefaults.avatarSize else AvatarComponentDefaults.size
                                         (avatarSize - iconSize).coerceAtLeast(0.dp)
                                     } else {
-                                        AvatarComponentDefaults.size - PlatformTheme.typography.caption.fontSize.value.dp
+                                        (avatarSize - PlatformTheme.typography.caption.fontSize.value.dp).coerceAtLeast(0.dp)
                                     },
                             )
                         } else {

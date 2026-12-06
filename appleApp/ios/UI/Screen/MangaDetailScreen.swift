@@ -774,6 +774,7 @@ struct MangaDetailContentView: View {
 
 private struct IOSMangaHeroHeaderView: View {
     @Environment(\.openURL) private var openURL
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let detail: UiMangaDetail
     let translation: (any MangaTranslatePresenterState)?
     let primaryReadTarget: PrimaryReadTarget?
@@ -836,12 +837,13 @@ private struct IOSMangaHeroHeaderView: View {
                     }
 
                     if let author = detail.author {
+                        let avatarSize = AvatarScaleRole.inlineMedium.scaledSize(for: dynamicTypeSize)
                         Button {
                             onOpenProfile(detail.accountType, author.key)
                         } label: {
                             HStack(spacing: 8) {
                                 AvatarView(data: author.avatar)
-                                    .frame(width: 24, height: 24)
+                                    .frame(width: avatarSize, height: avatarSize)
                                 RichText(text: author.name)
                                     .font(.caption)
                                     .flareSecondaryText()

@@ -38,6 +38,8 @@ internal expect object PlatformTypography {
 
     @get:Composable
     val postBody: TextStyle
+
+    val baselinePostBodyFontSize: Float
 }
 
 internal val PlatformTypography.profileName: TextStyle

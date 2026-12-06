@@ -425,7 +425,9 @@ final class TimelineUIView: UIView, ManualLayoutMeasurable, TimelineHeightProvid
         if !appearance.fullWidthPost && !topMessageOnly {
             let traits = UITraitCollection(preferredContentSizeCategory: appearance.preferredContentSizeCategory)
             let iconSize = UIFontMetrics(forTextStyle: .body).scaledValue(for: 15, compatibleWith: traits)
-            leading = max(0, (isPost ? 48 : 44) - iconSize)
+            let avatarWidth = (isPost ? AvatarScaleRole.post : AvatarScaleRole.standard)
+                .scaledSize(for: appearance.preferredContentSizeCategory)
+            leading = max(0, avatarWidth - iconSize)
         } else {
             leading = 0
         }

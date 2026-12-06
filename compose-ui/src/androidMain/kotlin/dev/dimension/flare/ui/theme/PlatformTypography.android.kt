@@ -64,4 +64,6 @@ internal actual object PlatformTypography {
     actual val postBody: TextStyle
         @Composable
         get() = MaterialTheme.typography.bodyLarge
+
+    actual val baselinePostBodyFontSize: Float = 16f
 }

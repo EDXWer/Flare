@@ -2,25 +2,6 @@ import KotlinSharedUI
 import UIKit
 import FlareAppleUI
 
-private func contentSizeCategory(fontSizeDiff: Float) -> UIContentSizeCategory {
-    switch Int(fontSizeDiff.rounded()) {
-    case ...(-2):
-        return .extraSmall
-    case -1:
-        return .small
-    case 0:
-        return .medium
-    case 1:
-        return .large
-    case 2:
-        return .extraLarge
-    case 3:
-        return .extraExtraLarge
-    default:
-        return .extraExtraExtraLarge
-    }
-}
-
 struct StatusUIKitAppearance: Equatable {
     let preferredContentSizeCategory: UIContentSizeCategory
     let preferredContentSizeCategoryID: String
@@ -53,12 +34,16 @@ struct StatusUIKitAppearance: Equatable {
 
     init(
         timeline: TimelineAppearance,
+        preferredContentSizeCategory: UIContentSizeCategory? = nil,
+        baseContentSizeCategory: UIContentSizeCategory = .large,
         fontSizeDiff: Float = 0,
         postLineSpacing: PostLineSpacing = .standard,
         showOriginalWithTranslation: Bool = false
     ) {
-        preferredContentSizeCategory = contentSizeCategory(fontSizeDiff: fontSizeDiff)
-        preferredContentSizeCategoryID = preferredContentSizeCategory.rawValue
+        self.preferredContentSizeCategory = preferredContentSizeCategory
+            .map(FlareDynamicType.normalized)
+            ?? FlareDynamicType.adjusted(baseContentSizeCategory, fontSizeDiff: fontSizeDiff)
+        preferredContentSizeCategoryID = self.preferredContentSizeCategory.rawValue
         self.postLineSpacing = postLineSpacing
         fullWidthPost = timeline.fullWidthPost
         avatarShape = timeline.avatarShape
@@ -139,12 +124,16 @@ struct TimelineUIKitAppearance: Equatable {
 
     init(
         timeline: TimelineAppearance,
+        preferredContentSizeCategory: UIContentSizeCategory? = nil,
+        baseContentSizeCategory: UIContentSizeCategory = .large,
         fontSizeDiff: Float = 0,
         postLineSpacing: PostLineSpacing = .standard,
         showOriginalWithTranslation: Bool = false
     ) {
         status = StatusUIKitAppearance(
             timeline: timeline,
+            preferredContentSizeCategory: preferredContentSizeCategory,
+            baseContentSizeCategory: baseContentSizeCategory,
             fontSizeDiff: fontSizeDiff,
             postLineSpacing: postLineSpacing,
             showOriginalWithTranslation: showOriginalWithTranslation
@@ -163,6 +152,8 @@ struct TimelineUIKitAppearance: Equatable {
 }
 
 struct GalleryUIKitAppearance: Equatable {
+    let preferredContentSizeCategory: UIContentSizeCategory
+    let preferredContentSizeCategoryID: String
     let showMedia: Bool
     let showNumbers: Bool
     let postLineSpacing: PostLineSpacing
@@ -172,7 +163,18 @@ struct GalleryUIKitAppearance: Equatable {
     let postActionLayoutID: String
     let showOriginalWithTranslation: Bool
 
-    init(timeline: TimelineAppearance, postLineSpacing: PostLineSpacing = .standard, showOriginalWithTranslation: Bool = false) {
+    init(
+        timeline: TimelineAppearance,
+        preferredContentSizeCategory: UIContentSizeCategory? = nil,
+        baseContentSizeCategory: UIContentSizeCategory = .large,
+        fontSizeDiff: Float = 0,
+        postLineSpacing: PostLineSpacing = .standard,
+        showOriginalWithTranslation: Bool = false
+    ) {
+        self.preferredContentSizeCategory = preferredContentSizeCategory
+            .map(FlareDynamicType.normalized)
+            ?? FlareDynamicType.adjusted(baseContentSizeCategory, fontSizeDiff: fontSizeDiff)
+        preferredContentSizeCategoryID = self.preferredContentSizeCategory.rawValue
         showMedia = timeline.showMedia
         showNumbers = timeline.showNumbers
         self.postLineSpacing = postLineSpacing
@@ -184,7 +186,8 @@ struct GalleryUIKitAppearance: Equatable {
     }
 
     static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.showMedia == rhs.showMedia &&
+        lhs.preferredContentSizeCategoryID == rhs.preferredContentSizeCategoryID &&
+            lhs.showMedia == rhs.showMedia &&
             lhs.showNumbers == rhs.showNumbers &&
             lhs.postLineSpacing == rhs.postLineSpacing &&
             lhs.avatarShapeID == rhs.avatarShapeID &&

@@ -213,6 +213,7 @@ public struct TimelineGalleryItemView: View {
     @Environment(\.timelineAppearance.showSensitiveContent) private var showSensitiveContent
     @Environment(\.translateConfig) private var translateConfig
     @Environment(\.timelineMediaOpenAction) private var timelineMediaOpenAction
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private let item: UiTimelineV2?
     private let placeholderVariant: Int
@@ -296,9 +297,10 @@ public struct TimelineGalleryItemView: View {
             }
 
             if let user = post.user {
+                let avatarSize = AvatarScaleRole.inlineMedium.scaledSize(for: dynamicTypeSize)
                 HStack(spacing: 6) {
                     AvatarView(data: user.avatar)
-                        .frame(width: 24, height: 24)
+                        .frame(width: avatarSize, height: avatarSize)
                     RichText(text: user.name)
                         .font(.caption)
                         .lineLimit(1)

@@ -15,12 +15,17 @@ struct PostAppearancePreview: View {
 }
 
 private struct PostAppearanceTimeline: UIViewControllerRepresentable {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
     func makeUIViewController(context: Context) -> UITimelineCollectionViewController {
         let controller = UITimelineCollectionViewController(detailStatusKey: nil)
         let appearance = TimelinePresentationAppearancePatchHelper.shared
         let patch = appearance.setFullWidthPost(patch: appearance.empty,
             value: ProcessInfo.processInfo.arguments.contains("--post-full-width"))
-        controller.appearance = TimelineUIKitAppearance(timeline: appearance.resolve(base: TimelineAppearance.companion.Default, patch: patch))
+        controller.appearance = TimelineUIKitAppearance(
+            timeline: appearance.resolve(base: TimelineAppearance.companion.Default, patch: patch),
+            preferredContentSizeCategory: FlareDynamicType.contentSizeCategory(for: dynamicTypeSize)
+        )
         let quote = post("quote", name: "Design Notes", handle: "design_notes",
                          text: "让文字更容易阅读，也让信息之间的关系更清楚。\n每一个细节，都值得认真对待。")
         let parent = row(post("parent", name: "Alex Chen", handle: "alex",
@@ -85,7 +90,15 @@ private struct PostAppearanceTimeline: UIViewControllerRepresentable {
         return controller
     }
 
-    func updateUIViewController(_ controller: UITimelineCollectionViewController, context: Context) {}
+    func updateUIViewController(_ controller: UITimelineCollectionViewController, context: Context) {
+        let appearance = TimelinePresentationAppearancePatchHelper.shared
+        let patch = appearance.setFullWidthPost(patch: appearance.empty,
+            value: ProcessInfo.processInfo.arguments.contains("--post-full-width"))
+        controller.appearance = TimelineUIKitAppearance(
+            timeline: appearance.resolve(base: TimelineAppearance.companion.Default, patch: patch),
+            preferredContentSizeCategory: FlareDynamicType.contentSizeCategory(for: dynamicTypeSize)
+        )
+    }
 
     private func rich(_ text: String) -> UiRichText {
         let style = RenderTextStyle(link: nil, bold: false, italic: false, strikethrough: false,

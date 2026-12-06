@@ -47,7 +47,7 @@ final class RichTextUIView: UIView, TimelineHeightProviding {
     var baseFont: UIFont { preferredFont(forTextStyle: baseTextStyle) }
     var lineSpacing: CGFloat = 0 { didSet { if !isBatchUpdating { update() } } }
     var baseTextColor: UIColor = .flareLabel { didSet { if !isBatchUpdating { update() } } }
-    var preferredContentSizeCategory: UIContentSizeCategory = .medium {
+    var preferredContentSizeCategory: UIContentSizeCategory = .large {
         didSet {
             guard !isBatchUpdating, oldValue != preferredContentSizeCategory else { return }
             update(force: true)
@@ -181,7 +181,7 @@ final class RichTextUIView: UIView, TimelineHeightProviding {
         fontSizeAdjustment: CGFloat = 0,
         lineSpacing: CGFloat = 0,
         baseTextColor: UIColor = .flareLabel,
-        preferredContentSizeCategory: UIContentSizeCategory = .medium,
+        preferredContentSizeCategory: UIContentSizeCategory = .large,
         contentKey: Int? = nil,
         collapseAboveLineCount: Int? = nil
     ) {

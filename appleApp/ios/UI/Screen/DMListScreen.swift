@@ -11,15 +11,17 @@ import UniformTypeIdentifiers
 
 struct DMListScreen: View {
     let accountType: AccountType
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var presenter: KotlinPresenter<DMListState>
     var body: some View {
+        let avatarSize = AvatarScaleRole.post.scaledSize(for: dynamicTypeSize)
         List {
             PagingView(data: presenter.state.items) { item in
                 NavigationLink(value: Route.dmConversation(accountType, item.key, item.users.count == 1 ? item.users.first?.name.innerText ?? String(localized: "direct_messages_title") : String(localized: "direct_messages_title"))) {
                     HStack {
                         if item.hasUser, let image = item.users.first?.avatar {
                             AvatarView(data: image)
-                                .frame(width: 48, height: 48)
+                                .frame(width: avatarSize, height: avatarSize)
                         } else {
                             Image(fontAwesome: .list)
                         }

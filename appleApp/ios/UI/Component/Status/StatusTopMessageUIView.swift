@@ -78,7 +78,7 @@ final class StatusTopMessageUIView: UIView, ManualLayoutMeasurable, TimelineHeig
                 fontSizeAdjustment: fontSizeAdjustment,
                 lineSpacing: postTextContentSizeCategory == nil ? 0 : 1,
                 baseTextColor: textColor,
-                preferredContentSizeCategory: postTextContentSizeCategory ?? .medium
+                preferredContentSizeCategory: postTextContentSizeCategory ?? FlareDynamicType.normalized(traitCollection.preferredContentSizeCategory)
             )
         } else {
             nameView.isHidden = true

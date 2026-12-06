@@ -33,12 +33,14 @@ import dev.dimension.flare.compose.ui.feed_open_article
 import dev.dimension.flare.data.model.TimelineDisplayMode
 import dev.dimension.flare.data.model.VideoAutoplay
 import dev.dimension.flare.ui.component.AvatarComponent
+import dev.dimension.flare.ui.component.AvatarScaleRole
 import dev.dimension.flare.ui.component.LocalPostLineSpacing
 import dev.dimension.flare.ui.component.LocalTimelineAppearance
 import dev.dimension.flare.ui.component.NetworkImage
 import dev.dimension.flare.ui.component.RichText
 import dev.dimension.flare.ui.component.placeholder
 import dev.dimension.flare.ui.component.platform.PlatformText
+import dev.dimension.flare.ui.component.scaledAvatarSize
 import dev.dimension.flare.ui.model.ClickContext
 import dev.dimension.flare.ui.model.TranslationDisplayState
 import dev.dimension.flare.ui.model.UiMedia
@@ -50,7 +52,6 @@ private val GalleryTileShape = RoundedCornerShape(12.dp)
 private const val GALLERY_TEXT_MAX_LINES = 5
 private const val GALLERY_FEED_TITLE_MAX_LINES = 2
 private const val GALLERY_FEED_DESC_MAX_LINES = 3
-private val GalleryAvatarSize = 24.dp
 
 @Composable
 public fun GalleryTimelineItem(
@@ -277,6 +278,7 @@ private fun GalleryBottomRow(
     isCircle: Boolean,
     modifier: Modifier = Modifier,
 ) {
+    val avatarSize = scaledAvatarSize(AvatarScaleRole.InlineMedium)
     Row(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
@@ -284,7 +286,7 @@ private fun GalleryBottomRow(
         if (isCircle) {
             AvatarComponent(
                 data = avatar,
-                size = GalleryAvatarSize,
+                size = avatarSize,
             )
         } else {
             NetworkImage(
@@ -292,7 +294,7 @@ private fun GalleryBottomRow(
                 contentDescription = null,
                 modifier =
                     Modifier
-                        .size(GalleryAvatarSize)
+                        .size(avatarSize)
                         .clip(RoundedCornerShape(4.dp)),
             )
         }
@@ -310,6 +312,7 @@ private fun GalleryBottomRow(
 
 @Composable
 private fun GalleryPlaceholderTile(modifier: Modifier = Modifier) {
+    val avatarSize = scaledAvatarSize(AvatarScaleRole.InlineMedium)
     Column(
         modifier =
             modifier
@@ -334,7 +337,7 @@ private fun GalleryPlaceholderTile(modifier: Modifier = Modifier) {
             Box(
                 modifier =
                     Modifier
-                        .size(GalleryAvatarSize)
+                        .size(avatarSize)
                         .clip(RoundedCornerShape(50))
                         .placeholder(true),
             )

@@ -39,7 +39,7 @@ final class StatusPollUIView: UIView, ManualLayoutMeasurable, TimelineHeightProv
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) not supported") }
 
-    func configure(data: UiPoll, absoluteTimestamp: Bool, preferredContentSizeCategory: UIContentSizeCategory = .medium) {
+    func configure(data: UiPoll, absoluteTimestamp: Bool, preferredContentSizeCategory: UIContentSizeCategory = .large) {
         expiredLabel.setPostText(String(localized: "poll_expired"), preferredContentSizeCategory: preferredContentSizeCategory)
         expiresAtLabel.setPostText(String(localized: "poll_expires_at"), preferredContentSizeCategory: preferredContentSizeCategory)
         expiresAtTime.postTextContentSizeCategory = preferredContentSizeCategory

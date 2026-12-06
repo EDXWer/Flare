@@ -66,7 +66,7 @@ final class StatusReactionUIView: UIView, ManualLayoutMeasurable, TimelineHeight
     required init?(coder: NSCoder) { fatalError("init(coder:) not supported") }
 
     func configure(data: [UiTimelineV2.PostEmojiReaction], isDetail: Bool,
-                   preferredContentSizeCategory: UIContentSizeCategory = .medium) {
+                   preferredContentSizeCategory: UIContentSizeCategory = .large) {
         overflowButton.titleLabel?.font = .preferredFont(forTextStyle: .body, compatibleWith: UITraitCollection(
             preferredContentSizeCategory: preferredContentSizeCategory
         ))
