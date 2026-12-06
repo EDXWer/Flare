@@ -36,7 +36,7 @@ final class MacStatusActionAnimationTests: XCTestCase {
 
     func testTopEndIconsFitBodyPointSizeWithoutOverflow() throws {
         _ = NSApplication.shared
-        let iconSize = NSFont.preferredFont(forTextStyle: .body).pointSize
+        let iconSize = NSFont.preferredFont(forTextStyle: .body).pointSize - 2
 
         func renderedInkSize<V: View>(_ view: V) throws -> CGSize {
             let canvasSize: CGFloat = 60
@@ -155,7 +155,7 @@ final class MacStatusActionAnimationTests: XCTestCase {
         host.layoutSubtreeIfNeeded()
         try await Task.sleep(for: .milliseconds(80))
 
-        let iconSize = NSFont.preferredFont(forTextStyle: .body).pointSize
+        let iconSize = NSFont.preferredFont(forTextStyle: .body).pointSize - 2
         let buttonRightX = padding + 380
         let buttonCenterX = buttonRightX - iconSize / 2
         let topRowTopY = size.height - padding

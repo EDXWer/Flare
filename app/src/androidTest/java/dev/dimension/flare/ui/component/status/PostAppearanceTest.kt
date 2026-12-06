@@ -44,6 +44,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.dimension.flare.data.datasource.microblog.ActionMenu
 import dev.dimension.flare.data.model.IconType
@@ -258,6 +259,7 @@ class PostAppearanceTest {
             val glyphWidth = glyphColumns.last() - glyphColumns.first() + 1
             assertEquals(label, with(density) { (15.dp * aspectRatio).toPx() }, glyphWidth.toFloat(), 1.1f)
         }
+        val expectedTopEndFontSize = (bodyStyle.fontSize.value - 2).sp
         for ((state, label) in listOf(
             TranslationDisplayState.Translating to "Translating…",
             TranslationDisplayState.Failed to "Translation failed",
@@ -267,7 +269,7 @@ class PostAppearanceTest {
             for (description in listOf("Platform: X", label)) {
                 val icons = compose.onAllNodesWithContentDescription(description, useUnmergedTree = true).fetchSemanticsNodes()
                 check(icons.isNotEmpty())
-                icons.forEach { assertEquals(with(density) { bodyStyle.fontSize.toPx() }, it.boundsInRoot.height, 1.1f) }
+                icons.forEach { assertEquals(with(density) { expectedTopEndFontSize.toPx() }, it.boundsInRoot.height, 1.1f) }
             }
         }
         if (InstrumentationRegistry.getArguments().getString("capturePostAppearance") == "1") {
@@ -524,6 +526,14 @@ class PostAppearanceTest {
             texts
                 .first { it.role == "handle" }
                 .layout.layoutInput.style.color,
+        )
+        assertEquals(
+            texts
+                .first { it.role == "repost" }
+                .layout.layoutInput.style.fontSize,
+            texts
+                .first { it.role == "timestamp" }
+                .layout.layoutInput.style.fontSize,
         )
         if (InstrumentationRegistry.getArguments().getString("capturePostAppearance") == "1") {
             val directory = checkNotNull(InstrumentationRegistry.getInstrumentation().targetContext.getExternalFilesDir("post-appearance"))

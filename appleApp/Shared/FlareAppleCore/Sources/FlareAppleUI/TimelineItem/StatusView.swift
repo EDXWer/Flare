@@ -72,9 +72,9 @@ public struct StatusView: View {
     @Environment(\.openURL) private var openURL
     @Environment(\.timelineMediaOpenAction) private var timelineMediaOpenAction
     #if os(macOS)
-    @ScaledMetric(relativeTo: .body) private var topEndIconSize = NSFont.preferredFont(forTextStyle: .body).pointSize
+    @ScaledMetric(relativeTo: .body) private var bodyFontSize = NSFont.preferredFont(forTextStyle: .body).pointSize
     #else
-    @ScaledMetric(relativeTo: .body) private var topEndIconSize: CGFloat = 17
+    @ScaledMetric(relativeTo: .body) private var bodyFontSize: CGFloat = 17
     #endif
     @ScaledMetric(relativeTo: .body) private var sideAvatarTopInset: CGFloat = 4
     private let data: UiTimelineV2.Post
@@ -655,6 +655,10 @@ public struct StatusView: View {
         }
     }
 
+    private var topEndFontSize: CGFloat {
+        bodyFontSize - 2
+    }
+
     private func topEndContent(
         visibility: UiTimelineV2.PostVisibility?,
         translationDisplayState: TranslationDisplayState,
@@ -666,15 +670,15 @@ public struct StatusView: View {
     ) -> some View {
         HStack(spacing: 4) {
             if let visibility {
-                StatusVisibilityView(data: visibility, iconSize: topEndIconSize)
+                StatusVisibilityView(data: visibility, iconSize: topEndFontSize)
                     .flareSecondaryText()
             }
             if translationDisplayState != .hidden {
-                TranslateStatusComponent(data: translationDisplayState, iconSize: topEndIconSize)
+                TranslateStatusComponent(data: translationDisplayState, iconSize: topEndFontSize)
                     .flareSecondaryText()
             }
             if showPlatformLogo {
-                TabIcon(icon: platformIcon, size: topEndIconSize)
+                TabIcon(icon: platformIcon, size: topEndFontSize)
                     .flareSecondaryText()
                     .accessibilityLabel(
                         Text(
@@ -690,11 +694,12 @@ public struct StatusView: View {
             }
             if !isDetail {
                 DateTimeText(data: createdAt)
+                    .font(.system(size: topEndFontSize))
                     .flareSecondaryText()
             }
             if agentEnabled, !isQuote {
-                let insightHitSize = max(24, topEndIconSize + 4)
-                let insightHitInset = (insightHitSize - topEndIconSize) / 2
+                let insightHitSize = max(24, topEndFontSize + 4)
+                let insightHitInset = (insightHitSize - topEndFontSize) / 2
                 Button {
                     let route = DeeplinkRoute.StatusInsight(
                         accountType: accountType,
@@ -707,7 +712,7 @@ public struct StatusView: View {
                     Image(fontAwesome: .robot)
                         .resizable()
                         .scaledToFit()
-                        .frame(width: topEndIconSize, height: topEndIconSize)
+                        .frame(width: topEndFontSize, height: topEndFontSize)
                         .frame(width: insightHitSize, height: insightHitSize)
                         .contentShape(Rectangle())
                         .flareSecondaryText()
