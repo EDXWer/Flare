@@ -12,6 +12,7 @@ public struct StatusTopMessageView: View {
     @Environment(\.openURL) private var openURL
     @Environment(\.isPostContent) private var isPostContent
     @Environment(\.timelineGalleryFallback) private var isGalleryFallback
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ScaledMetric(relativeTo: .caption) private var iconSize: CGFloat = 15
     @ScaledMetric(relativeTo: .body) private var postIconWidth: CGFloat = 15
     #if os(macOS)
@@ -42,7 +43,8 @@ public struct StatusTopMessageView: View {
         let captionSize = bodyFontSize - 2
         let hasText = messageText != nil || topMessage.user != nil
         let capHeight = isAbovePost && hasText ? postCapHeight * captionSize / bodyFontSize : postCapHeight
-        HStack(alignment: isPostContent ? .firstTextBaseline : .center, spacing: 8) {
+        let defaultAvatarWidth = (isPostContent ? AvatarScaleRole.post : AvatarScaleRole.standard).scaledSize(for: dynamicTypeSize)
+        return HStack(alignment: isPostContent ? .firstTextBaseline : .center, spacing: 8) {
             if isPostContent {
                 topMessage.icon.image
                     .resizable()
@@ -74,7 +76,7 @@ public struct StatusTopMessageView: View {
         .onTapGesture {
             topMessage.onClicked(ClickContext(launcher: AppleUriLauncher(openUrl: openURL)))
         }
-        .padding(.leading, alignWithAvatar ? max(0, (avatarWidth ?? (isPostContent ? 48 : 44)) - (isPostContent ? postIconWidth : iconSize)) : 0)
+        .padding(.leading, alignWithAvatar ? max(0, (avatarWidth ?? defaultAvatarWidth) - (isPostContent ? postIconWidth : iconSize)) : 0)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

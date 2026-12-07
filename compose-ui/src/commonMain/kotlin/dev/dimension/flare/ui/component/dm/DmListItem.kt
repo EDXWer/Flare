@@ -28,7 +28,7 @@ import dev.dimension.flare.compose.ui.dm_list_error
 import dev.dimension.flare.model.MicroBlogKey
 import dev.dimension.flare.ui.common.itemsIndexed
 import dev.dimension.flare.ui.component.AvatarComponent
-import dev.dimension.flare.ui.component.AvatarComponentDefaults
+import dev.dimension.flare.ui.component.AvatarScaleRole
 import dev.dimension.flare.ui.component.DateTimeText
 import dev.dimension.flare.ui.component.FAIcon
 import dev.dimension.flare.ui.component.ItemPlaceHolder
@@ -36,6 +36,7 @@ import dev.dimension.flare.ui.component.RichText
 import dev.dimension.flare.ui.component.listCard
 import dev.dimension.flare.ui.component.platform.PlatformSegmentedListItem
 import dev.dimension.flare.ui.component.platform.PlatformText
+import dev.dimension.flare.ui.component.scaledAvatarSize
 import dev.dimension.flare.ui.model.UiDMRoom
 import dev.dimension.flare.ui.theme.PlatformTheme
 import org.jetbrains.compose.resources.stringResource
@@ -154,39 +155,42 @@ public fun LazyListScope.dmList(
                     }
                 },
                 leadingContent = {
+                    val avatarSize = scaledAvatarSize(AvatarScaleRole.Standard)
                     if (!item.hasUser) {
                         FAIcon(
                             FontAwesomeIcons.Solid.CircleUser,
                             contentDescription = null,
                             modifier =
                                 Modifier
-                                    .size(AvatarComponentDefaults.size),
+                                    .size(avatarSize),
                             tint = PlatformTheme.colorScheme.primary,
                         )
                     } else {
+                        val groupAvatarSize = scaledAvatarSize(AvatarScaleRole.Inline)
+                        val groupAvatarStep = ((avatarSize - groupAvatarSize) / 2).coerceAtLeast(0.dp)
                         Box(
                             modifier =
                                 Modifier
-                                    .size(AvatarComponentDefaults.size),
+                                    .size(avatarSize),
                         ) {
                             repeat(
                                 min(item.users.size, 2),
                             ) {
                                 val avatar = item.users[it].avatar
                                 if (item.users.size == 1) {
-                                    AvatarComponent(avatar)
+                                    AvatarComponent(avatar, size = avatarSize)
                                 } else {
                                     Box(
                                         modifier =
                                             Modifier
                                                 .offset(
-                                                    x = (it * 12).dp,
-                                                    y = (it * 12).dp,
+                                                    x = groupAvatarStep * it,
+                                                    y = groupAvatarStep * it,
                                                 ),
                                     ) {
                                         AvatarComponent(
                                             avatar,
-                                            size = AvatarComponentDefaults.compatSize,
+                                            size = groupAvatarSize,
                                         )
                                     }
                                 }

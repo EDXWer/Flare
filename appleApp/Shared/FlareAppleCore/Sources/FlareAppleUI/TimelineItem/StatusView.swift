@@ -71,6 +71,7 @@ public struct StatusView: View {
     @Environment(\.translateConfig) private var translateConfig
     @Environment(\.openURL) private var openURL
     @Environment(\.timelineMediaOpenAction) private var timelineMediaOpenAction
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     #if os(macOS)
     @ScaledMetric(relativeTo: .body) private var bodyFontSize = NSFont.preferredFont(forTextStyle: .body).pointSize
     #else
@@ -143,9 +144,10 @@ public struct StatusView: View {
         let parents = inlineParents
         let user = data.user
         let hasFullWidthHeader = !usesSideAvatar && !isQuote && user != nil
+        let sideAvatarSize = AvatarScaleRole.post.scaledSize(for: dynamicTypeSize)
         let carouselEdgePadding = isQuote ? StatusQuoteLayout.padding : carouselOuterHorizontalPadding
         let attachmentShape = quoteAttachmentShape ?? RoundedRectangle(cornerRadius: isQuote ? 12 : 16)
-        let carouselLeadingPadding = carouselEdgePadding + (usesSideAvatar && user != nil ? 56 : 0)
+        let carouselLeadingPadding = carouselEdgePadding + (usesSideAvatar && user != nil ? sideAvatarSize + 8 : 0)
         let replyToHandle = withLeadingPadding || (showParents && !parents.isEmpty) ? nil : data.replyToHandle
         let translationDisplayed = data.translationDisplayState == .translated
         let showOriginal = translateConfig.showOriginalWithTranslation
@@ -252,8 +254,8 @@ public struct StatusView: View {
                         Rectangle()
                             .fill(Color.flareSeparator)
                             .frame(minWidth: 1, maxWidth: 1, alignment: .leading)
-                            .padding(.leading, 24)
-                            .padding(.top, 48 + sideAvatarTopInset)
+                            .padding(.leading, sideAvatarSize / 2)
+                            .padding(.top, sideAvatarSize + sideAvatarTopInset)
                     }
                 }
             }
@@ -263,7 +265,7 @@ public struct StatusView: View {
             ) {
                 if usesSideAvatar, let user {
                     AvatarView(data: user.avatar)
-                        .frame(width: 48, height: 48)
+                        .frame(width: sideAvatarSize, height: sideAvatarSize)
                         .accessibilityLabel(
                             Text(
                                 verbatim: openProfileAccessibilityLabel(handle: user.handle.display)
@@ -426,7 +428,7 @@ public struct StatusView: View {
                             }
                         }
                         .frame(
-                            minHeight: usesSideAvatarCarousel ? 48 + sideAvatarTopInset - firstAttachmentSpacing : nil,
+                            minHeight: usesSideAvatarCarousel ? max(0, sideAvatarSize + sideAvatarTopInset - firstAttachmentSpacing) : nil,
                             alignment: .topLeading
                         )
                     }

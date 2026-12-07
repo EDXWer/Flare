@@ -117,8 +117,9 @@ final class ReplyPreviewUIView: UIView, TimelineHeightProviding {
 
         if target != nil || preview.canExpandInline {
             actionButton.isHidden = false
+            let category = FlareDynamicType.normalized(configuration.preferredContentSizeCategory)
             let font = UIFont.preferredFont(forTextStyle: .footnote, compatibleWith: UITraitCollection(
-                preferredContentSizeCategory: configuration.preferredContentSizeCategory
+                preferredContentSizeCategory: category
             ))
             let title = actionTitle(preview: preview, hasTarget: target != nil)
             actionButton.setAttributedTitle(NSAttributedString(string: title, attributes: [
@@ -216,7 +217,6 @@ final class ReplyPreviewUIView: UIView, TimelineHeightProviding {
 // MARK: - Row
 
 private final class ReplyPreviewRowView: UIView, UIGestureRecognizerDelegate {
-    private static let avatarSize: CGFloat = 20
     private static let headerSpacing: CGFloat = 6
     private static let nameSpacing: CGFloat = 4
     private static let columnSpacing: CGFloat = 2
@@ -233,6 +233,7 @@ private final class ReplyPreviewRowView: UIView, UIGestureRecognizerDelegate {
     private let thumbnail = NetworkImageView()
 
     private var reply: UiTimelineV2.Post?
+    private var avatarSize: CGFloat = AvatarScaleRole.inline.baseSize
     private var hasUser = false
     private var activeBodyCount = 0
     private var showsToggle = false
@@ -290,7 +291,8 @@ private final class ReplyPreviewRowView: UIView, UIGestureRecognizerDelegate {
         self.reply = reply
         self.onOpenURL = onOpenURL
         self.onToggleWarning = onToggleWarning
-        let category = configuration.preferredContentSizeCategory
+        let category = FlareDynamicType.normalized(configuration.preferredContentSizeCategory)
+        avatarSize = AvatarScaleRole.inline.scaledSize(for: category)
         let traits = UITraitCollection(preferredContentSizeCategory: category)
         let subheadline = UIFont.preferredFont(forTextStyle: .subheadline, compatibleWith: traits)
         let caption = UIFont.preferredFont(forTextStyle: .caption1, compatibleWith: traits)
@@ -436,11 +438,11 @@ private final class ReplyPreviewRowView: UIView, UIGestureRecognizerDelegate {
             let nameSize = nameView.singleLineContentSize()
             let subtitleFont = subtitleLabel.font ?? .preferredFont(forTextStyle: .caption1)
             let subtitleHeight = subtitleLabel.isHidden ? 0 : ceil(subtitleFont.lineHeight)
-            let rowHeight = ceil(max(Self.avatarSize, nameSize.height, subtitleHeight))
+            let rowHeight = ceil(max(avatarSize, nameSize.height, subtitleHeight))
             if assignFrames {
-                avatar.frame = CGRect(x: 0, y: y + (rowHeight - Self.avatarSize) / 2,
-                                      width: Self.avatarSize, height: Self.avatarSize).integral
-                let textX = Self.avatarSize + Self.headerSpacing
+                let avatarY = y + ((rowHeight - avatarSize) / 2).rounded(.down)
+                avatar.frame = CGRect(x: 0, y: avatarY, width: avatarSize, height: avatarSize)
+                let textX = avatarSize + Self.headerSpacing
                 let available = max(columnWidth - textX, 1)
                 let subtitleWidth = subtitleLabel.isHidden ? 0 : ceil(subtitleLabel.sizeThatFits(
                     CGSize(width: CGFloat.greatestFiniteMagnitude, height: rowHeight)

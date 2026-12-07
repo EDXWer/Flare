@@ -27,13 +27,14 @@ import dev.dimension.flare.compose.ui.dm_deleted
 import dev.dimension.flare.compose.ui.dm_sending
 import dev.dimension.flare.compose.ui.send
 import dev.dimension.flare.ui.component.AvatarComponent
-import dev.dimension.flare.ui.component.AvatarComponentDefaults
+import dev.dimension.flare.ui.component.AvatarScaleRole
 import dev.dimension.flare.ui.component.DateTimeText
 import dev.dimension.flare.ui.component.FAIcon
 import dev.dimension.flare.ui.component.RichText
 import dev.dimension.flare.ui.component.placeholder
 import dev.dimension.flare.ui.component.platform.PlatformIconButton
 import dev.dimension.flare.ui.component.platform.PlatformText
+import dev.dimension.flare.ui.component.scaledAvatarSize
 import dev.dimension.flare.ui.component.status.CommonStatusComponent
 import dev.dimension.flare.ui.component.status.LocalStatusBackgroundColor
 import dev.dimension.flare.ui.component.status.MediaItem
@@ -53,6 +54,7 @@ public fun DMItem(
     modifier: Modifier = Modifier,
 ) {
     val uriHandler = LocalUriHandler.current
+    val avatarSize = scaledAvatarSize(AvatarScaleRole.Standard)
     Column(
         modifier =
             modifier
@@ -81,6 +83,7 @@ public fun DMItem(
                 if (item.showSender) {
                     AvatarComponent(
                         data = item.user.avatar,
+                        size = avatarSize,
                         modifier =
                             Modifier.clickable {
                                 onUserClicked.invoke(item.user)
@@ -183,7 +186,7 @@ public fun DMItem(
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             if (item.showSender) {
-                Spacer(modifier = Modifier.width(AvatarComponentDefaults.size))
+                Spacer(modifier = Modifier.width(avatarSize))
                 RichText(
                     text = item.user.name,
                     maxLines = 1,

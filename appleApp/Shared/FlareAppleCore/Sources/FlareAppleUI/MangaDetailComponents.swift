@@ -227,6 +227,7 @@ public struct MangaFlowLayout: Layout {
 
 public struct MangaHeroCardView: View {
     @Environment(\.openURL) private var openURL
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     public let detail: UiMangaDetail
     public let translation: (any MangaTranslatePresenterState)?
     public let primaryReadTarget: PrimaryReadTarget?
@@ -292,12 +293,13 @@ public struct MangaHeroCardView: View {
                     }
 
                     if let author = detail.author {
+                        let avatarSize = AvatarScaleRole.inlineMedium.scaledSize(for: dynamicTypeSize)
                         Button {
                             onOpenProfile(detail.accountType, author.key)
                         } label: {
                             HStack(spacing: 8) {
                                 AvatarView(data: author.avatar)
-                                    .frame(width: 24, height: 24)
+                                    .frame(width: avatarSize, height: avatarSize)
                                 RichText(text: author.name)
                                     .font(.caption)
                                     .flareSecondaryText()

@@ -371,22 +371,24 @@ private struct GalleryAfterImagesContent: View {
 
 private struct GalleryAuthorCard: View {
     @Environment(\.openURL) private var openURL
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let detail: GalleryDetail
     let onProfile: (UiProfile) -> Void
 
     var body: some View {
+        let avatarSize = AvatarScaleRole.standard.scaledSize(for: dynamicTypeSize)
         ListCardView(index: 0, totalCount: 2) {
             HStack(spacing: 12) {
                 if let user = detail.author {
                     AvatarView(data: user.avatar)
-                        .frame(width: 44, height: 44)
+                        .frame(width: avatarSize, height: avatarSize)
                         .onTapGesture {
                             onProfile(user)
                         }
                 } else {
                     Circle()
                         .fill(.placeholder)
-                        .frame(width: 44, height: 44)
+                        .frame(width: avatarSize, height: avatarSize)
                 }
 
                 VStack(alignment: .leading, spacing: 2) {

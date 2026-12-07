@@ -12,6 +12,7 @@ struct DMConversationMessagesView: UIViewControllerRepresentable {
 
     @Environment(\.timelineAppearance) private var timelineAppearance
     @Environment(\.globalAppearance) private var globalAppearance
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     func makeUIViewController(context: Context) -> DMConversationMessagesController {
         let controller = DMConversationMessagesController()
@@ -26,7 +27,8 @@ struct DMConversationMessagesView: UIViewControllerRepresentable {
     private func apply(to controller: DMConversationMessagesController) {
         controller.appearance = StatusUIKitAppearance(
             timeline: timelineAppearance,
-            fontSizeDiff: globalAppearance.fontSizeDiff
+            preferredContentSizeCategory: FlareDynamicType.contentSizeCategory(for: dynamicTypeSize),
+            postLineSpacing: globalAppearance.postLineSpacing
         )
         controller.onRetry = onRetry
         controller.onOpenURL = onOpenURL
@@ -40,6 +42,7 @@ final class DMConversationMessagesController: UIViewController, UICollectionView
     var onOpenURL: ((URL) -> Void)?
     var appearance = StatusUIKitAppearance(timeline: TimelineAppearance.companion.Default) {
         didSet {
+            traitOverrides.preferredContentSizeCategory = appearance.preferredContentSizeCategory
             guard oldValue != appearance, isViewLoaded else { return }
             clearAllHeightCache()
             reconfigureVisibleCells()
@@ -76,6 +79,7 @@ final class DMConversationMessagesController: UIViewController, UICollectionView
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        traitOverrides.preferredContentSizeCategory = appearance.preferredContentSizeCategory
         setupCollectionView()
         setupDataSource()
         view.backgroundColor = .systemGroupedBackground
@@ -559,11 +563,14 @@ private final class DMMessageUIView: UIView, TimelineHeightProviding {
     }
 
     private static let horizontalPadding: CGFloat = 16
-    private static let avatarSize: CGFloat = 40
     private static let retryButtonSize: CGFloat = 32
     private static let rowSpacing: CGFloat = 6
     private static let metadataSpacing: CGFloat = 4
     private static let maxBubbleWidthFraction: CGFloat = 0.75
+
+    private var avatarSize: CGFloat {
+        AvatarScaleRole.dmMessage.scaledSize(for: appearance.preferredContentSizeCategory)
+    }
 
     private let avatarView = AvatarUIView()
     private let retryButton = UIButton(type: .system)
@@ -782,7 +789,9 @@ private final class DMMessageUIView: UIView, TimelineHeightProviding {
 
             let hasAvatar = item.showSender && !item.isFromMe
             let hasRetry = item.sendState == .failed
-            let avatarWidth = hasAvatar ? Self.avatarSize + Self.rowSpacing : 0
+            let avatarSize = self.avatarSize
+            let contentRowHeight = max(bubbleSize.height, hasAvatar ? avatarSize : 0)
+            let avatarWidth = hasAvatar ? avatarSize + Self.rowSpacing : 0
             let retryWidth = hasRetry ? Self.retryButtonSize + Self.rowSpacing : 0
             let rowWidth = min(avatarWidth + retryWidth + bubbleSize.width, availableWidth)
             let rowX = item.isFromMe ? width - Self.horizontalPadding - rowWidth : Self.horizontalPadding
@@ -791,20 +800,20 @@ private final class DMMessageUIView: UIView, TimelineHeightProviding {
 
             if assignFrames {
                 if hasAvatar {
-                    avatarView.frame = CGRect(x: x, y: rowY + max(bubbleSize.height - Self.avatarSize, 0), width: Self.avatarSize, height: Self.avatarSize)
-                    x += Self.avatarSize + Self.rowSpacing
+                    avatarView.frame = CGRect(x: x, y: rowY + max(contentRowHeight - avatarSize, 0), width: avatarSize, height: avatarSize)
+                    x += avatarSize + Self.rowSpacing
                 } else {
                     avatarView.frame = .zero
                 }
 
                 if hasRetry {
-                    retryButton.frame = CGRect(x: x, y: rowY + max((bubbleSize.height - Self.retryButtonSize) / 2, 0), width: Self.retryButtonSize, height: Self.retryButtonSize)
+                    retryButton.frame = CGRect(x: x, y: rowY + max((contentRowHeight - Self.retryButtonSize) / 2, 0), width: Self.retryButtonSize, height: Self.retryButtonSize)
                     x += Self.retryButtonSize + Self.rowSpacing
                 } else {
                     retryButton.frame = .zero
                 }
 
-                bubbleView.frame = CGRect(x: x, y: rowY, width: bubbleSize.width, height: bubbleSize.height)
+                bubbleView.frame = CGRect(x: x, y: rowY + max(contentRowHeight - bubbleSize.height, 0), width: bubbleSize.width, height: bubbleSize.height)
             }
 
             let metadataWidth = max(min(bubbleSize.width, maxBubbleWidth), 1)
@@ -812,7 +821,7 @@ private final class DMMessageUIView: UIView, TimelineHeightProviding {
             let metadataX = item.isFromMe
                 ? width - Self.horizontalPadding - metadataWidth
                 : rowX + avatarWidth
-            let metadataY = rowY + bubbleSize.height + Self.metadataSpacing
+            let metadataY = rowY + contentRowHeight + Self.metadataSpacing
 
             if item.showSender && !item.isFromMe {
                 let nameHeight = senderNameView.timelineHeight(for: metadataWidth) ?? 0
@@ -851,7 +860,7 @@ private final class DMMessageUIView: UIView, TimelineHeightProviding {
                 statusLabel.frame = .zero
             }
 
-            return CGSize(width: width, height: rowY + bubbleSize.height + (metadataHeight > 0 ? Self.metadataSpacing + metadataHeight : 0) + 4)
+            return CGSize(width: width, height: rowY + contentRowHeight + (metadataHeight > 0 ? Self.metadataSpacing + metadataHeight : 0) + 4)
         }
     }
 

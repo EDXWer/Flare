@@ -101,6 +101,7 @@ import dev.dimension.flare.model.AccountType
 import dev.dimension.flare.model.MicroBlogKey
 import dev.dimension.flare.ui.common.items
 import dev.dimension.flare.ui.component.AvatarComponent
+import dev.dimension.flare.ui.component.AvatarScaleRole
 import dev.dimension.flare.ui.component.BackButton
 import dev.dimension.flare.ui.component.DateTimeText
 import dev.dimension.flare.ui.component.ErrorContent
@@ -119,6 +120,7 @@ import dev.dimension.flare.ui.component.manga.MangaTagGroupsSection
 import dev.dimension.flare.ui.component.placeholder
 import dev.dimension.flare.ui.component.platform.isBigScreen
 import dev.dimension.flare.ui.component.resolveText
+import dev.dimension.flare.ui.component.scaledAvatarSize
 import dev.dimension.flare.ui.component.status.AdaptiveCard
 import dev.dimension.flare.ui.component.status.GalleryTimelineItem
 import dev.dimension.flare.ui.component.status.LazyStatusVerticalStaggeredGrid
@@ -1048,7 +1050,10 @@ private fun MangaAndroidHeroHeader(
                                     navigate(Route.Profile.User(detail.accountType, authorProfile.key))
                                 },
                         ) {
-                            AvatarComponent(data = authorProfile.avatar, size = 24.dp)
+                            AvatarComponent(
+                                data = authorProfile.avatar,
+                                size = scaledAvatarSize(AvatarScaleRole.InlineMedium),
+                            )
                             RichText(
                                 text = authorProfile.name,
                                 textStyle = MaterialTheme.typography.bodySmall,

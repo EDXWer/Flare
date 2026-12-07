@@ -22,7 +22,7 @@ final class StatusTranslateUIView: UIView, TimelineHeightProviding {
             setNeedsHeightUpdate()
         }
     }
-    var preferredContentSizeCategory: UIContentSizeCategory = .medium {
+    var preferredContentSizeCategory: UIContentSizeCategory = .large {
         didSet {
             let font = UIFont.preferredFont(forTextStyle: .body, compatibleWith: UITraitCollection(
                 preferredContentSizeCategory: preferredContentSizeCategory
@@ -378,7 +378,7 @@ private final class TranslationResultView: UIView, TimelineHeightProviding {
     var lineSpacing: CGFloat = 1 {
         didSet { richText.lineSpacing = lineSpacing }
     }
-    var preferredContentSizeCategory: UIContentSizeCategory = .medium {
+    var preferredContentSizeCategory: UIContentSizeCategory = .large {
         didSet {
             richText.preferredContentSizeCategory = preferredContentSizeCategory
             textResult.preferredContentSizeCategory = preferredContentSizeCategory
@@ -452,7 +452,7 @@ private final class TranslationResultView: UIView, TimelineHeightProviding {
 }
 
 private final class TextResultView: UIView, TimelineHeightProviding {
-    var preferredContentSizeCategory: UIContentSizeCategory = .medium {
+    var preferredContentSizeCategory: UIContentSizeCategory = .large {
         didSet { label.setPostText(label.text, preferredContentSizeCategory: preferredContentSizeCategory) }
     }
     private let label = UILabel()

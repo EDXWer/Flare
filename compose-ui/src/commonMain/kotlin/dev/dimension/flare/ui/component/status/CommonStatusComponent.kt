@@ -141,6 +141,7 @@ import dev.dimension.flare.data.model.TimelineDisplayMode
 import dev.dimension.flare.data.model.TimelineMediaLayout
 import dev.dimension.flare.ui.component.AdaptiveGrid
 import dev.dimension.flare.ui.component.AvatarComponent
+import dev.dimension.flare.ui.component.AvatarScaleRole
 import dev.dimension.flare.ui.component.DateTimeText
 import dev.dimension.flare.ui.component.EmojiImage
 import dev.dimension.flare.ui.component.FAIcon
@@ -166,6 +167,7 @@ import dev.dimension.flare.ui.component.platform.PlatformTextButton
 import dev.dimension.flare.ui.component.platform.PlatformTextStyle
 import dev.dimension.flare.ui.component.platform.rippleIndication
 import dev.dimension.flare.ui.component.postLineHeight
+import dev.dimension.flare.ui.component.scaledAvatarSize
 import dev.dimension.flare.ui.component.toImageVector
 import dev.dimension.flare.ui.model.ClickContext
 import dev.dimension.flare.ui.model.TranslationDisplayState
@@ -222,7 +224,12 @@ public fun CommonStatusComponent(
         val isGalleryFallback = LocalEffectiveTimelineDisplayMode.current == TimelineDisplayMode.Gallery
         val usesSideAvatar = !appearanceSettings.fullWidthPost && !isQuote && !isDetail
         val hasFullWidthHeader = !usesSideAvatar && !isQuote && item.user != null
+        val avatarSize = scaledAvatarSize(AvatarScaleRole.Post)
         val sideAvatarTopInset = with(LocalDensity.current) { (PlatformTheme.typography.postBody.fontSize * 0.25f).toDp() }
+        val sideAvatarBottom =
+            with(LocalDensity.current) {
+                (avatarSize.roundToPx() + sideAvatarTopInset.roundToPx()).toDp()
+            }
         val replyToHandle = item.replyToHandle?.takeIf { showReplyTo }
         val translationDisplayed = item.translationDisplayState == TranslationDisplayState.Translated
         val showOriginal = appearanceSettings.aiConfig.showOriginalWithTranslation
@@ -276,7 +283,7 @@ public fun CommonStatusComponent(
         val carouselLeadingPadding =
             carouselEdgePadding +
                 if (usesSideAvatar && item.user != null) {
-                    StatusComponentDefaults.avatarSize + 8.dp
+                    avatarSize + 8.dp
                 } else {
                     0.dp
                 }
@@ -311,7 +318,7 @@ public fun CommonStatusComponent(
                     Box(Modifier.padding(top = sideAvatarTopInset)) {
                         AvatarComponent(
                             it.avatar,
-                            size = StatusComponentDefaults.avatarSize,
+                            size = avatarSize,
                             contentDescription =
                                 stringResource(
                                     Res.string.profile_open_user,
@@ -337,7 +344,7 @@ public fun CommonStatusComponent(
                     modifier =
                         if (usesSideAvatarCarousel) {
                             Modifier.heightIn(
-                                min = StatusComponentDefaults.avatarSize + sideAvatarTopInset - firstAttachmentSpacing,
+                                min = (sideAvatarBottom - firstAttachmentSpacing).coerceAtLeast(0.dp),
                             )
                         } else {
                             Modifier

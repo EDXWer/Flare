@@ -124,9 +124,12 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
     // MARK: - Layout constants
 
     private static let mainRowSpacing: CGFloat = 8
-    private static let avatarSize: CGFloat = 48
     private static let replyIconSize: CGFloat = 12
     private static let sourceIconSize: CGFloat = 12
+
+    fileprivate var avatarSize: CGFloat {
+        AvatarScaleRole.post.scaledSize(for: appearance.preferredContentSizeCategory)
+    }
 
     // MARK: - Cached leaves (created on first use, reconfigured per `rebuild`)
 
@@ -671,12 +674,13 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
         }
 
         // Main row
-        let contentX: CGFloat = wantsAvatar ? Self.avatarSize + Self.mainRowSpacing : 0
+        let avatarSize = self.avatarSize
+        let contentX: CGFloat = wantsAvatar ? avatarSize + Self.mainRowSpacing : 0
         let contentWidth = max(width - contentX, 1)
 
         let avatarBottom = y + (sideAvatarBottom ?? 0)
         if wantsAvatar, let avatarView = avatarViewStorage, assignFrames {
-            avatarView.frame = CGRect(x: 0, y: avatarBottom - Self.avatarSize, width: Self.avatarSize, height: Self.avatarSize)
+            avatarView.frame = CGRect(x: 0, y: avatarBottom - avatarSize, width: avatarSize, height: avatarSize)
         }
 
         var innerY = y
@@ -760,7 +764,7 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
     fileprivate var sideAvatarBottom: CGFloat? {
         guard wantsAvatar else { return nil }
         let font = postBodyFont
-        return Self.avatarSize + ceil(font.ascender - font.capHeight)
+        return avatarSize + ceil(font.ascender - font.capHeight)
     }
 
     private var usesSideAvatar: Bool {
@@ -789,7 +793,7 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
 
     private func fittingContentColumnWidth(for width: CGFloat) -> CGFloat {
         let wantsAvatar = usesSideAvatar && data?.user != nil
-        let avatarWidth = wantsAvatar ? Self.avatarSize + Self.mainRowSpacing : 0
+        let avatarWidth = wantsAvatar ? avatarSize + Self.mainRowSpacing : 0
         return max(width - avatarWidth, 1)
     }
 
@@ -1041,7 +1045,7 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
                 appearanceExpandMediaSize: appearance.expandMediaSize,
                 appearanceLimitMediaGridToNine: appearance.limitMediaGridToNine,
                 appearanceMediaLayout: allowsMediaCarousel ? appearance.mediaLayout : .grid,
-                carouselLeadingPadding: carouselEdgePadding + (wantsAvatar ? Self.avatarSize + Self.mainRowSpacing : 0),
+                carouselLeadingPadding: carouselEdgePadding + (wantsAvatar ? avatarSize + Self.mainRowSpacing : 0),
                 carouselTrailingPadding: carouselEdgePadding
             )
             mediaView.onMediaClicked = { [weak self] media, index in
@@ -1557,7 +1561,7 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
             preferredContentSizeCategory: appearance.preferredContentSizeCategory,
             width: Int(width)
         )
-        let dynamicSize = DynamicTypeSize(appearance.preferredContentSizeCategory) ?? .large
+        let dynamicSize = FlareDynamicType.dynamicTypeSize(for: appearance.preferredContentSizeCategory)
         let cards = Array(data.pluginWidgets)
         let postIdentity = "\(accountTypeKey):\(data.statusKey)"
         view.update(
@@ -1946,8 +1950,9 @@ private final class ParentContainerView: UIView, ManualLayoutMeasurable, Timelin
         let w = bounds.width
         let childH = max(bounds.height - Self.bottomSpacing, 0)
         child.frame = CGRect(x: 0, y: 0, width: w, height: childH)
-        let avatarBottom = child.sideAvatarBottom ?? 48
-        line.frame = CGRect(x: 24, y: avatarBottom, width: 1, height: max(bounds.height - avatarBottom, 0))
+        let avatarSize = child.avatarSize
+        let avatarBottom = child.sideAvatarBottom ?? avatarSize
+        line.frame = CGRect(x: avatarSize / 2, y: avatarBottom, width: 1, height: max(bounds.height - avatarBottom, 0))
     }
 
     override func sizeThatFits(_ size: CGSize) -> CGSize {

@@ -5,6 +5,7 @@ import FlareAppleCore
 public struct UserOnelineView<TrailingContent: View>: View {
     @Environment(\.isPostContent) private var isPostContent
     @Environment(\.timelineGalleryFallback) private var isGalleryFallback
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     private let data: UiProfile
     private let showAvatar: Bool
     private let subtitle: String
@@ -26,10 +27,11 @@ public struct UserOnelineView<TrailingContent: View>: View {
     }
 
     public var body: some View {
+        let avatarSize = AvatarScaleRole.inline.scaledSize(for: dynamicTypeSize)
         HStack(spacing: 4) {
             if showAvatar {
                 AvatarView(data: data.avatar)
-                    .frame(width: 20, height: 20)
+                    .frame(width: avatarSize, height: avatarSize)
                     .accessibilityLabel(
                         Text(verbatim: openProfileAccessibilityLabel(handle: data.handle.display))
                     )
