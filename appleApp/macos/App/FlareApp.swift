@@ -116,10 +116,8 @@ struct FlareApp: App {
         Window("plugin_marketplace", id: MacWindowID.pluginMarketplace) {
             FlareTheme {
                 NavigationStack {
-                    PluginManagementView(
-                        marketplace: true,
-                        onSelectPluginSettings: { selectedSettingsPane = .plugins },
-                        onCreateWithAI: {}
+                    PluginMarketplaceView(
+                        onSelectPluginSettings: { selectedSettingsPane = .plugins }
                     )
                 }
             }

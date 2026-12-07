@@ -2,6 +2,7 @@ import KotlinSharedUI
 import SwiftUI
 import UIKit
 import XCTest
+@testable import Flare
 @testable import FlareAppleUI
 
 @MainActor
@@ -99,5 +100,54 @@ final class PluginMarketplaceLayoutTests: XCTestCase {
         XCTAssertEqual(normal.width, 290, accuracy: 1)
         XCTAssertEqual(accessible.width, 290, accuracy: 1)
         XCTAssertGreaterThan(accessible.height, normal.height)
+    }
+
+    func testPluginManagementAndMarketplaceUseDistinctRouteAndViewTypes() async throws {
+        XCTAssertNotEqual(Route.pluginManagement, Route.pluginMarketplace)
+        let management = PluginManagementView(marketplaceDestination: Route.pluginMarketplace, onCreateWithAI: {})
+        let marketplace = PluginMarketplaceView()
+        XCTAssertNotEqual(String(describing: type(of: management)), String(describing: type(of: marketplace)))
+
+        let managementRouteView = Route.pluginManagement.view(onNavigate: { _ in }, goBack: {})
+        let marketplaceRouteView = Route.pluginMarketplace.view(onNavigate: { _ in }, goBack: {})
+        XCTAssertTrue(String(describing: managementRouteView).contains("PluginManagementView"))
+        XCTAssertTrue(String(describing: marketplaceRouteView).contains("PluginMarketplaceView"))
+
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+
+        // Plain NavigationStack (used inside iOS 17 sheet presentation)
+        let plainHost = UIHostingController(
+            rootView: NavigationStack {
+                PluginManagementView(marketplaceDestination: Route.pluginMarketplace, onCreateWithAI: {})
+                    .navigationDestination(for: Route.self) { route in
+                        route.view(onNavigate: { _ in }, goBack: {})
+                    }
+            }
+        )
+        window.rootViewController = plainHost
+        window.makeKeyAndVisible()
+        window.layoutIfNeeded()
+        try await Task.sleep(for: .milliseconds(50))
+
+        // Path-backed NavigationStack (used by iOS 18+ Router)
+        var path: [Route] = [.pluginManagement, .pluginMarketplace]
+        let pathBinding = Binding(get: { path }, set: { path = $0 })
+        let pathHost = UIHostingController(
+            rootView: NavigationStack(path: pathBinding) {
+                Color.clear
+                    .navigationDestination(for: Route.self) { route in
+                        route.view(onNavigate: { _ in }, goBack: {})
+                    }
+            }
+        )
+        window.rootViewController = pathHost
+        window.layoutIfNeeded()
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(path, [.pluginManagement, .pluginMarketplace])
     }
 }
