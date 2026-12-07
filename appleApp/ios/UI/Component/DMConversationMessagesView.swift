@@ -5,6 +5,59 @@ import FlareAppleUI
 import FlareAppleCore
 @preconcurrency import KotlinSharedUI
 
+struct DMConversationInput {
+    enum LoadState {
+        case loading
+        case empty
+        case error(String?)
+        case loaded(itemCount: Int)
+    }
+
+    let loadState: LoadState
+    let sourceObject: AnyObject?
+    let peekItem: (Int) -> UiDMItem?
+    let markAccessed: (Int) -> Void
+
+    init(pagingState: PagingState<UiDMItem>) {
+        self.sourceObject = pagingState
+        switch onEnum(of: pagingState) {
+        case .loading:
+            self.loadState = .loading
+            self.peekItem = { _ in nil }
+            self.markAccessed = { _ in }
+        case .empty:
+            self.loadState = .empty
+            self.peekItem = { _ in nil }
+            self.markAccessed = { _ in }
+        case .error(let error):
+            self.loadState = .error(error.error.message)
+            self.peekItem = { _ in nil }
+            self.markAccessed = { _ in }
+        case .success(let success):
+            self.loadState = .loaded(itemCount: Int(success.itemCount))
+            self.peekItem = { index in success.peek(index: Int32(index)) }
+            self.markAccessed = { index in _ = success.get(index: Int32(index)) }
+        }
+    }
+
+    init(
+        loadState: LoadState,
+        items: [UiDMItem?],
+        onAccessItem: ((Int) -> Void)? = nil,
+        sourceObject: AnyObject? = nil
+    ) {
+        self.loadState = loadState
+        self.sourceObject = sourceObject
+        self.peekItem = { index in
+            guard items.indices.contains(index) else { return nil }
+            return items[index]
+        }
+        self.markAccessed = { index in
+            onAccessItem?(index)
+        }
+    }
+}
+
 struct DMConversationMessagesView: UIViewControllerRepresentable {
     let data: PagingState<UiDMItem>
     let onRetry: (MicroBlogKey) -> Void
@@ -63,19 +116,24 @@ final class DMConversationMessagesController: UIViewController, UICollectionView
     private struct SnapshotPlan {
         let ids: [String]
         let renderHashes: [String: Int]
+        let hasRealContent: Bool
     }
 
     private let chatLayout = CollectionViewChatLayout()
     private var collectionView: UICollectionView!
     private var dataSource: UICollectionViewDiffableDataSource<Int, String>!
-    private var currentData: PagingState<UiDMItem>?
-    private var currentSuccess: PagingStateSuccess<UiDMItem>?
+    private var currentInput: DMConversationInput?
+    private weak var lastAppliedSourceObject: AnyObject?
     private var itemIndexMap: [String: Int] = [:]
     private var lastAppliedIDs: [String] = []
     private var lastAppliedRenderHashes: [String: Int] = [:]
     private var heightCache: [String: CGFloat] = [:]
     private var heightCacheKeysByItemID: [String: Set<String>] = [:]
-    private var didApplyInitialData = false
+    private var hasScrolledToInitialBottom = false
+    private var needsInitialScrollToBottom = false
+    private var isApplyingSnapshot = false
+    private var pendingLayoutInvalidationAfterSnapshot = false
+    private var snapshotGeneration = 0
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -84,28 +142,34 @@ final class DMConversationMessagesController: UIViewController, UICollectionView
         setupDataSource()
         view.backgroundColor = .systemGroupedBackground
         view.traitOverrides[FlareTextBackgroundTrait.self] = .systemGroupedBackground
-        if let currentData {
-            applySnapshot(data: currentData)
+        if let currentInput {
+            applySnapshot(input: currentInput)
         }
     }
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
-        if !didApplyInitialData, collectionView.numberOfItems(inSection: ItemID.section) > 0 {
-            didApplyInitialData = true
-            scrollToBottom(animated: false)
+        if needsInitialScrollToBottom,
+           collectionView.bounds.height > 0,
+           !isApplyingSnapshot {
+            completeInitialScrollToBottom()
         }
     }
 
     func update(data: PagingState<UiDMItem>) {
-        currentData = data
-        if case .success(let success) = onEnum(of: data) {
-            currentSuccess = success
-        } else {
-            currentSuccess = nil
+        update(input: DMConversationInput(pagingState: data))
+    }
+
+    func update(input: DMConversationInput) {
+        if isViewLoaded,
+           let source = input.sourceObject,
+           let lastSource = lastAppliedSourceObject,
+           source === lastSource {
+            return
         }
+        currentInput = input
         guard isViewLoaded else { return }
-        applySnapshot(data: data)
+        applySnapshot(input: input)
     }
 
     private func setupCollectionView() {
@@ -113,7 +177,7 @@ final class DMConversationMessagesController: UIViewController, UICollectionView
         chatLayout.settings.additionalInsets = UIEdgeInsets(top: 8, left: 0, bottom: 8, right: 0)
         chatLayout.keepContentAtBottomOfVisibleArea = true
         chatLayout.keepContentOffsetAtBottomOnBatchUpdates = true
-        chatLayout.processOnlyVisibleItemsOnAnimatedBatchUpdates = false
+        chatLayout.processOnlyVisibleItemsOnAnimatedBatchUpdates = true
         chatLayout.delegate = self
 
         collectionView = UICollectionView(frame: .zero, collectionViewLayout: chatLayout)
@@ -157,7 +221,8 @@ final class DMConversationMessagesController: UIViewController, UICollectionView
                 onRetry: nil,
                 onOpenURL: onOpenURL,
                 cachedPreferredHeight: nil,
-                onPreferredHeightChanged: nil
+                onPreferredHeightChanged: nil,
+                onLocalHeightInvalidated: nil
             )
             return
         }
@@ -169,7 +234,8 @@ final class DMConversationMessagesController: UIViewController, UICollectionView
                 onRetry: nil,
                 onOpenURL: onOpenURL,
                 cachedPreferredHeight: nil,
-                onPreferredHeightChanged: nil
+                onPreferredHeightChanged: nil,
+                onLocalHeightInvalidated: nil
             )
             return
         }
@@ -182,12 +248,13 @@ final class DMConversationMessagesController: UIViewController, UICollectionView
                 onRetry: nil,
                 onOpenURL: onOpenURL,
                 cachedPreferredHeight: nil,
-                onPreferredHeightChanged: nil
+                onPreferredHeightChanged: nil,
+                onLocalHeightInvalidated: nil
             )
             return
         }
 
-        guard let success = currentSuccess,
+        guard let currentInput,
               let pagingIndex = itemIndexMap[id] else {
             cell.configure(
                 mode: .placeholder,
@@ -195,19 +262,21 @@ final class DMConversationMessagesController: UIViewController, UICollectionView
                 onRetry: nil,
                 onOpenURL: onOpenURL,
                 cachedPreferredHeight: cachedPreferredHeightProvider(for: id),
-                onPreferredHeightChanged: nil
+                onPreferredHeightChanged: nil,
+                onLocalHeightInvalidated: nil
             )
             return
         }
 
-        guard let item = success.get(index: Int32(pagingIndex)) else {
+        guard let item = currentInput.peekItem(pagingIndex) else {
             cell.configure(
                 mode: .placeholder,
                 appearance: appearance,
                 onRetry: nil,
                 onOpenURL: onOpenURL,
                 cachedPreferredHeight: nil,
-                onPreferredHeightChanged: nil
+                onPreferredHeightChanged: nil,
+                onLocalHeightInvalidated: nil
             )
             return
         }
@@ -224,101 +293,237 @@ final class DMConversationMessagesController: UIViewController, UICollectionView
                     width: width,
                     height: height
                 )
+            },
+            onLocalHeightInvalidated: { [weak self, weak cell] in
+                guard let self, let cell else { return }
+                self.handleLocalHeightInvalidated(itemID: id, cell: cell)
             }
         )
     }
 
     private var currentErrorMessage: String? {
-        guard let currentData else { return nil }
-        if case .error(let error) = onEnum(of: currentData) {
-            return error.error.message
+        guard let currentInput,
+              case .error(let message) = currentInput.loadState else {
+            return nil
         }
-        return nil
+        return message
     }
 
-    private func applySnapshot(data: PagingState<UiDMItem>) {
+    func collectionView(
+        _ collectionView: UICollectionView,
+        willDisplay cell: UICollectionViewCell,
+        forItemAt indexPath: IndexPath
+    ) {
+        guard hasScrolledToInitialBottom,
+              !isApplyingSnapshot,
+              let id = dataSource.itemIdentifier(for: indexPath),
+              let pagingIndex = itemIndexMap[id] else {
+            return
+        }
+        currentInput?.markAccessed(pagingIndex)
+    }
+
+    private func notifyVisibleItemsAccessed() {
+        guard let currentInput else { return }
+        for indexPath in collectionView.indexPathsForVisibleItems {
+            guard let id = dataSource.itemIdentifier(for: indexPath),
+                  let pagingIndex = itemIndexMap[id] else {
+                continue
+            }
+            currentInput.markAccessed(pagingIndex)
+        }
+    }
+
+    private func applySnapshot(input: DMConversationInput) {
         let wasNearBottom = isNearBottom
         let previousIDs = lastAppliedIDs
         let previousRenderHashes = lastAppliedRenderHashes
-        let plan = makeSnapshotPlan(data: data)
+        let plan = makeSnapshotPlan(input: input)
         let ids = plan.ids
+        lastAppliedSourceObject = input.sourceObject
         clearChangedHeightCache(previousRenderHashes: previousRenderHashes, newRenderHashes: plan.renderHashes)
-        lastAppliedIDs = ids
-        lastAppliedRenderHashes = plan.renderHashes
 
         if previousIDs == ids {
-            reconfigureVisibleCells()
-            if previousRenderHashes != plan.renderHashes {
-                invalidateLayoutPreservingPosition(wasNearBottom: wasNearBottom)
+            if previousRenderHashes == plan.renderHashes {
+                return
             }
+            let changedIDs = changedItemIDs(
+                previousRenderHashes: previousRenderHashes,
+                newRenderHashes: plan.renderHashes
+            )
+            lastAppliedRenderHashes = plan.renderHashes
+            reconfigureVisibleCells(onlyIDs: changedIDs)
+            invalidateLayoutPreservingPosition(wasNearBottom: wasNearBottom)
             return
         }
 
-        let positionSnapshot = wasNearBottom ? nil : chatLayout.getContentOffsetSnapshot(from: .top)
+        let isRealContent = plan.hasRealContent
+        let needsInitialScroll = isRealContent && !hasScrolledToInitialBottom
+        let isPrepend = isPrependUpdate(previousIDs: previousIDs, newIDs: ids)
+        let shouldAnimate = hasScrolledToInitialBottom && wasNearBottom && !isPrepend
+
+        let translatedSnapshot: ChatLayoutPositionSnapshot? = {
+            guard !needsInitialScroll,
+                  hasScrolledToInitialBottom,
+                  !wasNearBottom,
+                  !previousIDs.isEmpty else {
+                return nil
+            }
+            let rawSnapshot = chatLayout.getContentOffsetSnapshot(from: .top)
+                ?? chatLayout.getContentOffsetSnapshot(from: .bottom)
+            guard let rawSnapshot,
+                  previousIDs.indices.contains(rawSnapshot.indexPath.item) else {
+                return nil
+            }
+            let anchorID = previousIDs[rawSnapshot.indexPath.item]
+            guard let newIndex = ids.firstIndex(of: anchorID) else {
+                return nil
+            }
+            return ChatLayoutPositionSnapshot(
+                indexPath: IndexPath(item: newIndex, section: ItemID.section),
+                edge: rawSnapshot.edge,
+                offset: rawSnapshot.offset
+            )
+        }()
+
+        lastAppliedIDs = ids
+        lastAppliedRenderHashes = plan.renderHashes
+        if !isRealContent, !hasScrolledToInitialBottom {
+            needsInitialScrollToBottom = false
+        }
+
+        snapshotGeneration += 1
+        let generation = snapshotGeneration
+        isApplyingSnapshot = true
+
         var snapshot = NSDiffableDataSourceSnapshot<Int, String>()
         snapshot.appendSections([ItemID.section])
         snapshot.appendItems(ids, toSection: ItemID.section)
 
-        dataSource.apply(snapshot, animatingDifferences: didApplyInitialData) { [weak self] in
-            guard let self else { return }
-            if wasNearBottom {
-                self.scrollToBottom(animated: false)
-            } else if let positionSnapshot {
-                self.chatLayout.restoreContentOffset(with: positionSnapshot)
+        dataSource.apply(snapshot, animatingDifferences: shouldAnimate) { [weak self] in
+            guard let self, self.snapshotGeneration == generation else { return }
+            if needsInitialScroll {
+                if self.collectionView.bounds.height > 0 {
+                    self.completeInitialScrollToBottom()
+                } else {
+                    self.needsInitialScrollToBottom = true
+                    self.isApplyingSnapshot = false
+                }
+            } else {
+                if wasNearBottom {
+                    self.scrollToBottom(animated: false)
+                    self.collectionView.layoutIfNeeded()
+                } else if let translatedSnapshot,
+                          translatedSnapshot.indexPath.item < self.collectionView.numberOfItems(inSection: ItemID.section) {
+                    self.chatLayout.restoreContentOffset(with: translatedSnapshot)
+                } else {
+                    self.collectionView.layoutIfNeeded()
+                }
+                let shouldPreserveBottom = wasNearBottom || self.isNearBottom
+                self.isApplyingSnapshot = false
+                if self.pendingLayoutInvalidationAfterSnapshot {
+                    self.pendingLayoutInvalidationAfterSnapshot = false
+                    self.invalidateLayoutPreservingPosition(wasNearBottom: shouldPreserveBottom)
+                }
+                if self.hasScrolledToInitialBottom {
+                    self.notifyVisibleItemsAccessed()
+                }
             }
         }
     }
 
-    private func makeSnapshotPlan(data: PagingState<UiDMItem>) -> SnapshotPlan {
+    private func completeInitialScrollToBottom() {
+        needsInitialScrollToBottom = false
+        collectionView.layoutIfNeeded()
+        scrollToBottom(animated: false)
+        collectionView.layoutIfNeeded()
+        let maxOffsetY = max(
+            -collectionView.adjustedContentInset.top,
+            collectionView.contentSize.height - collectionView.bounds.height + collectionView.adjustedContentInset.bottom
+        )
+        if collectionView.contentOffset.y < maxOffsetY - 1 {
+            scrollToBottom(animated: false)
+            collectionView.layoutIfNeeded()
+        }
+        hasScrolledToInitialBottom = true
+        isApplyingSnapshot = false
+        if pendingLayoutInvalidationAfterSnapshot {
+            pendingLayoutInvalidationAfterSnapshot = false
+            invalidateLayoutPreservingPosition(wasNearBottom: true)
+        }
+        notifyVisibleItemsAccessed()
+    }
+
+    private func changedItemIDs(
+        previousRenderHashes: [String: Int],
+        newRenderHashes: [String: Int]
+    ) -> Set<String> {
+        var changed = Set<String>()
+        for (itemID, hash) in newRenderHashes where previousRenderHashes[itemID] != hash {
+            changed.insert(itemID)
+        }
+        for itemID in previousRenderHashes.keys where newRenderHashes[itemID] == nil {
+            changed.insert(itemID)
+        }
+        return changed
+    }
+
+    private func isPrependUpdate(previousIDs: [String], newIDs: [String]) -> Bool {
+        guard let previousFirst = previousIDs.first(where: { $0.hasPrefix(ItemID.messagePrefix) }),
+              let newIndex = newIDs.firstIndex(of: previousFirst) else {
+            return false
+        }
+        return newIndex > 0
+    }
+
+    private func makeSnapshotPlan(input: DMConversationInput) -> SnapshotPlan {
         itemIndexMap.removeAll(keepingCapacity: true)
-        switch onEnum(of: data) {
+        switch input.loadState {
         case .loading:
             let ids = (0..<5).map { "\(ItemID.loadingPrefix)\($0)" }
-            return SnapshotPlan(ids: ids, renderHashes: [:])
+            return SnapshotPlan(ids: ids, renderHashes: [:], hasRealContent: false)
         case .error:
-            return SnapshotPlan(ids: [ItemID.error], renderHashes: [:])
+            return SnapshotPlan(ids: [ItemID.error], renderHashes: [:], hasRealContent: false)
         case .empty:
-            return SnapshotPlan(ids: [ItemID.empty], renderHashes: [:])
-        case .success(let success):
-            let itemCount = Int(success.itemCount)
+            return SnapshotPlan(ids: [ItemID.empty], renderHashes: [:], hasRealContent: false)
+        case .loaded(let itemCount):
             guard itemCount > 0 else {
-                return SnapshotPlan(ids: [ItemID.empty], renderHashes: [:])
+                return SnapshotPlan(ids: [ItemID.empty], renderHashes: [:], hasRealContent: false)
             }
 
-            var loadedIDsByIndex: [Int: String] = [:]
-            var loadedRenderHashesByItemID: [String: Int] = [:]
+            // Iterate newest-to-oldest (pagingIndex 0..<itemCount) so page overlap retains
+            // the freshest entry and never introduces duplicate diffable snapshot identifiers.
+            var seenIDs = Set<String>()
+            var uniqueEntries: [(id: String, pagingIndex: Int, renderHash: Int?)] = []
+            uniqueEntries.reserveCapacity(itemCount)
 
             for pagingIndex in 0..<itemCount {
-                guard let item = success.peek(index: Int32(pagingIndex)) else {
-                    continue
+                if let item = input.peekItem(pagingIndex) {
+                    let id = messageItemID(for: item)
+                    guard seenIDs.insert(id).inserted else { continue }
+                    uniqueEntries.append((id: id, pagingIndex: pagingIndex, renderHash: item.hash))
+                } else {
+                    let id = "\(ItemID.placeholderPrefix)\(pagingIndex)"
+                    guard seenIDs.insert(id).inserted else { continue }
+                    uniqueEntries.append((id: id, pagingIndex: pagingIndex, renderHash: nil))
                 }
-                let id = messageItemID(for: item)
-                loadedIDsByIndex[pagingIndex] = id
-                loadedRenderHashesByItemID[id] = item.hash
             }
 
             var ids: [String] = []
             var renderHashes: [String: Int] = [:]
-            ids.reserveCapacity(itemCount)
+            ids.reserveCapacity(uniqueEntries.count)
 
-            for displayIndex in 0..<itemCount {
-                let pagingIndex = itemCount - 1 - displayIndex
-                let id: String
-                if let loadedID = loadedIDsByIndex[pagingIndex] {
-                    id = loadedID
-                    if let renderHash = loadedRenderHashesByItemID[id] {
-                        renderHashes[id] = renderHash
-                    }
-                } else {
-                    id = "\(ItemID.placeholderPrefix)\(pagingIndex)"
+            for entry in uniqueEntries.reversed() {
+                ids.append(entry.id)
+                itemIndexMap[entry.id] = entry.pagingIndex
+                if let renderHash = entry.renderHash {
+                    renderHashes[entry.id] = renderHash
                 }
-                ids.append(id)
-                itemIndexMap[id] = pagingIndex
             }
 
             let currentIDs = Set(ids)
             pruneHeightCache(keepingItemIDs: currentIDs)
-            return SnapshotPlan(ids: ids, renderHashes: renderHashes)
+            return SnapshotPlan(ids: ids, renderHashes: renderHashes, hasRealContent: true)
         }
     }
 
@@ -404,10 +609,11 @@ final class DMConversationMessagesController: UIViewController, UICollectionView
         collectionView.scrollToItem(at: indexPath, at: .bottom, animated: animated)
     }
 
-    private func reconfigureVisibleCells() {
+    private func reconfigureVisibleCells(onlyIDs: Set<String>? = nil) {
         for cell in collectionView.visibleCells {
             guard let indexPath = collectionView.indexPath(for: cell),
                   let id = dataSource.itemIdentifier(for: indexPath),
+                  onlyIDs == nil || onlyIDs!.contains(id),
                   let dmCell = cell as? DMMessageCollectionViewCell else {
                 continue
             }
@@ -437,6 +643,25 @@ final class DMConversationMessagesController: UIViewController, UICollectionView
         .fullWidth
     }
 
+    private func handleLocalHeightInvalidated(itemID: String, cell: DMMessageCollectionViewCell) {
+        guard let indexPath = collectionView.indexPath(for: cell),
+              dataSource.itemIdentifier(for: indexPath) == itemID else {
+            removeHeightCache(for: itemID)
+            return
+        }
+        let width = cell.contentView.bounds.width > 1 ? cell.contentView.bounds.width : chatLayout.layoutFrame.width
+        let previousHeight = cachedPreferredHeightProvider(for: itemID)?(width) ?? cell.bounds.height
+        removeHeightCache(for: itemID)
+        guard width > 1, width.isFinite else { return }
+        let newHeight = cell.refreshMeasuredHeight(width: width)
+        guard abs(newHeight - previousHeight) > 0.5 else { return }
+        if isApplyingSnapshot {
+            pendingLayoutInvalidationAfterSnapshot = true
+        } else {
+            invalidateLayoutPreservingPosition(wasNearBottom: isNearBottom)
+        }
+    }
+
     private func invalidateLayoutPreservingPosition(wasNearBottom: Bool) {
         let positionSnapshot = wasNearBottom ? nil : chatLayout.getContentOffsetSnapshot(from: .top)
         collectionView.collectionViewLayout.invalidateLayout()
@@ -456,6 +681,7 @@ private final class DMMessageCollectionViewCell: UICollectionViewCell {
 
     var cachedPreferredHeight: ((CGFloat) -> CGFloat?)?
     var onPreferredHeightChanged: ((CGFloat, CGFloat) -> Void)?
+    var onLocalHeightInvalidated: (() -> Void)?
 
     private let messageView = DMMessageUIView()
     private var lastPreferredHeightReport: (widthKey: Int, height: CGFloat)?
@@ -465,6 +691,9 @@ private final class DMMessageCollectionViewCell: UICollectionViewCell {
         contentView.addSubview(messageView)
         contentView.backgroundColor = .clear
         backgroundColor = .clear
+        messageView.onLocalHeightInvalidated = { [weak self] in
+            self?.handleLocalHeightInvalidated()
+        }
     }
 
     required init?(coder: NSCoder) {
@@ -476,6 +705,7 @@ private final class DMMessageCollectionViewCell: UICollectionViewCell {
         messageView.prepareForReuse()
         cachedPreferredHeight = nil
         onPreferredHeightChanged = nil
+        onLocalHeightInvalidated = nil
         lastPreferredHeightReport = nil
     }
 
@@ -485,13 +715,31 @@ private final class DMMessageCollectionViewCell: UICollectionViewCell {
         onRetry: ((MicroBlogKey) -> Void)?,
         onOpenURL: ((URL) -> Void)?,
         cachedPreferredHeight: ((CGFloat) -> CGFloat?)?,
-        onPreferredHeightChanged: ((CGFloat, CGFloat) -> Void)?
+        onPreferredHeightChanged: ((CGFloat, CGFloat) -> Void)?,
+        onLocalHeightInvalidated: (() -> Void)?
     ) {
         self.cachedPreferredHeight = cachedPreferredHeight
         self.onPreferredHeightChanged = onPreferredHeightChanged
-        messageView.configure(mode: mode, appearance: appearance, onRetry: onRetry, onOpenURL: onOpenURL)
+        self.onLocalHeightInvalidated = onLocalHeightInvalidated
+        let didChange = messageView.configure(mode: mode, appearance: appearance, onRetry: onRetry, onOpenURL: onOpenURL)
+        if didChange {
+            lastPreferredHeightReport = nil
+            setNeedsLayout()
+        }
+    }
+
+    func refreshMeasuredHeight(width: CGFloat) -> CGFloat {
         lastPreferredHeightReport = nil
+        let height = measuredHeight(width: width)
+        reportPreferredHeight(width: width, height: height)
+        return height
+    }
+
+    private func handleLocalHeightInvalidated() {
+        lastPreferredHeightReport = nil
+        contentView.invalidateIntrinsicContentSize()
         setNeedsLayout()
+        onLocalHeightInvalidated?()
     }
 
     override func layoutSubviews() {
@@ -521,19 +769,22 @@ private final class DMMessageCollectionViewCell: UICollectionViewCell {
 
     private func measuredHeight(width: CGFloat) -> CGFloat {
         guard width > 1, width.isFinite else { return 1 }
-        contentView.bounds = CGRect(x: 0, y: 0, width: width, height: contentView.bounds.height)
-        messageView.bounds = CGRect(x: 0, y: 0, width: width, height: messageView.bounds.height)
-        messageView.setNeedsLayout()
         return max(ceil(messageView.timelineHeight(for: width) ?? 1), 1)
     }
 
     private func reportPreferredHeightIfNeeded() {
+        let width = contentView.bounds.width
         guard onPreferredHeightChanged != nil,
-              contentView.bounds.width > 1 else {
+              width > 1,
+              width.isFinite else {
             return
         }
-        let height = measuredHeight(width: contentView.bounds.width)
-        reportPreferredHeight(width: contentView.bounds.width, height: height)
+        let widthKey = Int((width * UIScreen.main.scale).rounded(.toNearestOrAwayFromZero))
+        if lastPreferredHeightReport?.widthKey == widthKey || cachedPreferredHeight?(width) != nil {
+            return
+        }
+        let height = measuredHeight(width: width)
+        reportPreferredHeight(width: width, height: height)
     }
 
     private func reportPreferredHeight(width: CGFloat, height: CGFloat) {
@@ -581,11 +832,20 @@ private final class DMMessageUIView: UIView, TimelineHeightProviding {
     private let systemLabel = UILabel()
     private let placeholderView = DMPlaceholderBubbleView()
 
+    private enum ConfiguredSignature: Equatable {
+        case placeholder
+        case system(text: String)
+        case message(id: String, hash: Int)
+    }
+
     private var mode: Mode = .placeholder
     private var appearance = StatusUIKitAppearance(timeline: TimelineAppearance.companion.Default)
     private var onRetry: ((MicroBlogKey) -> Void)?
     private var onOpenURL: ((URL) -> Void)?
+    var onLocalHeightInvalidated: (() -> Void)?
     private var messageKeyForRetry: MicroBlogKey?
+    private var lastConfiguredSignature: ConfiguredSignature?
+    private var lastConfiguredAppearance: StatusUIKitAppearance?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -613,6 +873,12 @@ private final class DMMessageUIView: UIView, TimelineHeightProviding {
         senderNameView.baseTextColor = .secondaryLabel
         senderNameView.fixedVertical = true
         senderNameView.isHidden = true
+        senderNameView.onLocalHeightInvalidated = { [weak self] in
+            self?.handleLocalHeightInvalidated()
+        }
+        bubbleView.onLocalHeightInvalidated = { [weak self] in
+            self?.handleLocalHeightInvalidated()
+        }
 
         dateLabel.isHidden = true
 
@@ -646,18 +912,50 @@ private final class DMMessageUIView: UIView, TimelineHeightProviding {
         messageKeyForRetry = nil
         onRetry = nil
         onOpenURL = nil
+        lastConfiguredSignature = nil
+        lastConfiguredAppearance = nil
     }
 
+    private func handleLocalHeightInvalidated() {
+        invalidateIntrinsicContentSize()
+        setNeedsLayout()
+        onLocalHeightInvalidated?()
+    }
+
+    @discardableResult
     func configure(
         mode: Mode,
         appearance: StatusUIKitAppearance,
         onRetry: ((MicroBlogKey) -> Void)?,
         onOpenURL: ((URL) -> Void)?
-    ) {
-        self.mode = mode
-        self.appearance = appearance
+    ) -> Bool {
         self.onRetry = onRetry
         self.onOpenURL = onOpenURL
+
+        let signature: ConfiguredSignature
+        switch mode {
+        case .placeholder:
+            signature = .placeholder
+        case .system(let text):
+            signature = .system(text: text)
+        case .message(let item):
+            if let item {
+                signature = .message(id: item.id, hash: item.hash)
+            } else {
+                signature = .placeholder
+            }
+        }
+
+        if lastConfiguredSignature == signature,
+           lastConfiguredAppearance == appearance {
+            bubbleView.updateCallbacks(onOpenURL: onOpenURL)
+            return false
+        }
+
+        lastConfiguredSignature = signature
+        lastConfiguredAppearance = appearance
+        self.mode = mode
+        self.appearance = appearance
         dateLabel.absoluteTimestamp = appearance.absoluteTimestamp
         avatarView.avatarShape = appearance.avatarShape
 
@@ -669,12 +967,15 @@ private final class DMMessageUIView: UIView, TimelineHeightProviding {
         case .message(let item):
             guard let item else {
                 configurePlaceholder()
-                return
+                setNeedsLayout()
+                invalidateIntrinsicContentSize()
+                return true
             }
             configureMessage(item)
         }
         setNeedsLayout()
         invalidateIntrinsicContentSize()
+        return true
     }
 
     private func configurePlaceholder() {
@@ -879,6 +1180,8 @@ private final class DMBubbleView: UIView {
         case status(StatusUIKitView)
     }
 
+    var onLocalHeightInvalidated: (() -> Void)?
+
     private var content: Content = .none
     private var isOutgoing = false
     private var usesBubbleBackground = true
@@ -896,7 +1199,27 @@ private final class DMBubbleView: UIView {
     }
 
     func prepareForReuse() {
-        removeCurrentContent()
+        switch content {
+        case .media(let mediaView):
+            mediaView.prepareForReuse()
+        case .status:
+            removeCurrentContent()
+        case .none, .text, .label:
+            break
+        }
+    }
+
+    func updateCallbacks(onOpenURL: ((URL) -> Void)?) {
+        switch content {
+        case .none, .label:
+            break
+        case .text(let view):
+            view.onOpenURL = onOpenURL
+        case .media(let mediaView):
+            mediaView.updateOnOpenURL(onOpenURL)
+        case .status(let statusView):
+            statusView.openURL = onOpenURL
+        }
     }
 
     func configure(
@@ -904,13 +1227,23 @@ private final class DMBubbleView: UIView {
         appearance: StatusUIKitAppearance,
         onOpenURL: ((URL) -> Void)?
     ) {
-        removeCurrentContent()
         isOutgoing = item.isFromMe
 
         switch onEnum(of: item.content) {
         case .text(let message):
             usesBubbleBackground = true
-            let textView = RichTextUIView()
+            let textView: RichTextUIView
+            if case .text(let existing) = content {
+                textView = existing
+            } else {
+                removeCurrentContent()
+                textView = RichTextUIView()
+                content = .text(textView)
+                addSubview(textView)
+            }
+            textView.onLocalHeightInvalidated = { [weak self] in
+                self?.onLocalHeightInvalidated?()
+            }
             textView.configure(
                 text: message.text,
                 lineLimit: nil,
@@ -922,29 +1255,50 @@ private final class DMBubbleView: UIView {
                 preferredContentSizeCategory: appearance.preferredContentSizeCategory,
                 contentKey: item.hash
             )
-            content = .text(textView)
-            addSubview(textView)
 
         case .deleted:
             usesBubbleBackground = false
-            let label = UILabel()
+            let label: UILabel
+            if case .label(let existing) = content {
+                label = existing
+            } else {
+                removeCurrentContent()
+                label = UILabel()
+                content = .label(label)
+                addSubview(label)
+            }
             label.font = .preferredFont(forTextStyle: .caption1)
             label.adjustsFontForContentSizeCategory = true
             label.textColor = .secondaryLabel
             label.text = localized("dm_deleted", fallback: "Deleted")
-            content = .label(label)
-            addSubview(label)
 
         case .media(let message):
             usesBubbleBackground = false
-            let mediaView = DMMediaPreviewView()
+            let mediaView: DMMediaPreviewView
+            if case .media(let existing) = content {
+                mediaView = existing
+            } else {
+                removeCurrentContent()
+                mediaView = DMMediaPreviewView()
+                content = .media(mediaView)
+                addSubview(mediaView)
+            }
             mediaView.configure(media: message.media, onOpenURL: onOpenURL)
-            content = .media(mediaView)
-            addSubview(mediaView)
 
         case .status(let message):
             usesBubbleBackground = true
-            let statusView = StatusUIKitView()
+            let statusView: StatusUIKitView
+            if case .status(let existing) = content {
+                statusView = existing
+            } else {
+                removeCurrentContent()
+                statusView = StatusUIKitView()
+                content = .status(statusView)
+                addSubview(statusView)
+            }
+            statusView.onLocalHeightInvalidated = { [weak self] in
+                self?.onLocalHeightInvalidated?()
+            }
             statusView.openURL = onOpenURL
             statusView.configure(
                 data: message.status,
@@ -960,8 +1314,6 @@ private final class DMBubbleView: UIView {
                 aiTldrEnabled: false,
                 showParents: true
             )
-            content = .status(statusView)
-            addSubview(statusView)
         }
 
         updateBackground()
@@ -1045,11 +1397,21 @@ private final class DMBubbleView: UIView {
 }
 
 private final class DMMediaPreviewView: UIView {
+    private struct MediaSignature: Equatable {
+        let imageURL: String
+        let customHeaders: [String: String]?
+        let proxyDescription: String
+        let isGif: Bool
+        let aspectRatio: CGFloat
+        let playIconHidden: Bool
+    }
+
     private let imageView = UIImageView()
     private let playIconView = UIImageView(image: UIImage(fontAwesome: .circlePlay))
     private var aspectRatio: CGFloat = 1
     private var onOpenURL: ((URL) -> Void)?
     private var imageRouteURL: URL?
+    private var lastSignature: MediaSignature?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -1073,46 +1435,78 @@ private final class DMMediaPreviewView: UIView {
         fatalError("init(coder:) not supported")
     }
 
-    func configure(media: UiMedia, onOpenURL: ((URL) -> Void)?) {
-        self.onOpenURL = onOpenURL
+    func prepareForReuse() {
+        lastSignature = nil
+        onOpenURL = nil
         imageRouteURL = nil
         imageView.cancelMediaLoad()
         imageView.image = nil
         playIconView.isHidden = true
+    }
+
+    func updateOnOpenURL(_ onOpenURL: ((URL) -> Void)?) {
+        self.onOpenURL = onOpenURL
+    }
+
+    func configure(media: UiMedia, onOpenURL: ((URL) -> Void)?) {
+        self.onOpenURL = onOpenURL
 
         let imageURL: String
         let customHeaders: [String: String]?
+        let resolvedAspectRatio: CGFloat
+        let playIconHidden: Bool
+        let resolvedRouteURL: URL?
         switch onEnum(of: media) {
         case .image(let image):
             imageURL = image.previewUrl
             customHeaders = image.customHeaders
-            aspectRatio = boundedAspectRatio(CGFloat(image.aspectRatio))
-            imageRouteURL = URL(string: DeeplinkRoute.Media.MediaImage(uri: image.url, previewUrl: image.previewUrl, customHeaders: image.customHeaders, proxy: image.proxy).toUri())
+            resolvedAspectRatio = boundedAspectRatio(CGFloat(image.aspectRatio))
+            playIconHidden = true
+            resolvedRouteURL = URL(string: DeeplinkRoute.Media.MediaImage(uri: image.url, previewUrl: image.previewUrl, customHeaders: image.customHeaders, proxy: image.proxy).toUri())
         case .ugoira(let animation):
             imageURL = animation.previewUrl
             customHeaders = animation.customHeaders
-            aspectRatio = boundedAspectRatio(CGFloat(animation.aspectRatio))
-            playIconView.isHidden = false
+            resolvedAspectRatio = boundedAspectRatio(CGFloat(animation.aspectRatio))
+            playIconHidden = false
+            resolvedRouteURL = nil
         case .gif(let gif):
             imageURL = gif.url
             customHeaders = gif.customHeaders
-            aspectRatio = boundedAspectRatio(CGFloat(gif.aspectRatio))
-            playIconView.isHidden = false
-            imageRouteURL = URL(string: DeeplinkRoute.OpenLinkDirectly(url: gif.url).toUri())
+            resolvedAspectRatio = boundedAspectRatio(CGFloat(gif.aspectRatio))
+            playIconHidden = false
+            resolvedRouteURL = URL(string: DeeplinkRoute.OpenLinkDirectly(url: gif.url).toUri())
         case .video(let video):
             imageURL = video.thumbnailUrl
             customHeaders = video.customHeaders
-            aspectRatio = boundedAspectRatio(CGFloat(video.aspectRatio))
-            playIconView.isHidden = false
-            imageRouteURL = URL(string: DeeplinkRoute.OpenLinkDirectly(url: video.url).toUri())
+            resolvedAspectRatio = boundedAspectRatio(CGFloat(video.aspectRatio))
+            playIconHidden = false
+            resolvedRouteURL = URL(string: DeeplinkRoute.OpenLinkDirectly(url: video.url).toUri())
         case .audio(let audio):
             imageURL = audio.previewUrl ?? ""
             customHeaders = audio.customHeaders
-            aspectRatio = 1.6
-            imageRouteURL = URL(string: DeeplinkRoute.OpenLinkDirectly(url: audio.url).toUri())
+            resolvedAspectRatio = 1.6
+            playIconHidden = true
+            resolvedRouteURL = URL(string: DeeplinkRoute.OpenLinkDirectly(url: audio.url).toUri())
         }
 
-        if let url = URL(string: imageURL) {
+        imageRouteURL = resolvedRouteURL
+        let signature = MediaSignature(
+            imageURL: imageURL,
+            customHeaders: customHeaders,
+            proxyDescription: String(describing: media.proxy),
+            isGif: media is UiMediaGif,
+            aspectRatio: resolvedAspectRatio,
+            playIconHidden: playIconHidden
+        )
+        guard lastSignature != signature else { return }
+        lastSignature = signature
+
+        aspectRatio = resolvedAspectRatio
+        playIconView.isHidden = playIconHidden
+        imageView.cancelMediaLoad()
+        imageView.image = nil
+
+        if URL(string: imageURL) != nil {
             imageView.setMedia(media is UiMediaGif ? media : media.preview, options: kingfisherOptions(customHeaders: customHeaders))
         }
         setNeedsLayout()
