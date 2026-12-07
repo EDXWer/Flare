@@ -250,6 +250,11 @@ final class StatusPostPresentationTests: XCTestCase {
             XCTAssertEqual(suffix.textColor, expectedColor)
             XCTAssertEqual(name.baseTextColor, expectedColor)
             XCTAssertEqual(icon.tintColor, .flarePostSecondaryLabel)
+            if data is UiTimelineV2.TimelinePostItem {
+                let topEnd = try XCTUnwrap(descendants(view).compactMap { $0 as? StatusTopEndView }.first)
+                let timestamp = try XCTUnwrap(topEnd.subviews.compactMap { $0 as? DateTimeUILabel }.first)
+                XCTAssertEqual(timestamp.font.pointSize, suffix.font.pointSize)
+            }
         }
     }
 
@@ -545,6 +550,7 @@ final class StatusPostPresentationTests: XCTestCase {
         for category in [UIContentSizeCategory.medium, .extraExtraExtraLarge] {
             let font = UIFont.preferredFont(forTextStyle: .body,
                 compatibleWith: UITraitCollection(preferredContentSizeCategory: category))
+            let topEndSize = font.pointSize - 2
             for state in [TranslationDisplayState.translated, .translating, .failed] {
                 let post = replyPost("icons", translationDisplayState: state, visibility: .public)
                 view.configure(post: post, showPlatformLogo: true, absoluteTimestamp: false, isDetail: false,
@@ -552,29 +558,29 @@ final class StatusPostPresentationTests: XCTestCase {
                 view.frame = CGRect(origin: .zero, size: view.intrinsicContentSize)
                 view.layoutIfNeeded()
                 for icon in view.subviews.compactMap({ $0 as? UIImageView }).filter({ !$0.isHidden }) {
-                    XCTAssertEqual(icon.bounds.height, font.pointSize)
+                    XCTAssertEqual(icon.bounds.height, topEndSize)
                 }
                 let badge = try XCTUnwrap(view.subviews.compactMap { $0 as? TranslateStatusStateView }.first)
                 badge.layoutIfNeeded()
-                XCTAssertEqual(badge.bounds.height, font.pointSize)
+                XCTAssertEqual(badge.bounds.height, topEndSize)
                 if state == .translating {
                     let spinner = try XCTUnwrap(badge.subviews.compactMap { $0 as? UIActivityIndicatorView }.first)
-                    XCTAssertEqual(spinner.frame.height, font.pointSize, accuracy: 0.01)
+                    XCTAssertEqual(spinner.frame.height, topEndSize, accuracy: 0.01)
                 } else if state == .failed {
                     let icons = badge.subviews.compactMap { $0 as? UIImageView }.filter { !$0.isHidden }
                     XCTAssertEqual(icons.count, 2)
-                    XCTAssertTrue(icons.allSatisfy { abs($0.frame.height - font.pointSize) < 0.01 })
+                    XCTAssertTrue(icons.allSatisfy { abs($0.frame.height - topEndSize) < 0.01 })
                 }
                 let insight = try XCTUnwrap(view.subviews.compactMap { $0 as? UIButton }.first)
                 insight.layoutIfNeeded()
-                XCTAssertEqual(insight.bounds.height, font.pointSize)
-                XCTAssertEqual(try XCTUnwrap(insight.imageView).frame.height, font.pointSize, accuracy: 0.5)
+                XCTAssertEqual(insight.bounds.height, topEndSize)
+                XCTAssertEqual(try XCTUnwrap(insight.imageView).frame.height, topEndSize, accuracy: 0.5)
                 let expandedHitPoint = CGPoint(x: insight.frame.maxX + 1.5, y: insight.frame.maxY + 1.5)
                 XCTAssertTrue(view.hitTest(expandedHitPoint, with: nil) === insight)
-                let hitSize = max(24, font.pointSize + 4)
+                let hitSize = max(24, topEndSize + 4)
                 XCTAssertEqual(insight.accessibilityFrame.size, CGSize(width: hitSize, height: hitSize))
                 let timestamp = try XCTUnwrap(view.subviews.compactMap { $0 as? DateTimeUILabel }.first)
-                XCTAssertEqual(timestamp.font.pointSize, font.pointSize)
+                XCTAssertEqual(timestamp.font.pointSize, topEndSize)
                 let textHeight = timestamp.sizeThatFits(CGSize(width: 1_000, height: 1_000)).height
                 XCTAssertLessThanOrEqual(view.bounds.height, ceil(textHeight))
             }

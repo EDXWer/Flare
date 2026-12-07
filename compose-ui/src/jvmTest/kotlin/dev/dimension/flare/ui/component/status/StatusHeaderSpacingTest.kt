@@ -529,6 +529,13 @@ class StatusHeaderSpacingTest {
         assertEquals(bodyStyle.lineHeight, countStyle.lineHeight)
         assertEquals(bodyStyle.letterSpacing, countStyle.letterSpacing)
         assertEquals(26f, count.fetchSemanticsNode().boundsInRoot.left - actions.left, 0.1f)
+        val expectedTopEndSize = bodyStyle.fontSize.value - 2
+        val timestampLayouts = mutableListOf<TextLayoutResult>()
+        compose
+            .onAllNodesWithText("5m", useUnmergedTree = true)[0]
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(timestampLayouts) }
+        val timestampStyle = timestampLayouts.single().layoutInput.style
+        assertEquals(expectedTopEndSize, timestampStyle.fontSize.value)
         for ((state, label) in listOf(
             TranslationDisplayState.Translating to "Translating…",
             TranslationDisplayState.Failed to "Translation failed",
@@ -538,7 +545,7 @@ class StatusHeaderSpacingTest {
             for (description in listOf("Platform: X", label)) {
                 val icons = compose.onAllNodesWithContentDescription(description, useUnmergedTree = true).fetchSemanticsNodes()
                 check(icons.isNotEmpty())
-                icons.forEach { assertEquals(bodyStyle.fontSize.value, it.boundsInRoot.height, 0.1f) }
+                icons.forEach { assertEquals(expectedTopEndSize, it.boundsInRoot.height, 0.1f) }
             }
         }
         val mediaPixels = mediaNode.captureToImage().toPixelMap()
@@ -1048,6 +1055,7 @@ class StatusHeaderSpacingTest {
         assertEquals(themeBody.lineHeight, postBodyStyle.lineHeight)
         assertEquals(themeBody.letterSpacing, postBodyStyle.letterSpacing)
         assertEquals(Color(0xFF71767B), layout("@kzwolf123").layoutInput.style.color)
+        assertEquals(layout(reposter).layoutInput.style.fontSize, layout(timestamp).layoutInput.style.fontSize)
         val header = rowBounds(author, timestamp)
         assertEquals(2f * density.density, header.top - rowBounds(reposter, "reposted a post").bottom, 0.1f)
         assertEquals(2f * density.density, texts.first().bounds.top - header.bottom, 0.1f)
@@ -1167,9 +1175,18 @@ class StatusHeaderSpacingTest {
                 TranslationDisplayState.Failed to "Translation failed",
             )) {
                 compose.runOnIdle { translationState = state }
-                val expectedPostIcon = postBodyStyle.fontSize.value * scale
+                val expectedPostIcon = (postBodyStyle.fontSize.value - 2) * scale
                 val expectedFeedIcon = captionStyle.fontSize.value * scale
-                val timestamps = compose.onAllNodesWithText("5m", useUnmergedTree = true).fetchSemanticsNodes()
+                val timestampNodes = compose.onAllNodesWithText("5m", useUnmergedTree = true)
+                val postTimestampLayouts = mutableListOf<TextLayoutResult>()
+                timestampNodes[0].performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(postTimestampLayouts) }
+                val postTimestampStyle = postTimestampLayouts.single().layoutInput.style
+                assertEquals(
+                    postBodyStyle.fontSize.value - 2,
+                    postTimestampStyle.fontSize.value,
+                    "Post timestamp fontSize at fontScale=$scale",
+                )
+                val timestamps = timestampNodes.fetchSemanticsNodes()
                 val postTimestamp = timestamps.first().boundsInRoot
                 for (description in listOf("Public", "Platform: X", "View post insight")) {
                     val icon = compose.onNodeWithContentDescription(description, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
@@ -1180,18 +1197,20 @@ class StatusHeaderSpacingTest {
                 assertEquals(expectedPostIcon, badges[0].boundsInRoot.height, 0.5f, "Post $label at fontScale=$scale")
                 assertEquals(expectedFeedIcon, badges[1].boundsInRoot.height, 0.5f, "Feed $label at fontScale=$scale")
 
-                var headerCoordinates =
-                    compose
-                        .onNodeWithText("Reader", useUnmergedTree = true)
-                        .fetchSemanticsNode()
-                        .layoutInfo.coordinates
+                val authorNode = compose.onNodeWithText("Reader", useUnmergedTree = true).fetchSemanticsNode()
+                val authorName = authorNode.boundsInRoot
+                var headerCoordinates = authorNode.layoutInfo.coordinates
                 while (!headerCoordinates.boundsInRoot().contains(postTimestamp.center)) {
                     headerCoordinates = checkNotNull(headerCoordinates.parentLayoutCoordinates)
                 }
                 val headerRow = headerCoordinates.boundsInRoot()
                 assertTrue(
-                    headerRow.height <= postTimestamp.height + 0.5f,
-                    "Header row (${headerRow.height}) should not exceed timestamp height (${postTimestamp.height}) at fontScale=$scale",
+                    headerRow.height <= authorName.height + 0.5f,
+                    "Header row (${headerRow.height}) should not exceed author height (${authorName.height}) at fontScale=$scale",
+                )
+                assertTrue(
+                    expectedPostIcon <= postTimestamp.height + 0.5f,
+                    "Post icon ($expectedPostIcon) should not exceed timestamp height (${postTimestamp.height}) at fontScale=$scale",
                 )
             }
         }

@@ -83,6 +83,7 @@ final class DateTimeUILabel: UILabel {
     var absoluteTimestamp: Bool = false
     var fullTime: Bool = false
     var postTextContentSizeCategory: UIContentSizeCategory?
+    var postFontSizeAdjustment: CGFloat = 0
     private var nonPostAppearance: (font: UIFont, color: UIColor)?
 
     private static let fullFormatter: DateFormatter = {
@@ -139,7 +140,8 @@ final class DateTimeUILabel: UILabel {
                 nonPostAppearance = (font, textColor)
             }
             textColor = .flarePostSecondaryLabel
-            setPostText(text, preferredContentSizeCategory: postTextContentSizeCategory)
+            setPostText(text, preferredContentSizeCategory: postTextContentSizeCategory,
+                        fontSizeAdjustment: postFontSizeAdjustment)
         }
     }
 }
@@ -768,8 +770,10 @@ final class StatusTopEndView: UIView, ManualLayoutMeasurable, TimelineHeightProv
     ) {
         self.onInsightTapped = onInsightTapped
         let previousIconSize = iconSize
-        iconSize = UIFont.preferredFont(forTextStyle: .body,
-            compatibleWith: UITraitCollection(preferredContentSizeCategory: preferredContentSizeCategory)).pointSize
+        let fontSizeAdjustment: CGFloat = -2
+        let bodyFont = UIFont.preferredFont(forTextStyle: .body,
+            compatibleWith: UITraitCollection(preferredContentSizeCategory: preferredContentSizeCategory))
+        iconSize = bodyFont.pointSize + fontSizeAdjustment
         if iconSize != previousIconSize { setPlatformIcon(nil) }
         translation.iconSize = iconSize
         insightButton.minimumHitSize = insightHitSize
@@ -807,6 +811,7 @@ final class StatusTopEndView: UIView, ManualLayoutMeasurable, TimelineHeightProv
         } else {
             time.isHidden = false
             time.postTextContentSizeCategory = preferredContentSizeCategory
+            time.postFontSizeAdjustment = fontSizeAdjustment
             time.absoluteTimestamp = absoluteTimestamp
             time.fullTime = false
             time.set(data: post.createdAt)

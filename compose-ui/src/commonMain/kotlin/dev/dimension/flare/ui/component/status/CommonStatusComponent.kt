@@ -347,7 +347,8 @@ public fun CommonStatusComponent(
                         val dateContent = @Composable {
                             val density = LocalDensity.current
                             val postBody = PlatformTheme.typography.postBody
-                            val iconSize = with(density) { postBody.fontSize.toDp() }
+                            val topEndStyle = postBody.copy(fontSize = (postBody.fontSize.value - 2).sp)
+                            val iconSize = with(density) { topEndStyle.fontSize.toDp() }
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -384,7 +385,7 @@ public fun CommonStatusComponent(
                                 if (!isDetail) {
                                     DateTimeText(
                                         item.createdAt,
-                                        style = postBody,
+                                        style = topEndStyle,
                                         color = StatusComponentDefaults.secondaryColor,
                                     )
                                 }
