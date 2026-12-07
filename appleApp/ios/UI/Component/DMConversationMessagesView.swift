@@ -129,6 +129,7 @@ final class DMConversationMessagesController: UIViewController, UICollectionView
     private var hasScrolledToInitialBottom = false
     private var needsInitialScrollToBottom = false
     private var isApplyingSnapshot = false
+    private var pendingLayoutInvalidationAfterSnapshot = false
     private var snapshotGeneration = 0
 
     override func viewDidLoad() {
@@ -216,7 +217,8 @@ final class DMConversationMessagesController: UIViewController, UICollectionView
                 onRetry: nil,
                 onOpenURL: onOpenURL,
                 cachedPreferredHeight: nil,
-                onPreferredHeightChanged: nil
+                onPreferredHeightChanged: nil,
+                onLocalHeightInvalidated: nil
             )
             return
         }
@@ -228,7 +230,8 @@ final class DMConversationMessagesController: UIViewController, UICollectionView
                 onRetry: nil,
                 onOpenURL: onOpenURL,
                 cachedPreferredHeight: nil,
-                onPreferredHeightChanged: nil
+                onPreferredHeightChanged: nil,
+                onLocalHeightInvalidated: nil
             )
             return
         }
@@ -241,7 +244,8 @@ final class DMConversationMessagesController: UIViewController, UICollectionView
                 onRetry: nil,
                 onOpenURL: onOpenURL,
                 cachedPreferredHeight: nil,
-                onPreferredHeightChanged: nil
+                onPreferredHeightChanged: nil,
+                onLocalHeightInvalidated: nil
             )
             return
         }
@@ -254,7 +258,8 @@ final class DMConversationMessagesController: UIViewController, UICollectionView
                 onRetry: nil,
                 onOpenURL: onOpenURL,
                 cachedPreferredHeight: cachedPreferredHeightProvider(for: id),
-                onPreferredHeightChanged: nil
+                onPreferredHeightChanged: nil,
+                onLocalHeightInvalidated: nil
             )
             return
         }
@@ -266,7 +271,8 @@ final class DMConversationMessagesController: UIViewController, UICollectionView
                 onRetry: nil,
                 onOpenURL: onOpenURL,
                 cachedPreferredHeight: nil,
-                onPreferredHeightChanged: nil
+                onPreferredHeightChanged: nil,
+                onLocalHeightInvalidated: nil
             )
             return
         }
@@ -283,6 +289,10 @@ final class DMConversationMessagesController: UIViewController, UICollectionView
                     width: width,
                     height: height
                 )
+            },
+            onLocalHeightInvalidated: { [weak self, weak cell] in
+                guard let self, let cell else { return }
+                self.handleLocalHeightInvalidated(itemID: id, cell: cell)
             }
         )
     }
@@ -405,7 +415,12 @@ final class DMConversationMessagesController: UIViewController, UICollectionView
                 } else {
                     self.collectionView.layoutIfNeeded()
                 }
+                let shouldPreserveBottom = wasNearBottom || self.isNearBottom
                 self.isApplyingSnapshot = false
+                if self.pendingLayoutInvalidationAfterSnapshot {
+                    self.pendingLayoutInvalidationAfterSnapshot = false
+                    self.invalidateLayoutPreservingPosition(wasNearBottom: shouldPreserveBottom)
+                }
                 if self.hasScrolledToInitialBottom {
                     self.notifyVisibleItemsAccessed()
                 }
@@ -428,6 +443,10 @@ final class DMConversationMessagesController: UIViewController, UICollectionView
         }
         hasScrolledToInitialBottom = true
         isApplyingSnapshot = false
+        if pendingLayoutInvalidationAfterSnapshot {
+            pendingLayoutInvalidationAfterSnapshot = false
+            invalidateLayoutPreservingPosition(wasNearBottom: true)
+        }
         notifyVisibleItemsAccessed()
     }
 
@@ -620,6 +639,25 @@ final class DMConversationMessagesController: UIViewController, UICollectionView
         .fullWidth
     }
 
+    private func handleLocalHeightInvalidated(itemID: String, cell: DMMessageCollectionViewCell) {
+        guard let indexPath = collectionView.indexPath(for: cell),
+              dataSource.itemIdentifier(for: indexPath) == itemID else {
+            removeHeightCache(for: itemID)
+            return
+        }
+        let width = cell.contentView.bounds.width > 1 ? cell.contentView.bounds.width : chatLayout.layoutFrame.width
+        let previousHeight = cachedPreferredHeightProvider(for: itemID)?(width) ?? cell.bounds.height
+        removeHeightCache(for: itemID)
+        guard width > 1, width.isFinite else { return }
+        let newHeight = cell.refreshMeasuredHeight(width: width)
+        guard abs(newHeight - previousHeight) > 0.5 else { return }
+        if isApplyingSnapshot {
+            pendingLayoutInvalidationAfterSnapshot = true
+        } else {
+            invalidateLayoutPreservingPosition(wasNearBottom: isNearBottom)
+        }
+    }
+
     private func invalidateLayoutPreservingPosition(wasNearBottom: Bool) {
         let positionSnapshot = wasNearBottom ? nil : chatLayout.getContentOffsetSnapshot(from: .top)
         collectionView.collectionViewLayout.invalidateLayout()
@@ -639,6 +677,7 @@ private final class DMMessageCollectionViewCell: UICollectionViewCell {
 
     var cachedPreferredHeight: ((CGFloat) -> CGFloat?)?
     var onPreferredHeightChanged: ((CGFloat, CGFloat) -> Void)?
+    var onLocalHeightInvalidated: (() -> Void)?
 
     private let messageView = DMMessageUIView()
     private var lastPreferredHeightReport: (widthKey: Int, height: CGFloat)?
@@ -648,6 +687,9 @@ private final class DMMessageCollectionViewCell: UICollectionViewCell {
         contentView.addSubview(messageView)
         contentView.backgroundColor = .clear
         backgroundColor = .clear
+        messageView.onLocalHeightInvalidated = { [weak self] in
+            self?.handleLocalHeightInvalidated()
+        }
     }
 
     required init?(coder: NSCoder) {
@@ -659,6 +701,7 @@ private final class DMMessageCollectionViewCell: UICollectionViewCell {
         messageView.prepareForReuse()
         cachedPreferredHeight = nil
         onPreferredHeightChanged = nil
+        onLocalHeightInvalidated = nil
         lastPreferredHeightReport = nil
     }
 
@@ -668,15 +711,31 @@ private final class DMMessageCollectionViewCell: UICollectionViewCell {
         onRetry: ((MicroBlogKey) -> Void)?,
         onOpenURL: ((URL) -> Void)?,
         cachedPreferredHeight: ((CGFloat) -> CGFloat?)?,
-        onPreferredHeightChanged: ((CGFloat, CGFloat) -> Void)?
+        onPreferredHeightChanged: ((CGFloat, CGFloat) -> Void)?,
+        onLocalHeightInvalidated: (() -> Void)?
     ) {
         self.cachedPreferredHeight = cachedPreferredHeight
         self.onPreferredHeightChanged = onPreferredHeightChanged
+        self.onLocalHeightInvalidated = onLocalHeightInvalidated
         let didChange = messageView.configure(mode: mode, appearance: appearance, onRetry: onRetry, onOpenURL: onOpenURL)
         if didChange {
             lastPreferredHeightReport = nil
             setNeedsLayout()
         }
+    }
+
+    func refreshMeasuredHeight(width: CGFloat) -> CGFloat {
+        lastPreferredHeightReport = nil
+        let height = measuredHeight(width: width)
+        reportPreferredHeight(width: width, height: height)
+        return height
+    }
+
+    private func handleLocalHeightInvalidated() {
+        lastPreferredHeightReport = nil
+        contentView.invalidateIntrinsicContentSize()
+        setNeedsLayout()
+        onLocalHeightInvalidated?()
     }
 
     override func layoutSubviews() {
@@ -776,6 +835,7 @@ private final class DMMessageUIView: UIView, TimelineHeightProviding {
     private var appearance = StatusUIKitAppearance(timeline: TimelineAppearance.companion.Default)
     private var onRetry: ((MicroBlogKey) -> Void)?
     private var onOpenURL: ((URL) -> Void)?
+    var onLocalHeightInvalidated: (() -> Void)?
     private var messageKeyForRetry: MicroBlogKey?
     private var lastConfiguredSignature: ConfiguredSignature?
     private var lastConfiguredAppearance: StatusUIKitAppearance?
@@ -806,6 +866,12 @@ private final class DMMessageUIView: UIView, TimelineHeightProviding {
         senderNameView.baseTextColor = .secondaryLabel
         senderNameView.fixedVertical = true
         senderNameView.isHidden = true
+        senderNameView.onLocalHeightInvalidated = { [weak self] in
+            self?.handleLocalHeightInvalidated()
+        }
+        bubbleView.onLocalHeightInvalidated = { [weak self] in
+            self?.handleLocalHeightInvalidated()
+        }
 
         dateLabel.isHidden = true
 
@@ -841,6 +907,12 @@ private final class DMMessageUIView: UIView, TimelineHeightProviding {
         onOpenURL = nil
         lastConfiguredSignature = nil
         lastConfiguredAppearance = nil
+    }
+
+    private func handleLocalHeightInvalidated() {
+        invalidateIntrinsicContentSize()
+        setNeedsLayout()
+        onLocalHeightInvalidated?()
     }
 
     @discardableResult
@@ -1099,6 +1171,8 @@ private final class DMBubbleView: UIView {
         case status(StatusUIKitView)
     }
 
+    var onLocalHeightInvalidated: (() -> Void)?
+
     private var content: Content = .none
     private var isOutgoing = false
     private var usesBubbleBackground = true
@@ -1158,6 +1232,9 @@ private final class DMBubbleView: UIView {
                 content = .text(textView)
                 addSubview(textView)
             }
+            textView.onLocalHeightInvalidated = { [weak self] in
+                self?.onLocalHeightInvalidated?()
+            }
             textView.configure(
                 text: message.text,
                 lineLimit: nil,
@@ -1209,6 +1286,9 @@ private final class DMBubbleView: UIView {
                 statusView = StatusUIKitView()
                 content = .status(statusView)
                 addSubview(statusView)
+            }
+            statusView.onLocalHeightInvalidated = { [weak self] in
+                self?.onLocalHeightInvalidated?()
             }
             statusView.openURL = onOpenURL
             statusView.configure(

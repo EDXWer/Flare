@@ -320,6 +320,88 @@ final class DMConversationMessagesControllerTests: XCTestCase {
         XCTAssertTrue(topSnapshotAccessed.contains(30), "Visible oldest item at top must receive replayed access hint after anchor restoration")
     }
 
+    func testRichTextBlockImageAspectRatioUpdateInvalidatesCachedCellHeight() async throws {
+        let imageURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("dm-portrait-block-\(UUID().uuidString).png")
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: 200, height: 400))
+        let pngData = renderer.pngData { context in
+            UIColor.systemBlue.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 200, height: 400))
+        }
+        try pngData.write(to: imageURL)
+        defer { try? FileManager.default.removeItem(at: imageURL) }
+
+        let style = RenderTextStyle(
+            link: nil,
+            bold: false,
+            italic: false,
+            strikethrough: false,
+            monospace: false,
+            code: false,
+            underline: false,
+            small: false,
+            time: false,
+            imageLink: nil
+        )
+        let rich = UiRichText(
+            renderRuns: [
+                RenderContent.Text(
+                    runs: [RenderRun.Text(text: "Image caption", style: style)],
+                    block: RenderBlockStyle()
+                ),
+                RenderContent.BlockImage(
+                    url: imageURL.absoluteString,
+                    href: nil,
+                    proxy: ProxyRef.Unbound.shared
+                ),
+            ],
+            isRtl: false,
+            raw: "Image caption",
+            innerText: "Image caption",
+            imageUrls: [imageURL.absoluteString]
+        )
+        let item = makeDMItem(id: "m-img", richText: rich, isFromMe: false)
+
+        let window = try makeHostedWindow(width: 390, height: 844)
+        defer { tearDownWindow(window) }
+
+        let controller = DMConversationMessagesController()
+        controller.update(
+            input: DMConversationInput(
+                loadState: .loaded(itemCount: 1),
+                items: [item],
+                sourceObject: NSObject()
+            )
+        )
+        window.rootViewController = controller
+        window.makeKeyAndVisible()
+
+        let collectionView = try XCTUnwrap(findCollectionView(in: controller.view))
+        for _ in 0..<80 {
+            window.layoutIfNeeded()
+            if let cell = collectionView.cellForItem(at: IndexPath(item: 0, section: 0)),
+               cell.frame.height > 400 {
+                break
+            }
+            try await Task.sleep(for: .milliseconds(25))
+        }
+
+        let updatedCell = try XCTUnwrap(collectionView.cellForItem(at: IndexPath(item: 0, section: 0)))
+        XCTAssertGreaterThan(
+            updatedCell.frame.height,
+            400,
+            "Portrait 2:1 block image must invalidate cached 9:16 height estimate once image aspect ratio loads"
+        )
+
+        let settledHeight = updatedCell.frame.height
+        for _ in 0..<5 {
+            updatedCell.setNeedsLayout()
+            window.layoutIfNeeded()
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(updatedCell.frame.height, settledHeight, accuracy: 0.5)
+    }
+
     // MARK: - Helpers
 
     private func makeHostedWindow(width: CGFloat, height: CGFloat) throws -> UIWindow {
@@ -365,7 +447,10 @@ final class DMConversationMessagesControllerTests: XCTestCase {
     }
 
     private func makeDMItem(id: String, text: String, isFromMe: Bool) -> UiDMItem {
-        let rich = makeRichText(text)
+        makeDMItem(id: id, richText: makeRichText(text), isFromMe: isFromMe)
+    }
+
+    private func makeDMItem(id: String, richText: UiRichText, isFromMe: Bool) -> UiDMItem {
         let user = UiProfile(
             key: MicroBlogKey(id: "user-\(isFromMe ? "me" : "peer")", host: "example.invalid"),
             handle: UiHandle(raw: isFromMe ? "me" : "peer", host: "example.invalid", displayOverride: nil),
@@ -388,7 +473,7 @@ final class DMConversationMessagesControllerTests: XCTestCase {
         return UiDMItem(
             key: MicroBlogKey(id: id, host: "example.invalid"),
             user: user,
-            content: UiDMItemMessageText(text: rich),
+            content: UiDMItemMessageText(text: richText),
             timestamp: KotlinInstant.companion.fromEpochMilliseconds(epochMilliseconds: 1_700_000_000_000).toUi(),
             isFromMe: isFromMe,
             sendState: nil,
