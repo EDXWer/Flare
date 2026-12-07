@@ -10,6 +10,16 @@
       "version": "0.1.11",
       "updatedAt": "2026-11-11",
       "commitSha": "90887cc6ebd88415d3b1b75037bee489fade7fcd"
+    },
+    {
+      "id": "dev.maxlec.tieba",
+      "name": "贴吧",
+      "description": "百度贴吧只读浏览，支持游客访问、搜吧搜帖与楼中楼阅读（需 Flare 1.8.1+）",
+      "repository": "https://github.com/anamaxlec/flare-tieba-plugin",
+      "icon": "https://raw.githubusercontent.com/anamaxlec/flare-tieba-plugin/7d018f7d74acb93a6809b70dbd8a7a7241dd9bb8/assets/icon.png",
+      "version": "0.2.0",
+      "updatedAt": "2026-12-04",
+      "commitSha": "7d018f7d74acb93a6809b70dbd8a7a7241dd9bb8"
     }
   ]
 }
