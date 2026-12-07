@@ -250,6 +250,76 @@ final class DMConversationMessagesControllerTests: XCTestCase {
         XCTAssertTrue(accessedIndices.contains(29))
     }
 
+    func testPostInitialSnapshotReplaysAccessHintsForVisibleTopItem() async throws {
+        // Case 1: Short list (wasNearBottom == true) where a post-initial prepend brings a new oldest item into view
+        let shortInitial = (0..<3).map { index in
+            makeDMItem(id: "s\(index)", text: "Short message #\(index)", isFromMe: index.isMultiple(of: 2))
+        }
+        let window = try makeHostedWindow(width: 390, height: 844)
+        defer { tearDownWindow(window) }
+
+        let shortController = DMConversationMessagesController()
+        var shortPostPrependAccessed = Set<Int>()
+        shortController.update(
+            input: DMConversationInput(
+                loadState: .loaded(itemCount: shortInitial.count),
+                items: shortInitial.map { Optional($0) },
+                onAccessItem: nil,
+                sourceObject: NSObject()
+            )
+        )
+        window.rootViewController = shortController
+        window.makeKeyAndVisible()
+        await settleLayout(window)
+
+        let shortPrepended = shortInitial + [makeDMItem(id: "s3", text: "Older short message #3", isFromMe: false)]
+        shortController.update(
+            input: DMConversationInput(
+                loadState: .loaded(itemCount: shortPrepended.count),
+                items: shortPrepended.map { Optional($0) },
+                onAccessItem: { shortPostPrependAccessed.insert($0) },
+                sourceObject: NSObject()
+            )
+        )
+        await settleLayout(window)
+
+        XCTAssertTrue(shortPostPrependAccessed.contains(3), "Visible prepended oldest item must replay access hint after snapshot completes")
+
+        // Case 2: Scrolled to top (!wasNearBottom) when a post-initial snapshot updates off-screen newest messages
+        let tallInitial = (0..<30).map { index in
+            makeDMItem(id: "m\(index)", text: "Message #\(index) line one\nline two", isFromMe: index.isMultiple(of: 2))
+        }
+        let tallController = DMConversationMessagesController()
+        tallController.update(
+            input: DMConversationInput(
+                loadState: .loaded(itemCount: tallInitial.count),
+                items: tallInitial.map { Optional($0) },
+                sourceObject: NSObject()
+            )
+        )
+        window.rootViewController = tallController
+        window.makeKeyAndVisible()
+        await settleLayout(window)
+
+        let collectionView = try XCTUnwrap(findCollectionView(in: tallController.view))
+        collectionView.scrollToItem(at: IndexPath(item: 0, section: 0), at: .top, animated: false)
+        await settleLayout(window)
+
+        var topSnapshotAccessed = Set<Int>()
+        let tallWithNewest = [makeDMItem(id: "m-new", text: "Incoming newest message", isFromMe: false)] + tallInitial
+        tallController.update(
+            input: DMConversationInput(
+                loadState: .loaded(itemCount: tallWithNewest.count),
+                items: tallWithNewest.map { Optional($0) },
+                onAccessItem: { topSnapshotAccessed.insert($0) },
+                sourceObject: NSObject()
+            )
+        )
+        await settleLayout(window)
+
+        XCTAssertTrue(topSnapshotAccessed.contains(30), "Visible oldest item at top must receive replayed access hint after anchor restoration")
+    }
+
     // MARK: - Helpers
 
     private func makeHostedWindow(width: CGFloat, height: CGFloat) throws -> UIWindow {

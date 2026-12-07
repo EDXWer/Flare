@@ -395,15 +395,20 @@ final class DMConversationMessagesController: UIViewController, UICollectionView
                     self.needsInitialScrollToBottom = true
                     self.isApplyingSnapshot = false
                 }
-            } else if wasNearBottom {
-                self.scrollToBottom(animated: false)
-                self.isApplyingSnapshot = false
-            } else if let translatedSnapshot,
-                      translatedSnapshot.indexPath.item < self.collectionView.numberOfItems(inSection: ItemID.section) {
-                self.chatLayout.restoreContentOffset(with: translatedSnapshot)
-                self.isApplyingSnapshot = false
             } else {
+                if wasNearBottom {
+                    self.scrollToBottom(animated: false)
+                    self.collectionView.layoutIfNeeded()
+                } else if let translatedSnapshot,
+                          translatedSnapshot.indexPath.item < self.collectionView.numberOfItems(inSection: ItemID.section) {
+                    self.chatLayout.restoreContentOffset(with: translatedSnapshot)
+                } else {
+                    self.collectionView.layoutIfNeeded()
+                }
                 self.isApplyingSnapshot = false
+                if self.hasScrolledToInitialBottom {
+                    self.notifyVisibleItemsAccessed()
+                }
             }
         }
     }
