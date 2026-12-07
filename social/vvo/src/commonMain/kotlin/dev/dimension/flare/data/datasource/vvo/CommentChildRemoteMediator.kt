@@ -47,7 +47,9 @@ internal class CommentChildRemoteMediator(
                 resolvedRootStatusId = effectiveRootId
                 val cachedRoot = cachedRootComment?.invoke()
                 val rootItem =
-                    root?.render(accountKey, rootStatusId = effectiveRootId, cachedClickEvent = cachedRoot?.clickEvent)
+                    root
+                        ?.render(accountKey, rootStatusId = effectiveRootId, cachedClickEvent = cachedRoot?.clickEvent)
+                        ?.withCachedImages(cachedRoot)
                         ?: cachedRoot
                 val maxId = response.maxID?.takeIf { it > 0L }
                 PagingResult(
@@ -88,5 +90,19 @@ internal class CommentChildRemoteMediator(
                 )
             }
         }
+    }
+}
+
+/**
+ * `hotFlowChild.rootComment` can omit the comment's `pic` that the post's comment list returned.
+ * Keep the cached images so the reply page shows them and does not overwrite the shared cache row
+ * with an image-less copy.
+ */
+private fun UiTimelineV2.withCachedImages(cached: UiTimelineV2.Post?): UiTimelineV2 {
+    val images = cached?.images?.takeIf { it.isNotEmpty() } ?: return this
+    return when (this) {
+        is UiTimelineV2.Post -> if (this.images.isEmpty()) copy(images = images) else this
+        is UiTimelineV2.TimelinePostItem -> if (post.images.isEmpty()) copy(post = post.copy(images = images)) else this
+        else -> this
     }
 }
