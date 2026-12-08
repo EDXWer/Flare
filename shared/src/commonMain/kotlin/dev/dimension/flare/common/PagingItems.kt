@@ -1,3 +1,5 @@
+@file:OptIn(kotlin.concurrent.atomics.ExperimentalAtomicApi::class)
+
 package dev.dimension.flare.common
 
 import androidx.compose.runtime.Composable
@@ -19,6 +21,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.withContext
+import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.native.HiddenFromObjC
 
 @HiddenFromObjC
@@ -26,6 +29,7 @@ public class PagingItems<T : Any> internal constructor(cached: PagingData<T>?) {
     private var generation = 0L
     private var collecting = false
     private var presentedRefresh = false
+    private val accessedInGeneration = AtomicBoolean(false)
     private var pendingRefresh: Refresh? = null
 
     private val presenter =
@@ -59,6 +63,7 @@ public class PagingItems<T : Any> internal constructor(cached: PagingData<T>?) {
                 pages.collectLatest { data ->
                     generation++
                     presentedRefresh = false
+                    accessedInGeneration.store(false)
                     collecting = true
                     try {
                         presenter.collectFrom(data)
@@ -77,9 +82,33 @@ public class PagingItems<T : Any> internal constructor(cached: PagingData<T>?) {
 
     internal fun retry() = presenter.retry()
 
+    internal fun prefetch(index: Int) {
+        presenter[index]
+    }
+
     internal operator fun get(index: Int): T? {
+        accessedInGeneration.store(true)
         presenter[index]
         return itemSnapshotList[index]
+    }
+
+    internal suspend fun ensureRefreshAnchor(
+        preferAnchor: Boolean = false,
+        anchorIndex: (ItemSnapshotList<T>) -> Int?,
+    ) {
+        withContext(Dispatchers.Main) {
+            val snapshot = itemSnapshotList
+            if (snapshot.isEmpty()) return@withContext
+            val accessed = accessedInGeneration.load()
+            if (!preferAnchor && accessed) return@withContext
+            val index =
+                anchorIndex(snapshot)?.takeIf { it in snapshot.indices }
+                    ?: if (!accessed) snapshot.indexOfFirst { it != null }.takeIf { it in snapshot.indices } ?: 0 else null
+            if (index != null) {
+                accessedInGeneration.store(true)
+                presenter[index]
+            }
+        }
     }
 
     internal suspend fun refreshSuspend(): Unit =
