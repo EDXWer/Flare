@@ -8,6 +8,7 @@ public struct TimelineView: View {
     private let showTranslate: Bool
     @Environment(\.timelineAppearance.fullWidthPost) private var fullWidthPost
     @Environment(\.timelineGalleryFallback) private var isGalleryFallback
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     public init(data: UiTimelineV2, detailStatusKey: MicroBlogKey?, showTranslate: Bool = true) {
         self.data = data
@@ -66,8 +67,9 @@ public struct TimelineView: View {
         if let message {
             let isPost = data.timelineContentPost != nil
             let usesPostStyle = isPost || !isGalleryFallback
+            let avatarWidth = (isPost ? AvatarScaleRole.post : AvatarScaleRole.standard).scaledSize(for: dynamicTypeSize)
             StatusTopMessageView(topMessage: message, alignWithAvatar: !fullWidthPost && !topMessageOnly,
-                                 avatarWidth: isPost ? 48 : 44, topMessageOnly: topMessageOnly,
+                                 avatarWidth: avatarWidth, topMessageOnly: topMessageOnly,
                                  isAbovePost: isPost && !isGalleryFallback)
                 .if(!topMessageOnly, transform: { view in
                     view.lineLimit(1)

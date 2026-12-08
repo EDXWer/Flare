@@ -22,9 +22,10 @@ import dev.dimension.flare.compose.ui.Res
 import dev.dimension.flare.compose.ui.profile_open_user
 import dev.dimension.flare.model.MicroBlogKey
 import dev.dimension.flare.ui.component.AvatarComponent
-import dev.dimension.flare.ui.component.AvatarComponentDefaults
+import dev.dimension.flare.ui.component.AvatarScaleRole
 import dev.dimension.flare.ui.component.RichText
 import dev.dimension.flare.ui.component.platform.PlatformText
+import dev.dimension.flare.ui.component.scaledAvatarSize
 import dev.dimension.flare.ui.model.ClickContext
 import dev.dimension.flare.ui.model.ClickEvent
 import dev.dimension.flare.ui.model.UiProfile
@@ -45,7 +46,7 @@ public fun CommonStatusHeaderComponent(
         Box(avatarModifier, propagateMinConstraints = true) {
             AvatarComponent(
                 data = data.avatar,
-                size = if (isPost) StatusComponentDefaults.avatarSize else AvatarComponentDefaults.size,
+                size = scaledAvatarSize(if (isPost) AvatarScaleRole.Post else AvatarScaleRole.Standard),
                 contentDescription =
                     if (onUserClick != null) {
                         stringResource(Res.string.profile_open_user, data.handle.display)

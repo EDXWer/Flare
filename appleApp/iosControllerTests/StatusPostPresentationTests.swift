@@ -66,9 +66,13 @@ final class StatusPostPresentationTests: XCTestCase {
         }
         let withoutPreview = try configure(root)
         let withPreview = try configure(row)
-        let hosted = try XCTUnwrap(descendants(view).compactMap { $0 as? TimelineHostedAccessoryView }.first)
+        let previewView = try XCTUnwrap(descendants(view).compactMap { $0 as? ReplyPreviewUIView }.first)
         XCTAssertGreaterThan(withPreview, withoutPreview + 70)
-        XCTAssertGreaterThanOrEqual(hosted.bounds.height, hosted.fittingHeight(for: hosted.bounds.width))
+        XCTAssertGreaterThanOrEqual(previewView.bounds.height, try XCTUnwrap(previewView.timelineHeight(for: previewView.bounds.width)))
+        // Every visible row must fit inside the preview so no text is clipped by the cell.
+        for row in previewView.subviews where !row.isHidden {
+            XCTAssertLessThanOrEqual(row.frame.maxY, previewView.bounds.height + 0.5)
+        }
 
         await Task.yield()
         view.layoutIfNeeded()
@@ -81,7 +85,7 @@ final class StatusPostPresentationTests: XCTestCase {
         add(attachment)
 
         XCTAssertEqual(try configure(root), withoutPreview, accuracy: 1)
-        XCTAssertNil(hosted.superview)
+        XCTAssertNil(previewView.superview)
     }
 
     func testReplyPreviewRemeasuresWhenPostLineSpacingChanges() throws {
@@ -95,13 +99,40 @@ final class StatusPostPresentationTests: XCTestCase {
             let appearance = StatusUIKitAppearance(timeline: TimelineAppearance.companion.Default, postLineSpacing: spacing)
             view.configure(data: root, appearance: appearance, showTranslate: false, replyPreview: preview)
             view.prepareForFitting(width: width)
-            let hosted = try XCTUnwrap(descendants(view).compactMap { $0 as? TimelineHostedAccessoryView }.first)
-            return hosted.fittingHeight(for: width)
+            let preview = try XCTUnwrap(descendants(view).compactMap { $0 as? ReplyPreviewUIView }.first)
+            return try XCTUnwrap(preview.timelineHeight(for: width))
         }
 
         let standardHeight = try height(for: .standard)
         XCTAssertGreaterThan(try height(for: .extraWide), standardHeight)
         XCTAssertEqual(try height(for: .standard), standardHeight, accuracy: 0.5)
+    }
+
+    func testReplyPreviewInlineExpansionGrowsSynchronously() throws {
+        let view = StatusUIKitView()
+        let root = replyPost("root", replyToHandle: nil)
+        let preview = UiTimelineV2.ReplyPreview(
+            items: [replyPost("a", replyToHandle: nil), replyPost("b", replyToHandle: nil), replyPost("c", replyToHandle: nil)],
+            target: nil,
+            totalCount: nil
+        )
+        let width: CGFloat = 320
+        var invalidations = 0
+        view.onLocalHeightInvalidated = { invalidations += 1 }
+        view.configure(data: root, appearance: StatusUIKitAppearance(timeline: TimelineAppearance.companion.Default),
+                       showTranslate: false, replyPreview: preview)
+        view.prepareForFitting(width: width)
+        let collapsed = try XCTUnwrap(view.timelineHeight(for: width))
+        view.frame = CGRect(x: 0, y: 0, width: width, height: collapsed)
+        view.layoutIfNeeded()
+
+        let previewView = try XCTUnwrap(descendants(view).compactMap { $0 as? ReplyPreviewUIView }.first)
+        let button = try XCTUnwrap(previewView.subviews.compactMap { $0 as? UIButton }.first { !$0.isHidden })
+        button.sendActions(for: .primaryActionTriggered)
+
+        XCTAssertEqual(invalidations, 1)
+        let expanded = try XCTUnwrap(view.timelineHeight(for: width))
+        XCTAssertGreaterThan(expanded, collapsed)
     }
 
     func testLongRepostNameLeavesRoomForTheLocalizedLabel() throws {
@@ -209,7 +240,7 @@ final class StatusPostPresentationTests: XCTestCase {
             let suffix = try XCTUnwrap(messageView.subviews.compactMap { $0 as? UILabel }.first)
             let name = try XCTUnwrap(messageView.subviews.compactMap { $0 as? RichTextUIView }.first)
             let icon = try XCTUnwrap(messageView.subviews.compactMap { $0 as? UIImageView }.first)
-            let bodyFont = UIFont.preferredFont(forTextStyle: .body, compatibleWith: UITraitCollection(preferredContentSizeCategory: .medium))
+            let bodyFont = UIFont.preferredFont(forTextStyle: .body, compatibleWith: UITraitCollection(preferredContentSizeCategory: view.appearance.preferredContentSizeCategory))
             XCTAssertEqual(suffix.font.pointSize, bodyFont.pointSize - (data is UiTimelineV2.TimelinePostItem ? 2 : 0))
             let nameText = try XCTUnwrap(descendants(name).compactMap { ($0 as? UILabel)?.attributedText }.first)
             let nameFont = try XCTUnwrap(nameText.attribute(.font, at: 0, effectiveRange: nil) as? UIFont)
@@ -219,6 +250,11 @@ final class StatusPostPresentationTests: XCTestCase {
             XCTAssertEqual(suffix.textColor, expectedColor)
             XCTAssertEqual(name.baseTextColor, expectedColor)
             XCTAssertEqual(icon.tintColor, .flarePostSecondaryLabel)
+            if data is UiTimelineV2.TimelinePostItem {
+                let topEnd = try XCTUnwrap(descendants(view).compactMap { $0 as? StatusTopEndView }.first)
+                let timestamp = try XCTUnwrap(topEnd.subviews.compactMap { $0 as? DateTimeUILabel }.first)
+                XCTAssertEqual(timestamp.font.pointSize, suffix.font.pointSize)
+            }
         }
     }
 
@@ -514,6 +550,7 @@ final class StatusPostPresentationTests: XCTestCase {
         for category in [UIContentSizeCategory.medium, .extraExtraExtraLarge] {
             let font = UIFont.preferredFont(forTextStyle: .body,
                 compatibleWith: UITraitCollection(preferredContentSizeCategory: category))
+            let topEndSize = font.pointSize - 2
             for state in [TranslationDisplayState.translated, .translating, .failed] {
                 let post = replyPost("icons", translationDisplayState: state, visibility: .public)
                 view.configure(post: post, showPlatformLogo: true, absoluteTimestamp: false, isDetail: false,
@@ -521,29 +558,29 @@ final class StatusPostPresentationTests: XCTestCase {
                 view.frame = CGRect(origin: .zero, size: view.intrinsicContentSize)
                 view.layoutIfNeeded()
                 for icon in view.subviews.compactMap({ $0 as? UIImageView }).filter({ !$0.isHidden }) {
-                    XCTAssertEqual(icon.bounds.height, font.pointSize)
+                    XCTAssertEqual(icon.bounds.height, topEndSize)
                 }
                 let badge = try XCTUnwrap(view.subviews.compactMap { $0 as? TranslateStatusStateView }.first)
                 badge.layoutIfNeeded()
-                XCTAssertEqual(badge.bounds.height, font.pointSize)
+                XCTAssertEqual(badge.bounds.height, topEndSize)
                 if state == .translating {
                     let spinner = try XCTUnwrap(badge.subviews.compactMap { $0 as? UIActivityIndicatorView }.first)
-                    XCTAssertEqual(spinner.frame.height, font.pointSize, accuracy: 0.01)
+                    XCTAssertEqual(spinner.frame.height, topEndSize, accuracy: 0.01)
                 } else if state == .failed {
                     let icons = badge.subviews.compactMap { $0 as? UIImageView }.filter { !$0.isHidden }
                     XCTAssertEqual(icons.count, 2)
-                    XCTAssertTrue(icons.allSatisfy { abs($0.frame.height - font.pointSize) < 0.01 })
+                    XCTAssertTrue(icons.allSatisfy { abs($0.frame.height - topEndSize) < 0.01 })
                 }
                 let insight = try XCTUnwrap(view.subviews.compactMap { $0 as? UIButton }.first)
                 insight.layoutIfNeeded()
-                XCTAssertEqual(insight.bounds.height, font.pointSize)
-                XCTAssertEqual(try XCTUnwrap(insight.imageView).frame.height, font.pointSize, accuracy: 0.5)
+                XCTAssertEqual(insight.bounds.height, topEndSize)
+                XCTAssertEqual(try XCTUnwrap(insight.imageView).frame.height, topEndSize, accuracy: 0.5)
                 let expandedHitPoint = CGPoint(x: insight.frame.maxX + 1.5, y: insight.frame.maxY + 1.5)
                 XCTAssertTrue(view.hitTest(expandedHitPoint, with: nil) === insight)
-                let hitSize = max(24, font.pointSize + 4)
+                let hitSize = max(24, topEndSize + 4)
                 XCTAssertEqual(insight.accessibilityFrame.size, CGSize(width: hitSize, height: hitSize))
                 let timestamp = try XCTUnwrap(view.subviews.compactMap { $0 as? DateTimeUILabel }.first)
-                XCTAssertEqual(timestamp.font.pointSize, font.pointSize)
+                XCTAssertEqual(timestamp.font.pointSize, topEndSize)
                 let textHeight = timestamp.sizeThatFits(CGSize(width: 1_000, height: 1_000)).height
                 XCTAssertLessThanOrEqual(view.bounds.height, ceil(textHeight))
             }

@@ -42,12 +42,13 @@ final class RichTextUIView: UIView, TimelineHeightProviding {
         }
     }
     var onOpenURL: ((URL) -> Void)?
+    var onLocalHeightInvalidated: (() -> Void)?
     var baseTextStyle: UIFont.TextStyle = .body { didSet { if !isBatchUpdating { update() } } }
     var baseTextWeight: UIFont.Weight? { didSet { if !isBatchUpdating { update() } } }
     var baseFont: UIFont { preferredFont(forTextStyle: baseTextStyle) }
     var lineSpacing: CGFloat = 0 { didSet { if !isBatchUpdating { update() } } }
     var baseTextColor: UIColor = .flareLabel { didSet { if !isBatchUpdating { update() } } }
-    var preferredContentSizeCategory: UIContentSizeCategory = .medium {
+    var preferredContentSizeCategory: UIContentSizeCategory = .large {
         didSet {
             guard !isBatchUpdating, oldValue != preferredContentSizeCategory else { return }
             update(force: true)
@@ -181,7 +182,7 @@ final class RichTextUIView: UIView, TimelineHeightProviding {
         fontSizeAdjustment: CGFloat = 0,
         lineSpacing: CGFloat = 0,
         baseTextColor: UIColor = .flareLabel,
-        preferredContentSizeCategory: UIContentSizeCategory = .medium,
+        preferredContentSizeCategory: UIContentSizeCategory = .large,
         contentKey: Int? = nil,
         collapseAboveLineCount: Int? = nil
     ) {
@@ -658,6 +659,7 @@ final class RichTextUIView: UIView, TimelineHeightProviding {
             self.lastLayoutWidth = 0
             self.invalidateIntrinsicContentSize()
             self.setNeedsLayout()
+            self.onLocalHeightInvalidated?()
         }
         stack.addArrangedSubview(imageView)
         measurementBlocks.append(.blockImage(measurement))
@@ -832,6 +834,7 @@ final class RichTextUIView: UIView, TimelineHeightProviding {
             needsContentRebuild = true
             invalidateIntrinsicContentSize()
             setNeedsLayout()
+            onLocalHeightInvalidated?()
             return
         }
         for block in textBlocks {
@@ -848,6 +851,7 @@ final class RichTextUIView: UIView, TimelineHeightProviding {
         naturalStackSizeCache.removeAll(keepingCapacity: true)
         lastLayoutWidth = 0
         invalidateIntrinsicContentSize()
+        onLocalHeightInvalidated?()
     }
 
     // MARK: - Text styles

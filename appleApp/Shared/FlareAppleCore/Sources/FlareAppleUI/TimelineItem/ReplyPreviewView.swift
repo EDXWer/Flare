@@ -4,6 +4,7 @@ import FlareAppleCore
 
 public struct ReplyPreviewView: View {
     @Environment(\.openURL) private var openURL
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     #if os(iOS)
     @Environment(\.globalAppearance.postLineSpacing) private var postLineSpacing
     @Environment(\.lineSpacing) private var defaultLineSpacing
@@ -115,9 +116,10 @@ public struct ReplyPreviewView: View {
             VStack(alignment: .leading, spacing: 2) {
                 if let user = reply.user {
                     let subtitle = reply.authorSubtitle
+                    let avatarSize = AvatarScaleRole.inline.scaledSize(for: dynamicTypeSize)
                     HStack(spacing: 6) {
                         AvatarView(data: user.avatar, avatarShape: avatarShapeOverride)
-                            .frame(width: 20, height: 20)
+                            .frame(width: avatarSize, height: avatarSize)
                             .accessibilityHidden(true)
                         HStack(alignment: .firstTextBaseline, spacing: 4) {
                             RichText(text: user.name, usesDisplayNameFont: true)

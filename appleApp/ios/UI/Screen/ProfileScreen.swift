@@ -617,6 +617,7 @@ private struct ProfileTimelineCollectionView: UIViewControllerRepresentable {
 
     @Environment(\.timelineAppearance) private var timelineAppearance
     @Environment(\.globalAppearance) private var globalAppearance
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.translateConfig) private var translateConfig
     @Environment(\.networkKind) private var networkKind
     @Environment(\.openURL) private var openURL
@@ -644,7 +645,7 @@ private struct ProfileTimelineCollectionView: UIViewControllerRepresentable {
     private func apply(to controller: ProfileTimelinePagerViewController, context: Context) {
         let appearance = TimelineUIKitAppearance(
             timeline: timelineAppearance,
-            fontSizeDiff: globalAppearance.fontSizeDiff,
+            preferredContentSizeCategory: FlareDynamicType.contentSizeCategory(for: dynamicTypeSize),
             postLineSpacing: globalAppearance.postLineSpacing,
             showOriginalWithTranslation: translateConfig.showOriginalWithTranslation
         )
@@ -654,6 +655,7 @@ private struct ProfileTimelineCollectionView: UIViewControllerRepresentable {
             tabs: tabs,
             selectedTab: $selectedTab,
             timelineAppearance: timelineAppearance,
+            dynamicTypeSize: dynamicTypeSize,
             openURL: openURL,
             horizontalSizeClass: horizontalSizeClass,
             onFollowClick: onFollowClick,
@@ -756,6 +758,7 @@ private struct ProfileTimelineCollectionView: UIViewControllerRepresentable {
             tabs: [ProfileState.Tab],
             selectedTab: Binding<Int>,
             timelineAppearance: TimelineAppearance,
+            dynamicTypeSize: DynamicTypeSize,
             openURL: OpenURLAction,
             horizontalSizeClass: UserInterfaceSizeClass?,
             onFollowClick: @escaping (UiProfile, FollowButtonState) -> Void,
@@ -771,6 +774,7 @@ private struct ProfileTimelineCollectionView: UIViewControllerRepresentable {
             let newHeaderSignature = ProfileHeaderAccessorySignature(
                 profileState: profileState,
                 timelineAppearance: timelineAppearance,
+                dynamicTypeSize: dynamicTypeSize,
                 horizontalSizeClass: horizontalSizeClass,
                 showsTimelineDivider: tabs.count == 1
             )
@@ -798,6 +802,7 @@ private struct ProfileTimelineCollectionView: UIViewControllerRepresentable {
                                     .padding(.top, 8)
                             }
                         }
+                        .dynamicTypeSize(dynamicTypeSize)
                         .environment(\.timelineAppearance, timelineAppearance)
                         .environment(\.profileUsesPlainStyle, true)
                         .environment(\.openURL, openURL)
@@ -810,6 +815,7 @@ private struct ProfileTimelineCollectionView: UIViewControllerRepresentable {
                 let newPickerSignature = ProfilePickerAccessorySignature(
                     tabs: tabs,
                     timelineAppearance: timelineAppearance,
+                    dynamicTypeSize: dynamicTypeSize,
                     horizontalSizeClass: horizontalSizeClass
                 )
                 if pickerSignature != newPickerSignature {
@@ -821,6 +827,7 @@ private struct ProfileTimelineCollectionView: UIViewControllerRepresentable {
                                 selectedTab: selectedTab,
                                 progress: tabSelectionProgress
                             )
+                                .dynamicTypeSize(dynamicTypeSize)
                                 .environment(\.timelineAppearance, timelineAppearance)
                                 .environment(\.profileUsesPlainStyle, true)
                                 .environment(\.openURL, openURL)
@@ -1663,12 +1670,14 @@ private struct ProfileHeaderAccessorySignature: Equatable {
     let followButtonState: String
     let isMeState: String
     let appearance: TimelineUIKitAppearance
+    let dynamicTypeSize: DynamicTypeSize
     let horizontalSizeClass: UserInterfaceSizeClass?
     let showsTimelineDivider: Bool
 
     init(
         profileState: ProfileState,
         timelineAppearance: TimelineAppearance,
+        dynamicTypeSize: DynamicTypeSize,
         horizontalSizeClass: UserInterfaceSizeClass?,
         showsTimelineDivider: Bool
     ) {
@@ -1676,7 +1685,11 @@ private struct ProfileHeaderAccessorySignature: Equatable {
         relationState = Self.relationStateSignature(profileState.relationState)
         followButtonState = Self.followButtonStateSignature(profileState.followButtonState)
         isMeState = Self.isMeStateSignature(profileState.isMe)
-        appearance = TimelineUIKitAppearance(timeline: timelineAppearance)
+        appearance = TimelineUIKitAppearance(
+            timeline: timelineAppearance,
+            preferredContentSizeCategory: FlareDynamicType.contentSizeCategory(for: dynamicTypeSize)
+        )
+        self.dynamicTypeSize = dynamicTypeSize
         self.horizontalSizeClass = horizontalSizeClass
         self.showsTimelineDivider = showsTimelineDivider
     }
@@ -1749,15 +1762,21 @@ private struct ProfileHeaderAccessorySignature: Equatable {
 private struct ProfilePickerAccessorySignature: Equatable {
     let tabs: [String]
     let appearance: TimelineUIKitAppearance
+    let dynamicTypeSize: DynamicTypeSize
     let horizontalSizeClass: UserInterfaceSizeClass?
 
     init(
         tabs: [ProfileState.Tab],
         timelineAppearance: TimelineAppearance,
+        dynamicTypeSize: DynamicTypeSize,
         horizontalSizeClass: UserInterfaceSizeClass?
     ) {
         self.tabs = tabs.map(profileTimelineID(for:))
-        appearance = TimelineUIKitAppearance(timeline: timelineAppearance)
+        appearance = TimelineUIKitAppearance(
+            timeline: timelineAppearance,
+            preferredContentSizeCategory: FlareDynamicType.contentSizeCategory(for: dynamicTypeSize)
+        )
+        self.dynamicTypeSize = dynamicTypeSize
         self.horizontalSizeClass = horizontalSizeClass
     }
 }

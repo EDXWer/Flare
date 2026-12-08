@@ -11,15 +11,17 @@ import UniformTypeIdentifiers
 
 struct DMListScreen: View {
     let accountType: AccountType
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var presenter: KotlinPresenter<DMListState>
     var body: some View {
+        let avatarSize = AvatarScaleRole.post.scaledSize(for: dynamicTypeSize)
         List {
-            PagingView(data: presenter.state.items) { item in
+            PagingView(data: presenter.state.items, id: { $0.id }) { item in
                 NavigationLink(value: Route.dmConversation(accountType, item.key, item.users.count == 1 ? item.users.first?.name.innerText ?? String(localized: "direct_messages_title") : String(localized: "direct_messages_title"))) {
                     HStack {
                         if item.hasUser, let image = item.users.first?.avatar {
                             AvatarView(data: image)
-                                .frame(width: 48, height: 48)
+                                .frame(width: avatarSize, height: avatarSize)
                         } else {
                             Image(fontAwesome: .list)
                         }
@@ -109,16 +111,14 @@ struct UserDMConversationScreen: View {
 }
 
 struct DMConversationScreen: View {
-    @State private var inputText: String = ""
-    @State private var pickedImage: PhotosPickerItem?
-    @State private var imageImportFailed = false
     @Environment(\.openURL) private var openURL
     @State private var presenter: KotlinPresenter<DMConversationState>
     var body: some View {
+        let state = presenter.state
         DMConversationMessagesView(
-            data: presenter.state.items,
+            data: state.items,
             onRetry: { key in
-                presenter.state.retry(key: key)
+                state.retry(key: key)
             },
             onOpenURL: { url in
                 openURL(url)
@@ -126,38 +126,70 @@ struct DMConversationScreen: View {
         )
         .background(Color(.systemGroupedBackground))
         .safeAreaInset(edge: .bottom) {
-            VStack(alignment: .leading, spacing: 8) {
-                if presenter.state.canSendImage {
-                    imageAttachment
+            DMConversationInputBar(
+                canSendImage: state.canSendImage,
+                selectedImage: state.selectedImage,
+                isSendingImage: state.isSendingImage,
+                imageSendFailed: state.imageSendFailed,
+                onSelectImage: { file in
+                    state.selectImage(file: file)
+                },
+                onSendImage: {
+                    state.sendImage()
+                },
+                onSendText: { message in
+                    state.send(message: message)
                 }
-                HStack {
-                    if presenter.state.canSendImage {
-                        PhotosPicker(selection: $pickedImage, matching: .images, preferredItemEncoding: .current) {
-                            Image(systemName: "photo")
-                        }
-                        .backport
-                        .glassButtonStyle()
-                        .disabled(attachmentBusy)
-                        .accessibilityLabel(Text("dm_add_image"))
-                    }
-                    TextField("dm_conversation_input_placeholder", text: $inputText)
-                        .padding()
-                        .backport
-                        .glassEffect(.regularInteractive, in: .capsule, fallbackBackground: .regularMaterial)
-                    Button(action: send) {
-                        Image(systemName: "paperplane.fill")
-                            .font(.title2)
+            )
+        }
+    }
+}
+
+private struct DMConversationInputBar: View {
+    let canSendImage: Bool
+    let selectedImage: FileItem?
+    let isSendingImage: Bool
+    let imageSendFailed: Bool
+    let onSelectImage: (FileItem?) -> Void
+    let onSendImage: () -> Void
+    let onSendText: (String) -> Void
+
+    @State private var inputText: String = ""
+    @State private var pickedImage: PhotosPickerItem?
+    @State private var imageImportFailed = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if canSendImage {
+                imageAttachment
+            }
+            HStack {
+                if canSendImage {
+                    PhotosPicker(selection: $pickedImage, matching: .images, preferredItemEncoding: .current) {
+                        Image(systemName: "photo")
                     }
                     .backport
-                    .glassProminentButtonStyle()
-                    .disabled(attachmentBusy || (presenter.state.selectedImage == nil && inputText.isEmpty))
-                    .accessibilityLabel(Text("agent_chat_send"))
+                    .glassButtonStyle()
+                    .disabled(attachmentBusy)
+                    .accessibilityLabel(Text("dm_add_image"))
+                }
+                TextField("dm_conversation_input_placeholder", text: $inputText)
+                    .padding()
+                    .backport
+                    .glassEffect(.regularInteractive, in: .capsule, fallbackBackground: .regularMaterial)
+                Button(action: send) {
+                    Image(systemName: "paperplane.fill")
+                        .font(.title2)
                 }
                 .backport
-                .glassEffectContainer()
+                .glassProminentButtonStyle()
+                .disabled(attachmentBusy || (selectedImage == nil && inputText.isEmpty))
+                .accessibilityLabel(Text("agent_chat_send"))
             }
-            .padding([.horizontal, .bottom])
+            .backport
+            .glassEffectContainer()
         }
+        .padding([.horizontal, .bottom])
         .task(id: pickedImage) {
             await loadPickedImage()
         }
@@ -173,12 +205,12 @@ struct DMConversationScreen: View {
 
     @ViewBuilder
     private var imageAttachment: some View {
-        if let file = presenter.state.selectedImage {
+        if let file = selectedImage {
             HStack {
                 Label(file.name ?? String(localized: "dm_image_attached"), systemImage: "photo")
                     .lineLimit(1)
                 Button {
-                    presenter.state.selectImage(file: nil)
+                    onSelectImage(nil)
                     imageImportFailed = false
                 } label: {
                     Image(systemName: "xmark.circle.fill")
@@ -201,15 +233,15 @@ struct DMConversationScreen: View {
     }
 
     private var attachmentBusy: Bool {
-        pickedImage != nil || presenter.state.isSendingImage
+        pickedImage != nil || isSendingImage
     }
 
     private var attachmentStatus: String? {
-        guard presenter.state.canSendImage else { return nil }
-        if presenter.state.isSendingImage { return String(localized: "dm_sending") }
+        guard canSendImage else { return nil }
+        if isSendingImage { return String(localized: "dm_sending") }
         if pickedImage != nil { return String(localized: "#loading") }
         if imageImportFailed { return String(localized: "import_error") }
-        if presenter.state.imageSendFailed { return String(localized: "dm_image_send_failed") }
+        if imageSendFailed { return String(localized: "dm_image_send_failed") }
         return nil
     }
 
@@ -219,8 +251,8 @@ struct DMConversationScreen: View {
         guard !Task.isCancelled, pickedImage == item else { return }
         pickedImage = nil
         imageImportFailed = image == nil
-        if let image, presenter.state.canSendImage {
-            presenter.state.selectImage(file: FileItem(
+        if let image, canSendImage {
+            onSelectImage(FileItem(
                 name: image.file.url.lastPathComponent,
                 pathProvider: { @Sendable [file = image.file] in file.url.path },
                 type: .image,
@@ -231,11 +263,11 @@ struct DMConversationScreen: View {
 
     private func send() {
         guard !attachmentBusy else { return }
-        if presenter.state.selectedImage != nil {
+        if selectedImage != nil {
             imageImportFailed = false
-            presenter.state.sendImage()
+            onSendImage()
         } else if !inputText.isEmpty {
-            presenter.state.send(message: inputText)
+            onSendText(inputText)
             inputText = ""
         }
     }

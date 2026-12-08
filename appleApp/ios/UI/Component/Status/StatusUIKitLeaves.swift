@@ -18,7 +18,7 @@ extension UIView {
 }
 
 extension UILabel {
-    func setPostText(_ text: String?, preferredContentSizeCategory: UIContentSizeCategory = .medium,
+    func setPostText(_ text: String?, preferredContentSizeCategory: UIContentSizeCategory = .large,
                      fontSizeAdjustment: CGFloat = 0) {
         // Post sizing is driven by appearance; UIKit must not rescale it a second time.
         adjustsFontForContentSizeCategory = false
@@ -83,6 +83,7 @@ final class DateTimeUILabel: UILabel {
     var absoluteTimestamp: Bool = false
     var fullTime: Bool = false
     var postTextContentSizeCategory: UIContentSizeCategory?
+    var postFontSizeAdjustment: CGFloat = 0
     private var nonPostAppearance: (font: UIFont, color: UIColor)?
 
     private static let fullFormatter: DateFormatter = {
@@ -139,7 +140,8 @@ final class DateTimeUILabel: UILabel {
                 nonPostAppearance = (font, textColor)
             }
             textColor = .flarePostSecondaryLabel
-            setPostText(text, preferredContentSizeCategory: postTextContentSizeCategory)
+            setPostText(text, preferredContentSizeCategory: postTextContentSizeCategory,
+                        fontSizeAdjustment: postFontSizeAdjustment)
         }
     }
 }
@@ -349,6 +351,7 @@ final class UserOnelineUIView: UIView, ManualLayoutMeasurable, TimelineHeightPro
         return l
     }()
     private var trailingView: UIView?
+    private var avatarSize: CGFloat = AvatarScaleRole.inline.baseSize
 
     var onTapped: (() -> Void)?
 
@@ -396,7 +399,7 @@ final class UserOnelineUIView: UIView, ManualLayoutMeasurable, TimelineHeightPro
         let handleHeight = handleLabel.font?.lineHeight ?? 0
         let fittingWidth = width > 0 ? width : 1
         let trailingHeight = trailingView.map { $0.isHidden ? 0 : childHeight(of: $0, for: fittingWidth) } ?? 0
-        let avatarHeight: CGFloat = showsAvatar ? 20 : 0
+        let avatarHeight: CGFloat = showsAvatar ? avatarSize : 0
         return ceil(max(avatarHeight, nameHeight, handleHeight, trailingHeight))
     }
 
@@ -413,7 +416,8 @@ final class UserOnelineUIView: UIView, ManualLayoutMeasurable, TimelineHeightPro
     }
 
     func configure(data: UiProfile, subtitle: String? = nil, trailing: UIView?, onClicked: (() -> Void)?,
-                   preferredContentSizeCategory: UIContentSizeCategory = .medium) {
+                   preferredContentSizeCategory: UIContentSizeCategory = .large) {
+        avatarSize = AvatarScaleRole.inline.scaledSize(for: preferredContentSizeCategory)
         avatar.set(media: data.avatar)
         name.configure(text: data.name, lineLimit: 1, isTextSelectionEnabled: false, onOpenURL: nil,
                        baseTextWeight: .bold, lineSpacing: 1, baseTextColor: .flarePostLabel,
@@ -450,9 +454,10 @@ final class UserOnelineUIView: UIView, ManualLayoutMeasurable, TimelineHeightPro
         var leadingX: CGFloat = 0
         if showsAvatar {
             if assignFrames {
-                avatar.frame = CGRect(x: 0, y: (rowHeight - 20) / 2, width: 20, height: 20).integral
+                let avatarY = ((rowHeight - avatarSize) / 2).rounded(.down)
+                avatar.frame = CGRect(x: 0, y: avatarY, width: avatarSize, height: avatarSize)
             }
-            leadingX = 20 + edgeSpacing
+            leadingX = avatarSize + edgeSpacing
         }
 
         let trailingSize = preferredTrailingSize(height: rowHeight)
@@ -573,22 +578,35 @@ final class UserCompatUIView: UIStackView {
     required init(coder: NSCoder) { fatalError("init(coder:) not supported") }
 
     func configure(data: UiProfile, subtitle: String? = nil, trailing: UIView?, onClicked: (() -> Void)?,
-                   postTextContentSizeCategory: UIContentSizeCategory? = nil) {
+                   postTextContentSizeCategory: UIContentSizeCategory? = nil,
+                   contentSizeCategory: UIContentSizeCategory? = nil) {
         avatar.set(media: data.avatar)
         if let category = postTextContentSizeCategory {
-            avatarSizeConstraints.forEach { $0.constant = 48 }
+            let avatarSize = AvatarScaleRole.post.scaledSize(for: category)
+            avatarSizeConstraints.forEach { $0.constant = avatarSize }
             name.configure(text: data.name, lineLimit: 1, isTextSelectionEnabled: false, onOpenURL: nil,
                            baseTextWeight: .bold, lineSpacing: 1, baseTextColor: .flarePostLabel,
                            preferredContentSizeCategory: category)
             handleLabel.textColor = .flarePostSecondaryLabel
             handleLabel.setPostText(subtitle ?? data.handle.display, preferredContentSizeCategory: category)
         } else {
-            avatarSizeConstraints.forEach { $0.constant = 44 }
-            name.configure(text: data.name, lineLimit: 1, isTextSelectionEnabled: false, onOpenURL: nil, baseTextWeight: .bold)
+            let effectiveCategory = FlareDynamicType.normalized(contentSizeCategory ?? traitCollection.preferredContentSizeCategory)
+            let avatarSize = AvatarScaleRole.standard.scaledSize(for: effectiveCategory)
+            avatarSizeConstraints.forEach { $0.constant = avatarSize }
+            name.configure(text: data.name, lineLimit: 1, isTextSelectionEnabled: false, onOpenURL: nil,
+                           baseTextWeight: .bold, preferredContentSizeCategory: effectiveCategory)
             handleLabel.attributedText = nil
-            handleLabel.adjustsFontForContentSizeCategory = true
-            handleLabel.traitOverrides.remove(UITraitPreferredContentSizeCategory.self)
-            handleLabel.font = .preferredFont(forTextStyle: .caption1)
+            handleLabel.adjustsFontForContentSizeCategory = contentSizeCategory == nil
+            if contentSizeCategory != nil {
+                handleLabel.traitOverrides.preferredContentSizeCategory = effectiveCategory
+                handleLabel.font = .preferredFont(
+                    forTextStyle: .caption1,
+                    compatibleWith: UITraitCollection(preferredContentSizeCategory: effectiveCategory)
+                )
+            } else {
+                handleLabel.traitOverrides.remove(UITraitPreferredContentSizeCategory.self)
+                handleLabel.font = .preferredFont(forTextStyle: .caption1)
+            }
             handleLabel.textColor = .secondaryLabel
             handleLabel.text = subtitle ?? data.handle.display
         }
@@ -764,12 +782,14 @@ final class StatusTopEndView: UIView, ManualLayoutMeasurable, TimelineHeightProv
         isDetail: Bool,
         showAgentInsight: Bool,
         onInsightTapped: (() -> Void)?,
-        preferredContentSizeCategory: UIContentSizeCategory = .medium
+        preferredContentSizeCategory: UIContentSizeCategory = .large
     ) {
         self.onInsightTapped = onInsightTapped
         let previousIconSize = iconSize
-        iconSize = UIFont.preferredFont(forTextStyle: .body,
-            compatibleWith: UITraitCollection(preferredContentSizeCategory: preferredContentSizeCategory)).pointSize
+        let fontSizeAdjustment: CGFloat = -2
+        let bodyFont = UIFont.preferredFont(forTextStyle: .body,
+            compatibleWith: UITraitCollection(preferredContentSizeCategory: preferredContentSizeCategory))
+        iconSize = bodyFont.pointSize + fontSizeAdjustment
         if iconSize != previousIconSize { setPlatformIcon(nil) }
         translation.iconSize = iconSize
         insightButton.minimumHitSize = insightHitSize
@@ -807,6 +827,7 @@ final class StatusTopEndView: UIView, ManualLayoutMeasurable, TimelineHeightProv
         } else {
             time.isHidden = false
             time.postTextContentSizeCategory = preferredContentSizeCategory
+            time.postFontSizeAdjustment = fontSizeAdjustment
             time.absoluteTimestamp = absoluteTimestamp
             time.fullTime = false
             time.set(data: post.createdAt)

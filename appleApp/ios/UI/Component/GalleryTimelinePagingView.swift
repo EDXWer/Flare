@@ -13,6 +13,7 @@ struct UIGalleryTimelinePagingView: UIViewControllerRepresentable {
     var onIsAtTopChanged: (Bool) -> Void = { _ in }
     @Environment(\.timelineAppearance) private var timelineAppearance
     @Environment(\.globalAppearance.postLineSpacing) private var postLineSpacing
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.translateConfig) private var translateConfig
     @Environment(\.openURL) private var openURL
     @Environment(\.launchSessionChallenge) private var launchSessionChallenge
@@ -47,6 +48,7 @@ struct UIGalleryTimelinePagingView: UIViewControllerRepresentable {
         }
         controller.appearance = GalleryUIKitAppearance(
             timeline: timelineAppearance,
+            preferredContentSizeCategory: FlareDynamicType.contentSizeCategory(for: dynamicTypeSize),
             postLineSpacing: postLineSpacing,
             showOriginalWithTranslation: translateConfig.showOriginalWithTranslation
         )
@@ -61,6 +63,7 @@ struct UIGalleryTimelinePagingView: UIViewControllerRepresentable {
         }
         controller.appearance = GalleryUIKitAppearance(
             timeline: timelineAppearance,
+            preferredContentSizeCategory: FlareDynamicType.contentSizeCategory(for: dynamicTypeSize),
             postLineSpacing: postLineSpacing,
             showOriginalWithTranslation: translateConfig.showOriginalWithTranslation
         )
@@ -196,10 +199,12 @@ final class UIGalleryTimelineController: UIViewController, UICollectionViewDeleg
     var onIsAtTopChanged: ((Bool) -> Void)?
     var appearance = GalleryUIKitAppearance(timeline: TimelineAppearance.companion.Default) {
         didSet {
+            traitOverrides.preferredContentSizeCategory = appearance.preferredContentSizeCategory
             guard isViewLoaded else { return }
             guard oldValue != appearance else {
                 return
             }
+            removeAllHeightCache()
             needsAppearanceReconfigure = true
             if let content = pendingContent ?? currentData { submit(content) }
         }
@@ -242,6 +247,7 @@ final class UIGalleryTimelineController: UIViewController, UICollectionViewDeleg
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        traitOverrides.preferredContentSizeCategory = appearance.preferredContentSizeCategory
         NotificationCenter.default.addObserver(self, selector: #selector(saveReadingBookmark),
             name: UIApplication.willResignActiveNotification, object: nil)
         view.backgroundColor = .systemGroupedBackground
@@ -791,7 +797,7 @@ final class UIGalleryTimelineController: UIViewController, UICollectionViewDeleg
             String(scaledWidth),
             appearance.showMedia ? "media" : "text",
             appearance.avatarShapeID,
-            traitCollection.preferredContentSizeCategory.rawValue,
+            appearance.preferredContentSizeCategoryID,
         ].joined(separator: "|")
     }
 
@@ -1110,6 +1116,7 @@ private final class GalleryPostTileUIView: UIView, UIGestureRecognizerDelegate {
     private let userRow = UIStackView()
     private let avatar = AvatarUIView()
     private let userName = RichTextUIView()
+    private var avatarSizeConstraints: [NSLayoutConstraint] = []
     private var imageAspectConstraint: NSLayoutConstraint?
 
     override init(frame: CGRect) {
@@ -1186,8 +1193,11 @@ private final class GalleryPostTileUIView: UIView, UIGestureRecognizerDelegate {
         userRow.setContentCompressionResistancePriority(.required, for: .vertical)
         userRow.addArrangedSubview(avatar)
         userRow.addArrangedSubview(userName)
-        avatar.widthAnchor.constraint(equalToConstant: 20).isActive = true
-        avatar.heightAnchor.constraint(equalToConstant: 20).isActive = true
+        avatarSizeConstraints = [
+            avatar.widthAnchor.constraint(equalToConstant: AvatarScaleRole.inline.baseSize),
+            avatar.heightAnchor.constraint(equalToConstant: AvatarScaleRole.inline.baseSize),
+        ]
+        NSLayoutConstraint.activate(avatarSizeConstraints)
         avatar.setContentHuggingPriority(.required, for: .vertical)
         avatar.setContentCompressionResistancePriority(.required, for: .vertical)
         userName.baseTextStyle = .caption1
@@ -1224,6 +1234,11 @@ private final class GalleryPostTileUIView: UIView, UIGestureRecognizerDelegate {
     func configure(post: UiTimelineV2.Post, appearance: GalleryUIKitAppearance, loadsRemoteImages: Bool = true) {
         self.post = post
         avatar.avatarShape = appearance.avatarShape
+        let avatarSize = AvatarScaleRole.inline.scaledSize(for: appearance.preferredContentSizeCategory)
+        avatarSizeConstraints.forEach { $0.constant = avatarSize }
+        bodyText.preferredContentSizeCategory = appearance.preferredContentSizeCategory
+        bodyTranslationText.preferredContentSizeCategory = appearance.preferredContentSizeCategory
+        userName.preferredContentSizeCategory = appearance.preferredContentSizeCategory
 
         imageView.isHidden = true
         playBadgeBackground.isHidden = true
@@ -1343,6 +1358,7 @@ private final class GalleryFeedTileUIView: UIView {
     private let sourceRow = UIStackView()
     private let sourceIcon = GalleryNetworkImageView(frame: .zero)
     private let sourceName = UILabel()
+    private var sourceIconSizeConstraints: [NSLayoutConstraint] = []
     private var imageAspectConstraint: NSLayoutConstraint?
 
     override init(frame: CGRect) {
@@ -1390,8 +1406,11 @@ private final class GalleryFeedTileUIView: UIView {
         sourceRow.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 4, leading: 8, bottom: 8, trailing: 8)
         sourceRow.addArrangedSubview(sourceIcon)
         sourceRow.addArrangedSubview(sourceName)
-        sourceIcon.widthAnchor.constraint(equalToConstant: 20).isActive = true
-        sourceIcon.heightAnchor.constraint(equalToConstant: 20).isActive = true
+        sourceIconSizeConstraints = [
+            sourceIcon.widthAnchor.constraint(equalToConstant: AvatarScaleRole.inline.baseSize),
+            sourceIcon.heightAnchor.constraint(equalToConstant: AvatarScaleRole.inline.baseSize),
+        ]
+        NSLayoutConstraint.activate(sourceIconSizeConstraints)
         sourceIcon.layer.cornerRadius = 4
         sourceIcon.clipsToBounds = true
         sourceName.font = .preferredFont(forTextStyle: .caption1)
@@ -1416,6 +1435,13 @@ private final class GalleryFeedTileUIView: UIView {
 
     func configure(feed: UiTimelineV2.Feed, appearance: GalleryUIKitAppearance, loadsRemoteImages: Bool = true) {
         self.feed = feed
+        let traits = UITraitCollection(preferredContentSizeCategory: appearance.preferredContentSizeCategory)
+        let captionFont = UIFont.preferredFont(forTextStyle: .caption1, compatibleWith: traits)
+        titleLabel.font = captionFont.bold()
+        descriptionLabel.font = captionFont
+        sourceName.font = captionFont
+        let iconSize = AvatarScaleRole.inline.scaledSize(for: appearance.preferredContentSizeCategory)
+        sourceIconSizeConstraints.forEach { $0.constant = iconSize }
         imageView.isHidden = true
         imageView.cancel()
         imageAspectConstraint?.isActive = false

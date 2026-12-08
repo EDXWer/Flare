@@ -158,9 +158,13 @@ final class UserListUIView: UIView, ManualLayoutMeasurable, TimelineHeightProvid
         var chipDesired: [UIView] = []
         for (index, user) in data.users.enumerated() {
             let chip = userChips[index]
-            chip.configure(user: user, onOpenURL: { [weak self] url in
-                self?.onOpenURL?(url)
-            })
+            chip.configure(
+                user: user,
+                contentSizeCategory: appearance.preferredContentSizeCategory,
+                onOpenURL: { [weak self] url in
+                    self?.onOpenURL?(url)
+                }
+            )
             chipDesired.append(chip)
         }
         row.flareSyncArrangedSubviews(chipDesired)
@@ -263,10 +267,10 @@ private final class UserChipView: UIView, ManualLayoutMeasurable, TimelineHeight
     static let preferredWidth: CGFloat = 280
 
     private static let inset: CGFloat = 8
-    private static let minimumContentHeight: CGFloat = 44
 
     private let compat = UserCompatUIView()
     private var user: UiProfile?
+    private var contentSizeCategory: UIContentSizeCategory = .large
     private var onOpenURL: ((URL) -> Void)?
 
     override init(frame: CGRect) {
@@ -290,12 +294,22 @@ private final class UserChipView: UIView, ManualLayoutMeasurable, TimelineHeight
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) not supported") }
 
-    func configure(user: UiProfile, onOpenURL: ((URL) -> Void)?) {
+    func configure(
+        user: UiProfile,
+        contentSizeCategory: UIContentSizeCategory = .large,
+        onOpenURL: ((URL) -> Void)?
+    ) {
         self.user = user
+        self.contentSizeCategory = contentSizeCategory
         self.onOpenURL = onOpenURL
-        compat.configure(data: user, trailing: nil, onClicked: { [weak self] in
-            self?.openUser()
-        })
+        compat.configure(
+            data: user,
+            trailing: nil,
+            onClicked: { [weak self] in
+                self?.openUser()
+            },
+            contentSizeCategory: contentSizeCategory
+        )
     }
 
     func prepareForFitting(width: CGFloat) {
@@ -321,7 +335,8 @@ private final class UserChipView: UIView, ManualLayoutMeasurable, TimelineHeight
             withHorizontalFittingPriority: .required,
             verticalFittingPriority: .fittingSizeLevel
         )
-        return ceil(max(contentSize.height, Self.minimumContentHeight)) + Self.inset * 2
+        let minimumContentHeight = AvatarScaleRole.standard.scaledSize(for: contentSizeCategory)
+        return ceil(max(contentSize.height, minimumContentHeight)) + Self.inset * 2
     }
 
     override func layoutSubviews() {

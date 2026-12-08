@@ -47,7 +47,7 @@ final class StatusCardUIView: UIView, ManualLayoutMeasurable, TimelineHeightProv
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) not supported") }
 
-    func configure(data: UiCard, preferredContentSizeCategory: UIContentSizeCategory = .medium) {
+    func configure(data: UiCard, preferredContentSizeCategory: UIContentSizeCategory = .large) {
         self.data = data
 
         if let m = data.media {
@@ -201,7 +201,7 @@ final class StatusCompatCardUIView: UIView, ManualLayoutMeasurable, TimelineHeig
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) not supported") }
 
-    func configure(data: UiCard, preferredContentSizeCategory: UIContentSizeCategory = .medium) {
+    func configure(data: UiCard, preferredContentSizeCategory: UIContentSizeCategory = .large) {
         self.data = data
         if let m = data.media {
             hasMedia = true

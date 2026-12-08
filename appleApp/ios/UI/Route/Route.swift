@@ -134,7 +134,12 @@ enum Route: Hashable, Identifiable {
         case .settings:
             SettingsScreen()
         case .pluginManagement:
-            PluginManagementView { onNavigate(.agentChat(Self.newGenericChatConversationId(), nil)) }
+            PluginManagementView(
+                marketplaceDestination: Route.pluginMarketplace,
+                onCreateWithAI: { onNavigate(.agentChat(Self.newGenericChatConversationId(), nil)) }
+            )
+        case .pluginMarketplace:
+            PluginMarketplaceView()
         case .notification:
             NotificationScreen()
         case .discover:
@@ -398,6 +403,7 @@ enum Route: Hashable, Identifiable {
     case appIconSettings
     case settings
     case pluginManagement
+    case pluginMarketplace
     case about
     case notification
     case discover

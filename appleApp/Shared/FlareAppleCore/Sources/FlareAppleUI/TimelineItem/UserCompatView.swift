@@ -5,6 +5,7 @@ import FlareAppleCore
 public struct UserCompatView<TrailingContent: View>: View {
     @Environment(\.isPostContent) private var isPostContent
     @Environment(\.timelineGalleryFallback) private var isGalleryFallback
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     private let data: UiProfile
     private let subtitle: String
     private let trailing: () -> TrailingContent
@@ -23,9 +24,10 @@ public struct UserCompatView<TrailingContent: View>: View {
     }
 
     public var body: some View {
+        let avatarSize = (isPostContent ? AvatarScaleRole.post : AvatarScaleRole.standard).scaledSize(for: dynamicTypeSize)
         HStack(spacing: 8) {
             AvatarView(data: data.avatar)
-                .frame(width: isPostContent ? 48 : 44, height: isPostContent ? 48 : 44)
+                .frame(width: avatarSize, height: avatarSize)
                 .if(onClicked != nil) { view in
                     view
                         .accessibilityLabel(
@@ -71,13 +73,15 @@ public extension UserCompatView {
 
 public struct UserLoadingView: View {
     @Environment(\.isPostContent) private var isPostContent
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     public init() {}
 
     public var body: some View {
+        let avatarSize = (isPostContent ? AvatarScaleRole.post : AvatarScaleRole.standard).scaledSize(for: dynamicTypeSize)
         HStack(spacing: 8) {
             Rectangle()
                 .fill(.placeholder)
-                .frame(width: isPostContent ? 48 : 44, height: isPostContent ? 48 : 44)
+                .frame(width: avatarSize, height: avatarSize)
                 .clipShape(.circle)
             VStack(
                 alignment: .leading,

@@ -51,7 +51,9 @@ import io.ktor.client.plugins.defaultRequest
 import io.ktor.client.request.accept
 import io.ktor.client.request.get
 import io.ktor.client.request.headers
+import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.encodedPath
 import kotlinx.coroutines.flow.Flow
@@ -159,12 +161,12 @@ internal class XQTService(
     ).createVDmPostJsonPostApi() {
     companion object {
         fun checkChocolate(value: String) =
-//            value.contains("gt=") &&
-            value.contains("ct0=") && value.contains("auth_token=")
+            extractCookieValue(value, "ct0") != null && extractCookieValue(value, "auth_token") != null
     }
 
     suspend fun getInitialUserId(chocolate: String): String? {
-        val response =
+        extractTwidUserId(chocolate)?.let { return it }
+        val client =
             ktorClient(ProxyRef.forAccount(accountKey)) {
                 BrowserUserAgent()
                 defaultRequest {
@@ -181,11 +183,55 @@ internal class XQTService(
                     }
                     accept(ContentType.Text.Html)
                 }
-            }.get("https://" + "x" + ".com" + "/home").body<String>()
-        val userIdRegex = "\"user_id\":\"([0-9]+)\"".toRegex()
-        return userIdRegex.find(response)?.groupValues?.get(1)
+            }
+        return try {
+            val httpResponse = client.get("https://" + "x" + ".com" + "/home")
+            extractTwidUserIdFromSetCookies(httpResponse.headers.getAll(HttpHeaders.SetCookie).orEmpty())
+                ?: extractInitialUserIdFromHtml(httpResponse.bodyAsText())
+        } finally {
+            client.close()
+            client.engine.close()
+        }
     }
 }
+
+private val TWID_USER_ID_REGEX = Regex("""^"?u(?:=|%3[dD])([0-9]+)"?$""")
+private val SET_COOKIE_TWID_USER_ID_REGEX = Regex("""(?:^|,\s*)twid=("?u(?:=|%3[dD])([0-9]+)"?)(?=\s*(?:;|,|$))""")
+private val INITIAL_DATA_VIEWER_ID_REGEX = Regex(""""viewerId"\s*:\s*"([0-9]+)"""")
+private val LEGACY_USER_ID_REGEX = Regex(""""user_id"\s*:\s*"([0-9]+)"""")
+
+internal fun extractCookieValue(
+    cookieHeader: String,
+    name: String,
+): String? =
+    cookieHeader
+        .split(';')
+        .firstNotNullOfOrNull { segment ->
+            val trimmed = segment.trim()
+            val separatorIndex = trimmed.indexOf('=')
+            if (separatorIndex <= 0) {
+                return@firstNotNullOfOrNull null
+            }
+            val cookieName = trimmed.substring(0, separatorIndex).trim()
+            if (cookieName != name) {
+                return@firstNotNullOfOrNull null
+            }
+            trimmed.substring(separatorIndex + 1).trim().takeIf(String::isNotEmpty)
+        }
+
+internal fun extractTwidUserId(chocolate: String): String? {
+    val twid = extractCookieValue(chocolate, "twid") ?: return null
+    return TWID_USER_ID_REGEX.matchEntire(twid)?.groupValues?.get(1)
+}
+
+internal fun extractTwidUserIdFromSetCookies(setCookies: List<String>): String? =
+    setCookies.firstNotNullOfOrNull { header ->
+        SET_COOKIE_TWID_USER_ID_REGEX.find(header)?.groupValues?.get(2)
+    }
+
+internal fun extractInitialUserIdFromHtml(html: String): String? =
+    INITIAL_DATA_VIEWER_ID_REGEX.find(html)?.groupValues?.get(1)
+        ?: LEGACY_USER_ID_REGEX.find(html)?.groupValues?.get(1)
 
 private class XQTHeaderConfig {
     var chocolateFlow: Flow<String>? = null
@@ -229,16 +275,8 @@ private val XQTHeaderPlugin =
                             elonMusk1145141919810,
                         )
                     }
-                    val guestToken =
-                        chocolate
-                            .split("; ")
-                            .firstOrNull { it.startsWith("gt=") }
-                            ?.removePrefix("gt=")
-                    val csrfToken =
-                        chocolate
-                            .split("; ")
-                            .firstOrNull { it.startsWith("ct0=") }
-                            ?.removePrefix("ct0=")
+                    val guestToken = extractCookieValue(chocolate, "gt")
+                    val csrfToken = extractCookieValue(chocolate, "ct0")
                     if (guestToken != null) {
                         append("x-guest-token", guestToken)
                     }

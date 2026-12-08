@@ -7,6 +7,7 @@ import dev.dimension.flare.data.datasource.microblog.PostActionFamily
 import dev.dimension.flare.data.model.ProxyRef
 import dev.dimension.flare.data.network.vvo.model.Attitude
 import dev.dimension.flare.data.network.vvo.model.Comment
+import dev.dimension.flare.data.network.vvo.model.CommentPicInfo
 import dev.dimension.flare.data.network.vvo.model.Status
 import dev.dimension.flare.data.network.vvo.model.User
 import dev.dimension.flare.data.platform.VVO_PLATFORM_ID
@@ -422,25 +423,7 @@ private fun Comment.renderStatusV2(
         } else {
             "https://$vvoHostLong/${this.user?.id}/$bid"
         }
-    val media =
-        listOfNotNull(
-            pic?.let {
-                val imageUrl = it.large?.url ?: it.url
-                val previewUrl = it.url ?: imageUrl
-                if (!imageUrl.isNullOrEmpty() && !previewUrl.isNullOrEmpty()) {
-                    UiMedia.Image(
-                        url = imageUrl,
-                        width = it.large?.geoValue?.widthValue ?: it.geoValue?.widthValue ?: 0f,
-                        height = it.large?.geoValue?.heightValue ?: it.geoValue?.heightValue ?: 0f,
-                        previewUrl = previewUrl.replace("orj360", "mw600"),
-                        description = null,
-                        sensitive = false,
-                    )
-                } else {
-                    null
-                }
-            },
-        )
+    val media = renderMedia()
 
     val childComments = commentList
     val quotes =
@@ -586,6 +569,99 @@ private fun Comment.renderStatusV2(
         ).bindMediaProxy()
     } else {
         post
+    }
+}
+
+private fun Comment.renderMedia(): List<UiMedia.Image> {
+    val result = mutableListOf<UiMedia.Image>()
+    val seenUrls = mutableSetOf<String>()
+
+    fun addImage(image: UiMedia.Image?) {
+        if (image != null && seenUrls.add(image.url)) {
+            result += image
+        }
+    }
+
+    pic?.let {
+        val imageUrl = (it.large?.url ?: it.url)?.normalizeWeiboImageUrl()
+        val previewUrl = (it.url ?: imageUrl)?.normalizeWeiboImageUrl()
+        if (!imageUrl.isNullOrEmpty() && !previewUrl.isNullOrEmpty()) {
+            addImage(
+                UiMedia.Image(
+                    url = imageUrl,
+                    width = it.large?.geoValue?.widthValue ?: it.geoValue?.widthValue ?: 0f,
+                    height = it.large?.geoValue?.heightValue ?: it.geoValue?.heightValue ?: 0f,
+                    previewUrl = previewUrl.replace("orj360", "mw600"),
+                    description = null,
+                    sensitive = false,
+                ),
+            )
+        }
+    }
+
+    // weibo.com/ajax/statuses/buildComments returns comment pictures in url_struct[].pic_infos
+    // (or pic_infos) instead of m.weibo.cn's `pic`. Replies to a picture comment inherit the
+    // parent's url_struct entry with pic_num == 0 and without its short_url in text_raw.
+    if (picNum != 0L) {
+        picInfoList.forEach { addImage(it.toUiImage()) }
+
+        val entriesWithPics = urlStructList.filter { it.picInfoList.isNotEmpty() }
+        if (entriesWithPics.isNotEmpty()) {
+            val raw = textRaw
+            val selectedEntries =
+                if (!raw.isNullOrBlank()) {
+                    val linked =
+                        entriesWithPics.filter { entry ->
+                            val shortUrl = entry.shortUrl
+                            !shortUrl.isNullOrBlank() && raw.contains(shortUrl)
+                        }
+                    when {
+                        linked.isNotEmpty() -> linked
+                        (picNum ?: 0L) > 0L || entriesWithPics.all { it.shortUrl.isNullOrBlank() } -> entriesWithPics
+                        else -> emptyList()
+                    }
+                } else {
+                    entriesWithPics
+                }
+            selectedEntries.forEach { entry ->
+                entry.picInfoList.forEach { addImage(it.toUiImage()) }
+            }
+        }
+    }
+
+    return result
+}
+
+private fun CommentPicInfo.toUiImage(): UiMedia.Image? {
+    val fullVariant =
+        listOfNotNull(large, original, largest, mw2000, woriginal, bmiddle, thumbnail)
+            .firstOrNull { it.url?.normalizeWeiboImageUrl() != null }
+            ?: return null
+    val imageUrl = fullVariant.url?.normalizeWeiboImageUrl() ?: return null
+    val previewVariant =
+        listOfNotNull(bmiddle, large, thumbnail, original, mw2000, largest, woriginal)
+            .firstOrNull { it.url?.normalizeWeiboImageUrl() != null }
+    val previewUrl = (previewVariant?.url?.normalizeWeiboImageUrl() ?: imageUrl).replace("orj360", "mw600")
+    val sizedVariant =
+        listOfNotNull(fullVariant, largest, original, large, mw2000, woriginal, bmiddle, thumbnail)
+            .firstOrNull { it.widthValue > 0f && it.heightValue > 0f }
+    return UiMedia.Image(
+        url = imageUrl,
+        width = sizedVariant?.widthValue ?: 0f,
+        height = sizedVariant?.heightValue ?: 0f,
+        previewUrl = previewUrl,
+        description = null,
+        sensitive = false,
+    )
+}
+
+private fun String.normalizeWeiboImageUrl(): String? {
+    val trimmed = trim()
+    return when {
+        trimmed.startsWith("//") -> "https:$trimmed"
+        trimmed.startsWith("http://") -> "https://${trimmed.removePrefix("http://")}"
+        trimmed.startsWith("https://") -> trimmed
+        else -> null
     }
 }
 
