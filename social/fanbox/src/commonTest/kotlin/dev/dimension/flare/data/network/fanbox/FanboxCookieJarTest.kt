@@ -18,7 +18,7 @@ class FanboxCookieJarTest {
     @Test
     fun legacySessionIdCredentialSendsCookieAcrossFanboxSubdomains() {
         val credential = FanboxCredential(sessionId = "legacy-sess", userId = "1")
-        val jar = FanboxCookieJar.fromCredential(credential, nowEpochMillis = 1_000L)
+        val jar = FanboxCookieJar.fromCredential(credential)
 
         assertEquals("FANBOXSESSID=legacy-sess", jar.cookieHeaderFor(Url("https://api.fanbox.cc/post.info"), 1_000L))
         assertEquals("FANBOXSESSID=legacy-sess", jar.cookieHeaderFor(Url("https://www.fanbox.cc/"), 1_000L))
@@ -32,7 +32,6 @@ class FanboxCookieJarTest {
         val jar =
             FanboxCookieJar.fromCredential(
                 FanboxCredential(sessionId = "old-sess", userId = "1"),
-                nowEpochMillis = now,
             )
 
         val changed =
@@ -160,7 +159,87 @@ class FanboxCookieJarTest {
                 nowEpochMillis = now,
             )
         assertEquals("android-sess", updated.sessionId)
+        assertTrue(updated.cookiesMigrated)
         assertEquals("CustomUA/1.0", updated.userAgent)
         assertNotNull(updated.cookies.firstOrNull { it.name == "FANBOXSESSID" && !it.hostOnly && it.domain == FANBOX_HOST })
+    }
+
+    @Test
+    fun expiredStoredSessionCookieIsNotResurrectedFromLegacySessionId() {
+        val now = 1_000_000L
+        val expiredCookie =
+            FanboxStoredCookie(
+                name = FANBOX_SESSION_COOKIE_NAME,
+                value = "expired-sess",
+                domain = FANBOX_HOST,
+                hostOnly = false,
+                path = "/",
+                expiresAtEpochMillis = now - 1L,
+                secure = true,
+                httpOnly = true,
+            )
+
+        for (migratedFlag in listOf(false, true)) {
+            val jar =
+                FanboxCookieJar.fromCredential(
+                    FanboxCredential(
+                        sessionId = "expired-sess",
+                        userId = "1",
+                        cookies = listOf(expiredCookie),
+                        cookiesMigrated = migratedFlag,
+                    ),
+                )
+            assertNull(jar.sessionIdFor(now))
+            assertNull(jar.cookieHeaderFor(Url("https://api.fanbox.cc/post.info"), now))
+        }
+    }
+
+    @Test
+    fun deletingSessionCookieClearsLegacySessionIdAndStaysDeleted() {
+        val now = 1_000_000L
+        val jar = FanboxCookieJar.fromCredential(FanboxCredential(sessionId = "old-sess", userId = "1"))
+        val deleted =
+            jar.applySetCookies(
+                requestUrl = Url("https://api.fanbox.cc/logout"),
+                setCookieHeaders = listOf("FANBOXSESSID=; Max-Age=0; Path=/; Domain=.fanbox.cc; Secure"),
+                nowEpochMillis = now,
+            )
+        assertTrue(deleted)
+
+        val updated = jar.applyToCredential(base = FanboxCredential(sessionId = "old-sess", userId = "1"), nowEpochMillis = now)
+        assertEquals("", updated.sessionId)
+        assertTrue(updated.cookiesMigrated)
+        assertTrue(updated.cookies.isEmpty())
+
+        val reloadedJar = FanboxCookieJar.fromCredential(updated)
+        assertNull(reloadedJar.sessionIdFor(now))
+        assertNull(reloadedJar.cookieHeaderFor(Url("https://api.fanbox.cc/post.info"), now))
+    }
+
+    @Test
+    fun hostOnlyStoredSessionCookieIsNotBroadenedToRootDomain() {
+        val now = 1_000_000L
+        val jar =
+            FanboxCookieJar.fromCredential(
+                FanboxCredential(
+                    sessionId = "web-sess",
+                    userId = "1",
+                    cookies =
+                        listOf(
+                            FanboxStoredCookie(
+                                name = FANBOX_SESSION_COOKIE_NAME,
+                                value = "web-sess",
+                                domain = "www.fanbox.cc",
+                                hostOnly = true,
+                                path = "/",
+                                secure = true,
+                                httpOnly = true,
+                            ),
+                        ),
+                    cookiesMigrated = true,
+                ),
+            )
+        assertEquals("FANBOXSESSID=web-sess", jar.cookieHeaderFor(Url("https://www.fanbox.cc/"), now))
+        assertNull(jar.cookieHeaderFor(Url("https://api.fanbox.cc/post.info"), now))
     }
 }

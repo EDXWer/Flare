@@ -27,6 +27,7 @@ public data class FanboxCredential(
     val isSupporter: Boolean = false,
     val isCreator: Boolean = false,
     val cookies: List<FanboxStoredCookie> = emptyList(),
+    val cookiesMigrated: Boolean = false,
     val userAgent: String? = null,
     val popPrivateKeyJwk: String? = null,
 )

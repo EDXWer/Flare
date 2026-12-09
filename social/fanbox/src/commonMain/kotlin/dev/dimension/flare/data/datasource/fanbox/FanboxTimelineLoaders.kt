@@ -1,10 +1,12 @@
 package dev.dimension.flare.data.datasource.fanbox
 
+import dev.dimension.flare.common.JSON
 import dev.dimension.flare.data.datasource.microblog.paging.CacheableRemoteLoader
 import dev.dimension.flare.data.datasource.microblog.paging.PagingRequest
 import dev.dimension.flare.data.datasource.microblog.paging.PagingResult
 import dev.dimension.flare.data.network.fanbox.FanboxCommentItem
 import dev.dimension.flare.data.network.fanbox.FanboxCommentListResponse
+import dev.dimension.flare.data.network.fanbox.FanboxCursor
 import dev.dimension.flare.data.network.fanbox.FanboxPostPage
 import dev.dimension.flare.data.network.fanbox.FanboxService
 import dev.dimension.flare.data.network.fanbox.toFanboxCursor
@@ -13,8 +15,9 @@ import dev.dimension.flare.ui.model.UiTimelineV2
 import dev.dimension.flare.ui.model.bindMediaProxy
 import io.ktor.http.Url
 import kotlinx.collections.immutable.toImmutableList
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.serializer
 
 internal abstract class FanboxTimelineLoader(
     protected val service: FanboxService,
@@ -117,8 +120,6 @@ internal class FanboxCreatorTimelineLoader(
     private val creatorKey: MicroBlogKey,
 ) : FanboxTimelineLoader(service, accountKey) {
     override val pagingKey: String = "fanbox_creator_${creatorKey.id}_$accountKey"
-    private val pagesMutex = Mutex()
-    private var cachedPages: List<String> = emptyList()
 
     override suspend fun loadPage(
         pageSize: Int,
@@ -126,28 +127,21 @@ internal class FanboxCreatorTimelineLoader(
     ): FanboxPostPage {
         val creatorId = creatorKey.resolveCreatorId() ?: return FanboxPostPage(emptyList(), null)
         val currentPage: String
-        val nextPageIndex: String?
+        val nextPageKey: String?
         if (nextKey == null) {
-            val pages = fetchAndCachePages(creatorId)
+            val pages = service.paginateCreatorPosts(creatorId = creatorId).body.pageUrls
             currentPage = pages.firstOrNull() ?: return FanboxPostPage(emptyList(), null)
-            nextPageIndex = 1.takeIf { it < pages.size }?.toString()
+            nextPageKey = encodeCreatorRemainingPages(pages.drop(1))
+        } else if (nextKey.startsWith("[")) {
+            val remaining = decodeCreatorRemainingPages(nextKey)
+            currentPage = remaining.firstOrNull() ?: return FanboxPostPage(emptyList(), null)
+            nextPageKey = encodeCreatorRemainingPages(remaining.drop(1))
+        } else if (nextKey.startsWith("http://", ignoreCase = true) || nextKey.startsWith("https://", ignoreCase = true)) {
+            currentPage = nextKey
+            val pages = service.paginateCreatorPosts(creatorId = creatorId).body.pageUrls
+            nextPageKey = encodeCreatorRemainingPages(remainingPagesAfterLegacyUrl(pages, nextKey))
         } else {
-            val requestedIndex = nextKey.toIntOrNull()
-            if (requestedIndex != null) {
-                val pages = cachedOrFetchPages(creatorId)
-                currentPage = pages.getOrNull(requestedIndex) ?: return FanboxPostPage(emptyList(), null)
-                nextPageIndex = (requestedIndex + 1).takeIf { it < pages.size }?.toString()
-            } else if (nextKey.startsWith("http://", ignoreCase = true) || nextKey.startsWith("https://", ignoreCase = true)) {
-                val pages = cachedOrFetchPages(creatorId)
-                currentPage = nextKey
-                nextPageIndex =
-                    pages
-                        .indexOf(nextKey)
-                        .takeIf { it >= 0 }
-                        ?.let { index -> (index + 1).takeIf { it < pages.size }?.toString() }
-            } else {
-                return FanboxPostPage(emptyList(), null)
-            }
+            return FanboxPostPage(emptyList(), null)
         }
 
         val cursor = currentPage.toFanboxCursor()
@@ -162,21 +156,8 @@ internal class FanboxCreatorTimelineLoader(
             )
         return FanboxPostPage(
             items = response.body.posts,
-            nextKey = nextPageIndex,
+            nextKey = nextPageKey,
         )
-    }
-
-    private suspend fun cachedOrFetchPages(creatorId: String): List<String> {
-        val existing = pagesMutex.withLock { cachedPages }
-        return if (existing.isNotEmpty()) existing else fetchAndCachePages(creatorId)
-    }
-
-    private suspend fun fetchAndCachePages(creatorId: String): List<String> {
-        val fetched = service.paginateCreatorPosts(creatorId = creatorId).body.pageUrls
-        pagesMutex.withLock {
-            cachedPages = fetched
-        }
-        return fetched
     }
 
     private suspend fun MicroBlogKey.resolveCreatorId(): String? =
@@ -188,6 +169,43 @@ internal class FanboxCreatorTimelineLoader(
         } else {
             id
         }
+}
+
+private fun encodeCreatorRemainingPages(pages: List<String>): String? =
+    pages
+        .takeIf { it.isNotEmpty() }
+        ?.let { JSON.encodeToString(ListSerializer(String.serializer()), it) }
+
+private fun decodeCreatorRemainingPages(nextKey: String): List<String> =
+    try {
+        JSON.decodeFromString(ListSerializer(String.serializer()), nextKey)
+    } catch (_: SerializationException) {
+        emptyList()
+    }
+
+private fun remainingPagesAfterLegacyUrl(
+    pages: List<String>,
+    currentPageUrl: String,
+): List<String> {
+    val exactIndex = pages.indexOf(currentPageUrl)
+    if (exactIndex >= 0) {
+        return pages.drop(exactIndex + 1)
+    }
+    val currentCursor = currentPageUrl.toFanboxCursor()
+    if (currentCursor.maxPublishedDatetime == null) {
+        return emptyList()
+    }
+    val fallbackIndex = pages.indexOfFirst { it.toFanboxCursor().isStrictlyOlderThan(currentCursor) }
+    return if (fallbackIndex >= 0) pages.drop(fallbackIndex) else emptyList()
+}
+
+private fun FanboxCursor.isStrictlyOlderThan(other: FanboxCursor): Boolean {
+    val maxDate = maxPublishedDatetime ?: return false
+    val otherDate = other.maxPublishedDatetime ?: return false
+    if (maxDate != otherDate) return maxDate < otherDate
+    val id = maxId?.toLongOrNull() ?: return false
+    val otherId = other.maxId?.toLongOrNull() ?: return false
+    return id < otherId
 }
 
 internal class FanboxSearchTimelineLoader(

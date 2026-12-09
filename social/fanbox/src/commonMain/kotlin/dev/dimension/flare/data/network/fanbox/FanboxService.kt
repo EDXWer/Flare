@@ -87,7 +87,7 @@ private fun applyFanboxRequestHeaders(
     accept: String,
     nowEpochMillis: Long,
 ) {
-    val jar = FanboxCookieJar.fromCredential(credential, nowEpochMillis)
+    val jar = FanboxCookieJar.fromCredential(credential)
     val cookieHeader = jar.cookieHeaderFor(request.url.build(), nowEpochMillis)
     request.headers.remove(HttpHeaders.Cookie)
     if (!cookieHeader.isNullOrBlank()) {
@@ -454,7 +454,7 @@ private fun FanboxCredential.withAppliedSetCookies(
     setCookies: List<String>,
     nowEpochMillis: Long,
 ): FanboxCredential? {
-    val jar = FanboxCookieJar.fromCredential(this, nowEpochMillis)
+    val jar = FanboxCookieJar.fromCredential(this)
     return if (jar.applySetCookies(requestUrl, setCookies, nowEpochMillis)) {
         jar.applyToCredential(base = this, nowEpochMillis = nowEpochMillis)
     } else {

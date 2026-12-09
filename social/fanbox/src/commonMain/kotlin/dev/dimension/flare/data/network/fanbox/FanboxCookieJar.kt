@@ -111,11 +111,12 @@ internal class FanboxCookieJar(
         nowEpochMillis: Long = Clock.System.now().toEpochMilliseconds(),
     ): FanboxCredential {
         val stored = toStoredCookies(nowEpochMillis)
-        val resolvedSessionId = sessionIdFor(nowEpochMillis) ?: base.sessionId
+        val resolvedSessionId = sessionIdFor(nowEpochMillis).orEmpty()
         val resolvedUserAgent = userAgent?.trim()?.takeIf { it.isNotBlank() }
         return base.copy(
             sessionId = resolvedSessionId,
             cookies = stored,
+            cookiesMigrated = true,
             userAgent = resolvedUserAgent,
         )
     }
@@ -153,13 +154,11 @@ internal class FanboxCookieJar(
     }
 
     companion object {
-        fun fromCredential(
-            credential: FanboxCredential,
-            nowEpochMillis: Long = Clock.System.now().toEpochMilliseconds(),
-        ): FanboxCookieJar {
+        fun fromCredential(credential: FanboxCredential): FanboxCookieJar {
             val jar = FanboxCookieJar(credential.cookies)
+            val isMigrated = credential.cookiesMigrated || credential.cookies.isNotEmpty()
             val legacySessionId = credential.sessionId.trim()
-            if (legacySessionId.isNotEmpty() && jar.sessionIdFor(nowEpochMillis).isNullOrBlank()) {
+            if (!isMigrated && legacySessionId.isNotEmpty()) {
                 jar.upsertExact(
                     FanboxStoredCookie(
                         name = FANBOX_SESSION_COOKIE_NAME,

@@ -98,7 +98,7 @@ internal class FanboxMediaAuth(
 internal suspend fun FanboxService.fanboxMediaAuth(): FanboxMediaAuth = currentCredential().toFanboxMediaAuth()
 
 internal fun FanboxCredential.toFanboxMediaAuth(nowEpochMillis: Long = Clock.System.now().toEpochMilliseconds()): FanboxMediaAuth {
-    val jar = FanboxCookieJar.fromCredential(this, nowEpochMillis)
+    val jar = FanboxCookieJar.fromCredential(this)
     val resolvedUserAgent = userAgent?.takeIf { it.isNotBlank() } ?: FANBOX_USER_AGENT
     return FanboxMediaAuth(
         cookieHeaderForUrl = { url -> jar.cookieHeaderFor(url, nowEpochMillis) },
