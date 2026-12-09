@@ -4,7 +4,6 @@ import FlareAppleUI
 import KotlinSharedUI
 import FlareAppleCore
 import SwiftUIBackports
-import SwiftUIIntrospect
 import UIKit
 
 extension Notification.Name {
@@ -266,90 +265,6 @@ struct BackportFlareRoot: View {
             }
         } loadingContent: {
             SplashScreen()
-        }
-    }
-}
-
-@MainActor
-private final class TabBarTapTarget: NSObject, UIGestureRecognizerDelegate {
-    private var onTap: (() -> Void)?
-    private var onDoubleTap: () -> Void = {}
-    private weak var tappedItem: UIView?
-    private weak var doubleTappedItem: UIView?
-    private lazy var doubleTap = makeRecognizer(taps: 2, action: #selector(handleDoubleTap))
-    private lazy var singleTap: UITapGestureRecognizer = {
-        let recognizer = makeRecognizer(taps: 1, action: #selector(handleTap))
-        recognizer.require(toFail: doubleTap)
-        return recognizer
-    }()
-
-    private func makeRecognizer(taps: Int, action: Selector) -> UITapGestureRecognizer {
-        let recognizer = UITapGestureRecognizer(target: self, action: action)
-        recognizer.numberOfTapsRequired = taps
-        recognizer.cancelsTouchesInView = false
-        recognizer.delaysTouchesEnded = false
-        recognizer.delegate = self
-        return recognizer
-    }
-
-    func install(on tabBar: UITabBar, onTap: (() -> Void)?, onDoubleTap: @escaping () -> Void) {
-        self.onTap = onTap
-        self.onDoubleTap = onDoubleTap
-        if doubleTap.view !== tabBar { tabBar.addGestureRecognizer(doubleTap) }
-        if onTap != nil, singleTap.view !== tabBar { tabBar.addGestureRecognizer(singleTap) }
-    }
-
-    @objc private func handleTap() {
-        guard isSelected(tappedItem, on: singleTap) else { return }
-        onTap?()
-    }
-
-    @objc private func handleDoubleTap() {
-        DispatchQueue.main.async { [weak self, weak item = doubleTappedItem] in
-            guard let self, onTap == nil || isSelected(item, on: doubleTap) else { return }
-            onDoubleTap()
-        }
-    }
-
-    private func isSelected(_ item: UIView?, on recognizer: UITapGestureRecognizer) -> Bool {
-        guard let item, let bar = recognizer.view, item.isDescendant(of: bar) else { return false }
-        return item.accessibilityTraits.contains(.selected)
-    }
-
-    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-        guard onTap != nil else { return true }
-        // iOS 17 tab buttons expose their selection through accessibility traits.
-        var hitView = touch.view
-        while let view = hitView, view !== gestureRecognizer.view {
-            if view.accessibilityTraits.contains(.selected) {
-                if gestureRecognizer === singleTap {
-                    tappedItem = view
-                } else {
-                    doubleTappedItem = view
-                }
-                return true
-            }
-            hitView = view.superview
-        }
-        return false
-    }
-
-    func gestureRecognizer(
-        _ gestureRecognizer: UIGestureRecognizer,
-        shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
-    ) -> Bool {
-        true
-    }
-}
-
-private struct TabBarTapModifier: ViewModifier {
-    @State private var target = TabBarTapTarget()
-    var onTap: (() -> Void)? = nil
-    let onDoubleTap: () -> Void
-
-    func body(content: Content) -> some View {
-        content.introspect(.tabView, on: .iOS(.v17, .v18, .v26, .v27)) { tabBarController in
-            target.install(on: tabBarController.tabBar, onTap: onTap, onDoubleTap: onDoubleTap)
         }
     }
 }
