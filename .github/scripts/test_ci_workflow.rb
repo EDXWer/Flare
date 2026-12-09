@@ -125,11 +125,20 @@ end
   check(reports.dig('with', 'path').lines.map(&:strip).to_set == %w[**/build/test-results/** **/build/reports/tests/**].to_set, "#{target} reports must retain test results and HTML reports")
 end
 
-macos = jobs.fetch('build-macos').fetch('steps')
+macos_job = jobs.fetch('build-macos')
+check(macos_job.fetch('timeout-minutes') >= 240, 'macOS job timeout must allow uncached Release framework links')
+macos = macos_job.fetch('steps')
 compile = macos.find { |step| step.fetch('run', '').include?(':apple-shared:compileKotlinMacosArm64') }
-link = macos.find { |step| step.fetch('run', '').include?(':apple-shared:linkReleaseFrameworkMacosArm64') }
-check(compile && link && macos.index(compile) < macos.index(link), 'Compile native libraries before linking in a separate step')
-check([compile, link].all? { |step| step.fetch('run').include?('--no-daemon') }, 'Native library compilation and Release linking must use fresh JVMs')
+link_debug = macos.find { |step| step.fetch('run', '').include?(':apple-shared:linkDebugFrameworkMacosArm64') }
+link_release = macos.find { |step| step.fetch('run', '').include?(':apple-shared:linkReleaseFrameworkMacosArm64') }
+check(compile && link_debug && link_release, 'Compile native libraries before linking Debug (PR) and Release (push/tag) frameworks')
+check(macos.index(compile) < macos.index(link_debug) && macos.index(compile) < macos.index(link_release), 'Compile native libraries before linking in a separate step')
+check(link_debug['if'] == "github.event_name == 'pull_request'" && link_release['if'] == "github.event_name != 'pull_request'", 'macOS Debug and Release framework links must be mutually exclusive')
+check([compile, link_debug, link_release].all? { |step| step.fetch('run').include?('--no-daemon') }, 'Native library compilation and framework linking must use fresh JVMs')
+
+linux_steps = jobs.fetch('build-linux').fetch('steps')
+android_reports = linux_steps.find { |step| step.dig('with', 'name').to_s.start_with?('android-ui-test-reports') }
+check(android_reports && android_reports['if'] == 'failure()', 'Linux Android UI regressions must upload reports on failure')
 
 android = commands(jobs.fetch('build-linux'))
 classes = android.match(/-Pandroid\.testInstrumentationRunnerArguments\.class=([^\s]+)/)[1].split(',')
@@ -200,8 +209,9 @@ expected_selectors = %w[
 check(ios.scan(/-only-testing:([^\s]+)/).flatten.to_set == expected_selectors.to_set, 'iOS CI must select the expected regressions')
 check(ios.scan('xcodebuild build-for-testing').size == 1, 'iOS regression targets must be built once')
 check(ios.scan('xcodebuild test-without-building').size == 3 && !ios.match?(/xcodebuild test\s/), 'iOS regressions must reuse the built products')
-check(ios.scan('-scheme CI-iOS').size == 4, 'iOS builds and tests must use the same scheme')
-check(ios.scan('-derivedDataPath build/DerivedData').size == 4, 'iOS builds and tests must use the same products directory')
+check(ios.scan('-scheme CI-iOS').size == 5, 'iOS builds and tests must use the same scheme')
+check(ios.scan('-derivedDataPath build/DerivedData').size == 5, 'iOS builds and tests must use the same products directory')
+check(ios.include?('xcodebuild -resolvePackageDependencies') && ios.include?('-disableAutomaticPackageResolution'), 'iOS builds must resolve Swift packages with retry before building')
 
 targets = project.fetch('targets')
 owners = targets.select { |_, target| Array(target['preBuildScripts']).any? { |script| script['name'] == 'Compile Kotlin' } }.keys
@@ -216,6 +226,8 @@ check(owners == ['FlareAppleCore'], 'FlareAppleCore must be the sole Kotlin fram
   end
   check(visited.include?('FlareAppleCore'), "#{name} must wait for the Kotlin framework owner")
 end
+controller_deps = Array(targets.dig('TimelineControllerTests', 'dependencies')).select { |d| %w[FlareAppleCore FlareAppleUI].include?(d['target']) }
+check(controller_deps.all? { |d| d['link'] == false && d['embed'] == false }, 'TimelineControllerTests must not duplicate static frameworks already linked by its Flare test host')
 schemes = project.fetch('schemes')
 check(schemes.dig('CI-iOS', 'test', 'targets').to_set == (schemes.dig('iOS', 'test', 'targets') + ['TimelineControllerTests']).to_set, 'The CI scheme must compile all original iOS test targets')
 check(!File.read(File.join(root, '.github/workflows/android.yml')).include?('enableReleaseBinaryCache=true'), 'Release binary caching must stay disabled')

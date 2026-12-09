@@ -21,11 +21,8 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # Single deploy job since we're just deploying
-  deploy:
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+  # Build the Pages artifact in a separate job so artifact metadata is settled before deploy-pages reads it.
+  build:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -43,6 +40,14 @@ jobs:
         with:
           # Upload entire repository
           path: './docs'
+
+  deploy:
+    needs: build
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v5
