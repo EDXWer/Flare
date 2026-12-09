@@ -162,6 +162,85 @@ final class TimelineRefreshAnimationTests: XCTestCase {
         XCTAssertFalse(list.isPresentingRefresh)
     }
 
+    func testTabReselectionScrollsToExpandedTopWhenNavigationBarIsMinimized() async throws {
+        guard #available(iOS 27.0, *) else { throw XCTSkip("Navigation bar minimization requires iOS 27") }
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previousKeyWindow = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        let controller = UITimelineCollectionViewController(detailStatusKey: nil)
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+            previousKeyWindow?.makeKey()
+        }
+
+        var isAtTop = true
+        controller.onIsAtTopChanged = { isAtTop = $0 }
+        var input = TimelineContent()
+        input.state = .loaded
+        input.items = (0..<40).map { .post(makeTimelineTestRow($0, mediaCount: 0, textRepeatCount: 2)) }
+        controller.submit(input, columns: 1)
+
+        let host = UIHostingController(rootView: RefreshHome(controller: controller))
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        try await Task.sleep(for: .milliseconds(800))
+
+        let list = try XCTUnwrap(controller.view.subviews.compactMap { $0 as? TimelineCollectionView }.first)
+        let expandedTopInset = list.safeAreaInsets.top
+        let tabBarController = try XCTUnwrap(findTabBarController(in: host))
+        XCTAssertGreaterThanOrEqual(tabBarController.tabs.count, 2)
+        let homeTab = try XCTUnwrap(tabBarController.selectedTab)
+
+        func assertScrolledToExpandedTop() throws {
+            XCTAssertEqual(list.safeAreaInsets.top, expandedTopInset, accuracy: 1)
+            XCTAssertEqual(list.contentOffset.y, -list.adjustedContentInset.top, accuracy: 1)
+            XCTAssertEqual(controller.effectiveContentOffsetY, 0, accuracy: 1)
+            XCTAssertTrue(isAtTop)
+            XCTAssertFalse(list.isPresentingRefresh)
+            XCTAssertFalse(list.refreshControl?.isRefreshing == true)
+            let path = try XCTUnwrap(list.readingIndexPath?("t:case-0"))
+            let cell = try XCTUnwrap(list.cellForItem(at: path))
+            XCTAssertEqual(cell.convert(cell.bounds, to: window).minY, list.adjustedContentInset.top, accuracy: 1)
+        }
+
+        // Scenario A: Scroll down directly until the navigation bar minimizes, then tap Home once.
+        list.setContentOffset(CGPoint(x: 0, y: 1_500), animated: true)
+        try await Task.sleep(for: .milliseconds(700))
+        XCTAssertGreaterThan(expandedTopInset - list.safeAreaInsets.top, 20, "Keep navigation bar minimization enabled")
+        XCTAssertFalse(isAtTop)
+
+        tabBarController.delegate?.tabBarController?(tabBarController, didSelectTab: homeTab, previousTab: homeTab)
+        try await Task.sleep(for: .milliseconds(900))
+        try assertScrolledToExpandedTop()
+
+        // Scenario B: Scroll down, switch to another tab and back, then tap Home once.
+        list.setContentOffset(CGPoint(x: 0, y: 1_500), animated: true)
+        try await Task.sleep(for: .milliseconds(700))
+        XCTAssertGreaterThan(expandedTopInset - list.safeAreaInsets.top, 20)
+
+        tabBarController.selectedTab = tabBarController.tabs[1]
+        try await Task.sleep(for: .milliseconds(350))
+        tabBarController.selectedTab = tabBarController.tabs[0]
+        try await Task.sleep(for: .milliseconds(350))
+
+        tabBarController.delegate?.tabBarController?(tabBarController, didSelectTab: homeTab, previousTab: homeTab)
+        try await Task.sleep(for: .milliseconds(900))
+        try assertScrolledToExpandedTop()
+    }
+
+    private func findTabBarController(in controller: UIViewController) -> UITabBarController? {
+        if let tabBarController = controller as? UITabBarController {
+            return tabBarController
+        }
+        for child in controller.children {
+            if let found = findTabBarController(in: child) {
+                return found
+            }
+        }
+        return nil
+    }
+
     private func refreshMedia(_ index: Int) -> UiMediaImage {
         let url = "https://timeline-refresh.invalid/\(index).png"
         return UiMediaImage(url: url, previewUrl: url, description: nil, height: 480, width: 320,
