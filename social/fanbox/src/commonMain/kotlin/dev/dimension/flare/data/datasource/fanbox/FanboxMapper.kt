@@ -6,11 +6,14 @@ import dev.dimension.flare.data.model.ProxyRef
 import dev.dimension.flare.data.network.fanbox.FANBOX_USER_AGENT
 import dev.dimension.flare.data.network.fanbox.FANBOX_WEB_URL
 import dev.dimension.flare.data.network.fanbox.FanboxCommentItem
+import dev.dimension.flare.data.network.fanbox.FanboxCookieJar
+import dev.dimension.flare.data.network.fanbox.FanboxCoverEntity
 import dev.dimension.flare.data.network.fanbox.FanboxCreatorDetailBody
 import dev.dimension.flare.data.network.fanbox.FanboxPostDetailBody
 import dev.dimension.flare.data.network.fanbox.FanboxPostEntity
 import dev.dimension.flare.data.network.fanbox.FanboxService
 import dev.dimension.flare.data.network.fanbox.FanboxUserEntity
+import dev.dimension.flare.data.network.fanbox.isTrustedFanboxCookieDomain
 import dev.dimension.flare.data.platform.FANBOX_HOST
 import dev.dimension.flare.data.platform.FANBOX_PLATFORM_ID
 import dev.dimension.flare.data.platform.FANBOX_WEB_HOST
@@ -42,6 +45,8 @@ import dev.dimension.flare.ui.render.parseHtml
 import dev.dimension.flare.ui.render.toUi
 import dev.dimension.flare.ui.render.toUiPlainText
 import dev.dimension.flare.ui.route.DeeplinkRoute
+import io.ktor.http.URLProtocol
+import io.ktor.http.Url
 import kotlinx.collections.immutable.ImmutableMap
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
@@ -62,78 +67,122 @@ private val FANBOX_ARTICLE_VIDEO_EXTENSIONS = setOf("mp4", "webm", "mov", "m4v")
 
 private val FANBOX_ARTICLE_URL_REGEX = Regex("""https?://\S+""")
 
-internal suspend fun FanboxService.fanboxImageHeaders(): ImmutableMap<String, String> = currentCredential().toFanboxImageHeaders()
+private const val PXIMG_ROOT_HOST = "pximg.net"
+private const val FANBOX_PIXIV_HOST = "fanbox.pixiv.net"
 
-internal fun FanboxCredential.toFanboxImageHeaders(): ImmutableMap<String, String> =
-    buildMap {
-        put("Origin", "https://$FANBOX_WEB_HOST")
-        put("Referer", FANBOX_WEB_URL)
-        put("User-Agent", FANBOX_USER_AGENT)
-        sessionId.takeIf { it.isNotBlank() }?.let {
-            put("Cookie", "FANBOXSESSID=$it")
+internal class FanboxMediaAuth(
+    private val cookieHeaderForUrl: (Url) -> String?,
+    private val userAgent: String,
+) {
+    fun headersFor(url: String): ImmutableMap<String, String>? {
+        val parsed = runCatching { Url(url) }.getOrNull() ?: return null
+        val host = parsed.host.lowercase()
+        val isFanbox = isTrustedFanboxCookieDomain(host)
+        val isPximg = host == PXIMG_ROOT_HOST || host.endsWith(".$PXIMG_ROOT_HOST") || host == FANBOX_PIXIV_HOST
+        if (!isFanbox && !isPximg) {
+            return null
         }
-    }.toPersistentMap()
+        return buildMap {
+            put("Origin", "https://$FANBOX_WEB_HOST")
+            put("Referer", FANBOX_WEB_URL)
+            put("User-Agent", userAgent)
+            if (isFanbox && parsed.protocol == URLProtocol.HTTPS) {
+                cookieHeaderForUrl(parsed)?.takeIf { it.isNotBlank() }?.let { cookie ->
+                    put("Cookie", cookie)
+                }
+            }
+        }.toPersistentMap()
+    }
+}
+
+internal suspend fun FanboxService.fanboxMediaAuth(): FanboxMediaAuth = currentCredential().toFanboxMediaAuth()
+
+internal fun FanboxCredential.toFanboxMediaAuth(nowEpochMillis: Long = Clock.System.now().toEpochMilliseconds()): FanboxMediaAuth {
+    val jar = FanboxCookieJar.fromCredential(this, nowEpochMillis)
+    val resolvedUserAgent = userAgent?.takeIf { it.isNotBlank() } ?: FANBOX_USER_AGENT
+    return FanboxMediaAuth(
+        cookieHeaderForUrl = { url -> jar.cookieHeaderFor(url, nowEpochMillis) },
+        userAgent = resolvedUserAgent,
+    )
+}
+
+internal fun fanboxVideoThumbnailUrl(
+    serviceProvider: String?,
+    videoId: String?,
+): String? {
+    val id = videoId?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    return if (serviceProvider?.equals("youtube", ignoreCase = true) == true) {
+        "https://i.ytimg.com/vi/$id/hqdefault.jpg"
+    } else {
+        null
+    }
+}
+
+private fun FanboxCoverEntity.resolvedUrl(): String? =
+    url?.takeIf { it.isNotBlank() } ?: fanboxVideoThumbnailUrl(video?.serviceProvider, video?.videoId)
 
 internal fun FanboxPostEntity.toUiTimeline(
     accountKey: MicroBlogKey,
-    imageHeaders: ImmutableMap<String, String>? = null,
+    mediaAuth: FanboxMediaAuth? = null,
 ): UiTimelineV2.Feed {
     val articleKey = fanboxPostKey(id)
-    return UiTimelineV2.Feed(
-        title = title,
-        description = excerpt.takeIf { it.isNotBlank() },
-        url = fanboxPostUrl(creatorId, id),
-        createdAt = parseFanboxInstant(publishedDatetime).toUi(),
-        source =
-            UiTimelineV2.Feed.Source(
-                name = user?.name?.takeIf { it.isNotBlank() } ?: creatorId,
-                icon = user?.iconUrl,
-            ),
-        media = cover?.url.toArticleCover(hasAdultContent, imageHeaders),
-        clickEvent =
-            ClickEvent.Deeplink(
-                DeeplinkRoute.Article(
-                    accountType = AccountType.Specific(accountKey),
-                    articleKey = articleKey,
+    return UiTimelineV2
+        .Feed(
+            title = title,
+            description = excerpt.takeIf { it.isNotBlank() },
+            url = fanboxPostUrl(creatorId, id),
+            createdAt = parseFanboxInstant(publishedDatetime).toUi(),
+            source =
+                UiTimelineV2.Feed.Source(
+                    name = user?.name?.takeIf { it.isNotBlank() } ?: creatorId,
+                    icon = user?.iconUrl,
                 ),
-            ),
-        accountType = AccountType.Specific(accountKey),
-    ).bindMediaProxy()
+            media = cover?.resolvedUrl().toArticleCover(hasAdultContent, mediaAuth),
+            clickEvent =
+                ClickEvent.Deeplink(
+                    DeeplinkRoute.Article(
+                        accountType = AccountType.Specific(accountKey),
+                        articleKey = articleKey,
+                    ),
+                ),
+            accountType = AccountType.Specific(accountKey),
+        ).bindMediaProxy()
 }
 
 internal fun FanboxPostDetailBody.toUiTimeline(
     accountKey: MicroBlogKey,
-    imageHeaders: ImmutableMap<String, String>? = null,
+    mediaAuth: FanboxMediaAuth? = null,
 ): UiTimelineV2.Feed {
     val articleKey = fanboxPostKey(id)
-    return UiTimelineV2.Feed(
-        title = title,
-        description = excerpt.takeIf { it.isNotBlank() },
-        url = fanboxPostUrl(creatorId, id),
-        createdAt = parseFanboxInstant(publishedDatetime).toUi(),
-        source =
-            UiTimelineV2.Feed.Source(
-                name = user?.name?.takeIf { it.isNotBlank() } ?: creatorId,
-                icon = user?.iconUrl,
-            ),
-        media = toArticleCover(imageHeaders),
-        clickEvent =
-            ClickEvent.Deeplink(
-                DeeplinkRoute.Article(
-                    accountType = AccountType.Specific(accountKey),
-                    articleKey = articleKey,
+    return UiTimelineV2
+        .Feed(
+            title = title,
+            description = excerpt.takeIf { it.isNotBlank() },
+            url = fanboxPostUrl(creatorId, id),
+            createdAt = parseFanboxInstant(publishedDatetime).toUi(),
+            source =
+                UiTimelineV2.Feed.Source(
+                    name = user?.name?.takeIf { it.isNotBlank() } ?: creatorId,
+                    icon = user?.iconUrl,
                 ),
-            ),
-        accountType = AccountType.Specific(accountKey),
-    ).bindMediaProxy()
+            media = toArticleCover(mediaAuth),
+            clickEvent =
+                ClickEvent.Deeplink(
+                    DeeplinkRoute.Article(
+                        accountType = AccountType.Specific(accountKey),
+                        articleKey = articleKey,
+                    ),
+                ),
+            accountType = AccountType.Specific(accountKey),
+        ).bindMediaProxy()
 }
 
 internal fun FanboxPostDetailBody.toUiArticle(
     accountKey: MicroBlogKey,
-    imageHeaders: ImmutableMap<String, String>? = null,
+    mediaAuth: FanboxMediaAuth? = null,
 ): UiArticle {
     val articleKey = fanboxPostKey(id)
-    val author = user?.toUiProfile(accountKey, creatorId, imageHeaders)
+    val author = user?.toUiProfile(accountKey, creatorId, mediaAuth)
     val sourceUrl = fanboxPostUrl(creatorId, id)
     val blocks =
         buildList {
@@ -144,7 +193,7 @@ internal fun FanboxPostDetailBody.toUiArticle(
                         postType = type,
                         sourceUrl = sourceUrl,
                         sensitive = hasAdultContent,
-                        imageHeaders = imageHeaders,
+                        mediaAuth = mediaAuth,
                     ).orEmpty()
                     .ifEmpty {
                         excerpt
@@ -172,7 +221,7 @@ internal fun FanboxPostDetailBody.toUiArticle(
         key = articleKey.toString(),
         title = title,
         content = uiArticleContentOf(blocks),
-        cover = toArticleCover(imageHeaders),
+        cover = toArticleCover(mediaAuth),
         publishDate = parseFanboxInstant(publishedDatetime).toUi(),
         author = author?.let { UiArticleAuthor.Profile(it) },
         sourceUrl = sourceUrl,
@@ -182,47 +231,48 @@ internal fun FanboxPostDetailBody.toUiArticle(
 internal fun FanboxCommentItem.toUiTimeline(
     accountKey: MicroBlogKey,
     postKey: MicroBlogKey,
-    imageHeaders: ImmutableMap<String, String>? = null,
+    mediaAuth: FanboxMediaAuth? = null,
 ): UiTimelineV2.Post {
     val statusKey = fanboxCommentKey(postKey, id)
-    return UiTimelineV2.Post(
-        platformId = FANBOX_PLATFORM_ID,
-        images = persistentListOf(),
-        sensitive = false,
-        contentWarning = null,
-        user = user?.toUiProfile(accountKey, creatorId = null, imageHeaders),
-        content = UiTranslatableText(original = body.toUiPlainText()),
-        actions =
-            persistentListOf(
-                ActionMenu.Item(
-                    icon = if (isLiked) UiIcon.Unlike else UiIcon.Like,
-                    count = UiNumber(likeCount.toLong()),
-                    color = if (isLiked) ActionMenu.Item.Color.Red else null,
-                    clickEvent = ClickEvent.Noop,
-                    actionFamily = PostActionFamily.Like,
+    return UiTimelineV2
+        .Post(
+            platformId = FANBOX_PLATFORM_ID,
+            images = persistentListOf(),
+            sensitive = false,
+            contentWarning = null,
+            user = user?.toUiProfile(accountKey, creatorId = null, mediaAuth),
+            content = UiTranslatableText(original = body.toUiPlainText()),
+            actions =
+                persistentListOf(
+                    ActionMenu.Item(
+                        icon = if (isLiked) UiIcon.Unlike else UiIcon.Like,
+                        count = UiNumber(likeCount.toLong()),
+                        color = if (isLiked) ActionMenu.Item.Color.Red else null,
+                        clickEvent = ClickEvent.Noop,
+                        actionFamily = PostActionFamily.Like,
+                    ),
                 ),
-            ),
-        poll = null,
-        statusKey = statusKey,
-        card = null,
-        createdAt = (Instant.parseOrNull(createdDatetime) ?: Instant.DISTANT_PAST).toUi(),
-        visibility = null,
-        clickEvent = user?.let { ClickEvent.Deeplink(it.profileRoute(accountKey, null)) } ?: ClickEvent.Noop,
-        mediaClickPolicy = UiTimelineV2.Post.MediaClickPolicy.OpenPostClickEvent,
-        accountType = AccountType.Specific(accountKey),
-    ).bindMediaProxy()
+            poll = null,
+            statusKey = statusKey,
+            card = null,
+            createdAt = (Instant.parseOrNull(createdDatetime) ?: Instant.DISTANT_PAST).toUi(),
+            visibility = null,
+            clickEvent = user?.let { ClickEvent.Deeplink(it.profileRoute(accountKey, null)) } ?: ClickEvent.Noop,
+            mediaClickPolicy = UiTimelineV2.Post.MediaClickPolicy.OpenPostClickEvent,
+            accountType = AccountType.Specific(accountKey),
+        ).bindMediaProxy()
 }
 
 internal fun FanboxCreatorDetailBody.toUiProfile(
     accountKey: MicroBlogKey? = null,
-    imageHeaders: ImmutableMap<String, String>? = null,
+    mediaAuth: FanboxMediaAuth? = null,
 ): UiProfile {
     val userEntity = user
     val key = fanboxCreatorKey(creatorId)
     return UiProfile(
         key = key,
         handle = UiHandle(raw = creatorId, host = FANBOX_HOST),
-        avatar = userEntity?.iconUrl.toUiImage(imageHeaders),
+        avatar = userEntity?.iconUrl?.let { it.toUiImage(mediaAuth?.headersFor(it)) },
         nameInternal = (userEntity?.name ?: creatorId).toUiPlainText(),
         platformId = FANBOX_PLATFORM_ID,
         platformIcon = UiIcon.Fanbox.asType(),
@@ -234,7 +284,7 @@ internal fun FanboxCreatorDetailBody.toUiProfile(
                     userKey = key,
                 ),
             ),
-        banner = coverImageUrl.toUiImage(imageHeaders),
+        banner = coverImageUrl?.let { it.toUiImage(mediaAuth?.headersFor(it)) },
         description = description.takeIf { it.isNotBlank() }?.toUiPlainText(),
         matrices =
             UiProfile.Matrices(
@@ -260,28 +310,29 @@ internal fun FanboxCreatorDetailBody.toUiProfile(
 
 internal fun FanboxCreatorDetailBody.toUiTimeline(
     accountKey: MicroBlogKey,
-    imageHeaders: ImmutableMap<String, String>? = null,
+    mediaAuth: FanboxMediaAuth? = null,
 ): UiTimelineV2.User {
-    val profile = toUiProfile(accountKey, imageHeaders)
-    return UiTimelineV2.User(
-        value = profile,
-        createdAt = Clock.System.now().toUi(),
-        statusKey = profile.key,
-        accountType = AccountType.Specific(accountKey),
-    ).bindMediaProxy()
+    val profile = toUiProfile(accountKey, mediaAuth)
+    return UiTimelineV2
+        .User(
+            value = profile,
+            createdAt = Clock.System.now().toUi(),
+            statusKey = profile.key,
+            accountType = AccountType.Specific(accountKey),
+        ).bindMediaProxy()
 }
 
 internal fun FanboxCredential.toUiProfile(
     accountKey: MicroBlogKey? = null,
     profileKey: MicroBlogKey? = null,
-    imageHeaders: ImmutableMap<String, String>? = toFanboxImageHeaders(),
+    mediaAuth: FanboxMediaAuth? = toFanboxMediaAuth(),
 ): UiProfile {
     val profileId = creatorId ?: userId
     val key = profileKey ?: fanboxCreatorKey(profileId)
     return UiProfile(
         key = key,
         handle = UiHandle(raw = profileId, host = FANBOX_HOST),
-        avatar = iconUrl.toUiImage(imageHeaders),
+        avatar = iconUrl?.let { it.toUiImage(mediaAuth?.headersFor(it)) },
         nameInternal = (name ?: profileId).toUiPlainText(),
         platformId = FANBOX_PLATFORM_ID,
         platformIcon = UiIcon.Fanbox.asType(),
@@ -314,14 +365,14 @@ internal fun FanboxCredential.toUiProfile(
 private fun FanboxUserEntity.toUiProfile(
     accountKey: MicroBlogKey,
     creatorId: String?,
-    imageHeaders: ImmutableMap<String, String>? = null,
+    mediaAuth: FanboxMediaAuth? = null,
 ): UiProfile {
     val profileId = creatorId ?: userId
     val key = fanboxCreatorKey(profileId)
     return UiProfile(
         key = key,
         handle = UiHandle(raw = profileId, host = FANBOX_HOST),
-        avatar = iconUrl.toUiImage(imageHeaders),
+        avatar = iconUrl?.let { it.toUiImage(mediaAuth?.headersFor(it)) },
         nameInternal = (name.ifBlank { profileId }).toUiPlainText(),
         platformId = FANBOX_PLATFORM_ID,
         platformIcon = UiIcon.Fanbox.asType(),
@@ -357,7 +408,7 @@ private fun FanboxPostDetailBody.BodyContent.toArticleBlocks(
     postType: String,
     sourceUrl: String,
     sensitive: Boolean,
-    imageHeaders: ImmutableMap<String, String>? = null,
+    mediaAuth: FanboxMediaAuth? = null,
 ): List<UiArticleBlock> {
     if (postType == "entry" && !html.isNullOrBlank()) {
         val htmlBlocks =
@@ -365,7 +416,7 @@ private fun FanboxPostDetailBody.BodyContent.toArticleBlocks(
                 keyPrefix = "$postId:html",
                 sourceUrl = sourceUrl,
                 sensitive = sensitive,
-                imageHeaders = imageHeaders,
+                mediaAuth = mediaAuth,
             )
         if (htmlBlocks.isNotEmpty()) {
             return htmlBlocks
@@ -397,7 +448,7 @@ private fun FanboxPostDetailBody.BodyContent.toArticleBlocks(
                 content = this,
                 sourceUrl = sourceUrl,
                 sensitive = sensitive,
-                imageHeaders = imageHeaders,
+                mediaAuth = mediaAuth,
             )
         }
     }
@@ -411,14 +462,14 @@ private fun FanboxPostDetailBody.BodyContent.toArticleBlocks(
         image.toArticleImageBlock(
             key = "$postId:image:${image.id.ifBlank { index.toString() }}",
             sensitive = sensitive,
-            imageHeaders = imageHeaders,
+            mediaAuth = mediaAuth,
         )
     }
     files.forEachIndexed { index, file ->
         fallbackBlocks.addAll(
             file.toArticleFileBlocks(
                 key = "$postId:file:${file.id.ifBlank { index.toString() }}",
-                imageHeaders = imageHeaders,
+                mediaAuth = mediaAuth,
             ),
         )
     }
@@ -430,7 +481,7 @@ private fun FanboxPostDetailBody.Block.toArticleBlocks(
     content: FanboxPostDetailBody.BodyContent,
     sourceUrl: String,
     sensitive: Boolean,
-    imageHeaders: ImmutableMap<String, String>? = null,
+    mediaAuth: FanboxMediaAuth? = null,
 ): List<UiArticleBlock> {
     text?.takeIf { it.isNotBlank() }?.let {
         return listOf(
@@ -449,7 +500,7 @@ private fun FanboxPostDetailBody.Block.toArticleBlocks(
                 it.toArticleImageBlock(
                     key = "$keyPrefix:image:${it.id}",
                     sensitive = sensitive,
-                    imageHeaders = imageHeaders,
+                    mediaAuth = mediaAuth,
                 ),
             )
         }
@@ -458,7 +509,7 @@ private fun FanboxPostDetailBody.Block.toArticleBlocks(
         ?.let {
             return it.toArticleFileBlocks(
                 key = "$keyPrefix:file:${it.id}",
-                imageHeaders = imageHeaders,
+                mediaAuth = mediaAuth,
             )
         }
     urlEmbedId
@@ -592,7 +643,7 @@ private fun String.toArticleHtmlBlocks(
     keyPrefix: String,
     sourceUrl: String,
     sensitive: Boolean,
-    imageHeaders: ImmutableMap<String, String>? = null,
+    mediaAuth: FanboxMediaAuth? = null,
 ): List<UiArticleBlock> =
     parseHtml(this, baseUri = sourceUrl)
         .toUi()
@@ -620,7 +671,7 @@ private fun String.toArticleHtmlBlocks(
                                         height = 0f,
                                         width = 0f,
                                         sensitive = sensitive,
-                                        customHeaders = imageHeaders,
+                                        customHeaders = mediaAuth?.headersFor(url),
                                     ),
                             )
                         }
@@ -639,7 +690,7 @@ private fun String.toArticleHeadingLevel(): Int? =
 private fun FanboxPostDetailBody.ImageItem.toArticleImageBlock(
     key: String,
     sensitive: Boolean,
-    imageHeaders: ImmutableMap<String, String>? = null,
+    mediaAuth: FanboxMediaAuth? = null,
 ): UiArticleBlock.Image =
     UiArticleBlock.Image(
         key = key,
@@ -651,24 +702,24 @@ private fun FanboxPostDetailBody.ImageItem.toArticleImageBlock(
                 height = height.toFloat(),
                 width = width.toFloat(),
                 sensitive = sensitive,
-                customHeaders = imageHeaders,
+                customHeaders = mediaAuth?.headersFor(originalUrl),
             ),
     )
 
 private fun FanboxPostDetailBody.FileItem.toArticleFileBlocks(
     key: String,
-    imageHeaders: ImmutableMap<String, String>? = null,
+    mediaAuth: FanboxMediaAuth? = null,
 ): List<UiArticleBlock> =
     buildList {
         if (isArticleVideoFile()) {
-            add(toArticleVideoBlock(key = "$key:video", imageHeaders = imageHeaders))
+            add(toArticleVideoBlock(key = "$key:video", mediaAuth = mediaAuth))
         }
-        add(toArticleFileBlock(key = key, imageHeaders = imageHeaders))
+        add(toArticleFileBlock(key = key, mediaAuth = mediaAuth))
     }
 
 private fun FanboxPostDetailBody.FileItem.toArticleVideoBlock(
     key: String,
-    imageHeaders: ImmutableMap<String, String>? = null,
+    mediaAuth: FanboxMediaAuth? = null,
 ): UiArticleBlock.Video =
     UiArticleBlock.Video(
         key = key,
@@ -679,13 +730,13 @@ private fun FanboxPostDetailBody.FileItem.toArticleVideoBlock(
                 description = name.takeIf { it.isNotBlank() },
                 height = 9f,
                 width = 16f,
-                customHeaders = imageHeaders,
+                customHeaders = mediaAuth?.headersFor(url),
             ),
     )
 
 private fun FanboxPostDetailBody.FileItem.toArticleFileBlock(
     key: String,
-    imageHeaders: ImmutableMap<String, String>? = null,
+    mediaAuth: FanboxMediaAuth? = null,
 ): UiArticleBlock.File =
     UiArticleBlock.File(
         key = key,
@@ -693,7 +744,7 @@ private fun FanboxPostDetailBody.FileItem.toArticleFileBlock(
         url = url,
         sizeBytes = size,
         extension = extension.takeIf { it.isNotBlank() },
-        customHeaders = imageHeaders,
+        customHeaders = mediaAuth?.headersFor(url),
     )
 
 private fun FanboxPostDetailBody.FileItem.isArticleVideoFile(): Boolean = articleFileExtension() in FANBOX_ARTICLE_VIDEO_EXTENSIONS
@@ -763,13 +814,13 @@ private fun FanboxPostDetailBody.UrlEmbed.toArticleEmbedBlock(
         url = url?.httpUrlOrNull() ?: postInfo?.let { fanboxPostUrl(it.creatorId, it.id) } ?: fallbackUrl,
         title = postInfo?.title,
         description = postInfo?.excerpt?.takeIf { it.isNotBlank() },
-        imageUrl = postInfo?.cover?.url,
+        imageUrl = postInfo?.cover?.resolvedUrl(),
         htmlFallback = html,
     )
 
 private fun String?.toArticleCover(
     sensitive: Boolean,
-    imageHeaders: ImmutableMap<String, String>? = null,
+    mediaAuth: FanboxMediaAuth? = null,
 ): UiMedia.Image? =
     this
         ?.takeIf { it.isNotBlank() }
@@ -781,12 +832,24 @@ private fun String?.toArticleCover(
                 height = 0f,
                 width = 0f,
                 sensitive = sensitive,
-                customHeaders = imageHeaders,
+                customHeaders = mediaAuth?.headersFor(it),
             )
         }
 
-private fun FanboxPostDetailBody.toArticleCover(imageHeaders: ImmutableMap<String, String>? = null): UiMedia.Image? =
-    (coverImageUrl ?: imageForShare ?: body?.firstImageUrl()).toArticleCover(hasAdultContent, imageHeaders)
+private fun FanboxPostDetailBody.toArticleCover(mediaAuth: FanboxMediaAuth? = null): UiMedia.Image? {
+    val videoThumbnail =
+        if (type == "video") {
+            fanboxVideoThumbnailUrl(body?.video?.serviceProvider, body?.video?.videoId ?: body?.video?.contentId)
+        } else {
+            null
+        }
+    return (
+        coverImageUrl?.takeIf { it.isNotBlank() }
+            ?: videoThumbnail
+            ?: imageForShare?.takeIf { it.isNotBlank() }
+            ?: body?.firstImageUrl()
+    ).toArticleCover(hasAdultContent, mediaAuth)
+}
 
 private fun FanboxPostDetailBody.BodyContent.firstImageUrl(): String? =
     images.firstOrNull()?.let { image ->

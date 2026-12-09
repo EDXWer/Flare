@@ -13,6 +13,8 @@ import dev.dimension.flare.ui.model.UiTimelineV2
 import dev.dimension.flare.ui.model.bindMediaProxy
 import io.ktor.http.Url
 import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 internal abstract class FanboxTimelineLoader(
     protected val service: FanboxService,
@@ -33,7 +35,7 @@ internal abstract class FanboxTimelineLoader(
                 is PagingRequest.Prepend -> error("Handled above")
             }
 
-        val imageHeaders = service.fanboxImageHeaders()
+        val mediaAuth = service.fanboxMediaAuth()
         return PagingResult(
             data =
                 response
@@ -41,7 +43,7 @@ internal abstract class FanboxTimelineLoader(
                     .map {
                         it.toUiTimeline(
                             accountKey = accountKey,
-                            imageHeaders = imageHeaders,
+                            mediaAuth = mediaAuth,
                         )
                     },
             nextKey = response.nextKey,
@@ -115,21 +117,37 @@ internal class FanboxCreatorTimelineLoader(
     private val creatorKey: MicroBlogKey,
 ) : FanboxTimelineLoader(service, accountKey) {
     override val pagingKey: String = "fanbox_creator_${creatorKey.id}_$accountKey"
+    private val pagesMutex = Mutex()
+    private var cachedPages: List<String> = emptyList()
 
     override suspend fun loadPage(
         pageSize: Int,
         nextKey: String?,
     ): FanboxPostPage {
         val creatorId = creatorKey.resolveCreatorId() ?: return FanboxPostPage(emptyList(), null)
-        val pages = service.paginateCreatorPosts(creatorId = creatorId).body.pageUrls
-        val currentPage = nextKey ?: pages.firstOrNull()
-        val nextPage =
-            currentPage
-                ?.let { page -> pages.indexOf(page).takeIf { it >= 0 } }
-                ?.let { index -> pages.getOrNull(index + 1) }
-
-        if (currentPage == null) {
-            return FanboxPostPage(emptyList(), null)
+        val currentPage: String
+        val nextPageIndex: String?
+        if (nextKey == null) {
+            val pages = fetchAndCachePages(creatorId)
+            currentPage = pages.firstOrNull() ?: return FanboxPostPage(emptyList(), null)
+            nextPageIndex = 1.takeIf { it < pages.size }?.toString()
+        } else {
+            val requestedIndex = nextKey.toIntOrNull()
+            if (requestedIndex != null) {
+                val pages = cachedOrFetchPages(creatorId)
+                currentPage = pages.getOrNull(requestedIndex) ?: return FanboxPostPage(emptyList(), null)
+                nextPageIndex = (requestedIndex + 1).takeIf { it < pages.size }?.toString()
+            } else if (nextKey.startsWith("http://", ignoreCase = true) || nextKey.startsWith("https://", ignoreCase = true)) {
+                val pages = cachedOrFetchPages(creatorId)
+                currentPage = nextKey
+                nextPageIndex =
+                    pages
+                        .indexOf(nextKey)
+                        .takeIf { it >= 0 }
+                        ?.let { index -> (index + 1).takeIf { it < pages.size }?.toString() }
+            } else {
+                return FanboxPostPage(emptyList(), null)
+            }
         }
 
         val cursor = currentPage.toFanboxCursor()
@@ -144,8 +162,21 @@ internal class FanboxCreatorTimelineLoader(
             )
         return FanboxPostPage(
             items = response.body.posts,
-            nextKey = nextPage,
+            nextKey = nextPageIndex,
         )
+    }
+
+    private suspend fun cachedOrFetchPages(creatorId: String): List<String> {
+        val existing = pagesMutex.withLock { cachedPages }
+        return if (existing.isNotEmpty()) existing else fetchAndCachePages(creatorId)
+    }
+
+    private suspend fun fetchAndCachePages(creatorId: String): List<String> {
+        val fetched = service.paginateCreatorPosts(creatorId = creatorId).body.pageUrls
+        pagesMutex.withLock {
+            cachedPages = fetched
+        }
+        return fetched
     }
 
     private suspend fun MicroBlogKey.resolveCreatorId(): String? =
@@ -200,17 +231,15 @@ internal class FanboxStatusDetailLoader(
         if (request != PagingRequest.Refresh) {
             return PagingResult(endOfPaginationReached = true)
         }
-        val imageHeaders = service.fanboxImageHeaders()
+        val post = service.postInfo(postId = statusKey.id).body
+        val mediaAuth = service.fanboxMediaAuth()
         return PagingResult(
             data =
                 listOf(
-                    service
-                        .postInfo(postId = statusKey.id)
-                        .body
-                        .toUiTimeline(
-                            accountKey = accountKey,
-                            imageHeaders = imageHeaders,
-                        ),
+                    post.toUiTimeline(
+                        accountKey = accountKey,
+                        mediaAuth = mediaAuth,
+                    ),
                 ),
             endOfPaginationReached = true,
         )
@@ -241,7 +270,7 @@ internal class FanboxCommentsLoader(
                 is PagingRequest.Prepend -> error("Handled above")
             }
 
-        val imageHeaders = service.fanboxImageHeaders()
+        val mediaAuth = service.fanboxMediaAuth()
         return PagingResult(
             data =
                 comments.map { comment ->
@@ -249,7 +278,7 @@ internal class FanboxCommentsLoader(
                         comment.toUiTimeline(
                             accountKey = accountKey,
                             postKey = statusKey,
-                            imageHeaders = imageHeaders,
+                            mediaAuth = mediaAuth,
                         )
                     val replies =
                         comment.replies
@@ -257,7 +286,7 @@ internal class FanboxCommentsLoader(
                                 reply.toUiTimeline(
                                     accountKey = accountKey,
                                     postKey = statusKey,
-                                    imageHeaders = imageHeaders,
+                                    mediaAuth = mediaAuth,
                                 )
                             }.distinctBy { it.statusKey }
                             .toImmutableList()
@@ -290,11 +319,12 @@ internal class FanboxCommentsLoader(
                 offset,
                 pageSize.coerceAtLeast(1),
             )
+        val commentList = response.body.commentList ?: return emptyList<FanboxCommentItem>() to null
         val nextOffset =
-            response.body.commentList.nextUrl?.let { url ->
+            commentList.nextUrl?.let { url ->
                 Url(url).parameters["offset"]
             }
-        val comments = response.body.commentList.items
+        val comments = commentList.items
         return comments to nextOffset
     }
 }
@@ -312,19 +342,16 @@ internal class FanboxRecommendedCreatorsTimelineLoader(
         if (request != PagingRequest.Refresh) {
             return PagingResult(endOfPaginationReached = true)
         }
-        val imageHeaders = service.fanboxImageHeaders()
+        val creators = service.listRecommendedCreators(limit = pageSize.coerceAtLeast(1)).body.creators
+        val mediaAuth = service.fanboxMediaAuth()
         return PagingResult(
             data =
-                service
-                    .listRecommendedCreators(limit = pageSize.coerceAtLeast(1))
-                    .body
-                    .creators
-                    .map {
-                        it.toUiTimeline(
-                            accountKey = accountKey,
-                            imageHeaders = imageHeaders,
-                        )
-                    },
+                creators.map {
+                    it.toUiTimeline(
+                        accountKey = accountKey,
+                        mediaAuth = mediaAuth,
+                    )
+                },
             endOfPaginationReached = true,
         )
     }

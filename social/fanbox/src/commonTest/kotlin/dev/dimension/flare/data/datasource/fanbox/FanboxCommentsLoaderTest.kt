@@ -1,5 +1,6 @@
 package dev.dimension.flare.data.datasource.fanbox
 
+import dev.dimension.flare.common.JSON
 import dev.dimension.flare.data.datasource.microblog.paging.PagingRequest
 import dev.dimension.flare.data.network.fanbox.FanboxCommentItem
 import dev.dimension.flare.data.network.fanbox.FanboxCommentListResponse
@@ -137,6 +138,22 @@ class FanboxCommentsLoaderTest {
     fun emptyRefreshEndsPagination() =
         runTest {
             val loader = loader { _, _, _ -> response() }
+
+            val result = loader.load(pageSize = 10, request = PagingRequest.Refresh)
+
+            assertTrue(result.data.isEmpty())
+            assertNull(result.nextKey)
+        }
+
+    @Test
+    fun nullCommentListForRestrictedPostReturnsEmptyPage() =
+        runTest {
+            val decoded =
+                JSON.decodeFromString(
+                    FanboxCommentListResponse.serializer(),
+                    """{"body":{"viewMode":"PLEDGE_INSUFFICIENT","commentList":null}}""",
+                )
+            val loader = loader { _, _, _ -> decoded }
 
             val result = loader.load(pageSize = 10, request = PagingRequest.Refresh)
 
