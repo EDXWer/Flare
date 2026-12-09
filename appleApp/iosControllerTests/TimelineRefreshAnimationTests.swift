@@ -10,6 +10,33 @@ import KotlinSharedUI
 @MainActor
 final class TimelineRefreshAnimationTests: XCTestCase {
     func testPrependingDuringPullRefreshStaysSmoothWhileTheNavigationBarMinimizes() async throws {
+        try await assertPullRefreshStaysSmoothWhileNavigationBarMinimizes {
+            (100..<105).map { .post(makeTimelineTestRow($0, mediaCount: 0, textRepeatCount: 2)) }
+        }
+    }
+
+    func testLargePrependWithGapDuringPullRefreshStaysSmoothWhileTheNavigationBarMinimizes() async throws {
+        try await assertPullRefreshStaysSmoothWhileNavigationBarMinimizes {
+            let gap = UiTimelineV2.Gap(
+                statusKey: MicroBlogKey(id: "gap", host: "example.invalid"),
+                createdAt: KotlinInstant.companion.fromEpochMilliseconds(epochMilliseconds: 0).toUi(),
+                nextKey: "cursor",
+                lowerBound: [:],
+                revision: 0,
+                itemKey: "timeline-gap:large-refresh",
+                loading: false,
+                failed: false,
+                onActivate: nil
+            )
+            return (100..<140).map {
+                TimelineContent.Item.post(makeTimelineTestRow($0, mediaCount: 0, textRepeatCount: 2))
+            } + [.post(gap)]
+        }
+    }
+
+    private func assertPullRefreshStaysSmoothWhileNavigationBarMinimizes(
+        prependItems: @escaping @MainActor () -> [TimelineContent.Item]
+    ) async throws {
         guard #available(iOS 27.0, *) else { throw XCTSkip("Navigation bar minimization requires iOS 27") }
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let previousKeyWindow = scene.windows.first(where: \.isKeyWindow)
@@ -35,9 +62,7 @@ final class TimelineRefreshAnimationTests: XCTestCase {
             input.isRefreshing = true
             controller.submit(input, columns: 1)
             try? await Task.sleep(for: .milliseconds(500))
-            input.items.insert(contentsOf: (100..<105).map {
-                .post(makeTimelineTestRow($0, mediaCount: 0, textRepeatCount: 2))
-            }, at: 0)
+            input.items.insert(contentsOf: prependItems(), at: 0)
             input.isRefreshing = false
             controller.submit(input, columns: 1)
         }

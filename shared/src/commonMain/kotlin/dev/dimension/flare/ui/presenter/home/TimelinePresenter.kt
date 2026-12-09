@@ -1,3 +1,5 @@
+@file:OptIn(kotlin.concurrent.atomics.ExperimentalAtomicApi::class)
+
 package dev.dimension.flare.ui.presenter.home
 
 import androidx.compose.runtime.Composable
@@ -95,6 +97,7 @@ import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.concurrent.atomics.AtomicReference
 
 public class TimelinePresenterOptions(
     public val allowLongTextTranslationDisplay: (RemoteLoader<UiTimelineV2>) -> Boolean = { false },
@@ -348,7 +351,7 @@ public open class TimelinePresenter : PresenterBase<TimelineState> {
                 }
             viewport.value = reading
             startupRefresh.value = reading != null && settingsRepository.appSettings.first().refreshHomeTimelineOnLaunch
-            var source: OffsetFromStartPagingSource<TimelinePageItem>? = null
+            val source = AtomicReference<OffsetFromStartPagingSource<TimelinePageItem>?>(null)
             try {
                 emitAll(
                     Pager(
@@ -370,17 +373,29 @@ public open class TimelinePresenter : PresenterBase<TimelineState> {
                                         state: androidx.paging.PagingState<OffsetFromStartPagingKey, TimelinePageItem>,
                                     ): MediatorResult {
                                         reading.awaitRestoration()
-                                        return mediator.load(loadType, state)
+                                        val activeSource = source.load()
+                                        val result = mediator.load(loadType, state)
+                                        if (loadType == LoadType.REFRESH &&
+                                            result is MediatorResult.Success &&
+                                            activeSource != null &&
+                                            !activeSource.invalid &&
+                                            pageCache.hasCurrentWindowChanged(database.pagingTimelineDao(), loader.pagingKey)
+                                        ) {
+                                            activeSource.invalidate()
+                                        }
+                                        return result
                                     }
                                 }
                             },
                         pagingSourceFactory = {
-                            OffsetFromStartPagingSource(TimelineDbPageLoader(database, loader.pagingKey, pageCache)).also { source = it }
+                            OffsetFromStartPagingSource(TimelineDbPageLoader(database, loader.pagingKey, pageCache)).also {
+                                source.store(it)
+                            }
                         },
                     ).flow,
                 )
             } finally {
-                source?.invalidate()
+                source.load()?.invalidate()
             }
         }
 
@@ -496,13 +511,20 @@ public open class TimelinePresenter : PresenterBase<TimelineState> {
                             items.itemSnapshotList.items
                                 .firstOrNull { !it.isPaginationGap }
                                 ?.stableItemKey,
-                    )?.let { items[it] }
+                    )?.let { items.prefetch(it) }
             }
         }
         LaunchedEffect(reading, target, refreshOnLaunch) {
             if (reading != null && refreshOnLaunch) {
                 reading?.awaitRestoration()
-                if (startupRefresh.compareAndSet(expect = true, update = false)) items.refresh()
+                if (startupRefresh.compareAndSet(expect = true, update = false)) {
+                    scope.launch(Dispatchers.Main) {
+                        items.ensureRefreshAnchor(preferAnchor = true) { snapshot ->
+                            reading?.positionIndex(snapshot.map { it?.stableItemKey })
+                        }
+                        items.refresh()
+                    }
+                }
             }
         }
         DisposableEffect(reading) {
@@ -564,6 +586,11 @@ public open class TimelinePresenter : PresenterBase<TimelineState> {
                 timelineProcessorService?.clearFailureCooldowns()
                 listState
                     .onSuccess {
+                        reading?.let { viewport ->
+                            items.ensureRefreshAnchor { snapshot ->
+                                viewport.positionIndex(snapshot.map { it?.stableItemKey })
+                            }
+                        }
                         refreshSuspend()
                     }.onEmpty {
                         refresh()

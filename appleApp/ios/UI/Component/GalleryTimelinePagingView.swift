@@ -219,6 +219,7 @@ final class UIGalleryTimelineController: UIViewController, UICollectionViewDeleg
     private var heightCache: [String: CGFloat] = [:]
     private var heightCacheKeysByItemID: [String: Set<String>] = [:]
     private var isUserRefreshing = false
+    private var pendingRefreshEnd = false
     private var hasCompletedInitialRefreshCycle = false
     private var pendingScrollAnchor: ScrollAnchor?
     private var isApplyingSnapshot = false
@@ -255,10 +256,14 @@ final class UIGalleryTimelineController: UIViewController, UICollectionViewDeleg
         setupCollectionView()
         setupDataSource()
         setupRefreshControl()
-        syncRefreshControl()
         if let data = currentData {
             applySnapshot(data: data)
         }
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        finishPendingRefreshIfReady()
     }
 
     override func viewDidLayoutSubviews() {
@@ -380,6 +385,9 @@ final class UIGalleryTimelineController: UIViewController, UICollectionViewDeleg
 
     @objc private func handleRefresh() {
         isUserRefreshing = true
+        if pendingContent == nil, !isApplyingSnapshot {
+            accessCurrentVisiblePagingItems()
+        }
         collectionView.beginRefreshing(revealingIndicator: false)
         Task { @MainActor in
             if let refreshCallback {
@@ -387,7 +395,8 @@ final class UIGalleryTimelineController: UIViewController, UICollectionViewDeleg
             }
             isUserRefreshing = false
             if let data = currentData, !pagingIsRefreshing(data) {
-                collectionView.endRefreshing()
+                pendingRefreshEnd = true
+                finishPendingRefreshIfReady()
             }
         }
     }
@@ -396,8 +405,7 @@ final class UIGalleryTimelineController: UIViewController, UICollectionViewDeleg
         data.isRefreshing || data.state == .loading
     }
 
-    private func syncRefreshControl() {
-        guard let data = currentData else { return }
+    private func syncRefreshControl(for data: TimelineContent) {
         let isRefreshing = pagingIsRefreshing(data)
         if !isRefreshing {
             if data.state != .loading && data.state != .unbound { hasCompletedInitialRefreshCycle = true }
@@ -405,17 +413,26 @@ final class UIGalleryTimelineController: UIViewController, UICollectionViewDeleg
 
         if isRefreshing {
             guard !suppressInitialRefreshIndicator || hasCompletedInitialRefreshCycle || isUserRefreshing else {
+                pendingRefreshEnd = false
                 if refreshControl.isRefreshing {
                     collectionView.cancelRefresh()
                 }
                 return
             }
+            pendingRefreshEnd = false
             if !refreshControl.isRefreshing, !isUserRefreshing {
                 collectionView.beginRefreshing(revealingIndicator: false)
             }
-        } else if !isUserRefreshing, refreshControl.isRefreshing {
-            collectionView.endRefreshing()
+        } else if !isUserRefreshing {
+            pendingRefreshEnd = refreshControl.isRefreshing || collectionView.isPresentingRefresh
         }
+    }
+
+    private func finishPendingRefreshIfReady() {
+        guard pendingRefreshEnd, pendingContent == nil, !isApplyingSnapshot, !isUserRefreshing,
+              allowsScrollAnchorRestoration else { return }
+        pendingRefreshEnd = false
+        collectionView.endRefreshing()
     }
 
     // MARK: - State
@@ -430,9 +447,10 @@ final class UIGalleryTimelineController: UIViewController, UICollectionViewDeleg
             return
         }
         pendingContent = nil
-        currentData = content
-        guard isViewLoaded else { return }
-        syncRefreshControl()
+        guard isViewLoaded else {
+            currentData = content
+            return
+        }
         applySnapshot(data: content)
     }
 
@@ -440,6 +458,8 @@ final class UIGalleryTimelineController: UIViewController, UICollectionViewDeleg
         scrollingState.isScrolling = false
         collectionView.endScrollInteraction()
         updateReadingBookmark()
+        scheduleVisiblePagingAccess()
+        finishPendingRefreshIfReady()
         if let pendingContent { submit(pendingContent) }
     }
 
@@ -633,19 +653,26 @@ final class UIGalleryTimelineController: UIViewController, UICollectionViewDeleg
             self.leadingGap = nil
         }
         let activeGapAnchor = gapScrollAnchor.flatMap { newLoadedItemIDs.contains($0.itemID) ? $0 : nil }
-        itemIndexMap = newIndexMap
-        pruneHeightCache(keepingItemIDs: Set(newIndexMap.keys))
-        lastAppliedSignature = newSignature
-        lastRenderHashMap = newRenderHashMap
-        lastLoadedItemIDs = newLoadedItemIDs
+        func commitSnapshotState() {
+            currentData = data
+            itemIndexMap = newIndexMap
+            pruneHeightCache(keepingItemIDs: Set(newIndexMap.keys))
+            lastAppliedSignature = newSignature
+            lastRenderHashMap = newRenderHashMap
+            lastLoadedItemIDs = newLoadedItemIDs
+            syncRefreshControl(for: data)
+        }
         guard previousSignature != newSignature || !toReconfigure.isEmpty || needsAppearanceReconfigure else {
+            commitSnapshotState()
             if let activeGapAnchor { restoreScrollAnchorIfNeeded(activeGapAnchor) }
+            finishPendingRefreshIfReady()
             restoreBookmarkIfReady()
             scheduleVisiblePagingAccess()
             return
         }
         let scrollAnchor = activeGapAnchor ?? (previousSignature != nil
             ? captureSnapshotAnchor(keepingItemIDs: newLoadedItemIDs) : nil)
+        commitSnapshotState()
         snapshot.reconfigureItems(toReconfigure)
         // Content-only and footer changes can also reflow the waterfall. Use the
         // same restoration/completion path for every actual snapshot update.
@@ -658,6 +685,7 @@ final class UIGalleryTimelineController: UIViewController, UICollectionViewDeleg
             collectionView.collectionViewLayout.invalidateLayout()
         }
         pendingScrollAnchor = scrollAnchor
+        var isApplyingWithoutAnimation = false
         let completion = { [weak self] in
             guard let self else { return }
             self.isApplyingSnapshot = false
@@ -665,11 +693,15 @@ final class UIGalleryTimelineController: UIViewController, UICollectionViewDeleg
                 self.restoreScrollAnchorIfNeeded(scrollAnchor)
                 self.pendingScrollAnchor = nil
             }
+            if !isApplyingWithoutAnimation {
+                self.finishPendingRefreshIfReady()
+            }
             self.restoreBookmarkIfReady()
             self.scheduleVisiblePagingAccess()
             if let pendingContent = self.pendingContent { self.submit(pendingContent) }
         }
         if let scrollAnchor {
+            isApplyingWithoutAnimation = true
             UIView.performWithoutAnimation {
                 CATransaction.begin()
                 CATransaction.setDisableActions(true)
@@ -678,6 +710,8 @@ final class UIGalleryTimelineController: UIViewController, UICollectionViewDeleg
                 collectionView.layer.removeAllAnimations()
                 CATransaction.commit()
             }
+            isApplyingWithoutAnimation = false
+            finishPendingRefreshIfReady()
         } else {
             dataSource.apply(snapshot, animatingDifferences: shouldAnimate, completion: completion)
         }
@@ -864,6 +898,15 @@ final class UIGalleryTimelineController: UIViewController, UICollectionViewDeleg
 
     private var isPagingAccessScheduled = false
 
+    private func accessCurrentVisiblePagingItems() {
+        guard isViewLoaded, !isApplyingSnapshot, let success = currentSuccess else { return }
+        for path in collectionView.orderedVisibleIndexPathsForPaging(itemID: { dataSource.itemIdentifier(for: $0) }) {
+            guard let id = dataSource.itemIdentifier(for: path),
+                  let index = itemIndexMap[id], index < success.items.count else { continue }
+            success.access(index)
+        }
+    }
+
     private func scheduleVisiblePagingAccess() {
         guard !isPagingAccessScheduled else { return }
         isPagingAccessScheduled = true
@@ -873,15 +916,14 @@ final class UIGalleryTimelineController: UIViewController, UICollectionViewDeleg
             guard !self.isApplyingSnapshot, self.pendingContent == nil,
                   self.pendingScrollAnchor == nil,
                   !self.collectionView.hasReadingPosition,
-                  let success = self.currentSuccess else { return }
-            if let target = self.reading?.restorePosition {
-                guard target === self.restoredBookmark else { return }
-                self.reading?.restorationFinished()
+                  self.currentSuccess != nil else { return }
+            let pendingTarget = self.reading?.restorePosition
+            if let pendingTarget {
+                guard pendingTarget === self.restoredBookmark else { return }
             }
-            for path in self.collectionView.indexPathsForVisibleItems {
-                guard let id = self.dataSource.itemIdentifier(for: path),
-                      let index = self.itemIndexMap[id], index < success.items.count else { continue }
-                success.access(index)
+            self.accessCurrentVisiblePagingItems()
+            if pendingTarget != nil {
+                self.reading?.restorationFinished()
             }
         }
     }
@@ -897,6 +939,9 @@ final class UIGalleryTimelineController: UIViewController, UICollectionViewDeleg
         collectionView.beginExternalScrollInteraction()
         gapScrollAnchor = nil
         leadingGap = nil
+        if pendingContent == nil, !isApplyingSnapshot {
+            accessCurrentVisiblePagingItems()
+        }
         reading?.restorationFinished()
         scrollingState.isScrolling = true
         pendingScrollAnchor = nil

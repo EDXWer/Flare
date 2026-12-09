@@ -446,6 +446,21 @@ final class TimelineCollectionView: UICollectionView {
         return (item.id, item.frame.minY - top)
     }
 
+    func orderedVisibleIndexPathsForPaging(itemID: (IndexPath) -> String?) -> [IndexPath] {
+        let preferredID = captureViewportPosition()?.itemID
+        var paths: [IndexPath] = []
+        var anchorPath: IndexPath?
+        for path in indexPathsForVisibleItems.sorted() {
+            if let preferredID, itemID(path) == preferredID {
+                anchorPath = path
+            } else {
+                paths.append(path)
+            }
+        }
+        if let anchorPath { paths.append(anchorPath) }
+        return paths
+    }
+
     func captureReadingPosition(preferringVisibleTop: Bool = false) -> ReadingPosition? {
         if let readingPosition { return readingPosition }
         if let geometryReadingPosition, geometryReadingPosition.itemID != nil { return geometryReadingPosition }
@@ -576,11 +591,20 @@ final class TimelineCollectionView: UICollectionView {
             item = replacement.map { (id: $0, frame: anchor.frame) }
         }
         gestureReadingItemID = keepsGestureItem ? item?.id : nil
+        let wasEndingRefresh = isEndingRefresh
+        let wasAnimatingRefreshCollapse = isAnimatingRefreshCollapse
+        let wasPresentingRefresh = isPresentingRefresh
+        let refreshCollapseStarted = { [unowned self] in
+            (!wasAnimatingRefreshCollapse && isAnimatingRefreshCollapse) ||
+                (!wasEndingRefresh && isEndingRefresh) ||
+                (wasPresentingRefresh && !isPresentingRefresh)
+        }
         let oldOffset = contentOffset.y
         let wasWithinBounds = oldOffset >= -adjustedContentInset.top &&
             oldOffset <= max(-adjustedContentInset.top, contentSize.height - bounds.height + adjustedContentInset.bottom)
         let readingOffset = { [unowned self] () -> CGFloat? in
-            guard let item, preservesReadingPosition, !isProgrammaticScrolling, !isRevealingRefresh else { return nil }
+            guard let item, preservesReadingPosition, !isProgrammaticScrolling, !isRevealingRefresh,
+                  !refreshCollapseStarted() else { return nil }
             guard let path = readingIndexPath?(item.id),
                   let frame = collectionViewLayout.layoutAttributesForItem(at: path)?.frame else { return nil }
             let oldDistance = item.frame.minY - viewportTop
@@ -604,11 +628,13 @@ final class TimelineCollectionView: UICollectionView {
             layout.readingOffset = readingOffset
             defer { layout.readingOffset = previous }
             updates()
-            layoutIfNeeded()
+            if !refreshCollapseStarted() {
+                layoutIfNeeded()
+            }
             return
         }
         updates()
-        guard item != nil else { return }
+        guard item != nil, !refreshCollapseStarted() else { return }
         UIView.performWithoutAnimation {
             layoutIfNeeded()
             guard let targetOffset = readingOffset() else { return }
