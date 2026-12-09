@@ -25,7 +25,6 @@ import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
 import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
-import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -103,6 +102,7 @@ import dev.dimension.flare.ui.component.status.AdaptiveCard
 import dev.dimension.flare.ui.component.status.LazyStatusVerticalStaggeredGrid
 import dev.dimension.flare.ui.component.status.ListEmptyView
 import dev.dimension.flare.ui.component.status.MediaItem
+import dev.dimension.flare.ui.component.status.ProfileGalleryGridCells
 import dev.dimension.flare.ui.component.status.StatusComponentDefaults
 import dev.dimension.flare.ui.component.status.StatusPlaceholder
 import dev.dimension.flare.ui.component.status.status
@@ -829,7 +829,6 @@ private fun ProfileMediaTab(
     onItemClicked: (statusKey: MicroBlogKey, index: Int, preview: String?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val isBigScreen = isBigScreen()
     val uriHandler = LocalUriHandler.current
     CompositionLocalProvider(
         LocalTimelineAppearance provides
@@ -837,16 +836,10 @@ private fun ProfileMediaTab(
                 videoAutoplay = VideoAutoplay.NEVER,
             ),
     ) {
-        val size =
-            if (isBigScreen) {
-                240.dp
-            } else {
-                120.dp
-            }
         LazyVerticalStaggeredGrid(
             modifier = modifier,
             state = state,
-            columns = StaggeredGridCells.Adaptive(size),
+            columns = ProfileGalleryGridCells,
             verticalItemSpacing = 8.dp,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             contentPadding = PaddingValues(vertical = 8.dp, horizontal = screenHorizontalPadding),
