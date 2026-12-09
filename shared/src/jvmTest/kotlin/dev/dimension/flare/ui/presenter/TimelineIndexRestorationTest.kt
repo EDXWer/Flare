@@ -338,7 +338,7 @@ class TimelineIndexRestorationTest {
                 }
             val presenter = TimelinePresenter(tabId = "home", loader = flowOf(loader), isHomeTimeline = true)
             val models = MutableStateFlow<TimelineState?>(null)
-            scope.launch(Dispatchers.IO) {
+            scope.launch(Dispatchers.Main) {
                 moleculeFlow(RecompositionMode.Immediate) { presenter.body() }.collect { models.value = it }
             }
             val ready =
@@ -358,8 +358,9 @@ class TimelineIndexRestorationTest {
                 )
             // Simulate iOS: read items with peek() only, without calling listState[index].
             withContext(Dispatchers.Main) { ready.reading?.restorationFinished() }
+            withTimeout(5_000) { models.filterNotNull().first { it.reading?.restorePosition == null } }
             if (!launchRefresh) {
-                ready.refresh()
+                withContext(Dispatchers.Main) { ready.refresh() }
             }
             val refreshed =
                 withTimeout(10_000) {

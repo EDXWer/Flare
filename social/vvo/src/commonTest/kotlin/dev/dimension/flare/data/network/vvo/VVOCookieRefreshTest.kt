@@ -1916,6 +1916,7 @@ class VVOCookieRefreshTest {
             val account = MicroBlogKey("42", "m.weibo.cn")
             val credentialFlow = MutableStateFlow(VVoCredential(chocolate = "MLOGIN=1; SUB=stale-sub"))
             val bothInitialCommentsSeen = kotlinx.coroutines.CompletableDeferred<Unit>()
+            val commentHitsMutex = Mutex()
             var initialStaleCommentHits = 0
             var renewCalls = 0
 
@@ -1942,7 +1943,7 @@ class VVOCookieRefreshTest {
                     configLoginRetryDelay = 0.milliseconds,
                     replaceCredential = credentialFlow::compareAndSet,
                     httpClientFactory =
-                        mockHttpClientFactory { request ->
+                        mockHttpClientFactory(StandardTestDispatcher(testScheduler)) { request ->
                             val hasFresh = "SUB=fresh-sub" in request.headers[HttpHeaders.Cookie].orEmpty()
                             when (request.url.encodedPath) {
                                 "/" -> {
@@ -1955,8 +1956,12 @@ class VVOCookieRefreshTest {
 
                                 "/ajax/statuses/buildComments" -> {
                                     if (!hasFresh) {
-                                        initialStaleCommentHits++
-                                        if (initialStaleCommentHits >= 2) {
+                                        val hitCount =
+                                            commentHitsMutex.withLock {
+                                                initialStaleCommentHits++
+                                                initialStaleCommentHits
+                                            }
+                                        if (hitCount >= 2) {
                                             bothInitialCommentsSeen.complete(Unit)
                                         }
                                         bothInitialCommentsSeen.await()
