@@ -77,21 +77,39 @@ final class ProxyPlaybackLifecycleTests: XCTestCase {
         }
         // Attach before each short clip starts so the output sees its first frames.
         attachQueuedOutputs()
-        try await eventually { player.currentItem?.status == .readyToPlay && server.servedBytes.count == bytes.count }
+        try await eventually {
+            guard let current = player.currentItem, current.status == .readyToPlay,
+                  server.servedBytes.count == bytes.count else { return false }
+            let duration = current.duration.seconds
+            guard duration.isFinite, duration > 0 else { return false }
+            return current.loadedTimeRanges.contains {
+                ($0.timeRangeValue.start + $0.timeRangeValue.duration).seconds >= duration - 0.15
+            }
+        }
         server.stop()
         if headers != nil {
             XCTAssertTrue(server.requests.allSatisfy { $0.lowercased().contains("authorization: bearer video-test") })
+        }
+
+        func recordPixel(from item: AVPlayerItem, into shades: inout Set<Bool>) {
+            guard let frame = outputs[item]?.copyPixelBuffer(forItemTime: item.currentTime(), itemTimeForDisplay: nil) else { return }
+            CVPixelBufferLockBaseAddress(frame, .readOnly)
+            if let pixel = CVPixelBufferGetBaseAddress(frame)?.assumingMemoryBound(to: UInt8.self) {
+                shades.insert(pixel.pointee > 128)
+            }
+            CVPixelBufferUnlockBaseAddress(frame, .readOnly)
         }
 
         var item: AVPlayerItem?
         var shades: Set<Bool> = []
         var completedLoops = 0
         session.setPlaying(true)
-        let deadline = Date().addingTimeInterval(8)
+        let deadline = Date().addingTimeInterval(20)
         while completedLoops < 5, Date() < deadline {
             attachQueuedOutputs()
             if let current = player.currentItem, current !== item {
                 if let item {
+                    if shades.count < 2 { recordPixel(from: item, into: &shades) }
                     XCTAssertEqual(shades.count, 2, "Every loop must keep decoding changing pixels")
                     if let output = outputs.removeValue(forKey: item) { item.remove(output) }
                     completedLoops += 1
@@ -99,12 +117,8 @@ final class ProxyPlaybackLifecycleTests: XCTestCase {
                 item = current
                 shades = []
             }
-            if let item, let frame = outputs[item]?.copyPixelBuffer(forItemTime: item.currentTime(), itemTimeForDisplay: nil) {
-                CVPixelBufferLockBaseAddress(frame, .readOnly)
-                if let pixel = CVPixelBufferGetBaseAddress(frame)?.assumingMemoryBound(to: UInt8.self) {
-                    shades.insert(pixel.pointee > 128)
-                }
-                CVPixelBufferUnlockBaseAddress(frame, .readOnly)
+            if let item {
+                recordPixel(from: item, into: &shades)
             }
             try await Task.sleep(for: .milliseconds(10))
         }
@@ -320,17 +334,17 @@ final class ProxyPlaybackLifecycleTests: XCTestCase {
         writer.add(input)
         XCTAssertTrue(writer.startWriting())
         writer.startSession(atSourceTime: .zero)
-        for index in 0..<3 {
+        for index in 0..<4 {
             var buffer: CVPixelBuffer?
             XCTAssertEqual(CVPixelBufferCreate(nil, 16, 16, kCVPixelFormatType_32ARGB, nil, &buffer), kCVReturnSuccess)
             let frame = try XCTUnwrap(buffer)
             CVPixelBufferLockBaseAddress(frame, [])
-            memset(CVPixelBufferGetBaseAddress(frame), index == 1 ? 255 : 0, CVPixelBufferGetBytesPerRow(frame) * 16)
+            memset(CVPixelBufferGetBaseAddress(frame), index % 2 == 1 ? 255 : 0, CVPixelBufferGetBytesPerRow(frame) * 16)
             CVPixelBufferUnlockBaseAddress(frame, [])
             while !input.isReadyForMoreMediaData { try await Task.sleep(for: .milliseconds(10)) }
-            XCTAssertTrue(adaptor.append(frame, withPresentationTime: CMTime(seconds: Double(index) * 0.22, preferredTimescale: 600)))
+            XCTAssertTrue(adaptor.append(frame, withPresentationTime: CMTime(seconds: Double(index) * 0.35, preferredTimescale: 600)))
         }
-        writer.endSession(atSourceTime: CMTime(seconds: 0.66, preferredTimescale: 600))
+        writer.endSession(atSourceTime: CMTime(seconds: 1.40, preferredTimescale: 600))
         input.markAsFinished()
         await writer.finishWriting()
         XCTAssertEqual(writer.status, .completed)

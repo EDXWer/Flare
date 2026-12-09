@@ -277,7 +277,11 @@ targets:
     dependencies:
       - target: iOS
       - target: FlareAppleCore
+        link: false
+        embed: false
       - target: FlareAppleUI
+        link: false
+        embed: false
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES
