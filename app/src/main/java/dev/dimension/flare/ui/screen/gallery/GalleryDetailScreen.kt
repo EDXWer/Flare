@@ -90,6 +90,7 @@ import dev.dimension.flare.ui.component.RichText
 import dev.dimension.flare.ui.component.ignoreHorizontalParentPadding
 import dev.dimension.flare.ui.component.placeholder
 import dev.dimension.flare.ui.component.status.AdaptiveCard
+import dev.dimension.flare.ui.component.status.CompactGalleryRecommendationGridCells
 import dev.dimension.flare.ui.component.status.GalleryTimelineItem
 import dev.dimension.flare.ui.component.status.LazyStatusVerticalStaggeredGrid
 import dev.dimension.flare.ui.component.status.ListEmptyView
@@ -276,7 +277,7 @@ internal fun CompactGalleryContent(
             // Dialog roots replace LocalUriHandler; keep internal events in the app.
             CompositionLocalProvider(LocalUriHandler provides uriHandler) {
                 LazyVerticalStaggeredGrid(
-                    columns = StaggeredGridCells.Adaptive(164.dp),
+                    columns = CompactGalleryRecommendationGridCells,
                     contentPadding =
                         PaddingValues(
                             start = screenHorizontalPadding,
@@ -301,7 +302,7 @@ internal fun CompactGalleryContent(
         }
     }
     LazyVerticalStaggeredGrid(
-        columns = StaggeredGridCells.Adaptive(164.dp),
+        columns = CompactGalleryRecommendationGridCells,
         state = gridState,
         contentPadding =
             PaddingValues(
