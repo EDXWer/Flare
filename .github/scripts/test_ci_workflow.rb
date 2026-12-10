@@ -140,8 +140,67 @@ linux_steps = jobs.fetch('build-linux').fetch('steps')
 android_reports = linux_steps.find { |step| step.dig('with', 'name').to_s.start_with?('android-ui-test-reports') }
 check(android_reports && android_reports['if'] == 'failure()', 'Linux Android UI regressions must upload reports on failure')
 
+android_emulator_script = android_regressions.dig('with', 'script').to_s
+emulator_lines = android_emulator_script.lines.map(&:strip).reject(&:empty?)
+check(
+  emulator_lines.size == 1 && emulator_lines.first == 'bash .github/scripts/run_android_ui_regressions.sh',
+  'android-emulator-runner must invoke .github/scripts/run_android_ui_regressions.sh as a single line'
+)
+emulator_lines.each do |line|
+  _, _, status = Open3.capture3('sh', '-n', '-c', line)
+  check(status.success?, "Each android-emulator-runner script line must be valid under sh -c: #{line}")
+end
+
+android_script_path = File.join(root, '.github/scripts/run_android_ui_regressions.sh')
+check(File.exist?(android_script_path) && File.executable?(android_script_path), 'Android UI regression wrapper script must exist and be executable')
+_, _, bash_syntax_status = Open3.capture3('bash', '-n', android_script_path)
+check(bash_syntax_status.success?, 'Android UI regression wrapper script must pass bash -n')
+android_script = File.read(android_script_path)
+
+Dir.mktmpdir('flare-android-ui-regressions') do |fixture|
+  gradlew = File.join(fixture, 'gradlew')
+  log_file = File.join(fixture, 'invocations.log')
+  stop_file = File.join(fixture, 'stop.log')
+  File.write(gradlew, <<~SH)
+    #!/usr/bin/env bash
+    set -eu
+    if [ "${1:-}" = "--stop" ]; then
+      echo "stop" >> "#{stop_file}"
+      exit 0
+    fi
+    echo "$1" >> "#{log_file}"
+    if [ "${FAIL_APP:-0}" = "1" ] && [ "$1" = ":app:connectedDebugAndroidTest" ]; then
+      mkdir -p "#{fixture}/app/build/outputs/androidTest-results/debug"
+      cat > "#{fixture}/app/build/outputs/androidTest-results/debug/TEST-fake.xml" <<'XML'
+    <testsuite name="FakeSuite" tests="1" failures="1">
+      <testcase classname="dev.dimension.flare.FakeTest" name="fakeCase">
+        <failure message="boom">stack</failure>
+      </testcase>
+    </testsuite>
+    XML
+      exit 1
+    fi
+  SH
+  File.chmod(0755, gradlew)
+
+  stdout, _, fail_status = Open3.capture3({ 'FAIL_APP' => '1' }, 'bash', android_script_path, chdir: fixture)
+  check(!fail_status.success?, 'Android UI regression wrapper must exit non-zero when tests fail')
+  check(stdout.include?('::error::dev.dimension.flare.FakeTest.fakeCase: boom'), 'Android UI regression wrapper must emit ::error:: annotation on failure')
+  check(File.exist?(stop_file) && File.read(stop_file).include?('stop'), 'Android UI regression wrapper must stop Gradle daemon on failure')
+
+  File.delete(log_file)
+  File.delete(stop_file)
+  _, _, ok_status = Open3.capture3({ 'FAIL_APP' => '0' }, 'bash', android_script_path, chdir: fixture)
+  check(ok_status.success?, 'Android UI regression wrapper must exit zero when tests succeed')
+  check(
+    File.read(log_file).lines.map(&:strip) == %w[:app:connectedDebugAndroidTest :compose-ui:connectedAndroidDeviceTest],
+    'Android UI regression wrapper must run :app before :compose-ui on success'
+  )
+  check(File.exist?(stop_file) && File.read(stop_file).include?('stop'), 'Android UI regression wrapper must stop Gradle daemon on success')
+end
+
 android = commands(jobs.fetch('build-linux'))
-classes = android.match(/-Pandroid\.testInstrumentationRunnerArguments\.class=([^\s]+)/)[1].split(',')
+classes = android_script.match(/-Pandroid\.testInstrumentationRunnerArguments\.class=([^\s]+)/)[1].split(',')
 expected_classes = %w[
   dev.dimension.flare.ui.screen.settings.ProxySettingsContentTest
   dev.dimension.flare.ui.screen.settings.PluginManagementMenuTest
@@ -153,8 +212,8 @@ expected_classes = %w[
   dev.dimension.flare.ui.component.status.PostAppearanceTest#profileTabsStaySelectedWhenTheLastPageIsRemoved
 ]
 check(classes.to_set == expected_classes.to_set, 'The combined Android invocation must select the expected regressions')
-check(android.scan(':app:connectedDebugAndroidTest').size == 1, 'App Android regressions must use one instrumentation invocation')
-playback = android.lines.find { |line| line.include?(':compose-ui:connectedAndroidDeviceTest') }
+check(android_script.scan(':app:connectedDebugAndroidTest').size == 1, 'App Android regressions must use one instrumentation invocation')
+playback = android_script.lines.find { |line| line.include?(':compose-ui:connectedAndroidDeviceTest') }
 check(playback&.include?('-Pandroid.testInstrumentationRunnerArguments.class=dev.dimension.flare.ui.component.SurfaceBindingManagerTest'), 'Android CI must run the playback foreground regression in its owning module')
 check(android.include?('-x wasmJsBrowserTest'), 'Linux unit tests must keep Wasm execution excluded')
 # Web CI is temporarily disabled.
