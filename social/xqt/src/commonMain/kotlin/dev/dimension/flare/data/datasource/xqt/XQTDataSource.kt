@@ -143,6 +143,7 @@ internal class XQTDataSource(
                     .map { it.chocolate },
         )
     }
+    private val seenTweetTracker = XQTSeenTweetTracker(accountKey)
     private val profileTabApi = profileTabApi ?: service
     private val loader by lazy {
         XQTLoader(
@@ -454,12 +455,14 @@ internal class XQTDataSource(
         HomeTimelineRemoteMediator(
             service,
             accountKey,
+            seenTweetTracker = seenTweetTracker,
         )
 
     fun featuredTimelineLoader() =
         FeaturedTimelineRemoteMediator(
             service,
             accountKey,
+            seenTweetTracker = seenTweetTracker,
         )
 
     fun popularTimelineLoader() =
@@ -467,6 +470,7 @@ internal class XQTDataSource(
             service,
             accountKey,
             enableRanking = true,
+            seenTweetTracker = seenTweetTracker,
         )
 
     fun tagTimelineLoader(tag: String) =
@@ -474,6 +478,7 @@ internal class XQTDataSource(
             tag = tag,
             service = service,
             accountKey = accountKey,
+            seenTweetTracker = seenTweetTracker,
         )
 
     fun bookmarkTimelineLoader() =

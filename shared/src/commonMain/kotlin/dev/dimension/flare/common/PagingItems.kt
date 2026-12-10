@@ -31,12 +31,16 @@ public class PagingItems<T : Any> internal constructor(cached: PagingData<T>?) {
     private var presentedRefresh = false
     private val accessedInGeneration = AtomicBoolean(false)
     private var pendingRefresh: Refresh? = null
+    internal var onRefreshPresented: (() -> Unit)? = null
 
     private val presenter =
         object : PagingDataPresenter<T>(cachedPagingData = cached) {
             override suspend fun presentPagingDataEvent(event: PagingDataEvent<T>) {
                 itemSnapshotList = snapshot()
-                if (event is PagingDataEvent.Refresh) presentedRefresh = true
+                if (event is PagingDataEvent.Refresh) {
+                    presentedRefresh = true
+                    onRefreshPresented?.invoke()
+                }
             }
         }
 
