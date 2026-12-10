@@ -91,10 +91,9 @@ public fun LazyStatusVerticalStaggeredGrid(
         snapshotFlow { state.layoutInfo.viewportSize.width }
             .distinctUntilChanged()
     }.collectAsState(0)
-    val isWideViewport = with(density) { viewportWidthPx.toDp() } >= 600.dp
     val effectiveColumns =
         if (isGallery) {
-            StaggeredGridCells.Adaptive(if (isWideViewport) 240.dp else 160.dp)
+            TimelineGalleryGridCells
         } else {
             columns
         }

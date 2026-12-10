@@ -486,41 +486,7 @@ internal fun List<InstructionUnion>.conversationTweets(): List<XQTTimeline> =
     }
 
 internal fun List<InstructionUnion>.cursor(type: CursorType = CursorType.bottom) =
-    flatMap {
-        when (it) {
-            is TimelineAddEntries -> {
-                it.propertyEntries.mapNotNull {
-                    when (it.content) {
-                        is TimelineTimelineCursor -> {
-                            if (it.content.cursorType == type) {
-                                it.content.value
-                            } else {
-                                null
-                            }
-                        }
-
-                        else -> {
-                            null
-                        }
-                    }
-                }
-            }
-
-            else -> {
-                emptyList()
-            }
-        }
-    }.firstOrNull()
-
-internal fun List<InstructionUnion>.isBottomEnd() =
-    filterIsInstance<TimelineTerminateTimeline>()
-        .firstOrNull {
-            it.direction == TimelineTerminateTimeline.Direction.bottom || it.direction == TimelineTerminateTimeline.Direction.topAndBottom
-        } != null
-
-internal fun List<InstructionUnion>.nextPageCursor(currentCursor: String?): String? {
-    if (isBottomEnd()) return null
-    return flatMap { instruction ->
+    flatMap { instruction ->
         when (instruction) {
             is TimelineAddEntries -> instruction.propertyEntries
             is TimelineReplaceEntry -> listOf(instruction.entry)
@@ -534,8 +500,18 @@ internal fun List<InstructionUnion>.nextPageCursor(currentCursor: String?): Stri
                     is TimelineTimelineItem -> content.itemContent as? TimelineTimelineCursor
                     else -> null
                 }
-            cursor?.takeIf { it.cursorType == CursorType.bottom }?.value
-        }?.takeIf { it.isNotBlank() && it != currentCursor }
+            cursor?.takeIf { it.cursorType == type }?.value?.takeIf { it.isNotBlank() }
+        }
+
+internal fun List<InstructionUnion>.isBottomEnd() =
+    filterIsInstance<TimelineTerminateTimeline>()
+        .firstOrNull {
+            it.direction == TimelineTerminateTimeline.Direction.bottom || it.direction == TimelineTerminateTimeline.Direction.topAndBottom
+        } != null
+
+internal fun List<InstructionUnion>.nextPageCursor(currentCursor: String?): String? {
+    if (isBottomEnd()) return null
+    return cursor(CursorType.bottom)?.takeIf { it != currentCursor }
 }
 
 internal fun TopLevel.tweets(): List<XQTTimeline> {

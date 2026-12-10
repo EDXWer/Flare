@@ -263,23 +263,74 @@ final class TimelineCollectionView: UICollectionView {
         return !visibleBounds.isEmpty
     }
 
+    private func nearestNavigationController() -> UINavigationController? {
+        var responder: UIResponder? = next
+        while let current = responder {
+            if let navigationController = current as? UINavigationController {
+                return navigationController
+            }
+            if let viewController = current as? UIViewController,
+               let navigationController = viewController.navigationController {
+                return navigationController
+            }
+            responder = current.next
+        }
+        return nil
+    }
+
+    private var collapsedNavigationBarTopInsetDelta: CGFloat {
+        guard #available(iOS 27.0, *),
+              contentInsetAdjustmentBehavior != .never,
+              let window,
+              let navigationController = nearestNavigationController(),
+              !navigationController.isNavigationBarHidden,
+              let topViewController = navigationController.topViewController,
+              topViewController.view.window === window,
+              isDescendant(of: topViewController.view)
+        else { return 0 }
+        let navigationBar = navigationController.navigationBar
+        guard !navigationBar.isHidden, navigationBar.alpha > 0.01 else { return 0 }
+        let minimization = topViewController.navigationItem.navigationBarMinimization
+        guard minimization.minimizationBehavior == .onScrollDown,
+              minimization.safeAreaAdjustment != .disabled
+        else { return 0 }
+        let barRect = navigationBar.convert(navigationBar.bounds, to: window)
+        let navTopRect = topViewController.view.convert(topViewController.view.bounds, to: window)
+        let collectionRect = superview?.convert(frame, to: window) ?? convert(bounds, to: window)
+        guard barRect.height > 0, barRect.maxY > navTopRect.minY, !collectionRect.isEmpty else { return 0 }
+        let barSafeTop = max(0, topViewController.view.safeAreaInsets.top - topViewController.additionalSafeAreaInsets.top)
+        let collapsedStripTop = navTopRect.minY + barSafeTop
+        return max(0, min(barRect.maxY, collectionRect.maxY) - max(collapsedStripTop, collectionRect.minY))
+    }
+
     override func setContentOffset(_ contentOffset: CGPoint, animated: Bool) {
         // SwiftUI tab reselection uses this entry directly, without calling
         // scrollViewShouldScrollToTop. Explicit navigation supersedes bookmarks.
         // UICollectionView also issues animated requests for the unchanged offset
         // during layout. Those are not navigation and must leave the update alone.
         if animated && abs(self.contentOffset.y - contentOffset.y) <= 0.5 { return }
+        var resolvedOffset = contentOffset
+        if animated,
+           self.contentOffset.y > contentOffset.y + 0.5,
+           abs(contentOffset.y + adjustedContentInset.top) <= 0.5 ||
+           abs(contentOffset.y + restingAdjustedTopInset) <= 0.5 {
+            let collapsedDelta = collapsedNavigationBarTopInsetDelta
+            if collapsedDelta > 0.5 {
+                // SwiftUI tab reselection snapshots the minimized top inset before the bar expands.
+                resolvedOffset.y -= collapsedDelta
+            }
+        }
         if animated || isProgrammaticScrolling {
             interruptRefreshForScrolling()
         }
-        let shouldAnimate = animated && window != nil && abs(self.contentOffset.y - contentOffset.y) > 0.5
+        let shouldAnimate = animated && window != nil && abs(self.contentOffset.y - resolvedOffset.y) > 0.5
         let wasProgrammaticScrolling = isProgrammaticScrolling
         if shouldAnimate {
             beginProgrammaticScrolling()
         } else if isProgrammaticScrolling {
             endProgrammaticScrolling()
         }
-        super.setContentOffset(contentOffset, animated: shouldAnimate)
+        super.setContentOffset(resolvedOffset, animated: shouldAnimate)
         if wasProgrammaticScrolling && !shouldAnimate { onProgrammaticScrollEnded?() }
     }
 
@@ -393,6 +444,21 @@ final class TimelineCollectionView: UICollectionView {
         let top = readingViewportTop()
         guard let item = firstVisibleReadingItem(viewportTop: top, preferringVisibleTop: false) else { return nil }
         return (item.id, item.frame.minY - top)
+    }
+
+    func orderedVisibleIndexPathsForPaging(itemID: (IndexPath) -> String?) -> [IndexPath] {
+        let preferredID = captureViewportPosition()?.itemID
+        var paths: [IndexPath] = []
+        var anchorPath: IndexPath?
+        for path in indexPathsForVisibleItems.sorted() {
+            if let preferredID, itemID(path) == preferredID {
+                anchorPath = path
+            } else {
+                paths.append(path)
+            }
+        }
+        if let anchorPath { paths.append(anchorPath) }
+        return paths
     }
 
     func captureReadingPosition(preferringVisibleTop: Bool = false) -> ReadingPosition? {
@@ -525,11 +591,20 @@ final class TimelineCollectionView: UICollectionView {
             item = replacement.map { (id: $0, frame: anchor.frame) }
         }
         gestureReadingItemID = keepsGestureItem ? item?.id : nil
+        let wasEndingRefresh = isEndingRefresh
+        let wasAnimatingRefreshCollapse = isAnimatingRefreshCollapse
+        let wasPresentingRefresh = isPresentingRefresh
+        let refreshCollapseStarted = { [unowned self] in
+            (!wasAnimatingRefreshCollapse && isAnimatingRefreshCollapse) ||
+                (!wasEndingRefresh && isEndingRefresh) ||
+                (wasPresentingRefresh && !isPresentingRefresh)
+        }
         let oldOffset = contentOffset.y
         let wasWithinBounds = oldOffset >= -adjustedContentInset.top &&
             oldOffset <= max(-adjustedContentInset.top, contentSize.height - bounds.height + adjustedContentInset.bottom)
         let readingOffset = { [unowned self] () -> CGFloat? in
-            guard let item, preservesReadingPosition, !isProgrammaticScrolling, !isRevealingRefresh else { return nil }
+            guard let item, preservesReadingPosition, !isProgrammaticScrolling, !isRevealingRefresh,
+                  !refreshCollapseStarted() else { return nil }
             guard let path = readingIndexPath?(item.id),
                   let frame = collectionViewLayout.layoutAttributesForItem(at: path)?.frame else { return nil }
             let oldDistance = item.frame.minY - viewportTop
@@ -553,11 +628,13 @@ final class TimelineCollectionView: UICollectionView {
             layout.readingOffset = readingOffset
             defer { layout.readingOffset = previous }
             updates()
-            layoutIfNeeded()
+            if !refreshCollapseStarted() {
+                layoutIfNeeded()
+            }
             return
         }
         updates()
-        guard item != nil else { return }
+        guard item != nil, !refreshCollapseStarted() else { return }
         UIView.performWithoutAnimation {
             layoutIfNeeded()
             guard let targetOffset = readingOffset() else { return }

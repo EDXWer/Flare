@@ -1,3 +1,5 @@
+@file:OptIn(kotlin.concurrent.atomics.ExperimentalAtomicApi::class)
+
 package dev.dimension.flare.ui.presenter.home
 
 import androidx.compose.runtime.Composable
@@ -34,6 +36,7 @@ import dev.dimension.flare.data.database.cache.model.TranslationDisplayOptions
 import dev.dimension.flare.data.datasource.microblog.offsetPagingConfig
 import dev.dimension.flare.data.datasource.microblog.paging.CacheableRemoteLoader
 import dev.dimension.flare.data.datasource.microblog.paging.HomeTimelineRefreshSessions
+import dev.dimension.flare.data.datasource.microblog.paging.ItemAccessObserver
 import dev.dimension.flare.data.datasource.microblog.paging.NotSupportRemoteLoader
 import dev.dimension.flare.data.datasource.microblog.paging.OffsetFromStartPagingKey
 import dev.dimension.flare.data.datasource.microblog.paging.OffsetFromStartPagingSource
@@ -91,10 +94,12 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.concurrent.atomics.AtomicReference
 
 public class TimelinePresenterOptions(
     public val allowLongTextTranslationDisplay: (RemoteLoader<UiTimelineV2>) -> Boolean = { false },
@@ -135,6 +140,8 @@ public open class TimelinePresenter : PresenterBase<TimelineState> {
     private val appScope: CoroutineScope by koinInject()
     private val viewport = MutableStateFlow<TimelineViewport?>(null)
     private val homeMediator = MutableStateFlow<TimelineRemoteMediator?>(null)
+    private val pendingAccessObserver = AtomicReference<ItemAccessObserver?>(null)
+    private val activeAccessObserver = AtomicReference<ItemAccessObserver?>(null)
     private val gapActivity = MutableStateFlow<Map<String, LoadState>>(emptyMap())
     private val startupRefresh = MutableStateFlow(false)
     internal var sourceActive: Flow<Boolean> = flowOf(true)
@@ -209,36 +216,45 @@ public open class TimelinePresenter : PresenterBase<TimelineState> {
                         gapActivity.value = emptyMap()
                         contextMediator.value = null
                         homeMediator.value = null
+                        val observer = remoteLoader as? ItemAccessObserver
                         startupRefresh.value = false
-                        emitAll(
-                            when (remoteLoader) {
-                                is NotSupportRemoteLoader<UiTimelineV2> -> {
-                                    PagingData.emptyFlow(isError = false)
-                                }
+                        try {
+                            emitAll(
+                                when (remoteLoader) {
+                                    is NotSupportRemoteLoader<UiTimelineV2> -> {
+                                        PagingData.emptyFlow(isError = false)
+                                    }
 
-                                is CacheableRemoteLoader<UiTimelineV2> -> {
-                                    translatedCachePager(
-                                        loader = remoteLoader,
-                                        scope = sourceScope,
-                                        rememberPosition = isHomeTimeline && timelineTabItemId != null && enabled,
-                                    )
-                                }
+                                    is CacheableRemoteLoader<UiTimelineV2> -> {
+                                        translatedCachePager(
+                                            loader = remoteLoader,
+                                            scope = sourceScope,
+                                            rememberPosition = isHomeTimeline && timelineTabItemId != null && enabled,
+                                        )
+                                    }
 
-                                else -> {
-                                    networkPager(
-                                        loader = remoteLoader,
-                                    ).cachedIn(sourceScope)
-                                }
-                            }.flatMapLatest { pager ->
-                                visibility.map { visible ->
-                                    pager
-                                        .filter { (keepContextAnchor(it) || visible.isVisible(it)) && (enabled || it !is UiTimelineV2.Gap) }
-                                        .map {
-                                            if (it is UiTimelineV2.Gap) it else transform(it)
-                                        }
-                                }
-                            }.bindPluginWidgets(timelineProcessorService, sourceScope),
-                        )
+                                    else -> {
+                                        networkPager(
+                                            loader = remoteLoader,
+                                        ).cachedIn(sourceScope)
+                                    }
+                                }.flatMapLatest { pager ->
+                                    visibility.map { visible ->
+                                        pager
+                                            .filter {
+                                                (keepContextAnchor(it) || visible.isVisible(it)) &&
+                                                    (enabled || it !is UiTimelineV2.Gap)
+                                            }.map {
+                                                if (it is UiTimelineV2.Gap) it else transform(it)
+                                            }
+                                    }
+                                }.bindPluginWidgets(timelineProcessorService, sourceScope)
+                                    .onEach { pendingAccessObserver.store(observer) },
+                            )
+                        } finally {
+                            pendingAccessObserver.compareAndSet(observer, null)
+                            activeAccessObserver.compareAndSet(observer, null)
+                        }
                     }
                 }
             }.catch {
@@ -348,7 +364,7 @@ public open class TimelinePresenter : PresenterBase<TimelineState> {
                 }
             viewport.value = reading
             startupRefresh.value = reading != null && settingsRepository.appSettings.first().refreshHomeTimelineOnLaunch
-            var source: OffsetFromStartPagingSource<TimelinePageItem>? = null
+            val source = AtomicReference<OffsetFromStartPagingSource<TimelinePageItem>?>(null)
             try {
                 emitAll(
                     Pager(
@@ -370,17 +386,29 @@ public open class TimelinePresenter : PresenterBase<TimelineState> {
                                         state: androidx.paging.PagingState<OffsetFromStartPagingKey, TimelinePageItem>,
                                     ): MediatorResult {
                                         reading.awaitRestoration()
-                                        return mediator.load(loadType, state)
+                                        val activeSource = source.load()
+                                        val result = mediator.load(loadType, state)
+                                        if (loadType == LoadType.REFRESH &&
+                                            result is MediatorResult.Success &&
+                                            activeSource != null &&
+                                            !activeSource.invalid &&
+                                            pageCache.hasCurrentWindowChanged(database.pagingTimelineDao(), loader.pagingKey)
+                                        ) {
+                                            activeSource.invalidate()
+                                        }
+                                        return result
                                     }
                                 }
                             },
                         pagingSourceFactory = {
-                            OffsetFromStartPagingSource(TimelineDbPageLoader(database, loader.pagingKey, pageCache)).also { source = it }
+                            OffsetFromStartPagingSource(TimelineDbPageLoader(database, loader.pagingKey, pageCache)).also {
+                                source.store(it)
+                            }
                         },
                     ).flow,
                 )
             } finally {
-                source?.invalidate()
+                source.load()?.invalidate()
             }
         }
 
@@ -471,6 +499,11 @@ public open class TimelinePresenter : PresenterBase<TimelineState> {
             remember {
                 createPager(scope)
             }.collectAsPagingItems()
+        remember(items) {
+            items.onRefreshPresented = {
+                activeAccessObserver.store(pendingAccessObserver.load())
+            }
+        }
         val contextLoadStates by remember {
             contextMediator.flatMapLatest { it?.loadStates ?: flowOf(null) }
         }.collectAsState(null)
@@ -496,13 +529,20 @@ public open class TimelinePresenter : PresenterBase<TimelineState> {
                             items.itemSnapshotList.items
                                 .firstOrNull { !it.isPaginationGap }
                                 ?.stableItemKey,
-                    )?.let { items[it] }
+                    )?.let { items.prefetch(it) }
             }
         }
         LaunchedEffect(reading, target, refreshOnLaunch) {
             if (reading != null && refreshOnLaunch) {
                 reading?.awaitRestoration()
-                if (startupRefresh.compareAndSet(expect = true, update = false)) items.refresh()
+                if (startupRefresh.compareAndSet(expect = true, update = false)) {
+                    scope.launch(Dispatchers.Main) {
+                        items.ensureRefreshAnchor(preferAnchor = true) { snapshot ->
+                            reading?.positionIndex(snapshot.map { it?.stableItemKey })
+                        }
+                        items.refresh()
+                    }
+                }
             }
         }
         DisposableEffect(reading) {
@@ -515,9 +555,18 @@ public open class TimelinePresenter : PresenterBase<TimelineState> {
                     if (!queued || items.loadState.source.hasError) items.retry()
                 }
             }
-        val onItemAccessed =
+        val onItemAccessed: (UiTimelineV2) -> Unit =
             remember {
-                timelineProcessorService?.let { service -> { item: UiTimelineV2 -> item.submitPluginPosts(service) } }
+                val processorService = timelineProcessorService
+                { item: UiTimelineV2 ->
+                    if (processorService != null) {
+                        item.submitPluginPosts(processorService)
+                    }
+                    val observer = activeAccessObserver.load()
+                    if (observer != null) {
+                        observer.onItemAccessed(item)
+                    }
+                }
             }
         val listState = items.toPagingState(contextLoadStates, retry, onItemAccessed)
         val publishedTarget = target
@@ -564,6 +613,11 @@ public open class TimelinePresenter : PresenterBase<TimelineState> {
                 timelineProcessorService?.clearFailureCooldowns()
                 listState
                     .onSuccess {
+                        reading?.let { viewport ->
+                            items.ensureRefreshAnchor { snapshot ->
+                                viewport.positionIndex(snapshot.map { it?.stableItemKey })
+                            }
+                        }
                         refreshSuspend()
                     }.onEmpty {
                         refresh()

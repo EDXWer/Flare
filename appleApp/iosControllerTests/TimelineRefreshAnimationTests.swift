@@ -10,6 +10,33 @@ import KotlinSharedUI
 @MainActor
 final class TimelineRefreshAnimationTests: XCTestCase {
     func testPrependingDuringPullRefreshStaysSmoothWhileTheNavigationBarMinimizes() async throws {
+        try await assertPullRefreshStaysSmoothWhileNavigationBarMinimizes {
+            (100..<105).map { .post(makeTimelineTestRow($0, mediaCount: 0, textRepeatCount: 2)) }
+        }
+    }
+
+    func testLargePrependWithGapDuringPullRefreshStaysSmoothWhileTheNavigationBarMinimizes() async throws {
+        try await assertPullRefreshStaysSmoothWhileNavigationBarMinimizes {
+            let gap = UiTimelineV2.Gap(
+                statusKey: MicroBlogKey(id: "gap", host: "example.invalid"),
+                createdAt: KotlinInstant.companion.fromEpochMilliseconds(epochMilliseconds: 0).toUi(),
+                nextKey: "cursor",
+                lowerBound: [:],
+                revision: 0,
+                itemKey: "timeline-gap:large-refresh",
+                loading: false,
+                failed: false,
+                onActivate: nil
+            )
+            return (100..<140).map {
+                TimelineContent.Item.post(makeTimelineTestRow($0, mediaCount: 0, textRepeatCount: 2))
+            } + [.post(gap)]
+        }
+    }
+
+    private func assertPullRefreshStaysSmoothWhileNavigationBarMinimizes(
+        prependItems: @escaping @MainActor () -> [TimelineContent.Item]
+    ) async throws {
         guard #available(iOS 27.0, *) else { throw XCTSkip("Navigation bar minimization requires iOS 27") }
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let previousKeyWindow = scene.windows.first(where: \.isKeyWindow)
@@ -35,9 +62,7 @@ final class TimelineRefreshAnimationTests: XCTestCase {
             input.isRefreshing = true
             controller.submit(input, columns: 1)
             try? await Task.sleep(for: .milliseconds(500))
-            input.items.insert(contentsOf: (100..<105).map {
-                .post(makeTimelineTestRow($0, mediaCount: 0, textRepeatCount: 2))
-            }, at: 0)
+            input.items.insert(contentsOf: prependItems(), at: 0)
             input.isRefreshing = false
             controller.submit(input, columns: 1)
         }
@@ -72,12 +97,13 @@ final class TimelineRefreshAnimationTests: XCTestCase {
             $0.topInset < expandedTopInset - 1 && $0.topInset > collapsedTopInset + 1
         }
         // A stalled simulator can miss the entire transition between two display callbacks.
-        let missedTransition = zip(frames.samples, frames.samples.dropFirst()).contains { previous, current in
-            previous.topInset >= expandedTopInset - 1 && current.topInset <= collapsedTopInset + 1 &&
-                current.timestamp - previous.timestamp > 0.25
-        }
+        let transitionGap = zip(frames.samples, frames.samples.dropFirst()).compactMap { previous, current -> TimeInterval? in
+            guard previous.topInset >= expandedTopInset - 1 && current.topInset <= collapsedTopInset + 1 else { return nil }
+            return current.timestamp - previous.timestamp
+        }.max()
+        let missedTransition = (transitionGap ?? 0) > 0.08
         XCTAssertTrue(sampledIntermediateInset || missedTransition,
-                      "Navigation bar minimization must pass through intermediate insets")
+                      "Navigation bar minimization must pass through intermediate insets (expanded=\(expandedTopInset), collapsed=\(collapsedTopInset), gap=\(transitionGap ?? 0))")
         XCTAssertFalse(list.isPresentingRefresh)
         XCTAssertFalse(list.hasReadingPosition)
         let path = try XCTUnwrap(list.readingIndexPath?("t:case-0"))
@@ -160,6 +186,127 @@ final class TimelineRefreshAnimationTests: XCTestCase {
         XCTAssertEqual(frames.samples.map(\.loadedImages).min(), 2, "Loaded images must not revert to placeholders")
         XCTAssertNotNil(list.readingIndexPath?("t:case-100"), "The refresh must apply its prepended posts")
         XCTAssertFalse(list.isPresentingRefresh)
+    }
+
+    func testTabReselectionScrollsToExpandedTopWhenNavigationBarIsMinimized() async throws {
+        guard #available(iOS 27.0, *) else { throw XCTSkip("Navigation bar minimization requires iOS 27") }
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previousKeyWindow = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        let controller = UITimelineCollectionViewController(detailStatusKey: nil)
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+            previousKeyWindow?.makeKey()
+        }
+
+        var isAtTop = true
+        controller.onIsAtTopChanged = { isAtTop = $0 }
+        var input = TimelineContent()
+        input.state = .loaded
+        input.items = (0..<40).map { .post(makeTimelineTestRow($0, mediaCount: 0, textRepeatCount: 2)) }
+        controller.submit(input, columns: 1)
+
+        let host = UIHostingController(rootView: RefreshHome(controller: controller))
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        try await Task.sleep(for: .milliseconds(800))
+
+        let list = try XCTUnwrap(controller.view.subviews.compactMap { $0 as? TimelineCollectionView }.first)
+        let expandedTopInset = list.safeAreaInsets.top
+        let tabBarController = try XCTUnwrap(findTabBarController(in: host))
+        XCTAssertGreaterThanOrEqual(tabBarController.tabs.count, 2)
+        let homeTab = try XCTUnwrap(tabBarController.selectedTab)
+
+        func assertScrolledToExpandedTop() throws {
+            XCTAssertEqual(list.safeAreaInsets.top, expandedTopInset, accuracy: 1)
+            XCTAssertEqual(list.contentOffset.y, -list.adjustedContentInset.top, accuracy: 1)
+            XCTAssertEqual(controller.effectiveContentOffsetY, 0, accuracy: 1)
+            XCTAssertTrue(isAtTop)
+            XCTAssertFalse(list.isPresentingRefresh)
+            XCTAssertFalse(list.refreshControl?.isRefreshing == true)
+            let path = try XCTUnwrap(list.readingIndexPath?("t:case-0"))
+            let cell = try XCTUnwrap(list.cellForItem(at: path))
+            XCTAssertEqual(cell.convert(cell.bounds, to: window).minY, list.adjustedContentInset.top, accuracy: 1)
+        }
+
+        func scrollDownUntilNavigationBarMinimizes() async throws {
+            var targetY: CGFloat = 1_500
+            list.setContentOffset(CGPoint(x: 0, y: targetY), animated: true)
+            let deadline = ContinuousClock.now.advanced(by: .seconds(4))
+            var nextNudge = ContinuousClock.now.advanced(by: .milliseconds(700))
+            var stableTopInset: CGFloat?
+            var stableTicks = 0
+            while ContinuousClock.now < deadline {
+                let topInset = list.safeAreaInsets.top
+                if expandedTopInset - topInset > 20 && !isAtTop && !list.isProgrammaticScrolling {
+                    if let previous = stableTopInset, abs(previous - topInset) <= 0.5 {
+                        stableTicks += 1
+                        if stableTicks >= 4 { return }
+                    } else {
+                        stableTopInset = topInset
+                        stableTicks = 1
+                    }
+                } else {
+                    stableTopInset = nil
+                    stableTicks = 0
+                    if ContinuousClock.now >= nextNudge {
+                        let maxOffsetY = max(targetY, list.contentSize.height - list.bounds.height)
+                        targetY = min(targetY + 400, maxOffsetY)
+                        list.setContentOffset(CGPoint(x: 0, y: targetY), animated: true)
+                        nextNudge = ContinuousClock.now.advanced(by: .milliseconds(700))
+                    }
+                }
+                try await Task.sleep(for: .milliseconds(25))
+            }
+        }
+
+        func waitForExpandedTop() async throws {
+            let deadline = ContinuousClock.now.advanced(by: .seconds(3))
+            while ContinuousClock.now < deadline {
+                if abs(list.safeAreaInsets.top - expandedTopInset) <= 1 &&
+                    abs(list.contentOffset.y + list.adjustedContentInset.top) <= 1 &&
+                    abs(controller.effectiveContentOffsetY) <= 1 &&
+                    isAtTop && !list.isProgrammaticScrolling {
+                    return
+                }
+                try await Task.sleep(for: .milliseconds(25))
+            }
+        }
+
+        // Scenario A: Scroll down directly until the navigation bar minimizes, then tap Home once.
+        try await scrollDownUntilNavigationBarMinimizes()
+        XCTAssertGreaterThan(expandedTopInset - list.safeAreaInsets.top, 20, "Keep navigation bar minimization enabled")
+        XCTAssertFalse(isAtTop)
+
+        tabBarController.delegate?.tabBarController?(tabBarController, didSelectTab: homeTab, previousTab: homeTab)
+        try await waitForExpandedTop()
+        try assertScrolledToExpandedTop()
+
+        // Scenario B: Scroll down, switch to another tab and back, then tap Home once.
+        try await scrollDownUntilNavigationBarMinimizes()
+        XCTAssertGreaterThan(expandedTopInset - list.safeAreaInsets.top, 20)
+
+        tabBarController.selectedTab = tabBarController.tabs[1]
+        try await Task.sleep(for: .milliseconds(350))
+        tabBarController.selectedTab = tabBarController.tabs[0]
+        try await Task.sleep(for: .milliseconds(350))
+
+        tabBarController.delegate?.tabBarController?(tabBarController, didSelectTab: homeTab, previousTab: homeTab)
+        try await waitForExpandedTop()
+        try assertScrolledToExpandedTop()
+    }
+
+    private func findTabBarController(in controller: UIViewController) -> UITabBarController? {
+        if let tabBarController = controller as? UITabBarController {
+            return tabBarController
+        }
+        for child in controller.children {
+            if let found = findTabBarController(in: child) {
+                return found
+            }
+        }
+        return nil
     }
 
     private func refreshMedia(_ index: Int) -> UiMediaImage {

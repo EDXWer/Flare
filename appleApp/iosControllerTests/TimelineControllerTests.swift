@@ -816,19 +816,22 @@ final class TimelineControllerIntegrationTests: XCTestCase {
     func testGalleryPagingHintsWaitUntilTheRestoredViewportIsReady() async throws {
         let fixture = await GalleryFixture()
         let reading = ReadingState(position: TimelineReadingPosition(index: 30, offset: -37))
+        var hintsAtRestorationFinished: [Int] = []
+        var hints: [Int] = []
+        reading.onRestorationFinished = {
+            hintsAtRestorationFinished = hints
+        }
         fixture.controller.reading = reading
         var prematureHints = 0
-        var hints: [Int] = []
         fixture.content.access = { index in
-            if reading.restorePosition != nil || (fixture.collection as! TimelineCollectionView).hasReadingPosition {
-                prematureHints += 1
-            }
+            if (fixture.collection as! TimelineCollectionView).hasReadingPosition || index < 20 { prematureHints += 1 }
             hints.append(index)
         }
         fixture.controller.submit(fixture.content)
         await fixture.settle()
         XCTAssertEqual(prematureHints, 0, "An unrestored Gallery viewport must not advance Paging")
-        XCTAssertFalse(hints.isEmpty, "The restored Gallery viewport must resume paging")
+        XCTAssertTrue(hintsAtRestorationFinished.contains(30), "Visible paging hints must fire before restorationFinished")
+        XCTAssertNil(reading.restorePosition)
         try fixture.assertPosition(("g:case-30", -37))
     }
 
@@ -1105,17 +1108,105 @@ final class TimelineControllerIntegrationTests: XCTestCase {
     func testPagingHintsWaitUntilTheRestoredViewportIsReady() async throws {
         let fixture = await Fixture(posts: true)
         let reading = ReadingState(position: TimelineReadingPosition(index: 30, offset: -37))
+        var hintsAtRestorationFinished: [Int] = []
+        var hints: [Int] = []
+        reading.onRestorationFinished = {
+            hintsAtRestorationFinished = hints
+        }
         fixture.controller.reading = reading
         var prematureHints = 0
-        var hints: [Int] = []
         fixture.input.access = { index in
-            if reading.restorePosition != nil || fixture.collection.hasReadingPosition { prematureHints += 1 }
+            if fixture.collection.hasReadingPosition || index < 30 { prematureHints += 1 }
             hints.append(index)
         }
         await fixture.apply()
         XCTAssertEqual(prematureHints, 0, "Estimated or unrestored geometry must not advance Paging")
-        XCTAssertFalse(hints.isEmpty, "Visible rows must resume paging once the bookmark has settled")
+        XCTAssertEqual(hintsAtRestorationFinished.last, 30, "Settled viewport must access reading item before restorationFinished")
+        XCTAssertNil(reading.restorePosition)
         try fixture.assertPosition(("t:case-30", -37))
+    }
+
+    func testEarlyPullRefreshReportsVisiblePagingAccess() async throws {
+        let fixture = await Fixture(posts: true)
+        var hints: [Int] = []
+        var hintsAtRefreshStart: [Int] = []
+        fixture.input.access = { index in
+            hints.append(index)
+        }
+        await fixture.apply()
+        hints.removeAll()
+
+        let reading = ReadingState(position: TimelineReadingPosition(index: 5, offset: -10))
+        fixture.controller.reading = reading
+        fixture.controller.refreshCallback = {
+            hintsAtRefreshStart = hints
+        }
+        fixture.controller.scrollViewWillBeginDragging(fixture.collection)
+        fixture.collection.refreshControl?.beginRefreshing()
+        fixture.collection.refreshControl?.sendActions(for: .valueChanged)
+        fixture.controller.scrollViewDidEndDragging(fixture.collection, willDecelerate: false)
+        await fixture.settle()
+        XCTAssertFalse(hintsAtRefreshStart.isEmpty, "Pull-to-refresh must send visible Paging access hints")
+        XCTAssertEqual(hintsAtRefreshStart.last, 0, "Top visible reading item must be accessed last")
+    }
+
+    func testLargePrependInsertingGapAtPreviousReadingIndexPreservesReadingItem() async throws {
+        let fixture = await Fixture(posts: true, columns: 1)
+        let targetPath = IndexPath(item: 20, section: 0)
+        let frame = try XCTUnwrap(fixture.collection.layoutAttributesForItem(at: targetPath)?.frame)
+        await fixture.scroll(frame.minY + 12)
+        let expected = try fixture.position()
+        XCTAssertEqual(expected.id, "t:case-20")
+
+        let gap = makeGap()
+        let prepended = (100..<120).map { TimelineContent.Item.post(makeTimelineTestRow($0)) } + [.post(gap)]
+        fixture.input.items.insert(contentsOf: prepended, at: 0)
+        await fixture.apply()
+        try fixture.assertPosition(expected)
+    }
+
+    func testGalleryLargePrependWithGapDuringRefreshPreservesReadingItem() async throws {
+        let fixture = await GalleryFixture()
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previousKeyWindow = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = fixture.controller
+        fixture.collection.contentInsetAdjustmentBehavior = .automatic
+        window.makeKeyAndVisible()
+        var finishRefresh: CheckedContinuation<Void, Never>?
+        defer {
+            finishRefresh?.resume()
+            window.isHidden = true
+            window.rootViewController = nil
+            previousKeyWindow?.makeKey()
+        }
+        await fixture.settle()
+        fixture.collection.setContentOffset(CGPoint(x: 0, y: 400), animated: false)
+        await fixture.settle()
+        let expected = try fixture.position()
+        XCTAssertNotEqual(expected.0, "g:case-0")
+
+        fixture.controller.refreshCallback = { await withCheckedContinuation { finishRefresh = $0 } }
+        fixture.controller.scrollViewWillBeginDragging(fixture.collection)
+        fixture.collection.refreshControl?.beginRefreshing()
+        fixture.collection.refreshControl?.sendActions(for: .valueChanged)
+        fixture.content.isRefreshing = true
+        fixture.controller.submit(fixture.content)
+        fixture.controller.scrollViewDidEndDragging(fixture.collection, willDecelerate: false)
+        await fixture.settle()
+        finishRefresh?.resume()
+        finishRefresh = nil
+        await Task.yield()
+
+        let gap = makeGap()
+        let prepended = (100..<140).map { TimelineContent.Item.post(makeTimelineTestRow($0)) } + [.post(gap)]
+        fixture.content.items.insert(contentsOf: prepended, at: 0)
+        fixture.content.isRefreshing = false
+        fixture.controller.submit(fixture.content)
+        await fixture.settle()
+        await fixture.settle()
+        XCTAssertFalse((fixture.collection as! TimelineCollectionView).isPresentingRefresh)
+        try fixture.assertPosition(expected)
     }
 
     func testLaunchRefreshWaitsForTheRestoredNativeLayout() async throws {

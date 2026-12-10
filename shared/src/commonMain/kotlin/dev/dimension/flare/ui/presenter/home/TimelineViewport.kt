@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlin.concurrent.atomics.AtomicReference
 import kotlin.time.Clock
 
 /** UI coordinates only. Cache paging and native stable-key anchoring own the list. */
@@ -30,7 +31,12 @@ internal class TimelineViewport(
     val hasNewContent = mutableHasNewContent.asStateFlow()
     val isAtLatest = mutableIsAtLatest.asStateFlow()
     private val restored = CompletableDeferred<Unit>()
-    private var current: TimelineReadingPosition? = null
+    private val currentPosition = AtomicReference<TimelineReadingPosition?>(null)
+    private var current: TimelineReadingPosition?
+        get() = currentPosition.load()
+        set(value) {
+            currentPosition.store(value)
+        }
     private var headKey: String? = null
     private var dirtyAt = 0L
     private var savedAt = 0L
@@ -166,6 +172,15 @@ internal class TimelineViewport(
         dirtyAt = nextPositionTime()
         mutableHasNewContent.value = false
         mutableIsAtLatest.value = true
+    }
+
+    fun positionIndex(keys: List<String?>): Int? {
+        val position = target.value ?: current ?: return null
+        position.itemKey
+            ?.let { key -> keys.indexOfFirst { it == key } }
+            ?.takeIf { it in keys.indices }
+            ?.let { return it }
+        return position.index.takeIf { it in keys.indices }
     }
 }
 

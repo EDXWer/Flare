@@ -240,6 +240,7 @@ targets:
     sources:
       - path: iosTests
       - path: ios/UI/Component/IPadCompactTabBarModifier.swift
+      - path: ios/UI/Component/TabBarTapModifier.swift
       - path: ios/UI/Component/MediaViewerDismissEffect.swift
       - path: ios/Common/MediaViewerDismissGesturePolicy.swift
       - path: ios/Common/MediaViewerPostSummaryState.swift
@@ -276,7 +277,11 @@ targets:
     dependencies:
       - target: iOS
       - target: FlareAppleCore
+        link: false
+        embed: false
       - target: FlareAppleUI
+        link: false
+        embed: false
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES

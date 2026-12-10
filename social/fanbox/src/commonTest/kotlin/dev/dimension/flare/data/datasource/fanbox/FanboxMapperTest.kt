@@ -2,9 +2,11 @@ package dev.dimension.flare.data.datasource.fanbox
 
 import dev.dimension.flare.common.JSON
 import dev.dimension.flare.data.network.fanbox.FanboxCommentItem
+import dev.dimension.flare.data.network.fanbox.FanboxCoverEntity
 import dev.dimension.flare.data.network.fanbox.FanboxCreatorDetailBody
 import dev.dimension.flare.data.network.fanbox.FanboxPostDetailBody
 import dev.dimension.flare.data.network.fanbox.FanboxPostDetailResponse
+import dev.dimension.flare.data.network.fanbox.FanboxPostEntity
 import dev.dimension.flare.data.network.fanbox.FanboxUserEntity
 import dev.dimension.flare.data.platform.FanboxCredential
 import dev.dimension.flare.model.MicroBlogKey
@@ -13,7 +15,9 @@ import dev.dimension.flare.ui.model.UiArticleBlock
 import dev.dimension.flare.ui.render.RenderRun
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -126,6 +130,72 @@ class FanboxMapperTest {
         assertEquals("https://www.fanbox.cc/@artist", creatorCredential.toUiProfile().url)
         assertEquals("https://www.fanbox.cc/@artist", articleAuthor.url)
         assertNull(commentAuthor?.url)
+    }
+
+    @Test
+    fun mediaHeadersScopeCookieToFanboxDomainsAndOmitOnExternalHosts() {
+        val mediaAuth =
+            FanboxCredential(
+                sessionId = "secret-sess",
+                userId = "1",
+                userAgent = "TestUA",
+            ).toFanboxMediaAuth()
+
+        val fanboxHeaders = assertNotNull(mediaAuth.headersFor("https://downloads.fanbox.cc/files/post/1.png"))
+        assertEquals("FANBOXSESSID=secret-sess", fanboxHeaders["Cookie"])
+        assertEquals("https://www.fanbox.cc", fanboxHeaders["Origin"])
+        assertEquals("https://www.fanbox.cc/", fanboxHeaders["Referer"])
+        assertEquals("TestUA", fanboxHeaders["User-Agent"])
+
+        val pximgHeaders = assertNotNull(mediaAuth.headersFor("https://pixiv.pximg.net/c/1200x630/img.jpg"))
+        assertFalse(pximgHeaders.containsKey("Cookie"))
+        assertEquals("https://www.fanbox.cc/", pximgHeaders["Referer"])
+
+        assertNull(mediaAuth.headersFor("https://external.example/pic.png"))
+        assertNull(mediaAuth.headersFor("https://i.ytimg.com/vi/abc/hqdefault.jpg"))
+    }
+
+    @Test
+    fun videoCoversAndVideoPostsResolveYoutubeThumbnails() {
+        val accountKey = MicroBlogKey(id = "1", host = "fanbox.cc")
+        val feed =
+            FanboxPostEntity(
+                id = "12785825",
+                creatorId = "shokora",
+                title = "Video cover",
+                publishedDatetime = "2026-01-01T00:00:00+00:00",
+                cover =
+                    FanboxCoverEntity(
+                        type = "video",
+                        url = null,
+                        video =
+                            FanboxCoverEntity.Video(
+                                serviceProvider = "youtube",
+                                videoId = "IsHQbmIhd-Q",
+                            ),
+                    ),
+            ).toUiTimeline(accountKey = accountKey)
+        assertEquals("https://i.ytimg.com/vi/IsHQbmIhd-Q/hqdefault.jpg", feed.media?.url)
+
+        val videoArticle =
+            FanboxPostDetailBody(
+                id = "12785825",
+                creatorId = "shokora",
+                type = "video",
+                coverImageUrl = null,
+                imageForShare = "https://pixiv.pximg.net/creator-banner.jpg",
+                publishedDatetime = "2026-01-01T00:00:00+00:00",
+                body =
+                    FanboxPostDetailBody.BodyContent(
+                        text = "Description",
+                        video =
+                            FanboxPostDetailBody.ProviderEmbed(
+                                serviceProvider = "youtube",
+                                videoId = "IsHQbmIhd-Q",
+                            ),
+                    ),
+            ).toUiArticle(accountKey = accountKey)
+        assertEquals("https://i.ytimg.com/vi/IsHQbmIhd-Q/hqdefault.jpg", videoArticle.cover?.url)
     }
 
     private fun decodeArticle(response: String) =

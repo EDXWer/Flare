@@ -438,7 +438,13 @@ private final class WebServer {
                 switch kind {
                 case .http, .https: self.readHTTP(connection)
                 case .tlsFailure:
-                    self.read(1, from: connection) { bytes in self.firstByte = bytes.first; connection.cancel() }
+                    self.read(1, from: connection) { bytes in
+                        self.firstByte = bytes.first
+                        let alert = Data([0x15, 0x03, 0x03, 0x00, 0x02, 0x02, 0x28])
+                        connection.send(content: alert, isComplete: true, completion: .contentProcessed { _ in
+                            connection.forceCancel()
+                        })
+                    }
                 case .socks: self.negotiate(connection)
                 }
             }
