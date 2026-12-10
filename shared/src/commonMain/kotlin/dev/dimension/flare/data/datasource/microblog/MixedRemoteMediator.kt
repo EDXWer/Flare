@@ -2,6 +2,7 @@ package dev.dimension.flare.data.datasource.microblog
 
 import dev.dimension.flare.data.database.cache.CacheDatabase
 import dev.dimension.flare.data.datasource.microblog.paging.CacheableRemoteLoader
+import dev.dimension.flare.data.datasource.microblog.paging.ItemAccessObserver
 import dev.dimension.flare.data.datasource.microblog.paging.PagingRequest
 import dev.dimension.flare.data.datasource.microblog.paging.PagingResult
 import dev.dimension.flare.data.datasource.microblog.paging.SortIdProvider
@@ -15,7 +16,8 @@ internal class MixedRemoteMediator(
     private val mediators: List<CacheableRemoteLoader<UiTimelineV2>>,
     private val mergePolicy: TimelineMergePolicy = TimelineMergePolicy.TimePerPage,
 ) : CacheableRemoteLoader<UiTimelineV2>,
-    SortIdProvider {
+    SortIdProvider,
+    ItemAccessObserver {
     override val pagingKey = "mixed-v2/" + pageLoader().pagingKey
 
     internal fun pageLoader(): MixedTimelinePageLoader =
@@ -50,4 +52,10 @@ internal class MixedRemoteMediator(
         } else {
             null
         }
+
+    override fun onItemAccessed(item: UiTimelineV2) {
+        mediators.forEach { mediator ->
+            (mediator as? ItemAccessObserver)?.onItemAccessed(item)
+        }
+    }
 }

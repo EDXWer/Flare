@@ -8,6 +8,7 @@ import dev.dimension.flare.data.network.xqt.api.CardsApi
 import dev.dimension.flare.data.network.xqt.api.DefaultApi
 import dev.dimension.flare.data.network.xqt.api.DmApi
 import dev.dimension.flare.data.network.xqt.api.GuestApi
+import dev.dimension.flare.data.network.xqt.api.HomeTimelineApi
 import dev.dimension.flare.data.network.xqt.api.ListsApi
 import dev.dimension.flare.data.network.xqt.api.MediaApi
 import dev.dimension.flare.data.network.xqt.api.OtherApi
@@ -25,6 +26,7 @@ import dev.dimension.flare.data.network.xqt.api.createCardsApi
 import dev.dimension.flare.data.network.xqt.api.createDefaultApi
 import dev.dimension.flare.data.network.xqt.api.createDmApi
 import dev.dimension.flare.data.network.xqt.api.createGuestApi
+import dev.dimension.flare.data.network.xqt.api.createHomeTimelineApi
 import dev.dimension.flare.data.network.xqt.api.createListsApi
 import dev.dimension.flare.data.network.xqt.api.createMediaApi
 import dev.dimension.flare.data.network.xqt.api.createOtherApi
@@ -107,6 +109,10 @@ internal class XQTService(
         accountKey = accountKey,
         chocolateFlow = chocolateFlow,
     ).createTweetApi(),
+    HomeTimelineApi by config(
+        accountKey = accountKey,
+        chocolateFlow = chocolateFlow,
+    ).createHomeTimelineApi(),
     UserApi by config(
         accountKey = accountKey,
         chocolateFlow = chocolateFlow,

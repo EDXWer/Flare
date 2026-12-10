@@ -25,6 +25,7 @@ import dev.dimension.flare.data.datasource.microblog.UnavailableMicroblogDataSou
 import dev.dimension.flare.data.datasource.microblog.datasource.TimelinePageDataSource
 import dev.dimension.flare.data.datasource.microblog.paging.CacheableRemoteLoader
 import dev.dimension.flare.data.datasource.microblog.paging.HomeTimelineRefreshSessions
+import dev.dimension.flare.data.datasource.microblog.paging.ItemAccessObserver
 import dev.dimension.flare.data.datasource.microblog.paging.PagingRequest
 import dev.dimension.flare.data.datasource.microblog.paging.PagingResult
 import dev.dimension.flare.data.datasource.microblog.paging.RemoteLoader
@@ -76,12 +77,14 @@ import dev.dimension.flare.unavailableAccountService
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -789,6 +792,110 @@ class TimelinePluginWidgetPresenterTest {
             }
         }
 
+    @Test
+    fun timelinePresenterForwardsItemAccessToObserverWithoutPluginServiceAndStopsOnSwitch() =
+        runBlocking {
+            val main = Executors.newSingleThreadExecutor { Thread(it, "item-access-observer-test") }.asCoroutineDispatcher()
+            Dispatchers.setMain(main)
+            val harness = PresenterHarness(CoroutineScope(main + SupervisorJob()), includePluginService = false)
+            try {
+                withContext(main) {
+                    withTimeout(15_000) {
+                        val firstAccessed = mutableListOf<UiTimelineV2>()
+                        val secondAccessed = mutableListOf<UiTimelineV2>()
+                        val firstPost = createSamplePost(id = "first-post", text = "First")
+                        val secondPost = createSamplePost(id = "second-post", text = "Second")
+                        val thirdPost = createSamplePost(id = "third-post", text = "Third")
+                        val secondGate = CompletableDeferred<Unit>()
+
+                        class RecordingObserver(
+                            override val pagingKey: String,
+                            private val items: List<UiTimelineV2>,
+                            private val recorded: MutableList<UiTimelineV2>,
+                            private val gate: CompletableDeferred<Unit>? = null,
+                        ) : CacheableRemoteLoader<UiTimelineV2>,
+                            ItemAccessObserver {
+                            override suspend fun load(
+                                pageSize: Int,
+                                request: PagingRequest,
+                            ): PagingResult<UiTimelineV2> {
+                                gate?.await()
+                                return PagingResult(data = items, endOfPaginationReached = true)
+                            }
+
+                            override fun onItemAccessed(item: UiTimelineV2) {
+                                recorded += item
+                            }
+                        }
+
+                        val firstLoader = RecordingObserver("observer-1", listOf(firstPost), firstAccessed)
+                        val secondLoader = RecordingObserver("observer-2", listOf(secondPost), secondAccessed, secondGate)
+                        val plainLoader =
+                            object : CacheableRemoteLoader<UiTimelineV2> {
+                                override val pagingKey: String = "plain-3"
+
+                                override suspend fun load(
+                                    pageSize: Int,
+                                    request: PagingRequest,
+                                ): PagingResult<UiTimelineV2> = PagingResult(data = listOf(thirdPost), endOfPaginationReached = true)
+                            }
+                        val loaderFlow = MutableStateFlow<RemoteLoader<UiTimelineV2>>(firstLoader)
+                        with(harness) {
+                            val stateFlow = observe(TimelinePresenter(loader = loaderFlow))
+
+                            val firstSuccess =
+                                stateFlow
+                                    .await { state ->
+                                        val success = state.listState as? PagingState.Success ?: return@await false
+                                        success.itemCount == 1 && success.peek(0)?.statusKey == firstPost.statusKey
+                                    }.listState as PagingState.Success
+                            firstSuccess[0]
+                            assertEquals(listOf(firstPost.statusKey), firstAccessed.map { it.statusKey })
+
+                            // Switch to secondLoader while its load is suspended: stale access must not leak into secondAccessed.
+                            loaderFlow.value = secondLoader
+                            delay(50)
+                            firstSuccess[0]
+                            assertEquals(listOf(firstPost.statusKey), firstAccessed.map { it.statusKey })
+                            assertTrue(secondAccessed.isEmpty())
+
+                            secondGate.complete(Unit)
+                            val secondSuccess =
+                                stateFlow
+                                    .await { state ->
+                                        val success = state.listState as? PagingState.Success ?: return@await false
+                                        success.itemCount == 1 && success.peek(0)?.statusKey == secondPost.statusKey
+                                    }.listState as PagingState.Success
+                            secondSuccess[0]
+                            assertEquals(listOf(secondPost.statusKey), secondAccessed.map { it.statusKey })
+
+                            // Accessing the stale snapshot after switching must not forward to either observer.
+                            firstSuccess[0]
+                            assertEquals(listOf(firstPost.statusKey), firstAccessed.map { it.statusKey })
+                            assertEquals(listOf(secondPost.statusKey), secondAccessed.map { it.statusKey })
+
+                            // Switching to a plain non-observer loader clears the active observer.
+                            loaderFlow.value = plainLoader
+                            val thirdSuccess =
+                                stateFlow
+                                    .await { state ->
+                                        val success = state.listState as? PagingState.Success ?: return@await false
+                                        success.itemCount == 1 && success.peek(0)?.statusKey == thirdPost.statusKey
+                                    }.listState as PagingState.Success
+                            thirdSuccess[0]
+                            secondSuccess[0]
+                            assertEquals(listOf(firstPost.statusKey), firstAccessed.map { it.statusKey })
+                            assertEquals(listOf(secondPost.statusKey), secondAccessed.map { it.statusKey })
+                        }
+                    }
+                }
+            } finally {
+                harness.close()
+                Dispatchers.resetMain()
+                main.close()
+            }
+        }
+
     private fun sampleCard(
         id: String,
         title: String,
@@ -823,6 +930,7 @@ class TimelinePluginWidgetPresenterTest {
 
     private inner class PresenterHarness(
         val scope: CoroutineScope,
+        includePluginService: Boolean = true,
     ) {
         val accountKey = MicroBlogKey("alice", "pluginwidget.example")
         val accountType = AccountType.Specific(accountKey)
@@ -880,7 +988,9 @@ class TimelinePluginWidgetPresenterTest {
                         testSingle<PlatformRegistry> { registry }
                         testSingle<InAppNotification> { NoopInAppNotification }
                         testSingle<PlatformFormatter> { TestFormatter() }
-                        testSingle<TimelineProcessorService> { fakeService }
+                        if (includePluginService) {
+                            testSingle<TimelineProcessorService> { fakeService }
+                        }
                     },
                 )
             }

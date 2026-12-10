@@ -26,6 +26,7 @@ import dev.dimension.flare.data.database.cache.model.TranslationEntityType
 import dev.dimension.flare.data.database.cache.model.TranslationStatus
 import dev.dimension.flare.data.database.createDatabaseDriver
 import dev.dimension.flare.data.datasource.microblog.paging.CacheableRemoteLoader
+import dev.dimension.flare.data.datasource.microblog.paging.ItemAccessObserver
 import dev.dimension.flare.data.datasource.microblog.paging.OffsetFromStartPagingKey
 import dev.dimension.flare.data.datasource.microblog.paging.OffsetFromStartPagingSource
 import dev.dimension.flare.data.datasource.microblog.paging.PagingRequest
@@ -2594,6 +2595,54 @@ class MixedRemoteMediatorTest : RobolectricTest() {
                 setOf(firstPost.itemKey, secondPost.itemKey),
                 result.data.map { it.itemKey }.toSet(),
             )
+        }
+
+    @Test
+    fun itemAccessObserverForwardsToDirectAndNestedObserversOnly() =
+        runTest {
+            val directAccessed = mutableListOf<UiTimelineV2>()
+            val nestedAccessed = mutableListOf<UiTimelineV2>()
+            val directObserver =
+                object : CacheableRemoteLoader<UiTimelineV2>, ItemAccessObserver {
+                    override val pagingKey = "direct-observer"
+
+                    override suspend fun load(
+                        pageSize: Int,
+                        request: PagingRequest,
+                    ): PagingResult<UiTimelineV2> = PagingResult()
+
+                    override fun onItemAccessed(item: UiTimelineV2) {
+                        directAccessed += item
+                    }
+                }
+            val nestedObserver =
+                object : CacheableRemoteLoader<UiTimelineV2>, ItemAccessObserver {
+                    override val pagingKey = "nested-observer"
+
+                    override suspend fun load(
+                        pageSize: Int,
+                        request: PagingRequest,
+                    ): PagingResult<UiTimelineV2> = PagingResult()
+
+                    override fun onItemAccessed(item: UiTimelineV2) {
+                        nestedAccessed += item
+                    }
+                }
+            val nonObserver = FakeLoader("plain-loader") { PagingResult() }
+            val nestedMixed = MixedRemoteMediator(db, listOf(nestedObserver, nonObserver))
+            val outerMixed = MixedRemoteMediator(db, listOf(directObserver, nestedMixed, nonObserver))
+
+            val post =
+                createPost(
+                    accountType = AccountType.Guest,
+                    user = profile(MicroBlogKey("user-a", "mastodon.example"), "User A"),
+                    statusKey = MicroBlogKey("post-1", "mastodon.example"),
+                    text = "hello",
+                )
+            outerMixed.onItemAccessed(post)
+
+            assertEquals(listOf<UiTimelineV2>(post), directAccessed)
+            assertEquals(listOf<UiTimelineV2>(post), nestedAccessed)
         }
 
     private class FakeLoader(
