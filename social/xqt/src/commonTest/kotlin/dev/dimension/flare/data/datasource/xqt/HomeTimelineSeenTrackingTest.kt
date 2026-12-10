@@ -416,6 +416,54 @@ class HomeTimelineSeenTrackingTest {
             }
         }
 
+    @Test
+    fun appendWithOnlyUnrenderableTweetsPreservesAdvancingBottomCursorAndStopsWhenUnchanged() =
+        runTest {
+            var step = 0
+            withHomeApi(
+                handler = { _ ->
+                    step++
+                    when (step) {
+                        1 -> {
+                            HttpStatusCode.OK to
+                                timelinePage(
+                                    addEntries(
+                                        topCursor("tombstone-top-1"),
+                                        tombstoneEntry(901),
+                                        bottomCursor("bottom-2"),
+                                    ),
+                                )
+                        }
+
+                        2 -> {
+                            HttpStatusCode.OK to
+                                timelinePage(
+                                    addEntries(
+                                        topCursor("tombstone-top-2"),
+                                        tombstoneEntry(902),
+                                        bottomCursor("bottom-2"),
+                                    ),
+                                )
+                        }
+
+                        else -> {
+                            error("Unexpected step $step")
+                        }
+                    }
+                },
+            ) { api ->
+                val loader = FeaturedTimelineRemoteMediator(api, accountKey)
+
+                val advancing = loader.load(20, PagingRequest.Append("bottom-1"))
+                assertTrue(advancing.data.isEmpty())
+                assertEquals("bottom-2", advancing.nextKey)
+
+                val unchanged = loader.load(20, PagingRequest.Append("bottom-2"))
+                assertTrue(unchanged.data.isEmpty())
+                assertNull(unchanged.nextKey)
+            }
+        }
+
     private suspend fun withHomeApi(
         handler: (HttpRequestData) -> Pair<HttpStatusCode, String>,
         block: suspend (HomeTimelineApi) -> Unit,

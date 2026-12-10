@@ -4,6 +4,7 @@ package dev.dimension.flare.data.datasource.xqt
 
 import de.jensklingenberg.ktorfit.Response
 import dev.dimension.flare.data.database.cache.mapper.cursor
+import dev.dimension.flare.data.database.cache.mapper.nextPageCursor
 import dev.dimension.flare.data.database.cache.mapper.tweets
 import dev.dimension.flare.data.datasource.microblog.paging.PagingRequest
 import dev.dimension.flare.data.datasource.microblog.paging.PagingResult
@@ -63,13 +64,15 @@ internal class SeenTrackedTimelineSession(
 
         var response = fetch(initialCursor, requestContext, seenTweetIds)
         var timeline = response.homeTimelineUrt()
-        var rendered = timeline?.tweets().orEmpty().mapNotNull { it.render(accountKey) }
+        var tweets = timeline?.tweets().orEmpty()
+        var rendered = tweets.mapNotNull { it.render(accountKey) }
 
         if (isRefresh && initialCursor != null && timeline != null && rendered.isEmpty()) {
             topCursor.compareAndSet(initialCursor, null)
             response = fetch(null, requestContext, seenTweetIds)
             timeline = response.homeTimelineUrt()
-            rendered = timeline?.tweets().orEmpty().mapNotNull { it.render(accountKey) }
+            tweets = timeline?.tweets().orEmpty()
+            rendered = tweets.mapNotNull { it.render(accountKey) }
         }
 
         if (response.isSuccessful && timeline != null) {
@@ -82,10 +85,11 @@ internal class SeenTrackedTimelineSession(
             }
         }
 
+        val nextKey = timeline?.instructions.orEmpty().nextPageCursor(if (isRefresh) null else initialCursor)
         return PagingResult(
-            endOfPaginationReached = rendered.isEmpty(),
+            endOfPaginationReached = tweets.isEmpty() || nextKey == null,
             data = rendered,
-            nextKey = timeline?.instructions.orEmpty().cursor(),
+            nextKey = nextKey,
         )
     }
 
