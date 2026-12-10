@@ -94,6 +94,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.util.Locale
 import javax.imageio.ImageIO
+import kotlin.math.abs
 
 class DesktopPluginManagementScreenTest {
     @get:Rule val compose = createComposeRule()
@@ -195,13 +196,25 @@ class DesktopPluginManagementScreenTest {
         compose.waitUntil(timeoutMillis = 5_000) {
             compose.onAllNodes(hasText("知乎")).fetchSemanticsNodes().isNotEmpty()
         }
-        val install =
+        val menu =
             compose
-                .onNodeWithText("Install")
+                .onNodeWithContentDescription("More: 知乎")
                 .assertIsDisplayed()
                 .fetchSemanticsNode()
                 .boundsInRoot
-        val menu = compose.onNodeWithContentDescription("More: 知乎").fetchSemanticsNode().boundsInRoot
+        val installNodes = compose.onAllNodes(hasText("Install")).fetchSemanticsNodes()
+        assertTrue(installNodes.isNotEmpty())
+        val installIndex =
+            installNodes
+                .withIndex()
+                .minBy { (_, node) -> abs(node.boundsInRoot.center.y - menu.center.y) }
+                .index
+        val install =
+            compose
+                .onAllNodes(hasText("Install"))[installIndex]
+                .assertIsDisplayed()
+                .fetchSemanticsNode()
+                .boundsInRoot
         assertTrue(install.right <= menu.left)
         assertEquals(install.center.y, menu.center.y, 1f)
         compose.onNodeWithText("anamaxlec/flare-zhihu-plugin").assertIsDisplayed().performFirstLinkClick()

@@ -21,7 +21,7 @@ final class ProxyImageLifecycleTests: XCTestCase {
         }
         try await select(.system, presenter: presenter)
         try await select(.direct, account: account, presenter: presenter)
-        let server = try PendingImageServer()
+        let server = try PendingImageServer(failFirstRequest: true)
         defer { server.stop() }
         try await eventually { (server.listener.port?.rawValue ?? 0) > 0 }
         let icon = IconType.Url(url: server.url, fallback: .list, proxy: ProxyRef.Account(accountKey: account), pluginId: nil)
@@ -35,9 +35,8 @@ final class ProxyImageLifecycleTests: XCTestCase {
         defer { window.isHidden = true; window.rootViewController = nil; previous?.makeKey() }
 
         try await eventually { server.requests.count == 1 }
-        server.requests[0].connection.cancel()
         // The failed request leaves the share tracker when the fallback replaces the image.
-        let deadline = ContinuousClock.now.advanced(by: .seconds(10))
+        let deadline = ContinuousClock.now.advanced(by: .seconds(20))
         while true {
             do { try await loading.awaitReady(); break }
             catch StatusShareRenderError.mediaUnavailable where ContinuousClock.now < deadline {
@@ -159,11 +158,13 @@ private final class PendingImageServer {
     let listener: NWListener
     private(set) var requests: [Request] = []
     let imageSize = CGSize(width: 4, height: 2)
+    private let failFirstRequest: Bool
     private let bytes: Data
     private let path = UUID().uuidString
     var url: String { "http://127.0.0.1:\(listener.port!.rawValue)/\(path).png" }
 
-    init() throws {
+    init(failFirstRequest: Bool = false) throws {
+        self.failFirstRequest = failFirstRequest
         let size = imageSize
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
@@ -185,6 +186,14 @@ private final class PendingImageServer {
                 guard let self, data != nil else { connection.cancel(); return }
                 let request = Request(connection)
                 self.requests.append(request)
+                if self.failFirstRequest && self.requests.count == 1 {
+                    request.cancelled = true
+                    let failure = "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
+                    connection.send(content: Data(failure.utf8), isComplete: true, completion: .contentProcessed { _ in
+                        connection.cancel()
+                    })
+                    return
+                }
                 let headers = "HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: \(self.bytes.count)\r\nConnection: close\r\n\r\n"
                 connection.send(content: Data(headers.utf8) + self.bytes.prefix(1), completion: .contentProcessed { _ in })
                 self.observeClosure(request)

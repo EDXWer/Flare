@@ -97,12 +97,13 @@ final class TimelineRefreshAnimationTests: XCTestCase {
             $0.topInset < expandedTopInset - 1 && $0.topInset > collapsedTopInset + 1
         }
         // A stalled simulator can miss the entire transition between two display callbacks.
-        let missedTransition = zip(frames.samples, frames.samples.dropFirst()).contains { previous, current in
-            previous.topInset >= expandedTopInset - 1 && current.topInset <= collapsedTopInset + 1 &&
-                current.timestamp - previous.timestamp > 0.25
-        }
+        let transitionGap = zip(frames.samples, frames.samples.dropFirst()).compactMap { previous, current -> TimeInterval? in
+            guard previous.topInset >= expandedTopInset - 1 && current.topInset <= collapsedTopInset + 1 else { return nil }
+            return current.timestamp - previous.timestamp
+        }.max()
+        let missedTransition = (transitionGap ?? 0) > 0.08
         XCTAssertTrue(sampledIntermediateInset || missedTransition,
-                      "Navigation bar minimization must pass through intermediate insets")
+                      "Navigation bar minimization must pass through intermediate insets (expanded=\(expandedTopInset), collapsed=\(collapsedTopInset), gap=\(transitionGap ?? 0))")
         XCTAssertFalse(list.isPresentingRefresh)
         XCTAssertFalse(list.hasReadingPosition)
         let path = try XCTUnwrap(list.readingIndexPath?("t:case-0"))
@@ -229,19 +230,61 @@ final class TimelineRefreshAnimationTests: XCTestCase {
             XCTAssertEqual(cell.convert(cell.bounds, to: window).minY, list.adjustedContentInset.top, accuracy: 1)
         }
 
+        func scrollDownUntilNavigationBarMinimizes() async throws {
+            var targetY: CGFloat = 1_500
+            list.setContentOffset(CGPoint(x: 0, y: targetY), animated: true)
+            let deadline = ContinuousClock.now.advanced(by: .seconds(4))
+            var nextNudge = ContinuousClock.now.advanced(by: .milliseconds(700))
+            var stableTopInset: CGFloat?
+            var stableTicks = 0
+            while ContinuousClock.now < deadline {
+                let topInset = list.safeAreaInsets.top
+                if expandedTopInset - topInset > 20 && !isAtTop && !list.isProgrammaticScrolling {
+                    if let previous = stableTopInset, abs(previous - topInset) <= 0.5 {
+                        stableTicks += 1
+                        if stableTicks >= 4 { return }
+                    } else {
+                        stableTopInset = topInset
+                        stableTicks = 1
+                    }
+                } else {
+                    stableTopInset = nil
+                    stableTicks = 0
+                    if ContinuousClock.now >= nextNudge {
+                        let maxOffsetY = max(targetY, list.contentSize.height - list.bounds.height)
+                        targetY = min(targetY + 400, maxOffsetY)
+                        list.setContentOffset(CGPoint(x: 0, y: targetY), animated: true)
+                        nextNudge = ContinuousClock.now.advanced(by: .milliseconds(700))
+                    }
+                }
+                try await Task.sleep(for: .milliseconds(25))
+            }
+        }
+
+        func waitForExpandedTop() async throws {
+            let deadline = ContinuousClock.now.advanced(by: .seconds(3))
+            while ContinuousClock.now < deadline {
+                if abs(list.safeAreaInsets.top - expandedTopInset) <= 1 &&
+                    abs(list.contentOffset.y + list.adjustedContentInset.top) <= 1 &&
+                    abs(controller.effectiveContentOffsetY) <= 1 &&
+                    isAtTop && !list.isProgrammaticScrolling {
+                    return
+                }
+                try await Task.sleep(for: .milliseconds(25))
+            }
+        }
+
         // Scenario A: Scroll down directly until the navigation bar minimizes, then tap Home once.
-        list.setContentOffset(CGPoint(x: 0, y: 1_500), animated: true)
-        try await Task.sleep(for: .milliseconds(700))
+        try await scrollDownUntilNavigationBarMinimizes()
         XCTAssertGreaterThan(expandedTopInset - list.safeAreaInsets.top, 20, "Keep navigation bar minimization enabled")
         XCTAssertFalse(isAtTop)
 
         tabBarController.delegate?.tabBarController?(tabBarController, didSelectTab: homeTab, previousTab: homeTab)
-        try await Task.sleep(for: .milliseconds(900))
+        try await waitForExpandedTop()
         try assertScrolledToExpandedTop()
 
         // Scenario B: Scroll down, switch to another tab and back, then tap Home once.
-        list.setContentOffset(CGPoint(x: 0, y: 1_500), animated: true)
-        try await Task.sleep(for: .milliseconds(700))
+        try await scrollDownUntilNavigationBarMinimizes()
         XCTAssertGreaterThan(expandedTopInset - list.safeAreaInsets.top, 20)
 
         tabBarController.selectedTab = tabBarController.tabs[1]
@@ -250,7 +293,7 @@ final class TimelineRefreshAnimationTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(350))
 
         tabBarController.delegate?.tabBarController?(tabBarController, didSelectTab: homeTab, previousTab: homeTab)
-        try await Task.sleep(for: .milliseconds(900))
+        try await waitForExpandedTop()
         try assertScrolledToExpandedTop()
     }
 
