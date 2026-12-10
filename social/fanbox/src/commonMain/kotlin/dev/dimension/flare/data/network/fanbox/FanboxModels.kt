@@ -69,8 +69,18 @@ internal data class FanboxCoverEntity(
     @SerialName("type")
     val type: String = "",
     @SerialName("url")
-    val url: String = "",
-)
+    val url: String? = null,
+    @SerialName("video")
+    val video: Video? = null,
+) {
+    @Serializable
+    internal data class Video(
+        @SerialName("serviceProvider")
+        val serviceProvider: String? = null,
+        @SerialName("videoId")
+        val videoId: String? = null,
+    )
+}
 
 @Serializable
 internal data class FanboxPostEntity(
@@ -403,7 +413,7 @@ internal data class FanboxCommentListResponse(
     @Serializable
     internal data class Body(
         @SerialName("commentList")
-        val commentList: CommentList = CommentList(),
+        val commentList: CommentList? = null,
     )
 
     @Serializable

@@ -25,9 +25,7 @@ import dev.dimension.flare.data.model.ProxyRef
 import dev.dimension.flare.data.model.tab.ShortcutSpec
 import dev.dimension.flare.data.model.tab.TimelineCandidate
 import dev.dimension.flare.data.model.tab.TimelineSpec
-import dev.dimension.flare.data.network.fanbox.FanboxPostIdRequest
 import dev.dimension.flare.data.network.fanbox.FanboxService
-import dev.dimension.flare.data.network.fanbox.requireCsrfToken
 import dev.dimension.flare.data.platform.CommonTimelineSpecs
 import dev.dimension.flare.data.platform.FANBOX_WEB_HOST
 import dev.dimension.flare.data.platform.FanboxCredential
@@ -48,7 +46,7 @@ import kotlinx.coroutines.flow.Flow
 internal class FanboxDataSource(
     override val accountKey: MicroBlogKey,
     private val credentialFlow: Flow<FanboxCredential>,
-    private val updateCredential: suspend (FanboxCredential) -> Unit,
+    private val mutateCredential: (suspend ((FanboxCredential) -> FanboxCredential?) -> FanboxCredential?)? = null,
 ) : AuthenticatedMicroblogDataSource,
     PinnableTimelineTabDataSource,
     TimelineTabConfigurationDataSource,
@@ -56,12 +54,14 @@ internal class FanboxDataSource(
     UserDataSource,
     PostDataSource,
     RelationDataSource,
-    PostEventHandler.Handler {
+    PostEventHandler.Handler,
+    AutoCloseable {
     private val service =
         FanboxService(
-            proxy = ProxyRef.forAccount(accountKey),
             credentialFlow = credentialFlow,
-            onCredentialRefreshed = updateCredential,
+            accountKey = accountKey,
+            mutateCredential = mutateCredential,
+            proxy = ProxyRef.forAccount(accountKey),
         )
     private val loader by lazy {
         FanboxLoader(
@@ -242,7 +242,7 @@ internal class FanboxDataSource(
             .body
             .toUiArticle(
                 accountKey = accountKey,
-                imageHeaders = service.fanboxImageHeaders(),
+                mediaAuth = service.fanboxMediaAuth(),
             )
 
     override fun articleComments(articleKey: MicroBlogKey): RemoteLoader<UiTimelineV2> =
@@ -273,13 +273,13 @@ internal class FanboxDataSource(
         when (event) {
             is PostEvent.Fanbox.Like -> {
                 if (!event.liked) {
-                    val credential = service.credentialWithCsrf()
-                    service.likePost(
-                        csrfToken = credential.requireCsrfToken(),
-                        request = FanboxPostIdRequest(event.postKey.id),
-                    )
+                    service.likePostWithCsrf(event.postKey.id)
                 }
             }
         }
+    }
+
+    override fun close() {
+        service.close()
     }
 }
