@@ -91,9 +91,15 @@ check(
   'update-plugin-catalog must checkout master with full commit graph, blobless filter, and no persisted credentials'
 )
 catalog_tests = catalog_steps.find { |step| step['run'].to_s.include?('test_update_plugin_catalog.py') && step['run'].to_s.include?('test_sync_plugin_catalog_pr.py') }
-catalog_refresh = catalog_steps.find { |step| step['run'].to_s.include?('update_plugin_catalog.py docs/plugins/index.json') }
+catalog_refresh = catalog_steps.find { |step| step['run'].to_s.include?('update_plugin_catalog.py') && step['run'].to_s.include?('docs/plugins/index.json') }
 catalog_pr_sync = catalog_steps.find { |step| step['run'].to_s.include?('sync_plugin_catalog_pr.py --catalog docs/plugins/index.json --base master --branch chore/update-plugin-catalog') }
 check(catalog_tests && catalog_refresh && catalog_pr_sync, 'update-plugin-catalog must test, refresh, and sync the plugin catalog')
+check(
+  catalog_refresh['run'].to_s.include?('--no-published-fallback') &&
+    catalog_refresh['run'].to_s.include?('--report "${{ runner.temp }}/plugin-catalog-refresh.json"') &&
+    catalog_pr_sync['run'].to_s.include?('--refresh-report "${{ runner.temp }}/plugin-catalog-refresh.json"'),
+  'update-plugin-catalog must disable published fallback and pass the refresh failure report to PR sync'
+)
 check(catalog_steps.index(catalog_tests) < catalog_steps.index(catalog_refresh), 'update-plugin-catalog must run unit tests before refreshing the catalog')
 check(catalog_steps.index(catalog_refresh) < catalog_steps.index(catalog_pr_sync), 'update-plugin-catalog must refresh the catalog before syncing the PR')
 [catalog_sync['env'], catalog_job['env'], catalog_refresh['env']].each do |env|

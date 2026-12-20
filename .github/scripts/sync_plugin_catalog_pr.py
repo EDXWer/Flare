@@ -10,7 +10,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
-from typing import Callable, Dict, List, Optional
+from typing import Callable, Collection, Dict, List, Optional, Set
 from urllib.parse import quote
 
 
@@ -18,6 +18,7 @@ PR_TITLE = "chore(plugin): update plugin catalog versions"
 COMMIT_MESSAGE = "chore(plugin): update plugin catalog versions"
 BOT_NAME = "github-actions[bot]"
 BOT_EMAIL = "41898282+github-actions[bot]@users.noreply.github.com"
+RELEASE_FIELDS = ("version", "updatedAt", "commitSha")
 AUTO_MERGE_NON_FATAL_HINTS = (
     "clean status",
     "auto merge is not allowed",
@@ -232,6 +233,67 @@ def _enable_auto_merge(pr_url: str, gh: Callable[[List[str]], str]) -> None:
         raise
 
 
+def _release_snapshot(entry: dict) -> tuple:
+    return tuple(entry.get(field) for field in RELEASE_FIELDS)
+
+
+def _preserve_pending_failed_entries(
+    repo: Path,
+    rel_path: str,
+    head_bytes: bytes,
+    current_bytes: bytes,
+    remote_oid: str,
+    failed_ids: Set[str],
+    env: Optional[Dict[str, str]] = None,
+) -> bytes:
+    merge_base_proc = _git("merge-base", "HEAD", remote_oid, cwd=repo, env=env, check=False)
+    if merge_base_proc.returncode != 0:
+        return current_bytes
+    merge_base = merge_base_proc.stdout.strip()
+
+    pr_blob = _read_blob_if_present(repo, remote_oid, rel_path, env=env)
+    merge_base_blob = _read_blob_if_present(repo, merge_base, rel_path, env=env)
+    if pr_blob is None or merge_base_blob is None:
+        return current_bytes
+
+    head_catalog = json.loads(head_bytes.decode("utf-8"))
+    current_catalog = json.loads(current_bytes.decode("utf-8"))
+    pr_catalog = json.loads(pr_blob.decode("utf-8"))
+    merge_base_catalog = json.loads(merge_base_blob.decode("utf-8"))
+
+    head_by_key = {(e["id"], e["repository"]): e for e in head_catalog.get("plugins", [])}
+    pr_by_key = {(e["id"], e["repository"]): e for e in pr_catalog.get("plugins", [])}
+    merge_base_by_key = {(e["id"], e["repository"]): e for e in merge_base_catalog.get("plugins", [])}
+
+    changed = False
+    for entry in current_catalog.get("plugins", []):
+        if entry.get("id") not in failed_ids:
+            continue
+        key = (entry["id"], entry["repository"])
+        head_entry = head_by_key.get(key)
+        pr_entry = pr_by_key.get(key)
+        merge_base_entry = merge_base_by_key.get(key)
+        if head_entry is None or pr_entry is None or merge_base_entry is None:
+            continue
+        if _release_snapshot(merge_base_entry) != _release_snapshot(head_entry):
+            continue
+        if _release_snapshot(pr_entry) == _release_snapshot(head_entry):
+            continue
+        for field in RELEASE_FIELDS:
+            if field in pr_entry:
+                entry[field] = pr_entry[field]
+            else:
+                entry.pop(field, None)
+        changed = True
+
+    if not changed:
+        return current_bytes
+
+    serialized = (json.dumps(current_catalog, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+    (repo / rel_path).write_bytes(serialized)
+    return serialized
+
+
 def sync_pr(
     repo: Path,
     catalog_path: str,
@@ -239,6 +301,7 @@ def sync_pr(
     pr_branch: str,
     token: Optional[str],
     gh_runner: Optional[Callable[[List[str], Path, Dict[str, str]], str]] = None,
+    failed_plugins: Optional[Collection[str]] = None,
 ) -> str:
     runner = gh_runner or _default_gh_runner
     rel_path = Path(catalog_path).as_posix()
@@ -246,6 +309,7 @@ def sync_pr(
     gh_env = dict(os.environ)
     if token:
         gh_env["GH_TOKEN"] = token
+    failed_ids = set(failed_plugins or ())
 
     def gh(args: List[str]) -> str:
         return runner(args, repo, gh_env)
@@ -262,8 +326,25 @@ def sync_pr(
     open_prs = json.loads(gh(["api", endpoint]) or "[]")
     existing_pr = next((pr for pr in open_prs if _is_same_repository_pr(pr)), None)
 
+    remote_fetched = False
+    remote_oid: Optional[str] = None
+    if existing_pr is not None and failed_ids:
+        remote_oid = _fetch_remote_branch(repo, pr_branch, auth_env)
+        remote_fetched = True
+        if remote_oid is not None:
+            current_bytes = _preserve_pending_failed_entries(
+                repo, rel_path, head_bytes, current_bytes, remote_oid, failed_ids, env=auth_env
+            )
+
     if current_bytes == head_bytes:
         if existing_pr is not None:
+            if failed_ids:
+                failed_list = ", ".join(sorted(failed_ids))
+                print(
+                    f"::warning::Preserving open catalog PR #{existing_pr['number']} because plugin refresh failed for: {failed_list}",
+                    file=sys.stderr,
+                )
+                return "preserved_pr_on_refresh_failure"
             gh(
                 [
                     "pr",
@@ -281,7 +362,8 @@ def sync_pr(
     after_catalog = json.loads(current_bytes.decode("utf-8"))
     body = render_pr_body(summarize_changes(before_catalog, after_catalog), base_branch=base_branch)
 
-    remote_oid = _fetch_remote_branch(repo, pr_branch, auth_env)
+    if not remote_fetched:
+        remote_oid = _fetch_remote_branch(repo, pr_branch, auth_env)
 
     if existing_pr is not None and remote_oid is not None and not needs_branch_update(
         repo, rel_path, "HEAD", remote_oid, env=auth_env
@@ -327,7 +409,13 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--base", default="master", help="Base branch for the pull request")
     parser.add_argument("--branch", default="chore/update-plugin-catalog", help="Head branch for the pull request")
     parser.add_argument("--repo", default=".", help="Git repository root")
+    parser.add_argument("--refresh-report", help="Optional JSON report from update_plugin_catalog.py --report")
     args = parser.parse_args(argv)
+
+    failed_plugins: List[str] = []
+    if args.refresh_report:
+        report_data = json.loads(Path(args.refresh_report).read_text(encoding="utf-8"))
+        failed_plugins = list(report_data.get("failed", []))
 
     token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
     try:
@@ -337,6 +425,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             base_branch=args.base,
             pr_branch=args.branch,
             token=token,
+            failed_plugins=failed_plugins,
         )
     except subprocess.CalledProcessError as error:
         details = error.stderr or error.output or str(error)

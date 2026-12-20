@@ -1,5 +1,6 @@
 """Enrich the Pages catalog from the same stable snapshots Flare installs."""
 
+import argparse
 import json
 import re
 import subprocess
@@ -125,7 +126,8 @@ def published_releases():
         return {}
 
 
-def refresh(catalog):
+def refresh(catalog, use_published_fallback=True):
+    failed = []
     with tempfile.TemporaryDirectory() as temporary:
         repositories = {}
         previous = None
@@ -142,13 +144,33 @@ def refresh(catalog):
                 entry.update(package_metadata(*snapshot, directory, entry["id"]))
             except (ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError) as error:
                 print(f"Could not refresh {entry['id']}: {error}", file=sys.stderr)
-                if previous is None:
-                    previous = published_releases()
-                entry.update(previous.get((entry["id"], entry["repository"]), {}))
+                failed.append(entry["id"])
+                if use_published_fallback:
+                    if previous is None:
+                        previous = published_releases()
+                    entry.update(previous.get((entry["id"], entry["repository"]), {}))
+    return failed
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("index", help="Path to plugin catalog JSON")
+    parser.add_argument(
+        "--no-published-fallback",
+        action="store_true",
+        help="Keep checked-in metadata on fetch errors instead of falling back to the last published catalog",
+    )
+    parser.add_argument("--report", help="Optional JSON path to write refresh failure status")
+    args = parser.parse_args(argv)
+
+    index = Path(args.index)
+    catalog = json.loads(index.read_text(encoding="utf-8"))
+    failed = refresh(catalog, use_published_fallback=not args.no_published_fallback)
+    index.write_text(json.dumps(catalog, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    if args.report:
+        Path(args.report).write_text(json.dumps({"failed": failed}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return 0
 
 
 if __name__ == "__main__":
-    index = Path(sys.argv[1])
-    catalog = json.loads(index.read_text(encoding="utf-8"))
-    refresh(catalog)
-    index.write_text(json.dumps(catalog, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    raise SystemExit(main())

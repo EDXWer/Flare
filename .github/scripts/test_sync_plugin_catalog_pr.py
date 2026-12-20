@@ -31,13 +31,20 @@ def write_catalog(repo: Path, plugins: list) -> None:
     path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
-def make_plugin(plugin_id: str, name: str, version: str, updated_at: str, commit_sha: str) -> dict:
+def make_plugin(
+    plugin_id: str,
+    name: str,
+    version: str,
+    updated_at: str,
+    commit_sha: str,
+    icon_sha: str = "0" * 40,
+) -> dict:
     return {
         "id": plugin_id,
         "name": name,
         "description": f"{name} plugin",
         "repository": f"https://github.com/example/{plugin_id}",
-        "icon": f"https://raw.githubusercontent.com/example/{plugin_id}/{commit_sha}/assets/icon.png",
+        "icon": f"https://raw.githubusercontent.com/example/{plugin_id}/{icon_sha}/assets/icon.png",
         "version": version,
         "updatedAt": updated_at,
         "commitSha": commit_sha,
@@ -431,6 +438,116 @@ class SyncPluginCatalogPrTest(unittest.TestCase):
             self.assertEqual(result, "updated_pr")
             # Remote branch must have been recreated!
             self.assertTrue(git("rev-parse", "--verify", "refs/heads/chore/update-plugin-catalog", cwd=remote))
+
+    def test_preserves_open_pr_when_refresh_fails_and_working_tree_matches_head(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            remote, repo = init_repo_with_remote(
+                Path(tmp),
+                [make_plugin("dev.example.zhihu", "知乎", "0.3.0", "2026-12-12", "a" * 40)],
+            )
+            # First run succeeds and creates PR with 0.4.0.
+            write_catalog(repo, [make_plugin("dev.example.zhihu", "知乎", "0.4.0", "2026-12-20", "b" * 40)])
+            first_gh = FakeGh()
+            self.assertEqual(
+                sync_pr(repo, "docs/plugins/index.json", "master", "chore/update-plugin-catalog", "tok", gh_runner=first_gh),
+                "created_pr",
+            )
+            first_oid = git("rev-parse", "refs/heads/chore/update-plugin-catalog", cwd=remote)
+
+            # Subsequent run fails to refresh zhihu, leaving working tree matching master (0.3.0).
+            write_catalog(repo, [make_plugin("dev.example.zhihu", "知乎", "0.3.0", "2026-12-12", "a" * 40)])
+            second_gh = FakeGh(open_prs=[make_pr(42, first_gh.create_url, auto_merge={"merge_method": "merge"})])
+            result = sync_pr(
+                repo,
+                "docs/plugins/index.json",
+                "master",
+                "chore/update-plugin-catalog",
+                "tok",
+                gh_runner=second_gh,
+                failed_plugins=["dev.example.zhihu"],
+            )
+            self.assertEqual(result, "up_to_date_pr")
+            self.assertEqual([c for c in second_gh.calls if c[:2] == ["pr", "close"]], [])
+            self.assertEqual(git("rev-parse", "refs/heads/chore/update-plugin-catalog", cwd=remote), first_oid)
+
+    def test_preserves_pending_plugin_update_during_partial_refresh_failure(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            remote, repo = init_repo_with_remote(
+                Path(tmp),
+                [
+                    make_plugin("dev.example.zhihu", "知乎", "0.3.0", "2026-12-12", "a" * 40),
+                    make_plugin("dev.example.tieba", "贴吧", "0.3.1", "2026-12-19", "b" * 40),
+                ],
+            )
+            write_catalog(
+                repo,
+                [
+                    make_plugin("dev.example.zhihu", "知乎", "0.4.0", "2026-12-20", "c" * 40),
+                    make_plugin("dev.example.tieba", "贴吧", "0.4.0", "2026-12-20", "d" * 40),
+                ],
+            )
+            first_gh = FakeGh()
+            sync_pr(repo, "docs/plugins/index.json", "master", "chore/update-plugin-catalog", "tok", gh_runner=first_gh)
+
+            # Next run: zhihu bumps to 0.4.1, tieba refresh fails and stays at master's 0.3.1 on disk.
+            write_catalog(
+                repo,
+                [
+                    make_plugin("dev.example.zhihu", "知乎", "0.4.1", "2026-12-21", "e" * 40),
+                    make_plugin("dev.example.tieba", "贴吧", "0.3.1", "2026-12-19", "b" * 40),
+                ],
+            )
+            second_gh = FakeGh(open_prs=[make_pr(42, first_gh.create_url, auto_merge={"merge_method": "merge"})])
+            result = sync_pr(
+                repo,
+                "docs/plugins/index.json",
+                "master",
+                "chore/update-plugin-catalog",
+                "tok",
+                gh_runner=second_gh,
+                failed_plugins=["dev.example.tieba"],
+            )
+            self.assertEqual(result, "updated_pr")
+            pr_catalog = json.loads(git("show", "refs/heads/chore/update-plugin-catalog:docs/plugins/index.json", cwd=remote))
+            by_id = {entry["id"]: entry for entry in pr_catalog["plugins"]}
+            self.assertEqual(by_id["dev.example.zhihu"]["version"], "0.4.1")
+            self.assertEqual(by_id["dev.example.tieba"]["version"], "0.4.0")
+
+    def test_does_not_close_open_pr_on_refresh_failure_when_remote_branch_missing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            _, repo = init_repo_with_remote(
+                Path(tmp),
+                [make_plugin("dev.example.zhihu", "知乎", "0.3.0", "2026-12-12", "a" * 40)],
+            )
+            gh = FakeGh(open_prs=[make_pr(42, "https://github.com/flaresocialapp/Flare/pull/42")])
+            stderr = io.StringIO()
+            with patch("sys.stderr", stderr):
+                result = sync_pr(
+                    repo,
+                    "docs/plugins/index.json",
+                    "master",
+                    "chore/update-plugin-catalog",
+                    "tok",
+                    gh_runner=gh,
+                    failed_plugins=["dev.example.zhihu"],
+                )
+            self.assertEqual(result, "preserved_pr_on_refresh_failure")
+            self.assertEqual([c for c in gh.calls if c[:2] == ["pr", "close"]], [])
+            self.assertIn("::warning::", stderr.getvalue())
+
+    def test_main_reads_refresh_report_and_passes_failed_plugins(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            report = Path(tmp) / "refresh.json"
+            report.write_text(json.dumps({"failed": ["dev.example.zhihu"]}), encoding="utf-8")
+            with patch("sync_plugin_catalog_pr.sync_pr", return_value="noop") as sync_mock:
+                code = main([
+                    "--catalog", "docs/plugins/index.json",
+                    "--base", "master",
+                    "--branch", "chore/update-plugin-catalog",
+                    "--refresh-report", str(report),
+                ])
+            self.assertEqual(code, 0)
+            self.assertEqual(sync_mock.call_args.kwargs["failed_plugins"], ["dev.example.zhihu"])
 
     def test_main_prints_subprocess_stderr_on_called_process_error(self):
         error = subprocess.CalledProcessError(
