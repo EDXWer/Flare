@@ -6,7 +6,7 @@ import dev.dimension.flare.data.datasource.microblog.PostEvent
 import dev.dimension.flare.ui.humanizer.humanizePercentage
 import dev.dimension.flare.ui.render.UiDateTime
 import dev.dimension.flare.ui.render.toUi
-import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.toImmutableList
 import kotlinx.serialization.Serializable
 import kotlin.time.Clock
 import kotlin.time.Instant
@@ -23,17 +23,16 @@ public data class UiPoll public constructor(
     private val expiresAt: Instant?,
     private val enabled: Boolean = true,
 ) {
-    val expired: Boolean by lazy {
-        if (expiresAt == null) {
-            false
-        } else {
-            expiresAt < Clock.System.now()
-        }
-    }
+    public fun isExpiredAt(now: Instant = Clock.System.now()): Boolean = expiresAt != null && expiresAt < now
+
+    public fun canVoteAt(now: Instant = Clock.System.now()): Boolean = !isExpiredAt(now) && !voted && enabled
+
+    val expired: Boolean
+        get() = isExpiredAt()
     val voted: Boolean by lazy { ownVotes.isNotEmpty() }
     val expiredAt: UiDateTime? by lazy { expiresAt?.toUi() }
     val onVote: ClickContext.(
-        selectedOptionIndexes: ImmutableList<Int>,
+        selectedOptionIndexes: List<Int>,
     ) -> Unit by lazy {
         { selectedOptionIndexes ->
             handleVote(
@@ -43,7 +42,44 @@ public data class UiPoll public constructor(
         }
     }
 
-    val canVote: Boolean by lazy { !expired && !voted && enabled }
+    val canVote: Boolean
+        get() = canVoteAt()
+
+    public fun withVotesApplied(selectedOptionIndexes: List<Int>): UiPoll? {
+        val validSelections =
+            selectedOptionIndexes
+                .distinct()
+                .filter { it in options.indices }
+        if (validSelections.isEmpty()) {
+            return null
+        }
+        val newlyVoted = validSelections.filterNot { it in ownVotes }
+        if (newlyVoted.isEmpty()) {
+            return this
+        }
+        val mergedOwnVotes = (ownVotes + newlyVoted).distinct().toImmutableList()
+        val updatedCounts =
+            options.mapIndexed { index, option ->
+                if (index in newlyVoted) {
+                    option.votesCount + 1
+                } else {
+                    option.votesCount
+                }
+            }
+        val totalVotes = updatedCounts.sum()
+        return copy(
+            ownVotes = mergedOwnVotes,
+            options =
+                options
+                    .mapIndexed { index, option ->
+                        val votesCount = updatedCounts[index]
+                        option.copy(
+                            votesCount = votesCount,
+                            percentage = pollOptionPercentage(votesCount, totalVotes),
+                        )
+                    }.toImmutableList(),
+        )
+    }
 
     @Serializable
     @Immutable
@@ -57,9 +93,9 @@ public data class UiPoll public constructor(
 
     private fun handleVote(
         clickContext: ClickContext,
-        selectedOptionIndexes: ImmutableList<Int>,
+        selectedOptionIndexes: List<Int>,
     ) {
-        if (voteEvent != null) {
+        if (voteEvent != null && selectedOptionIndexes.isNotEmpty()) {
             ClickEvent
                 .event(
                     accountKey = voteEvent.accountKey,
@@ -69,3 +105,13 @@ public data class UiPoll public constructor(
         }
     }
 }
+
+public fun pollOptionPercentage(
+    votesCount: Long,
+    totalVotes: Long,
+): Float =
+    if (totalVotes > 0L) {
+        votesCount.toFloat() / totalVotes.toFloat()
+    } else {
+        0f
+    }

@@ -39,6 +39,9 @@ public class PostEventHandler(
     }
 
     public fun handleEvent(event: PostEvent) {
+        if (event is PostEvent.PollEvent && event.options.isEmpty()) {
+            return
+        }
         coroutineScope.launch {
             val originalData =
                 database
@@ -65,39 +68,29 @@ public class PostEventHandler(
                     text = updatedData.searchText,
                 )
             }
+            var effectiveEvent: PostEvent = event
             if (event is PostEvent.PollEvent && originalData is UiTimelineV2.Post) {
-                val updatedData =
-                    originalData.copy(
-                        poll =
-                            originalData.poll?.copy(
-                                ownVotes = event.options,
-                                options =
-                                    originalData.poll.options
-                                        .mapIndexed { index, option ->
-                                            if (event.options.contains(index)) {
-                                                option.copy(
-                                                    votesCount =
-                                                        option.votesCount.plus(
-                                                            1,
-                                                        ),
-                                                )
-                                            } else {
-                                                option
-                                            }
-                                        }.toImmutableList(),
-                            ),
+                val originalPoll = originalData.poll
+                if (originalPoll != null) {
+                    val validSelections =
+                        event.options
+                            .distinct()
+                            .filter { it in originalPoll.options.indices }
+                    val updatedPoll = originalPoll.withVotesApplied(validSelections) ?: return@launch
+                    effectiveEvent = event.copyWithOptions(validSelections)
+                    val updatedData = originalData.copy(poll = updatedPoll)
+                    database.statusDao().update(
+                        statusKey = event.postKey,
+                        accountType = dbAccountType,
+                        content = updatedData,
+                        renderHash = updatedData.renderHash,
+                        text = updatedData.searchText,
                     )
-                database.statusDao().update(
-                    statusKey = event.postKey,
-                    accountType = dbAccountType,
-                    content = updatedData,
-                    renderHash = updatedData.renderHash,
-                    text = updatedData.searchText,
-                )
+                }
             }
             tryRun {
                 handler.handle(
-                    event = event,
+                    event = effectiveEvent,
                     updater = this@PostEventHandler,
                 )
             }.onFailure { error ->
@@ -114,7 +107,7 @@ public class PostEventHandler(
                 if (error is SessionChallengeException) {
                     SessionChallengePromptBus.emit(
                         exception = error,
-                        onCompleted = { handleEvent(event) },
+                        onCompleted = { handleEvent(effectiveEvent) },
                     )
                 }
             }

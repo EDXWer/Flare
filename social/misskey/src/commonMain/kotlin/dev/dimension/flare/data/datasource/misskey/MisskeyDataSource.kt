@@ -318,14 +318,54 @@ internal class MisskeyDataSource(
             }
 
             is PostEvent.Misskey.Vote -> {
-                event.options.forEach {
-                    service.notesPollsVote(
-                        notesPollsVoteRequest =
-                            NotesPollsVoteRequest(
-                                noteId = event.postKey.id,
-                                choice = it,
-                            ),
-                    )
+                val choices = event.options.distinct()
+                if (choices.isEmpty()) {
+                    return
+                }
+                val succeededChoices = mutableListOf<Int>()
+                var voteError: Exception? = null
+                for (choice in choices) {
+                    try {
+                        service.notesPollsVote(
+                            notesPollsVoteRequest =
+                                NotesPollsVoteRequest(
+                                    noteId = event.postKey.id,
+                                    choice = choice,
+                                ),
+                        )
+                        succeededChoices += choice
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (error: Exception) {
+                        voteError = error
+                        break
+                    }
+                }
+                if (succeededChoices.isEmpty()) {
+                    throw checkNotNull(voteError)
+                }
+                val refreshedPoll =
+                    try {
+                        service
+                            .notesShow(IPinRequest(noteId = event.postKey.id))
+                            .render(accountKey)
+                            .let { rendered ->
+                                (rendered as? UiTimelineV2.TimelinePostItem)?.post ?: rendered as? UiTimelineV2.Post
+                            }?.poll
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (_: Exception) {
+                        null
+                    }
+                if (refreshedPoll != null) {
+                    updater.updateCache(event.postKey) { current ->
+                        if (current is UiTimelineV2.Post) {
+                            val mergedPoll = refreshedPoll.withVotesApplied(succeededChoices) ?: refreshedPoll
+                            current.copy(poll = mergedPoll)
+                        } else {
+                            current
+                        }
+                    }
                 }
             }
 

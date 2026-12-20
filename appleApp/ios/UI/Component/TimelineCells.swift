@@ -177,8 +177,9 @@ final class TimelineUIKitCollectionViewCell: UICollectionViewCell {
         timelineCard.configure(index: index, totalCount: totalCount)
 
         let itemKey = data.itemKey ?? ""
+        let renderHash = data.liveRenderHash
         let dataUnchanged =
-            lastRenderHash == data.renderHash &&
+            lastRenderHash == renderHash &&
             lastItemKey == itemKey &&
             lastAppearance == appearance &&
             lastDetailStatusKey == detailStatusKey &&
@@ -186,7 +187,7 @@ final class TimelineUIKitCollectionViewCell: UICollectionViewCell {
 
         if !dataUnchanged {
             pendingFreshMeasurement = true
-            lastRenderHash = data.renderHash
+            lastRenderHash = renderHash
             lastItemKey = itemKey
             lastAppearance = appearance
             lastDetailStatusKey = detailStatusKey

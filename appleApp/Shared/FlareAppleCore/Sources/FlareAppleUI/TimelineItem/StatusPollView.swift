@@ -13,13 +13,18 @@ public struct StatusPollView: View {
     }
 
     public var body: some View {
+        let now = KotlinInstant.companion.fromEpochMilliseconds(
+            epochMilliseconds: Int64(Date().timeIntervalSince1970 * 1000)
+        )
+        let isExpired = data.isExpiredAt(now: now)
+        let canVote = data.canVoteAt(now: now)
         VStack(
             alignment: .trailing,
             spacing: 8
         ) {
             ForEach(0..<data.options.count, id: \.self) { index in
                 let option = data.options[index]
-                if data.canVote {
+                if canVote {
                     Button {
                         if data.multiple {
                             if selectedOption.contains(index) {
@@ -88,7 +93,7 @@ public struct StatusPollView: View {
                 }
             }
             
-            if data.expired {
+            if isExpired {
                 Text("poll_expired", bundle: FlareAppleUILocalization.bundle)
                     .flareSecondaryText()
             } else if let expiredAt = data.expiredAt {
@@ -98,8 +103,9 @@ public struct StatusPollView: View {
                     .flareSecondaryText()
             }
             
-            if data.canVote {
+            if canVote {
                 Button {
+                    guard !selectedOption.isEmpty else { return }
                     data.onVote(
                         ClickContext(launcher: AppleUriLauncher(openUrl: openURL)),
                         selectedOption.map { KotlinInt(value: Int32($0)) }
@@ -107,6 +113,7 @@ public struct StatusPollView: View {
                 } label: {
                     Text("poll_vote", bundle: FlareAppleUILocalization.bundle)
                 }
+                .disabled(selectedOption.isEmpty)
                 .backport
                 .glassProminentButtonStyle()
             }

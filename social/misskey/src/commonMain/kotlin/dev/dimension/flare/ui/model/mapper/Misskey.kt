@@ -39,6 +39,7 @@ import dev.dimension.flare.ui.model.UiTranslatableText
 import dev.dimension.flare.ui.model.asTimelinePostItem
 import dev.dimension.flare.ui.model.asType
 import dev.dimension.flare.ui.model.bindMediaProxy
+import dev.dimension.flare.ui.model.pollOptionPercentage
 import dev.dimension.flare.ui.model.toUiImage
 import dev.dimension.flare.ui.model.withProxy
 import dev.dimension.flare.ui.render.RenderBlockStyle
@@ -750,6 +751,7 @@ private fun Note.renderStatus(accountKey: MicroBlogKey): UiTimelineV2.Post {
             ).toImmutableList(),
         poll =
             poll?.let {
+                val totalVotes = poll.choices.sumOf { it.votes.toLong() }
                 UiPoll(
                     // misskey poll doesn't have id
                     id = "",
@@ -759,15 +761,10 @@ private fun Note.renderStatus(accountKey: MicroBlogKey): UiTimelineV2.Post {
                                 UiPoll.Option(
                                     title = option.text,
                                     votesCount = option.votes.toLong(),
-                                    percentage =
-                                        option.votes
-                                            .toFloat()
-                                            .div(
-                                                poll.choices.sumOf { it.votes }.toFloat(),
-                                            ).takeUnless { it.isNaN() } ?: 0f,
+                                    percentage = pollOptionPercentage(option.votes.toLong(), totalVotes),
                                 )
                             }.toPersistentList(),
-                    expiresAt = poll.expiresAt ?: Instant.DISTANT_PAST,
+                    expiresAt = poll.expiresAt,
                     multiple = poll.multiple,
                     ownVotes =
                         poll.choices

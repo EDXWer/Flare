@@ -59,7 +59,7 @@ final class TimelineUIView: UIView, ManualLayoutMeasurable, TimelineHeightProvid
         ) {
             itemKey = data.itemKey ?? ""
             itemType = data.itemType
-            renderHash = data.renderHash
+            renderHash = data.liveRenderHash
             self.detailStatusKey = detailStatusKey
             self.showTranslate = showTranslate
             self.aiTldrEnabled = aiTldrEnabled

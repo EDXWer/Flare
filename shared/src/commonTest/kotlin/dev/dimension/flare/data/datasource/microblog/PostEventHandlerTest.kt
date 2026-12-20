@@ -221,6 +221,141 @@ class PostEventHandlerTest : RobolectricTest() {
             assertEquals(listOf(1), updatedPoll.ownVotes)
             assertEquals(1, updatedPoll.options[0].votesCount)
             assertEquals(3, updatedPoll.options[1].votesCount)
+            assertEquals(0.25f, updatedPoll.options[0].percentage)
+            assertEquals(0.75f, updatedPoll.options[1].percentage)
+        }
+
+    @Test
+    fun pollEventRecalculatesPercentagesFromZeroVotes() =
+        runTest {
+            startKoin {
+                modules(
+                    module {
+                        testSingle { db }
+                        testSingle<CoroutineScope> { this@runTest }
+                        testSingle<PlatformFormatter> { TestFormatter() }
+                    },
+                )
+            }
+
+            val poll =
+                UiPoll(
+                    id = "",
+                    options =
+                        persistentListOf(
+                            UiPoll.Option(title = "A", votesCount = 0, percentage = 0f),
+                            UiPoll.Option(title = "B", votesCount = 0, percentage = 0f),
+                        ),
+                    multiple = false,
+                    ownVotes = persistentListOf(),
+                    voteEvent = null,
+                    expiresAt = null,
+                )
+            insertPost(createPost(poll = poll))
+
+            handler = PostEventHandler(accountType = AccountType.Specific(accountKey), handler = fakeRemoteHandler)
+            handler.handleEvent(
+                PostEvent.Misskey.Vote(
+                    accountKey = accountKey,
+                    postKey = postKey,
+                    options = persistentListOf(1),
+                ),
+            )
+            advanceUntilIdle()
+
+            val updatedPoll = assertNotNull(readPost()?.poll)
+            assertEquals(listOf(1), updatedPoll.ownVotes)
+            assertEquals(0L, updatedPoll.options[0].votesCount)
+            assertEquals(1L, updatedPoll.options[1].votesCount)
+            assertEquals(0f, updatedPoll.options[0].percentage)
+            assertEquals(1f, updatedPoll.options[1].percentage)
+        }
+
+    @Test
+    fun pollEventWithEmptyOptionsIsIgnored() =
+        runTest {
+            startKoin {
+                modules(
+                    module {
+                        testSingle { db }
+                        testSingle<CoroutineScope> { this@runTest }
+                        testSingle<PlatformFormatter> { TestFormatter() }
+                    },
+                )
+            }
+
+            val poll =
+                UiPoll(
+                    id = "",
+                    options =
+                        persistentListOf(
+                            UiPoll.Option(title = "A", votesCount = 0, percentage = 0f),
+                            UiPoll.Option(title = "B", votesCount = 0, percentage = 0f),
+                        ),
+                    multiple = false,
+                    ownVotes = persistentListOf(),
+                    voteEvent = null,
+                    expiresAt = null,
+                )
+            insertPost(createPost(poll = poll))
+
+            handler = PostEventHandler(accountType = AccountType.Specific(accountKey), handler = fakeRemoteHandler)
+            handler.handleEvent(
+                PostEvent.Misskey.Vote(
+                    accountKey = accountKey,
+                    postKey = postKey,
+                    options = persistentListOf(),
+                ),
+            )
+            advanceUntilIdle()
+
+            val savedPoll = assertNotNull(readPost()?.poll)
+            assertEquals(emptyList(), savedPoll.ownVotes)
+            assertEquals(0, fakeRemoteHandler.callCount)
+        }
+
+    @Test
+    fun pollEventWithOutOfRangeOptionsIsIgnored() =
+        runTest {
+            startKoin {
+                modules(
+                    module {
+                        testSingle { db }
+                        testSingle<CoroutineScope> { this@runTest }
+                        testSingle<PlatformFormatter> { TestFormatter() }
+                    },
+                )
+            }
+
+            val poll =
+                UiPoll(
+                    id = "",
+                    options =
+                        persistentListOf(
+                            UiPoll.Option(title = "A", votesCount = 0, percentage = 0f),
+                            UiPoll.Option(title = "B", votesCount = 0, percentage = 0f),
+                        ),
+                    multiple = false,
+                    ownVotes = persistentListOf(),
+                    voteEvent = null,
+                    expiresAt = null,
+                )
+            insertPost(createPost(poll = poll))
+
+            handler = PostEventHandler(accountType = AccountType.Specific(accountKey), handler = fakeRemoteHandler)
+            handler.handleEvent(
+                PostEvent.Misskey.Vote(
+                    accountKey = accountKey,
+                    postKey = postKey,
+                    options = persistentListOf(-1, 5),
+                ),
+            )
+            advanceUntilIdle()
+
+            val savedPoll = assertNotNull(readPost()?.poll)
+            assertEquals(emptyList(), savedPoll.ownVotes)
+            assertEquals(listOf(0L, 0L), savedPoll.options.map { it.votesCount })
+            assertEquals(0, fakeRemoteHandler.callCount)
         }
 
     @Test

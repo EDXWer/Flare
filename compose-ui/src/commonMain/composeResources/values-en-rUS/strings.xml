@@ -318,7 +318,7 @@
     <string name="vote">Vote</string>
     <string name="poll_expired">Poll expired</string>
     <string name="poll_voted">Voted</string>
-    <string name="poll_expired_at">Expired at %1$s</string>
+    <string name="poll_expired_at">Expires at %1$s</string>
     <string name="user_send_message">Send direct message</string>
     <string name="profile_search_user_using_account">Find %1$s in %2$s using %3$s</string>
     <string name="profile_search_user_using_account_compat">Find in %1$s</string>
