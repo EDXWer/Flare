@@ -94,6 +94,14 @@ packages:
     exactVersion: 1.2.5
 
 targetTemplates:
+  LocalizationFallback:
+    postBuildScripts:
+      - name: Fill Missing Localizations
+        basedOnDependencyAnalysis: false
+        script: |
+          /usr/bin/python3 "$SRCROOT/scripts/fill_missing_localizations.py" \
+            "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH"
+
   FirebaseOptionalApp:
     sources:
       - path: Shared/Firebase
@@ -143,7 +151,7 @@ targetTemplates:
 
 targets:
   iOS:
-    templates: [FirebaseOptionalApp]
+    templates: [LocalizationFallback, FirebaseOptionalApp]
     type: application
     platform: iOS
     sources:
@@ -383,7 +391,7 @@ targets:
         SWIFT_DEFAULT_ACTOR_ISOLATION: nonisolated
 
   macOS:
-    templates: [FirebaseOptionalApp]
+    templates: [LocalizationFallback, FirebaseOptionalApp]
     type: application
     platform: macOS
     sources:
