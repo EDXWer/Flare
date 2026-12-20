@@ -20,6 +20,7 @@ import dev.dimension.flare.di.koinInject
 import dev.dimension.flare.model.AccountType
 import dev.dimension.flare.model.MicroBlogKey
 import dev.dimension.flare.ui.model.UiDMItem
+import dev.dimension.flare.ui.model.UiDMRoom
 import dev.dimension.flare.ui.model.UiProfile
 import dev.dimension.flare.ui.model.UiState
 import dev.dimension.flare.ui.model.flatMap
@@ -58,15 +59,18 @@ public class DMConversationPresenter(
                         directMessage.directMessageConversation(roomKey, scope = scope)
                     }.collectAsPagingItems()
                 }.toPagingState()
-        val users =
+        val room =
             directMessageState
                 .flatMap { directMessage ->
                     remember(directMessage, roomKey) {
                         directMessage.getDirectMessageConversationInfo(roomKey)
                     }.collectAsState().toUi()
-                }.map {
-                    it.users
                 }
+        val users =
+            remember(room) {
+                room.map { it.users }
+            }
+        val profileUser = (room as? UiState.Success)?.data?.directPeer
         directMessageState.onSuccess { directMessage ->
             LaunchedEffect(directMessage, roomKey) {
                 while (true) {
@@ -80,7 +84,11 @@ public class DMConversationPresenter(
         return object : DMConversationState {
             override val items = items
 
+            override val room = room
+
             override val users = users
+
+            override val profileUser = profileUser
 
             override val canLeave = directMessage?.supportsLeavingDirectMessage == true
 
@@ -141,7 +149,9 @@ public class DMConversationPresenter(
 @Immutable
 public interface DMConversationState {
     public val items: PagingState<UiDMItem>
+    public val room: UiState<UiDMRoom>
     public val users: UiState<ImmutableList<UiProfile>>
+    public val profileUser: UiProfile?
     public val canLeave: Boolean
     public val canSendImage: Boolean
     public val selectedImage: FileItem?

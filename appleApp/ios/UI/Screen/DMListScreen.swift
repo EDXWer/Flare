@@ -17,9 +17,9 @@ struct DMListScreen: View {
         let avatarSize = AvatarScaleRole.post.scaledSize(for: dynamicTypeSize)
         List {
             PagingView(data: presenter.state.items, id: { $0.id }) { item in
-                NavigationLink(value: Route.dmConversation(accountType, item.key, item.users.count == 1 ? item.users.first?.name.innerText ?? String(localized: "direct_messages_title") : String(localized: "direct_messages_title"))) {
+                NavigationLink(value: Route.dmConversation(accountType, item.key, item.displayTitle?.innerText ?? String(localized: "direct_messages_title"))) {
                     HStack {
-                        if item.hasUser, let image = item.users.first?.avatar {
+                        if let image = item.displayAvatar {
                             AvatarView(data: image)
                                 .frame(width: avatarSize, height: avatarSize)
                         } else {
@@ -30,7 +30,10 @@ struct DMListScreen: View {
                             spacing: 8
                         ) {
                             HStack {
-                                if item.hasUser {
+                                if let title = item.title, !title.raw.isEmpty {
+                                    RichText(text: title)
+                                        .lineLimit(1)
+                                } else if item.hasUser {
                                     ForEach(item.users, id: \.key) { user in
                                         RichText(text: user.name)
                                             .lineLimit(1)

@@ -6,6 +6,7 @@ import dev.dimension.flare.data.datasource.microblog.loader.DirectMessageDelta
 import dev.dimension.flare.data.datasource.microblog.loader.DirectMessageLoader
 import dev.dimension.flare.data.datasource.microblog.paging.PagingRequest
 import dev.dimension.flare.data.datasource.microblog.paging.PagingResult
+import dev.dimension.flare.data.model.ProxyRef
 import dev.dimension.flare.data.network.appendMedia
 import dev.dimension.flare.data.network.vvo.VVOService
 import dev.dimension.flare.data.network.vvo.model.DirectMessageAttachment
@@ -19,13 +20,20 @@ import dev.dimension.flare.data.platform.VVO_PLATFORM_ID
 import dev.dimension.flare.data.repository.LoginExpiredException
 import dev.dimension.flare.model.MicroBlogKey
 import dev.dimension.flare.model.vvoHost
+import dev.dimension.flare.ui.model.ClickEvent
 import dev.dimension.flare.ui.model.UiDMItem
 import dev.dimension.flare.ui.model.UiDMRoom
+import dev.dimension.flare.ui.model.UiHandle
+import dev.dimension.flare.ui.model.UiIcon
 import dev.dimension.flare.ui.model.UiMedia
+import dev.dimension.flare.ui.model.UiProfile
 import dev.dimension.flare.ui.model.UiState
+import dev.dimension.flare.ui.model.asType
 import dev.dimension.flare.ui.model.mapper.render
 import dev.dimension.flare.ui.model.mapper.renderVVOText
+import dev.dimension.flare.ui.model.toUiImage
 import dev.dimension.flare.ui.render.toUi
+import dev.dimension.flare.ui.render.toUiPlainText
 import io.ktor.client.plugins.ClientRequestException
 import io.ktor.client.request.forms.MultiPartFormDataContent
 import io.ktor.client.request.forms.formData
@@ -54,6 +62,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.longOrNull
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.hours
@@ -70,6 +79,7 @@ internal class VVODirectMessageLoader(
     override val useLatestNonNullRemoteCursor: Boolean = true
 
     private val roomPrefix = "vvo-dm:${accountKey.id}:"
+    private val groupRoomPrefix = "vvo-group:${accountKey.id}:"
     private val sendMutex = Mutex()
 
     override suspend fun loadRooms(
@@ -100,6 +110,7 @@ internal class VVODirectMessageLoader(
         request: PagingRequest,
     ): PagingResult<UiDMItem> =
         messageRequest {
+            val target = roomKey.roomTarget()
             val maxId =
                 when (request) {
                     PagingRequest.Refresh -> null
@@ -108,9 +119,9 @@ internal class VVODirectMessageLoader(
                 }
             val boundary = maxId?.toULong()
             val count = pageSize.coerceIn(2, CHAT_PAGE_SIZE)
-            val chat = history(roomKey.peerUid(), count, maxId = maxId)
-            val entries = chat.entries()
-            val messages = chat.items(roomKey).filter { boundary == null || it.remoteCursor!!.toULong() < boundary }
+            val chat = history(target, count, maxId = maxId)
+            val entries = chat.entries(isGroup = target.isGroup)
+            val messages = chat.items(roomKey, target).filter { boundary == null || it.remoteCursor!!.toULong() < boundary }
             val oldest = entries.oldestId()
             check(boundary == null || oldest == null || oldest <= boundary)
             PagingResult(
@@ -124,14 +135,14 @@ internal class VVODirectMessageLoader(
         cursor: String?,
     ): DirectMessageDelta =
         messageRequest {
-            val peerUid = roomKey.peerUid()
+            val target = roomKey.roomTarget()
             val boundary = cursor?.toULong()
             val updates = linkedMapOf<MicroBlogKey, UiDMItem>()
             var maxId: ULong? = null
             repeat(5) {
-                val chat = history(peerUid, CHAT_PAGE_SIZE, maxId = maxId?.toString(), sinceId = cursor)
-                val entries = chat.entries()
-                for (item in chat.items(roomKey)) {
+                val chat = history(target, CHAT_PAGE_SIZE, maxId = maxId?.toString(), sinceId = cursor)
+                val entries = chat.entries(isGroup = target.isGroup)
+                for (item in chat.items(roomKey, target)) {
                     if (boundary == null || item.remoteCursor!!.toULong() > boundary) {
                         updates[item.key] = item
                     }
@@ -165,23 +176,38 @@ internal class VVODirectMessageLoader(
         message: String,
         image: UploadMedia? = null,
     ): UiDMItem {
-        val (peerUid, before, fileId, response) =
+        val (target, before, fileId, response) =
             messageRequest {
-                val peerUid = roomKey.peerUid()
+                val target = roomKey.roomTarget()
                 require(message.isNotBlank())
                 val st = sessionToken()
-                val fileId = image?.let { uploadImage(peerUid, it, st) }
-                val baseline = history(peerUid, count = 1).entries()
+                val fileId = image?.let { uploadImage(target, it, st) }
+                val baseline = history(target, count = 1).entries(isGroup = target.isGroup)
                 val before = baseline.mapNotNull { it.messageId?.toULong() }.maxOrNull()
                 val response =
                     try {
-                        service.directMessageApi().postDirectMessage(
-                            uid = peerUid,
-                            content = message,
-                            st = st,
-                            fileId = fileId,
-                            mediaType = if (fileId == null) null else 1,
-                        )
+                        when (target) {
+                            is RoomTarget.Direct -> {
+                                service.directMessageApi().postDirectMessage(
+                                    uid = target.id,
+                                    content = message,
+                                    st = st,
+                                    fileId = fileId,
+                                    mediaType = if (fileId == null) null else 1,
+                                )
+                            }
+
+                            is RoomTarget.Group -> {
+                                service.directMessageApi().postGroupMessage(
+                                    gid = target.id,
+                                    content = message,
+                                    st = st,
+                                    referer = target.chatReferer,
+                                    fileId = fileId,
+                                    mediaType = if (fileId == null) null else 1,
+                                )
+                            }
+                        }
                     } catch (error: CancellationException) {
                         throw error
                     } catch (error: ClientRequestException) {
@@ -191,7 +217,7 @@ internal class VVODirectMessageLoader(
                         null
                     }
                 response?.takeIf { it.ok != null || it.httpCode == 401L }?.requireSuccess()
-                MessageSubmission(peerUid, before, fileId, response)
+                MessageSubmission(target, before, fileId, response)
             }
         // The POST may already have delivered the message when confirmation needs to reauthenticate.
         val confirmed =
@@ -199,50 +225,96 @@ internal class VVODirectMessageLoader(
                 val sent =
                     response
                         ?.data
-                        ?.let {
-                            runCatching { JSON.decodeFromJsonElement<DirectMessageData>(it) }.getOrNull()
-                        }?.confirmedMessage(roomKey, peerUid, message, before, fileId)
+                        ?.decodeMessageDataOrSingleEntry()
+                        ?.confirmedMessage(roomKey, target, message, before, fileId)
                 sent ?: checkNotNull(
-                    history(peerUid, CHAT_PAGE_SIZE, sinceId = before?.toString())
-                        .confirmedMessage(roomKey, peerUid, message, before, fileId),
+                    history(target, CHAT_PAGE_SIZE, sinceId = before?.toString())
+                        .confirmedMessage(roomKey, target, message, before, fileId),
                 ) { "Weibo did not confirm the sent message" }
             }
+        val timestamped =
+            if (confirmed.timestamp.value == Instant.DISTANT_PAST) {
+                confirmed.copy(timestamp = Clock.System.now().toUi())
+            } else {
+                confirmed
+            }
         // An outbound receipt can be newer than an incoming message that has not been fetched yet.
-        return confirmed.copy(remoteCursor = null)
+        return timestamped.copy(remoteCursor = null)
+    }
+
+    private sealed interface RoomTarget {
+        val id: String
+        val isGroup: Boolean
+        val chatReferer: String
+        val uploadTargetField: String
+
+        fun matchesRecipient(recipient: String?): Boolean
+
+        data class Direct(
+            override val id: String,
+        ) : RoomTarget {
+            override val isGroup: Boolean = false
+            override val chatReferer: String = "https://$vvoHost/message/chat?uid=$id&name=msgbox"
+            override val uploadTargetField: String = "tuid"
+
+            override fun matchesRecipient(recipient: String?): Boolean = recipient == null || recipient == id
+        }
+
+        data class Group(
+            override val id: String,
+        ) : RoomTarget {
+            override val isGroup: Boolean = true
+            override val chatReferer: String = "https://$vvoHost/message/chat?gid=$id&name=msgbox"
+            override val uploadTargetField: String = "tochatid"
+
+            override fun matchesRecipient(recipient: String?): Boolean = recipient == null || recipient == id || recipient == "0"
+        }
     }
 
     private data class MessageSubmission(
-        val peerUid: String,
+        val target: RoomTarget,
         val before: ULong?,
         val fileId: String?,
         val response: VVOResponse<JsonElement>?,
     )
 
     private suspend fun uploadImage(
-        peerUid: String,
+        target: RoomTarget,
         image: UploadMedia,
         st: String,
     ): String =
         coroutineScope {
             image.validate("Weibo")
             require(image.mimeType.startsWith("image/"))
-            val data =
-                service
-                    .directMessageApi()
-                    .uploadDirectMessageImage(
-                        body =
-                            MultiPartFormDataContent(
-                                formData {
-                                    append("tuid", peerUid)
-                                    append("st", st)
-                                    appendMedia("file", image, this@coroutineScope)
-                                },
-                            ),
-                        referer = "https://$vvoHost/message/chat?uid=$peerUid&name=msgbox",
-                        xsrfToken = st,
-                    ).requireData() as? JsonObject
-            val fileId = (data?.get("fids") as? JsonPrimitive)?.contentOrNull
-            checkNotNull(fileId?.takeIf { (it.toULongOrNull() ?: 0u) > 0u })
+            val body =
+                MultiPartFormDataContent(
+                    formData {
+                        append(target.uploadTargetField, target.id)
+                        append("st", st)
+                        appendMedia("file", image, this@coroutineScope)
+                    },
+                )
+            val uploadResponse =
+                when (target) {
+                    is RoomTarget.Direct -> {
+                        service.directMessageApi().uploadDirectMessageImage(
+                            body = body,
+                            referer = target.chatReferer,
+                            xsrfToken = st,
+                        )
+                    }
+
+                    is RoomTarget.Group -> {
+                        service.directMessageApi().uploadGroupMessageImage(
+                            body = body,
+                            referer = target.chatReferer,
+                            xsrfToken = st,
+                        )
+                    }
+                }
+            val data = uploadResponse.requireData() as? JsonObject
+            val fileId = data?.get("fids").firstValidFileId() ?: data?.get("fid").firstValidFileId()
+            checkNotNull(fileId)
         }
 
     override suspend fun loadBadgeCount(): Int =
@@ -275,22 +347,90 @@ internal class VVODirectMessageLoader(
     }
 
     private suspend fun history(
-        peerUid: String,
+        target: RoomTarget,
         count: Int,
         maxId: String? = null,
         sinceId: String? = null,
-    ): DirectMessageData =
-        JSON.decodeFromJsonElement(service.directMessageApi().getDirectMessages(peerUid, count, maxId, sinceId).requireData())
+    ): DirectMessageData {
+        val response =
+            when (target) {
+                is RoomTarget.Direct -> {
+                    service.directMessageApi().getDirectMessages(
+                        uid = target.id,
+                        count = count,
+                        maxId = maxId,
+                        sinceId = sinceId,
+                    )
+                }
+
+                is RoomTarget.Group -> {
+                    service.directMessageApi().getGroupMessages(
+                        gid = target.id,
+                        count = count,
+                        maxId = maxId,
+                        sinceId = sinceId,
+                        isContinuous = 1.takeIf { sinceId != null && maxId == null },
+                    )
+                }
+            }
+        return JSON.decodeFromJsonElement(response.requireData())
+    }
 
     private fun DirectMessageRoomData.toRoom(): UiDMRoom? {
-        val uid =
-            user?.id?.takeIf { it > 0 } ?: scheme?.let {
+        val schemeGid =
+            scheme?.let {
+                ROOM_GID
+                    .find(it)
+                    ?.groupValues
+                    ?.get(1)
+                    ?.takeIf { id -> (id.toULongOrNull() ?: 0u) > 0u }
+            }
+        val schemeUid =
+            scheme?.let {
                 ROOM_UID
                     .find(it)
                     ?.groupValues
                     ?.get(1)
                     ?.toLongOrNull()
-            } ?: return null
+                    ?.takeIf { id -> id > 0 }
+            }
+        val isGroupByUserType = schemeUid == null && user?.type?.longOrNull == 2L
+        val gid = schemeGid ?: user?.id?.takeIf { isGroupByUserType && it > 0 }?.toString()
+        if (gid != null) {
+            val key = MicroBlogKey(groupRoomPrefix + gid, accountKey.host)
+            val groupName =
+                user?.screenName?.takeIf { it.isNotBlank() }
+                    ?: user?.name?.takeIf { it.isNotBlank() }
+                    ?: gid
+            val groupAvatar =
+                (user?.avatarHD.toUiImage() ?: user?.profileImageURL.toUiImage() ?: user?.avatarLarge.toUiImage())
+                    ?.copy(proxy = ProxyRef.forAccount(accountKey))
+            val previewProfile =
+                syntheticGroupProfile(
+                    key = MicroBlogKey("vvo-group-preview:${accountKey.id}:$gid", accountKey.host),
+                    name = groupName,
+                    avatar = groupAvatar,
+                )
+            return UiDMRoom(
+                key = key,
+                users = persistentListOf(),
+                lastMessage =
+                    UiDMItem(
+                        key = key.copy(id = "${key.id}:preview"),
+                        user = previewProfile,
+                        content = UiDMItem.Message.Text(renderVVOText(text.orEmpty(), accountKey)),
+                        timestamp = createdAt.toMessageTime().toUi(),
+                        isFromMe = false,
+                        sendState = null,
+                        showSender = false,
+                    ),
+                unreadCount = unread?.coerceAtLeast(0) ?: 0,
+                title = groupName.toUiPlainText(persistentListOf("zh-CN")),
+                avatar = groupAvatar,
+                isGroup = true,
+            )
+        }
+        val uid = user?.id?.takeIf { it > 0 } ?: schemeUid ?: return null
         val profile = (user ?: User()).copy(id = uid, screenName = user?.screenName ?: uid.toString()).render(accountKey)
         val key = MicroBlogKey(roomPrefix + uid, accountKey.host)
         return UiDMRoom(
@@ -310,42 +450,78 @@ internal class VVODirectMessageLoader(
         )
     }
 
-    private fun DirectMessageData.items(roomKey: MicroBlogKey): List<UiDMItem> =
-        entries()
-            .mapNotNull { item(roomKey, it) }
+    private fun DirectMessageData.items(
+        roomKey: MicroBlogKey,
+        target: RoomTarget,
+    ): List<UiDMItem> {
+        val isGroup = target.isGroup
+        val ordered =
+            entries(isGroup).let { list ->
+                if (isGroup && list.size >= 2) {
+                    val firstId = list.first().messageId?.toULongOrNull()
+                    val lastId = list.last().messageId?.toULongOrNull()
+                    if (firstId != null && lastId != null && firstId < lastId) list.asReversed() else list
+                } else {
+                    list
+                }
+            }
+        return ordered
+            .mapNotNull { item(roomKey, it, isGroup) }
             .distinctBy { it.key }
+    }
 
     private fun DirectMessageData.item(
         roomKey: MicroBlogKey,
         entry: DirectMessageEntry,
+        isGroup: Boolean,
     ): UiDMItem? {
         val id = entry.messageId ?: return null
-        val sender =
-            entry.senderId
-                ?.contentOrNull
-                ?.toLongOrNull()
-                ?.takeIf { it > 0 } ?: return null
-        val user = users?.get(sender.toString()) ?: User()
+        val isNotice = entry.isSystemNotice
+        if (isGroup && isNotice) {
+            val noticeText = entry.resolvedText.takeIf { it.isNotBlank() } ?: return null
+            return UiDMItem(
+                key = roomKey.copy(id = "${roomKey.id}:$id"),
+                user =
+                    syntheticGroupProfile(
+                        key = MicroBlogKey("vvo-group-system", accountKey.host),
+                        name = "",
+                        avatar = null,
+                    ),
+                content = UiDMItem.Message.Text(renderVVOText(noticeText, accountKey)),
+                timestamp = entry.createdAt.toMessageTime().toUi(),
+                isFromMe = false,
+                sendState = null,
+                showSender = false,
+                remoteCursor = id,
+            )
+        }
+        val sender = entry.resolvedSenderId ?: return null
+        val user = users?.get(sender.toString()) ?: entry.resolvedFromUser ?: User()
+        val displayName =
+            user.screenName?.takeIf { it.isNotBlank() }
+                ?: user.name?.takeIf { it.isNotBlank() }
+                ?: entry.senderName?.takeIf { it.isNotBlank() }
+                ?: sender.toString()
+        val isFromMe = sender.toString() == accountKey.id
         return UiDMItem(
             key = roomKey.copy(id = "${roomKey.id}:$id"),
-            user = user.copy(id = sender, screenName = user.screenName ?: entry.senderName ?: sender.toString()).render(accountKey),
+            user = user.copy(id = sender, screenName = displayName).render(accountKey),
             content =
                 entry
-                    .imageAttachment()
-                    ?.toImage(allowIdFallback = entry.mediaType?.intOrNull == 1 || entry.text == "分享图片")
+                    .toImageMedia()
                     ?.let { UiDMItem.Message.Media(it) }
-                    ?: UiDMItem.Message.Text(renderVVOText(entry.text.orEmpty(), accountKey)),
+                    ?: UiDMItem.Message.Text(renderVVOText(entry.resolvedText, accountKey)),
             timestamp = entry.createdAt.toMessageTime().toUi(),
-            isFromMe = sender.toString() == accountKey.id,
+            isFromMe = isFromMe,
             sendState = null,
-            showSender = false,
+            showSender = isGroup && !isFromMe,
             remoteCursor = id,
         )
     }
 
     private fun DirectMessageData.confirmedMessage(
         roomKey: MicroBlogKey,
-        peerUid: String,
+        target: RoomTarget,
         text: String,
         before: ULong?,
         fileId: String?,
@@ -354,14 +530,16 @@ internal class VVODirectMessageLoader(
             .orEmpty()
             .filter { entry ->
                 val id = entry.messageId?.toULong()
-                // The endpoint is scoped to the peer even when the mobile response omits recipient_id.
+                // The endpoint is scoped to the target even when the mobile response omits recipient_id.
                 val recipient = entry.recipientId?.contentOrNull
-                id != null && (before == null || id > before) &&
-                    entry.senderId?.contentOrNull == accountKey.id &&
-                    (recipient == null || recipient == peerUid) &&
-                    (fileId == null || entry.imageAttachment()?.fileId == fileId)
+                id != null &&
+                    !entry.isSystemNotice &&
+                    (before == null || id > before) &&
+                    entry.resolvedSenderId?.toString() == accountKey.id &&
+                    target.matchesRecipient(recipient) &&
+                    (fileId == null || entry.resolvedFileId == fileId)
             }.distinctBy { it.messageId }
-            .mapNotNull { item(roomKey, it) }
+            .mapNotNull { item(roomKey, it, target.isGroup) }
             .singleOrNull {
                 if (fileId == null) {
                     (it.content as? UiDMItem.Message.Text)?.text?.raw == text
@@ -370,9 +548,47 @@ internal class VVODirectMessageLoader(
                 }
             }
 
-    private fun MicroBlogKey.peerUid(): String {
-        require(host == accountKey.host && id.startsWith(roomPrefix))
-        return id.removePrefix(roomPrefix).also { require((it.toLongOrNull() ?: 0) > 0) }
+    private fun syntheticGroupProfile(
+        key: MicroBlogKey,
+        name: String,
+        avatar: UiMedia.Image?,
+    ): UiProfile =
+        UiProfile(
+            key = key,
+            handle = UiHandle(raw = name, host = accountKey.host),
+            avatar = avatar,
+            nameInternal = name.toUiPlainText(persistentListOf("zh-CN")),
+            platformId = VVO_PLATFORM_ID,
+            platformIcon = UiIcon.Weibo.asType(),
+            clickEvent = ClickEvent.Noop,
+            banner = null,
+            description = null,
+            matrices =
+                UiProfile.Matrices(
+                    fansCount = 0,
+                    followsCount = 0,
+                    statusesCount = 0,
+                    platformFansCount = null,
+                ),
+            mark = persistentListOf(),
+            bottomContent = null,
+        )
+
+    private fun MicroBlogKey.roomTarget(): RoomTarget {
+        require(host == accountKey.host)
+        return when {
+            id.startsWith(roomPrefix) -> {
+                RoomTarget.Direct(id.removePrefix(roomPrefix).also { require((it.toLongOrNull() ?: 0) > 0) })
+            }
+
+            id.startsWith(groupRoomPrefix) -> {
+                RoomTarget.Group(id.removePrefix(groupRoomPrefix).also { require((it.toULongOrNull() ?: 0u) > 0u) })
+            }
+
+            else -> {
+                throw IllegalArgumentException("Unsupported Weibo direct message room key")
+            }
+        }
     }
 
     private fun loginExpired() = LoginExpiredException(accountKey = accountKey, platformId = platformId)
@@ -429,24 +645,90 @@ internal class VVODirectMessageLoader(
 
 private const val CHAT_PAGE_SIZE = 20
 private val ROOM_UID = Regex("[?&]uid=(\\d+)(?:&|$)")
+private val ROOM_GID = Regex("[?&]gid=(\\d+)(?:&|$)")
 private val AGE = Regex("(\\d{1,6})\\s*(秒|分钟|小时|天)前")
 private val SHORT_MESSAGE_DATE = Regex("\\d{2}-\\d{2}")
 private val MESSAGE_TIME_ZONE = TimeZone.of("Asia/Shanghai")
 private val IMAGE_DOMAINS = listOf("sinaimg.cn", "weibo.cn", "weibo.com")
 
+private fun JsonElement.decodeMessageDataOrSingleEntry(): DirectMessageData? {
+    val decoded = runCatching { JSON.decodeFromJsonElement<DirectMessageData>(this) }.getOrNull()
+    if (decoded?.msgs != null) return decoded
+    val entry = runCatching { JSON.decodeFromJsonElement<DirectMessageEntry>(this) }.getOrNull()
+    return entry?.takeIf { it.messageId != null }?.let { DirectMessageData(msgs = listOf(it)) }
+}
+
 private val DirectMessageEntry.messageId: String?
     get() = (idstr ?: id?.contentOrNull)?.takeIf { (it.toULongOrNull() ?: 0u) > 0u }
 
-private fun DirectMessageData.entries(): List<DirectMessageEntry> =
+private val DirectMessageEntry.resolvedFromUser: User?
+    get() = (fromUser as? JsonObject)?.let { runCatching { JSON.decodeFromJsonElement<User>(it) }.getOrNull() }
+
+private val DirectMessageEntry.resolvedSenderId: Long?
+    get() =
+        senderId?.contentOrNull?.toLongOrNull()?.takeIf { it > 0 }
+            ?: fromUid?.contentOrNull?.toLongOrNull()?.takeIf { it > 0 }
+            ?: resolvedFromUser?.id?.takeIf { it > 0 }
+
+private val DirectMessageEntry.isSystemNotice: Boolean
+    get() = dmType?.intOrNull == 9
+
+private fun JsonElement?.firstValidFileId(): String? =
+    when (this) {
+        is JsonPrimitive -> {
+            contentOrNull
+                ?.split(',')
+                ?.asSequence()
+                ?.map { it.trim() }
+                ?.firstOrNull { (it.toULongOrNull() ?: 0u) > 0u }
+        }
+
+        is JsonArray -> {
+            firstNotNullOfOrNull { it.firstValidFileId() }
+        }
+
+        else -> {
+            null
+        }
+    }
+
+private val DirectMessageEntry.firstFid: String?
+    get() = fids.firstValidFileId()
+
+private val DirectMessageEntry.resolvedFileId: String?
+    get() = imageAttachment()?.fileId ?: firstFid
+
+private val DirectMessageEntry.resolvedText: String
+    get() = text ?: content.orEmpty()
+
+private fun DirectMessageEntry.toImageMedia(): UiMedia.Image? {
+    if (mediaType != null && mediaType.intOrNull != 1) return null
+    val allowIdFallback = mediaType?.intOrNull == 1 || resolvedText == "分享图片"
+    return imageAttachment()?.toImage(allowIdFallback = allowIdFallback)
+        ?: firstFid?.takeIf { allowIdFallback }?.let { fid ->
+            DirectMessageAttachment(fidstr = JsonPrimitive(fid)).toImage(allowIdFallback = true)
+        }
+}
+
+private fun DirectMessageData.entries(isGroup: Boolean = false): List<DirectMessageEntry> =
     checkNotNull(msgs).also { entries ->
-        check(entries.isEmpty() || entries.any { it.messageId != null && (it.senderId?.contentOrNull?.toLongOrNull() ?: 0) > 0 })
+        check(
+            entries.isEmpty() ||
+                entries.any { entry ->
+                    entry.messageId != null &&
+                        (entry.resolvedSenderId != null || (isGroup && entry.isSystemNotice))
+                },
+        )
     }
 
 private fun List<DirectMessageEntry>.oldestId(): ULong? = mapNotNull { it.messageId?.toULong() }.minOrNull()
 
 private fun DirectMessageEntry.imageAttachment(): DirectMessageAttachment? {
-    val data = attachment as? JsonObject ?: return null
     if (mediaType != null && mediaType.intOrNull != 1) return null
+    val data =
+        (attachment as? JsonObject)
+            ?: (attachment as? JsonArray)?.firstOrNull { it is JsonObject } as? JsonObject
+            ?: return null
     return runCatching { JSON.decodeFromJsonElement<DirectMessageAttachment>(data) }.getOrNull()
 }
 

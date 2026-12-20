@@ -119,11 +119,12 @@ fun DmConversationScreen(
                     .padding(LocalWindowPadding.current),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            state.users
-                .onSuccess {
-                    if (it.size == 1) {
+            state.room
+                .onSuccess { room ->
+                    val roomTitle = room.displayTitle
+                    if (roomTitle != null) {
                         RichText(
-                            text = it.first().name,
+                            text = roomTitle,
                             maxLines = 1,
                         )
                     } else {
@@ -135,10 +136,11 @@ fun DmConversationScreen(
                     Text(it.message.toString())
                 }
             Spacer(modifier = Modifier.weight(1f))
-            MenuFlyoutContainer(
-                flyout = {
-                    state.users.onSuccess {
-                        if (it.size == 1) {
+            val profileUser = state.profileUser
+            if (profileUser != null || state.canLeave) {
+                MenuFlyoutContainer(
+                    flyout = {
+                        if (profileUser != null) {
                             MenuFlyoutItem(
                                 text = {
                                     Text(
@@ -153,44 +155,44 @@ fun DmConversationScreen(
                                 },
                                 onClick = {
                                     isFlyoutVisible = false
-                                    toProfile.invoke(it.first().key)
+                                    toProfile.invoke(profileUser.key)
                                 },
                             )
                         }
-                    }
 
-                    if (state.canLeave) {
-                        MenuFlyoutItem(
-                            text = {
-                                Text(
-                                    text = stringResource(Res.string.dm_leave),
-                                    color = FluentTheme.colors.system.critical,
-                                )
-                            },
-                            icon = {
-                                FAIcon(
-                                    imageVector = FontAwesomeIcons.Solid.ArrowRightFromBracket,
-                                    contentDescription = stringResource(Res.string.dm_leave),
-                                    tint = FluentTheme.colors.system.critical,
-                                )
-                            },
-                            onClick = {
-                                isFlyoutVisible = false
-                                state.leave()
-                                onBack()
-                            },
+                        if (state.canLeave) {
+                            MenuFlyoutItem(
+                                text = {
+                                    Text(
+                                        text = stringResource(Res.string.dm_leave),
+                                        color = FluentTheme.colors.system.critical,
+                                    )
+                                },
+                                icon = {
+                                    FAIcon(
+                                        imageVector = FontAwesomeIcons.Solid.ArrowRightFromBracket,
+                                        contentDescription = stringResource(Res.string.dm_leave),
+                                        tint = FluentTheme.colors.system.critical,
+                                    )
+                                },
+                                onClick = {
+                                    isFlyoutVisible = false
+                                    state.leave()
+                                    onBack()
+                                },
+                            )
+                        }
+                    },
+                ) {
+                    SubtleButton(
+                        onClick = { isFlyoutVisible = true },
+                        iconOnly = true,
+                    ) {
+                        FAIcon(
+                            imageVector = FontAwesomeIcons.Solid.EllipsisVertical,
+                            contentDescription = stringResource(Res.string.more),
                         )
                     }
-                },
-            ) {
-                SubtleButton(
-                    onClick = { isFlyoutVisible = true },
-                    iconOnly = true,
-                ) {
-                    FAIcon(
-                        imageVector = FontAwesomeIcons.Solid.EllipsisVertical,
-                        contentDescription = stringResource(Res.string.more),
-                    )
                 }
             }
         }

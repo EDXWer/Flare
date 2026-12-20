@@ -75,7 +75,17 @@ internal val httpClientEngine: HttpClientEngine get() = ProxyRoutingEngine(Proxy
 
 internal fun HttpRequestBuilder.isPrivateWeiboRequest(): Boolean =
     url.host == "m.weibo.cn" &&
-        url.encodedPath in setOf("/message/msglist", "/api/chat/list", "/api/chat/send", "/api/config", "/api/remind/unread")
+        url.encodedPath in
+        setOf(
+            "/message/msglist",
+            "/api/chat/list",
+            "/api/chat/send",
+            "/api/chat/upload",
+            "/api/groupchat/list",
+            "/api/groupchat/send",
+            "/api/config",
+            "/api/remind/unread",
+        )
 
 // Logging's BODY mode collects the entire outgoing stream. Keep upload payloads out of it,
 // including X's base64 form chunks and the authenticated retry of a Bluesky upload.
