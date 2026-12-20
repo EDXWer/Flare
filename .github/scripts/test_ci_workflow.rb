@@ -82,15 +82,24 @@ catalog_job = catalog_sync.fetch('jobs').fetch('update')
 check(catalog_job['if'] == "github.repository == 'flaresocialapp/Flare'", 'update-plugin-catalog must only run on flaresocialapp/Flare')
 catalog_steps = catalog_job.fetch('steps')
 catalog_checkout = catalog_steps.find { |step| step['uses'] == 'actions/checkout@v7' }
-check(catalog_checkout && catalog_checkout.dig('with', 'persist-credentials') == false, 'update-plugin-catalog must disable persisted checkout credentials')
+check(
+  catalog_checkout &&
+    catalog_checkout.dig('with', 'ref') == 'master' &&
+    catalog_checkout.dig('with', 'fetch-depth') == 0 &&
+    catalog_checkout.dig('with', 'filter') == 'blob:none' &&
+    catalog_checkout.dig('with', 'persist-credentials') == false,
+  'update-plugin-catalog must checkout master with full commit graph, blobless filter, and no persisted credentials'
+)
 catalog_tests = catalog_steps.find { |step| step['run'].to_s.include?('test_update_plugin_catalog.py') && step['run'].to_s.include?('test_sync_plugin_catalog_pr.py') }
 catalog_refresh = catalog_steps.find { |step| step['run'].to_s.include?('update_plugin_catalog.py docs/plugins/index.json') }
 catalog_pr_sync = catalog_steps.find { |step| step['run'].to_s.include?('sync_plugin_catalog_pr.py --catalog docs/plugins/index.json --base master --branch chore/update-plugin-catalog') }
 check(catalog_tests && catalog_refresh && catalog_pr_sync, 'update-plugin-catalog must test, refresh, and sync the plugin catalog')
 check(catalog_steps.index(catalog_tests) < catalog_steps.index(catalog_refresh), 'update-plugin-catalog must run unit tests before refreshing the catalog')
 check(catalog_steps.index(catalog_refresh) < catalog_steps.index(catalog_pr_sync), 'update-plugin-catalog must refresh the catalog before syncing the PR')
-refresh_env = catalog_refresh['env'] || {}
-check(!refresh_env.key?('GH_TOKEN') && !refresh_env.key?('GITHUB_TOKEN'), 'update-plugin-catalog must not expose GitHub tokens while fetching third-party plugin repos')
+[catalog_sync['env'], catalog_job['env'], catalog_refresh['env']].each do |env|
+  env_hash = env || {}
+  check(!env_hash.key?('GH_TOKEN') && !env_hash.key?('GITHUB_TOKEN'), 'update-plugin-catalog must not expose GitHub tokens while fetching third-party plugin repos')
+end
 check(catalog_pr_sync.dig('env', 'GH_TOKEN') == '${{ secrets.GITHUB_TOKEN }}', 'update-plugin-catalog must pass GITHUB_TOKEN only to the PR sync step')
 
 check(jobs.fetch('upload').fetch('needs').to_set == (builds + ['lint']).to_set, 'Publishing must wait for every validation job')

@@ -28,33 +28,18 @@ AUTO_MERGE_NON_FATAL_HINTS = (
 )
 
 
-def _git_bytes(
+def _git(
     *args: str,
     cwd: Path,
     env: Optional[Dict[str, str]] = None,
+    text: bool = True,
     check: bool = True,
 ) -> subprocess.CompletedProcess:
     return subprocess.run(
         ["git", *args],
         cwd=cwd,
         env=env,
-        capture_output=True,
-        check=check,
-        timeout=120,
-    )
-
-
-def _git_text(
-    *args: str,
-    cwd: Path,
-    env: Optional[Dict[str, str]] = None,
-    check: bool = True,
-) -> subprocess.CompletedProcess:
-    return subprocess.run(
-        ["git", *args],
-        cwd=cwd,
-        env=env,
-        text=True,
+        text=text,
         capture_output=True,
         check=check,
         timeout=120,
@@ -81,7 +66,7 @@ def git_auth_env(
     env = dict(os.environ if base_env is None else base_env)
     if not token:
         return env
-    count = int(env.get("GIT_CONFIG_COUNT", "0"))
+    count = int(env.get("GIT_CONFIG_COUNT") or "0")
     encoded = base64.b64encode(f"x-access-token:{token}".encode("utf-8")).decode("ascii")
     env["GIT_CONFIG_COUNT"] = str(count + 1)
     env[f"GIT_CONFIG_KEY_{count}"] = "http.https://github.com/.extraheader"
@@ -131,6 +116,18 @@ def render_pr_body(changes: List[str], base_branch: str = "master") -> str:
     )
 
 
+def _read_blob_if_present(
+    repo: Path,
+    ref: str,
+    rel_path: str,
+    env: Optional[Dict[str, str]] = None,
+) -> Optional[bytes]:
+    tree_entry = _git("ls-tree", ref, "--", rel_path, cwd=repo, env=env).stdout.strip()
+    if not tree_entry:
+        return None
+    return _git("show", f"{ref}:{rel_path}", cwd=repo, env=env, text=False).stdout
+
+
 def needs_branch_update(
     repo: Path,
     catalog_path: str,
@@ -139,43 +136,39 @@ def needs_branch_update(
     env: Optional[Dict[str, str]] = None,
 ) -> bool:
     rel_path = Path(catalog_path).as_posix()
-    if _git_text("rev-parse", "--verify", "--quiet", remote_branch_ref, cwd=repo, env=env, check=False).returncode != 0:
+    if _git("rev-parse", "--verify", "--quiet", remote_branch_ref, cwd=repo, env=env, check=False).returncode != 0:
         return True
 
-    remote_blob = _git_bytes("show", f"{remote_branch_ref}:{rel_path}", cwd=repo, env=env, check=False)
-    if remote_blob.returncode != 0 or remote_blob.stdout != (repo / rel_path).read_bytes():
+    remote_blob = _read_blob_if_present(repo, remote_branch_ref, rel_path, env=env)
+    if remote_blob != (repo / rel_path).read_bytes():
         return True
 
-    merge_base_proc = _git_text("merge-base", base_ref, remote_branch_ref, cwd=repo, env=env, check=False)
+    merge_base_proc = _git("merge-base", base_ref, remote_branch_ref, cwd=repo, env=env, check=False)
     if merge_base_proc.returncode != 0:
         return True
     merge_base = merge_base_proc.stdout.strip()
 
-    changed_proc = _git_text("diff", "--name-only", f"{merge_base}..{remote_branch_ref}", cwd=repo, env=env, check=False)
-    if changed_proc.returncode != 0:
-        return True
+    changed_proc = _git("diff", "--name-only", f"{merge_base}..{remote_branch_ref}", cwd=repo, env=env)
     changed_files = [line for line in changed_proc.stdout.splitlines() if line]
     if changed_files != [rel_path]:
         return True
 
-    base_blob = _git_bytes("show", f"{base_ref}:{rel_path}", cwd=repo, env=env, check=False)
-    merge_base_blob = _git_bytes("show", f"{merge_base}:{rel_path}", cwd=repo, env=env, check=False)
-    if base_blob.returncode != 0 or merge_base_blob.returncode != 0:
-        return True
-    return base_blob.stdout != merge_base_blob.stdout
+    base_blob = _read_blob_if_present(repo, base_ref, rel_path, env=env)
+    merge_base_blob = _read_blob_if_present(repo, merge_base, rel_path, env=env)
+    return base_blob != merge_base_blob
 
 
 def _create_catalog_commit(repo: Path, rel_path: str, head_oid: str) -> str:
-    blob_oid = _git_text("hash-object", "-w", str(repo / rel_path), cwd=repo).stdout.strip()
-    ls_tree = _git_text("ls-tree", head_oid, "--", rel_path, cwd=repo, check=False).stdout.strip()
+    blob_oid = _git("hash-object", "-w", str(repo / rel_path), cwd=repo).stdout.strip()
+    ls_tree = _git("ls-tree", head_oid, "--", rel_path, cwd=repo, check=False).stdout.strip()
     mode = ls_tree.split()[0] if ls_tree else "100644"
 
     with tempfile.TemporaryDirectory() as tmp_dir:
         tmp_index = Path(tmp_dir) / "index"
         index_env = {**os.environ, "GIT_INDEX_FILE": str(tmp_index)}
-        _git_text("read-tree", head_oid, cwd=repo, env=index_env)
-        _git_text("update-index", "--cacheinfo", f"{mode},{blob_oid},{rel_path}", cwd=repo, env=index_env)
-        tree_oid = _git_text("write-tree", cwd=repo, env=index_env).stdout.strip()
+        _git("read-tree", head_oid, cwd=repo, env=index_env)
+        _git("update-index", "--cacheinfo", f"{mode},{blob_oid},{rel_path}", cwd=repo, env=index_env)
+        tree_oid = _git("write-tree", cwd=repo, env=index_env).stdout.strip()
 
     commit_env = {
         **os.environ,
@@ -184,7 +177,7 @@ def _create_catalog_commit(repo: Path, rel_path: str, head_oid: str) -> str:
         "GIT_COMMITTER_NAME": BOT_NAME,
         "GIT_COMMITTER_EMAIL": BOT_EMAIL,
     }
-    return _git_text(
+    return _git(
         "-c",
         "commit.gpgsign=false",
         "commit-tree",
@@ -199,7 +192,7 @@ def _create_catalog_commit(repo: Path, rel_path: str, head_oid: str) -> str:
 
 
 def _fetch_remote_branch(repo: Path, pr_branch: str, auth_env: Dict[str, str]) -> Optional[str]:
-    ls_remote = _git_text(
+    ls_remote = _git(
         "ls-remote",
         "--heads",
         "origin",
@@ -210,7 +203,7 @@ def _fetch_remote_branch(repo: Path, pr_branch: str, auth_env: Dict[str, str]) -
     if not ls_remote.stdout.strip():
         return None
     remote_ref = f"refs/remotes/origin/{pr_branch}"
-    _git_text(
+    _git(
         "fetch",
         "--quiet",
         "origin",
@@ -218,7 +211,7 @@ def _fetch_remote_branch(repo: Path, pr_branch: str, auth_env: Dict[str, str]) -
         cwd=repo,
         env=auth_env,
     )
-    return _git_text("rev-parse", "--verify", "--quiet", remote_ref, cwd=repo).stdout.strip()
+    return _git("rev-parse", "--verify", "--quiet", remote_ref, cwd=repo).stdout.strip()
 
 
 def _is_same_repository_pr(pr: dict) -> bool:
@@ -227,19 +220,14 @@ def _is_same_repository_pr(pr: dict) -> bool:
     return bool(head_repo and base_repo and head_repo == base_repo)
 
 
-def _enable_auto_merge(
-    pr_url: str,
-    cwd: Path,
-    gh_env: Dict[str, str],
-    gh_runner: Callable[[List[str], Path, Dict[str, str]], str],
-) -> None:
+def _enable_auto_merge(pr_url: str, gh: Callable[[List[str]], str]) -> None:
     try:
-        gh_runner(["pr", "merge", "--auto", "--merge", pr_url], cwd, gh_env)
+        gh(["pr", "merge", "--auto", "--merge", pr_url])
     except subprocess.CalledProcessError as error:
-        details = ((error.stderr or "") + "\n" + (error.output or "")).strip()
-        lowered = details.lower()
-        if any(hint in lowered for hint in AUTO_MERGE_NON_FATAL_HINTS):
-            print(f"::warning::Could not enable auto-merge for {pr_url}: {details}", file=sys.stderr)
+        raw_details = ((error.stderr or "") + "\n" + (error.output or "")).strip()
+        single_line = " ".join(raw_details.splitlines())
+        if any(hint in single_line.lower() for hint in AUTO_MERGE_NON_FATAL_HINTS):
+            print(f"::warning::Could not enable auto-merge for {pr_url}: {single_line}", file=sys.stderr)
             return
         raise
 
@@ -259,8 +247,11 @@ def sync_pr(
     if token:
         gh_env["GH_TOKEN"] = token
 
-    head_oid = _git_text("rev-parse", "HEAD", cwd=repo).stdout.strip()
-    head_bytes = _git_bytes("show", f"HEAD:{rel_path}", cwd=repo).stdout
+    def gh(args: List[str]) -> str:
+        return runner(args, repo, gh_env)
+
+    head_oid = _git("rev-parse", "HEAD", cwd=repo).stdout.strip()
+    head_bytes = _git("show", f"HEAD:{rel_path}", cwd=repo, text=False).stdout
     current_bytes = (repo / rel_path).read_bytes()
 
     endpoint = (
@@ -268,12 +259,12 @@ def sync_pr(
         f"&base={quote(base_branch, safe='')}"
         f"&head={{owner}}:{quote(pr_branch, safe='')}"
     )
-    open_prs = json.loads(runner(["api", endpoint], repo, gh_env) or "[]")
+    open_prs = json.loads(gh(["api", endpoint]) or "[]")
     existing_pr = next((pr for pr in open_prs if _is_same_repository_pr(pr)), None)
 
     if current_bytes == head_bytes:
         if existing_pr is not None:
-            runner(
+            gh(
                 [
                     "pr",
                     "close",
@@ -281,9 +272,7 @@ def sync_pr(
                     "--delete-branch",
                     "--comment",
                     f"Closing obsolete catalog sync PR: `{base_branch}` already contains the latest catalog snapshot.",
-                ],
-                repo,
-                gh_env,
+                ]
             )
             return "closed_stale_pr"
         return "noop"
@@ -293,17 +282,12 @@ def sync_pr(
     body = render_pr_body(summarize_changes(before_catalog, after_catalog), base_branch=base_branch)
 
     remote_oid = _fetch_remote_branch(repo, pr_branch, auth_env)
-    remote_ref = f"refs/remotes/origin/{pr_branch}"
 
-    if existing_pr is not None and not needs_branch_update(repo, rel_path, "HEAD", remote_ref, env=auth_env):
-        if existing_pr.get("title") != PR_TITLE or existing_pr.get("body") != body:
-            runner(
-                ["pr", "edit", str(existing_pr["number"]), "--title", PR_TITLE, "--body", body],
-                repo,
-                gh_env,
-            )
+    if existing_pr is not None and remote_oid is not None and not needs_branch_update(
+        repo, rel_path, "HEAD", remote_oid, env=auth_env
+    ):
         if not existing_pr.get("auto_merge"):
-            _enable_auto_merge(existing_pr["html_url"], repo, gh_env, runner)
+            _enable_auto_merge(existing_pr["html_url"], gh)
         return "up_to_date_pr"
 
     commit_oid = _create_catalog_commit(repo, rel_path, head_oid)
@@ -311,19 +295,15 @@ def sync_pr(
     if remote_oid:
         push_args.append(f"--force-with-lease=refs/heads/{pr_branch}:{remote_oid}")
     push_args.extend(["origin", f"{commit_oid}:refs/heads/{pr_branch}"])
-    _git_text(*push_args, cwd=repo, env=auth_env)
+    _git(*push_args, cwd=repo, env=auth_env)
 
     if existing_pr is not None:
-        runner(
-            ["pr", "edit", str(existing_pr["number"]), "--title", PR_TITLE, "--body", body],
-            repo,
-            gh_env,
-        )
+        gh(["pr", "edit", str(existing_pr["number"]), "--title", PR_TITLE, "--body", body])
         if not existing_pr.get("auto_merge"):
-            _enable_auto_merge(existing_pr["html_url"], repo, gh_env, runner)
+            _enable_auto_merge(existing_pr["html_url"], gh)
         return "updated_pr"
 
-    pr_url = runner(
+    pr_url = gh(
         [
             "pr",
             "create",
@@ -335,11 +315,9 @@ def sync_pr(
             PR_TITLE,
             "--body",
             body,
-        ],
-        repo,
-        gh_env,
+        ]
     ).strip()
-    _enable_auto_merge(pr_url, repo, gh_env, runner)
+    _enable_auto_merge(pr_url, gh)
     return "created_pr"
 
 

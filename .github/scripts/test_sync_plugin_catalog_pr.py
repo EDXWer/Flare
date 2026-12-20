@@ -1,7 +1,6 @@
 import base64
 import io
 import json
-import os
 import subprocess
 import tempfile
 import unittest
@@ -158,6 +157,9 @@ class SyncPluginCatalogPrTest(unittest.TestCase):
         decoded = base64.b64decode(value.split(" ", 2)[2]).decode("utf-8")
         self.assertEqual(decoded, "x-access-token:secret-token-value")
 
+        blank_count = git_auth_env("secret-token-value", base_env={"GIT_CONFIG_COUNT": ""})
+        self.assertEqual(blank_count["GIT_CONFIG_COUNT"], "1")
+
     def test_noop_when_catalog_matches_head_and_no_open_pr(self):
         with tempfile.TemporaryDirectory() as tmp:
             remote, repo = init_repo_with_remote(
@@ -290,7 +292,8 @@ class SyncPluginCatalogPrTest(unittest.TestCase):
             first_oid = git("rev-parse", "refs/heads/chore/update-plugin-catalog", cwd=remote)
             created_body = first_gh.calls[1][first_gh.calls[1].index("--body") + 1]
 
-            second_gh = FakeGh(open_prs=[make_pr(42, first_gh.create_url, body=created_body, auto_merge=None)])
+            # Second run with custom manually edited title/body: must NOT push or overwrite PR title/body, only enable auto-merge.
+            second_gh = FakeGh(open_prs=[make_pr(42, first_gh.create_url, title="Custom title", body="Manual note", auto_merge=None)])
             self.assertEqual(
                 sync_pr(repo, "docs/plugins/index.json", "master", "chore/update-plugin-catalog", "tok", gh_runner=second_gh),
                 "up_to_date_pr",
@@ -299,6 +302,12 @@ class SyncPluginCatalogPrTest(unittest.TestCase):
             self.assertEqual([c for c in second_gh.calls if c[:2] == ["pr", "merge"]],
                              [["pr", "merge", "--auto", "--merge", first_gh.create_url]])
             self.assertEqual([c for c in second_gh.calls if c[:2] == ["pr", "edit"]], [])
+
+            # Unrelated commit on master must not trigger force-push either.
+            (repo / "README.md").write_text("unrelated change\n", encoding="utf-8")
+            git("add", "README.md", cwd=repo)
+            git("-c", "commit.gpgsign=false", "commit", "-qm", "unrelated master commit", cwd=repo)
+            git("push", "--quiet", "origin", "master", cwd=repo)
 
             third_gh = FakeGh(open_prs=[
                 make_pr(42, first_gh.create_url, body=created_body, auto_merge={"merge_method": "merge"}),
@@ -309,6 +318,7 @@ class SyncPluginCatalogPrTest(unittest.TestCase):
             )
             self.assertEqual(git("rev-parse", "refs/heads/chore/update-plugin-catalog", cwd=remote), first_oid)
             self.assertEqual([c for c in third_gh.calls if c[:2] == ["pr", "merge"]], [])
+            self.assertEqual([c for c in third_gh.calls if c[:2] == ["pr", "edit"]], [])
 
     def test_updates_open_pr_when_master_catalog_diverged_even_if_file_matches(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -401,6 +411,26 @@ class SyncPluginCatalogPrTest(unittest.TestCase):
             # Must fail during remote ls-remote/fetch before attempting to push or edit the PR.
             self.assertIn(ctx.exception.cmd[1], ("ls-remote", "fetch"))
             self.assertEqual([c for c in gh.calls if c[:2] in (["pr", "edit"], ["pr", "create"])], [])
+
+    def test_recreates_remote_branch_even_if_stale_local_tracking_ref_exists(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            remote, repo = init_repo_with_remote(
+                Path(tmp),
+                [make_plugin("dev.example.zhihu", "知乎", "0.1.11", "2026-11-11", "a" * 40)],
+            )
+            updated = [make_plugin("dev.example.zhihu", "知乎", "0.3.0", "2026-12-12", "b" * 40)]
+            write_catalog(repo, updated)
+            first_gh = FakeGh()
+            sync_pr(repo, "docs/plugins/index.json", "master", "chore/update-plugin-catalog", "tok", gh_runner=first_gh)
+            # Fetch leaves refs/remotes/origin/chore/update-plugin-catalog in local repo; now delete branch on remote.
+            git("fetch", "--quiet", "origin", "+refs/heads/chore/update-plugin-catalog:refs/remotes/origin/chore/update-plugin-catalog", cwd=repo)
+            git("branch", "-D", "chore/update-plugin-catalog", cwd=remote)
+
+            second_gh = FakeGh(open_prs=[make_pr(42, first_gh.create_url, body="old", auto_merge={"merge_method": "merge"})])
+            result = sync_pr(repo, "docs/plugins/index.json", "master", "chore/update-plugin-catalog", "tok", gh_runner=second_gh)
+            self.assertEqual(result, "updated_pr")
+            # Remote branch must have been recreated!
+            self.assertTrue(git("rev-parse", "--verify", "refs/heads/chore/update-plugin-catalog", cwd=remote))
 
     def test_main_prints_subprocess_stderr_on_called_process_error(self):
         error = subprocess.CalledProcessError(
