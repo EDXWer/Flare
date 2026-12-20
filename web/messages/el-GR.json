@@ -601,5 +601,6 @@
   "settingsAiUseShared": "Χρήση ρυθμίσεων AI για μετάφραση και περίληψη",
   "settingsAiUseSharedDescription": "Απενεργοποίηση για ρύθμιση ξεχωριστού διακομιστή, μοντέλου και ρυθμίσεων λογικής για το Agent.",
   "settingsAiAgentEnabled": "Ενεργοποίηση AI Agent",
-  "settingsAiAgentDescription": "Εμφάνιση σημείων εισόδου AI Agent όταν ρυθμιστεί ένα συμβατό μοντέλο."
+  "settingsAiAgentDescription": "Εμφάνιση σημείων εισόδου AI Agent όταν ρυθμιστεί ένα συμβατό μοντέλο.",
+  "settingsAiModelLoadError": "Αποτυχία φόρτωσης μοντέλων"
 }

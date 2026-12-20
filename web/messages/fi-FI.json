@@ -601,5 +601,6 @@
   "settingsAiUseShared": "Käytä käännös- ja tiivistelmä-AI-asetuksia",
   "settingsAiUseSharedDescription": "Kytke pois päältä erillisen palvelimen, mallin ja päättelyasetusten määrittämiseksi agentille.",
   "settingsAiAgentEnabled": "Ota AI-agentti käyttöön",
-  "settingsAiAgentDescription": "Näytä AI-agentin päätepisteet, kun yhteensopiva malli on määritetty."
+  "settingsAiAgentDescription": "Näytä AI-agentin päätepisteet, kun yhteensopiva malli on määritetty.",
+  "settingsAiModelLoadError": "Mallien lataaminen epäonnistui"
 }

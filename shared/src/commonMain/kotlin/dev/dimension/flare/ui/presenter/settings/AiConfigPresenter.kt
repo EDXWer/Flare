@@ -5,6 +5,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -17,6 +18,7 @@ import dev.dimension.flare.data.datastore.model.AiRequestHeader
 import dev.dimension.flare.data.datastore.model.AppSettings
 import dev.dimension.flare.data.datastore.model.areValidAiRequestHeaders
 import dev.dimension.flare.data.network.ai.OpenAIService
+import dev.dimension.flare.data.network.ai.redactAiSecrets
 import dev.dimension.flare.data.translation.PluginTranslationProvider
 import dev.dimension.flare.data.translation.canonicalTranslationLanguage
 import dev.dimension.flare.data.translation.pluginTranslationServiceOrNull
@@ -28,13 +30,14 @@ import dev.dimension.flare.web.shared.WebPresenter
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -138,6 +141,8 @@ public class AiConfigPresenter(
 
         public fun setOpenAIModel(value: String)
 
+        public fun reloadOpenAIModels()
+
         public fun setOpenAIReasoningEffort(value: AiReasoningEffortOption)
 
         public fun setOpenAIContextWindow(value: String)
@@ -190,6 +195,9 @@ public class AiConfigPresenter(
         var openAIModels by remember {
             mutableStateOf<UiState<ImmutableList<String>>>(UiState.Success(persistentListOf()))
         }
+        var openAIModelsReloadTrigger by remember {
+            mutableIntStateOf(0)
+        }
         var supportedTypes by remember {
             mutableStateOf<ImmutableList<AiTypeOption>>(persistentListOf(AiTypeOption.OpenAI))
         }
@@ -220,17 +228,30 @@ public class AiConfigPresenter(
         }
 
         LaunchedEffect(Unit) {
-            snapshotFlow { appSettings.aiConfig.editingType(agentConfig) as? AppSettings.AiConfig.Type.OpenAI }
-                .map { Triple(it?.serverUrl.orEmpty(), it?.apiKey.orEmpty(), it?.customHeaders.orEmpty()) }
-                .distinctUntilChanged()
-                .debounce(666L)
-                .collectLatest { (serverUrl, apiKey, customHeaders) ->
+            var handledReloadTrigger = 0
+            snapshotFlow {
+                val openAI = appSettings.aiConfig.editingType(agentConfig) as? AppSettings.AiConfig.Type.OpenAI
+                OpenAIModelLoadRequest(
+                    serverUrl = openAI?.serverUrl.orEmpty(),
+                    apiKey = openAI?.apiKey.orEmpty(),
+                    customHeaders = openAI?.customHeaders.orEmpty(),
+                    reloadTrigger = openAIModelsReloadTrigger,
+                )
+            }.distinctUntilChanged()
+                .debounce { request ->
+                    if (request.reloadTrigger != handledReloadTrigger) {
+                        handledReloadTrigger = request.reloadTrigger
+                        0L
+                    } else {
+                        666L
+                    }
+                }.collectLatest { (serverUrl, apiKey, customHeaders, _) ->
                     if (serverUrl.isBlank()) {
                         openAIModels = UiState.Success(persistentListOf())
                     } else {
                         openAIModels = UiState.Loading()
                         openAIModels =
-                            runCatching {
+                            try {
                                 UiState.Success(
                                     openAIService
                                         .models(
@@ -239,8 +260,17 @@ public class AiConfigPresenter(
                                             customHeaders = customHeaders,
                                         ).toImmutableList(),
                                 )
-                            }.getOrElse {
-                                UiState.Error(it)
+                            } catch (error: Throwable) {
+                                if (error is CancellationException && error !is TimeoutCancellationException) throw error
+                                UiState.Error(
+                                    IllegalStateException(
+                                        formatOpenAIModelLoadError(
+                                            throwable = error,
+                                            apiKey = apiKey,
+                                            customHeaders = customHeaders,
+                                        ),
+                                    ),
+                                )
                             }
                     }
                 }
@@ -464,6 +494,10 @@ public class AiConfigPresenter(
                 update { updateOpenAIConfig(agentConfig) { copy(model = value) } }
             }
 
+            override fun reloadOpenAIModels() {
+                openAIModelsReloadTrigger++
+            }
+
             override fun setOpenAIReasoningEffort(value: AiReasoningEffortOption) {
                 update { updateOpenAIConfig(agentConfig) { copy(reasoningEffort = value.value) } }
             }
@@ -587,6 +621,39 @@ public class AiConfigPresenter(
 
             override fun selectTranslateProvider(type: TranslateProviderOption) = setTranslateProvider(type)
         }
+    }
+}
+
+private data class OpenAIModelLoadRequest(
+    val serverUrl: String,
+    val apiKey: String,
+    val customHeaders: List<AiRequestHeader>,
+    val reloadTrigger: Int,
+)
+
+private const val MAX_MODEL_ERROR_LENGTH = 240
+
+internal fun formatOpenAIModelLoadError(
+    throwable: Throwable,
+    apiKey: String,
+    customHeaders: List<AiRequestHeader>,
+): String {
+    val raw =
+        throwable.message
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?: throwable::class.simpleName
+            ?: ""
+    if (raw.isEmpty()) return ""
+    val sanitized =
+        raw
+            .redactAiSecrets(apiKey = apiKey, headers = customHeaders)
+            .replace(Regex("\\s+"), " ")
+            .trim()
+    return if (sanitized.length <= MAX_MODEL_ERROR_LENGTH) {
+        sanitized
+    } else {
+        sanitized.take(MAX_MODEL_ERROR_LENGTH - 1).trimEnd() + "…"
     }
 }
 

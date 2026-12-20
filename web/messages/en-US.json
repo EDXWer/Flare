@@ -601,5 +601,6 @@
   "composeVisibilityFriends": "Friends circle",
   "composeVisibilityFriendsDescription": "Only people who follow you and whom you follow can see this post",
   "composeVisibilitySelf": "Only me",
-  "composeVisibilitySelfDescription": "Only you can see this post"
+  "composeVisibilitySelfDescription": "Only you can see this post",
+  "settingsAiModelLoadError": "Failed to load models"
 }
