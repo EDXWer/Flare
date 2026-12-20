@@ -128,13 +128,18 @@ struct ProfileScreen: View {
                 ToolbarItemGroup(placement: .primaryAction) {
                     if let user = loadedProfile {
                         if agentEnabled {
+                            let profileInsightTitle = String(
+                                localized: "profile_insight_title",
+                                defaultValue: "Profile insight",
+                                bundle: .main
+                            )
                             Button {
                                 onProfileInsight(user.key)
                             } label: {
                                 Image(fontAwesome: .robot)
                             }
-                            .accessibilityLabel(Text("profile_insight_title", bundle: .main))
-                            .help(String(localized: "profile_insight_title", defaultValue: "Profile insight", bundle: .main))
+                            .accessibilityLabel(Text(profileInsightTitle))
+                            .help(profileInsightTitle)
                         }
                         MacProfileShareMenu(
                             data: MacProfileShareData(

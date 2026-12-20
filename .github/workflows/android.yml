@@ -287,6 +287,8 @@ jobs:
       - &generate-xcode
         name: Generate Xcode project
         run: xcodegen generate --spec appleApp/project.yml
+      - name: Run Apple localization fallback script tests
+        run: /usr/bin/python3 -m unittest -v appleApp/scripts/test_fill_missing_localizations.py
       - name: Prepare HTTPS login test simulator
         run: |
           simulator=$(xcrun simctl create FlareNativeTests com.apple.CoreSimulator.SimDeviceType.iPhone-17)
@@ -349,6 +351,7 @@ jobs:
             -only-testing:TimelineControllerTests/FlareTextColorTests \
             -only-testing:TimelineControllerTests/FlareTextColorIntegrationTests \
             -only-testing:TimelineControllerTests/DateTimeTextTests \
+            -only-testing:TimelineControllerTests/LocalizationFallbackTests \
             -only-testing:TimelineControllerTests/StatusShareTests \
             -only-testing:TimelineControllerTests/TimelineMediaPreviewTests/testSwiftUIMediaKeepsItsInitialHeightWhenLazyRowsAppearAndReturn \
             -only-testing:TimelineControllerTests/TimelineMediaPreviewTests/testSwiftUIMediaIgnoresPlaybackViewportAndChromeInsetsButRespondsToResize \

@@ -285,6 +285,7 @@ expected_selectors = %w[
   TimelineControllerTests/FlareTextColorTests
   TimelineControllerTests/FlareTextColorIntegrationTests
   TimelineControllerTests/DateTimeTextTests
+  TimelineControllerTests/LocalizationFallbackTests
   TimelineControllerTests/StatusShareTests
   TimelineControllerTests/TimelineMediaPreviewTests/testSwiftUIMediaKeepsItsInitialHeightWhenLazyRowsAppearAndReturn
   TimelineControllerTests/TimelineMediaPreviewTests/testSwiftUIMediaIgnoresPlaybackViewportAndChromeInsetsButRespondsToResize
