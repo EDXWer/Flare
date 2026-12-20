@@ -9,15 +9,21 @@ import FlareAppleUI
 @MainActor
 final class DynamicTypeAndAvatarScalingTests: XCTestCase {
     func testFlareDynamicTypeAppliesRelativeOffsetAndClamps() {
-        XCTAssertEqual(FlareDynamicType.adjusted(DynamicTypeSize.large, fontSizeDiff: 0), .large)
-        XCTAssertEqual(FlareDynamicType.adjusted(DynamicTypeSize.xLarge, fontSizeDiff: 0), .xLarge)
-        XCTAssertEqual(FlareDynamicType.adjusted(DynamicTypeSize.accessibility2, fontSizeDiff: 0), .accessibility2)
+        // System default (.large) maps to Flare's 1.8.0 baseline (.medium), preserving every slider step (-2...4).
+        XCTAssertEqual(FlareDynamicType.adjusted(DynamicTypeSize.large, fontSizeDiff: -2), .xSmall)
+        XCTAssertEqual(FlareDynamicType.adjusted(DynamicTypeSize.large, fontSizeDiff: -1), .small)
+        XCTAssertEqual(FlareDynamicType.adjusted(DynamicTypeSize.large, fontSizeDiff: 0), .medium)
+        XCTAssertEqual(FlareDynamicType.adjusted(DynamicTypeSize.large, fontSizeDiff: 1), .large)
+        XCTAssertEqual(FlareDynamicType.adjusted(DynamicTypeSize.large, fontSizeDiff: 2), .xLarge)
+        XCTAssertEqual(FlareDynamicType.adjusted(DynamicTypeSize.large, fontSizeDiff: 3), .xxLarge)
+        XCTAssertEqual(FlareDynamicType.adjusted(DynamicTypeSize.large, fontSizeDiff: 4), .xxxLarge)
 
-        XCTAssertEqual(FlareDynamicType.adjusted(DynamicTypeSize.large, fontSizeDiff: 2), .xxLarge)
-        XCTAssertEqual(FlareDynamicType.adjusted(DynamicTypeSize.large, fontSizeDiff: -2), .small)
-        XCTAssertEqual(FlareDynamicType.adjusted(.xLarge, fontSizeDiff: 2), .xxxLarge)
-        XCTAssertEqual(FlareDynamicType.adjusted(.xxxLarge, fontSizeDiff: 1), .accessibility1)
+        XCTAssertEqual(FlareDynamicType.adjusted(DynamicTypeSize.xLarge, fontSizeDiff: 0), .large)
+        XCTAssertEqual(FlareDynamicType.adjusted(DynamicTypeSize.accessibility2, fontSizeDiff: 0), .accessibility1)
+        XCTAssertEqual(FlareDynamicType.adjusted(.xLarge, fontSizeDiff: 2), .xxLarge)
+        XCTAssertEqual(FlareDynamicType.adjusted(.xxxLarge, fontSizeDiff: 2), .accessibility1)
 
+        XCTAssertEqual(FlareDynamicType.adjusted(.xSmall, fontSizeDiff: 0), .xSmall)
         XCTAssertEqual(FlareDynamicType.adjusted(.xSmall, fontSizeDiff: -2), .xSmall)
         XCTAssertEqual(FlareDynamicType.adjusted(.small, fontSizeDiff: -2), .xSmall)
         XCTAssertEqual(FlareDynamicType.adjusted(.accessibility4, fontSizeDiff: 4), .accessibility5)
@@ -31,24 +37,25 @@ final class DynamicTypeAndAvatarScalingTests: XCTestCase {
             XCTAssertEqual(FlareDynamicType.dynamicTypeSize(for: category), size)
         }
 
-        XCTAssertEqual(FlareDynamicType.normalized(.unspecified), .large)
-        XCTAssertEqual(FlareDynamicType.adjusted(.unspecified, fontSizeDiff: 0), .large)
-        XCTAssertEqual(FlareDynamicType.adjusted(.extraLarge, fontSizeDiff: -1), .large)
-        XCTAssertEqual(FlareDynamicType.adjusted(.extraExtraExtraLarge, fontSizeDiff: 2), .accessibilityLarge)
+        XCTAssertEqual(FlareDynamicType.normalized(.unspecified), .medium)
+        XCTAssertEqual(FlareDynamicType.adjusted(UIContentSizeCategory.unspecified, fontSizeDiff: 0), .medium)
+        XCTAssertEqual(FlareDynamicType.adjusted(UIContentSizeCategory.large, fontSizeDiff: 0), .medium)
+        XCTAssertEqual(FlareDynamicType.adjusted(.extraLarge, fontSizeDiff: -1), .medium)
+        XCTAssertEqual(FlareDynamicType.adjusted(.extraExtraExtraLarge, fontSizeDiff: 2), .accessibilityMedium)
         XCTAssertEqual(FlareDynamicType.adjusted(.extraSmall, fontSizeDiff: -2), .extraSmall)
         XCTAssertEqual(FlareDynamicType.adjusted(.accessibilityExtraExtraExtraLarge, fontSizeDiff: 4), .accessibilityExtraExtraExtraLarge)
     }
 
-    func testUIKitAppearanceDefaultsToLargeAndHonorsRelativeOffset() {
+    func testUIKitAppearanceDefaultsToMediumAndHonorsRelativeOffset() {
         let defaultStatus = StatusUIKitAppearance(timeline: TimelineAppearance.companion.Default)
-        XCTAssertEqual(defaultStatus.preferredContentSizeCategory, .large)
+        XCTAssertEqual(defaultStatus.preferredContentSizeCategory, .medium)
 
         let shiftedStatus = StatusUIKitAppearance(
             timeline: TimelineAppearance.companion.Default,
             baseContentSizeCategory: .extraLarge,
             fontSizeDiff: 2
         )
-        XCTAssertEqual(shiftedStatus.preferredContentSizeCategory, .extraExtraExtraLarge)
+        XCTAssertEqual(shiftedStatus.preferredContentSizeCategory, .extraExtraLarge)
 
         let explicitStatus = StatusUIKitAppearance(
             timeline: TimelineAppearance.companion.Default,
@@ -62,14 +69,14 @@ final class DynamicTypeAndAvatarScalingTests: XCTestCase {
             timeline: TimelineAppearance.companion.Default,
             preferredContentSizeCategory: .extraExtraExtraLarge
         )
-        XCTAssertEqual(defaultGallery.preferredContentSizeCategory, .large)
+        XCTAssertEqual(defaultGallery.preferredContentSizeCategory, .medium)
         XCTAssertNotEqual(defaultGallery, largerGallery)
     }
 
     func testAvatarScaleRolesAreExactAtDefaultMonotonicAndClamped() {
         for role in AvatarScaleRole.allCases {
-            XCTAssertEqual(role.scaledSize(for: DynamicTypeSize.large), role.baseSize, "\(role) at .large")
-            XCTAssertEqual(role.scaledSize(for: UIContentSizeCategory.large), role.baseSize, "\(role) at UIKit .large")
+            XCTAssertEqual(role.scaledSize(for: DynamicTypeSize.medium), role.baseSize, "\(role) at .medium")
+            XCTAssertEqual(role.scaledSize(for: UIContentSizeCategory.medium), role.baseSize, "\(role) at UIKit .medium")
             XCTAssertEqual(role.scaledSize(forFontScale: 0), role.baseSize)
             XCTAssertEqual(role.scaledSize(forFontScale: -1), role.baseSize)
             XCTAssertEqual(role.scaledSize(forFontScale: .nan), role.baseSize)

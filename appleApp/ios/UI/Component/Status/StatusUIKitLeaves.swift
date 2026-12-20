@@ -18,7 +18,7 @@ extension UIView {
 }
 
 extension UILabel {
-    func setPostText(_ text: String?, preferredContentSizeCategory: UIContentSizeCategory = .large,
+    func setPostText(_ text: String?, preferredContentSizeCategory: UIContentSizeCategory = FlareDynamicType.defaultContentSizeCategory,
                      fontSizeAdjustment: CGFloat = 0) {
         // Post sizing is driven by appearance; UIKit must not rescale it a second time.
         adjustsFontForContentSizeCategory = false
@@ -416,7 +416,7 @@ final class UserOnelineUIView: UIView, ManualLayoutMeasurable, TimelineHeightPro
     }
 
     func configure(data: UiProfile, subtitle: String? = nil, trailing: UIView?, onClicked: (() -> Void)?,
-                   preferredContentSizeCategory: UIContentSizeCategory = .large) {
+                   preferredContentSizeCategory: UIContentSizeCategory = FlareDynamicType.defaultContentSizeCategory) {
         avatarSize = AvatarScaleRole.inline.scaledSize(for: preferredContentSizeCategory)
         avatar.set(media: data.avatar)
         name.configure(text: data.name, lineLimit: 1, isTextSelectionEnabled: false, onOpenURL: nil,
@@ -782,7 +782,7 @@ final class StatusTopEndView: UIView, ManualLayoutMeasurable, TimelineHeightProv
         isDetail: Bool,
         showAgentInsight: Bool,
         onInsightTapped: (() -> Void)?,
-        preferredContentSizeCategory: UIContentSizeCategory = .large
+        preferredContentSizeCategory: UIContentSizeCategory = FlareDynamicType.defaultContentSizeCategory
     ) {
         self.onInsightTapped = onInsightTapped
         let previousIconSize = iconSize
