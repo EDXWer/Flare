@@ -2,6 +2,7 @@ package dev.dimension.flare.ui.presenter
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import dev.dimension.flare.data.model.tab.SYSTEM_HOME_MIXED_TIMELINE_ID
 import dev.dimension.flare.data.model.tab.TimelineResolver
 import dev.dimension.flare.data.model.tab.UiTimelineTabItem
 import dev.dimension.flare.data.repository.SettingsRepository
@@ -35,6 +36,11 @@ public abstract class PinTabsPresenter<T> : PresenterBase<PinTabsPresenter.State
 
         public fun unpinTab(item: T)
 
+        public fun updatePins(
+            pin: List<T>,
+            unpin: List<T>,
+        )
+
         public fun timelineTabItem(item: T): UiTimelineTabItem
     }
 
@@ -53,48 +59,64 @@ public abstract class PinTabsPresenter<T> : PresenterBase<PinTabsPresenter.State
             override val pins = pins
 
             override fun pinTab(item: T) {
-                pinTabs(listOf(item))
+                updatePins(pin = listOf(item), unpin = emptyList())
             }
 
             override fun pinTabs(items: List<T>) {
-                if (items.isEmpty()) return
-                appScope.launch {
-                    settingsRepository.updateTabSettingsV2 {
-                        val existingIds = homeSlots.mapTo(mutableSetOf()) { it.id }
-                        val newSlots =
-                            items
-                                .map { getTimelineTabItem(it) }
-                                .distinctBy { it.id }
-                                .filter { it.id !in existingIds }
-                                .map { timelineResolver.toSlot(it) }
-                        if (newSlots.isEmpty()) {
-                            return@updateTabSettingsV2 this
-                        }
-                        copy(
-                            homeSlots =
-                                (homeSlots + newSlots)
-                                    .normalizeSystemHomeMixedTimeline(
-                                        enabled = homeSlots.hasActiveSystemHomeMixedTimeline(),
-                                    ),
-                        )
-                    }
-                }
+                updatePins(pin = items, unpin = emptyList())
             }
 
             override fun unpinTab(item: T) {
+                updatePins(pin = emptyList(), unpin = listOf(item))
+            }
+
+            override fun updatePins(
+                pin: List<T>,
+                unpin: List<T>,
+            ) {
+                if (pin.isEmpty() && unpin.isEmpty()) return
                 appScope.launch {
                     settingsRepository.updateTabSettingsV2 {
-                        val tabItemId = getTimelineTabItemId(item)
-                        val remaining = homeSlots.filterNot { it.id == tabItemId }
-                        if (remaining.size == homeSlots.size) {
+                        val hadActiveSystemHome = homeSlots.hasActiveSystemHomeMixedTimeline()
+                        val pinItems = pin.map { getTimelineTabItem(it) }.distinctBy { it.id }
+                        val pinIds = pinItems.mapTo(mutableSetOf()) { it.id }
+                        val unpinIds = unpin.mapTo(mutableSetOf()) { getTimelineTabItemId(it) } - pinIds
+
+                        val remainingWithoutUnpinned = homeSlots.filterNot { it.id in unpinIds }
+                        val removedAny = remainingWithoutUnpinned.size != homeSlots.size
+                        val remainingIds = remainingWithoutUnpinned.mapTo(mutableSetOf()) { it.id }
+                        val newSlots =
+                            pinItems
+                                .filter { it.id !in remainingIds }
+                                .map { timelineResolver.toSlot(it) }
+
+                        if (!removedAny && newSlots.isEmpty()) {
                             return@updateTabSettingsV2 this
                         }
-                        copy(
-                            homeSlots =
-                                remaining.normalizeSystemHomeMixedTimeline(
-                                    enabled = remaining.hasActiveSystemHomeMixedTimeline(),
-                                ),
-                        )
+
+                        val updatedRawSlots =
+                            if (unpinIds.size == 1 && newSlots.size == 1) {
+                                val replacedId = unpinIds.single()
+                                val replacement = newSlots.single()
+                                if (homeSlots.any { it.id == replacedId }) {
+                                    homeSlots.map { slot ->
+                                        if (slot.id == replacedId) replacement else slot
+                                    }
+                                } else {
+                                    remainingWithoutUnpinned + newSlots
+                                }
+                            } else {
+                                remainingWithoutUnpinned + newSlots
+                            }
+
+                        val updatedSlots =
+                            updatedRawSlots.normalizeSystemHomeMixedTimeline(
+                                enabled = hadActiveSystemHome && SYSTEM_HOME_MIXED_TIMELINE_ID !in unpinIds,
+                            )
+                        if (updatedSlots == homeSlots) {
+                            return@updateTabSettingsV2 this
+                        }
+                        copy(homeSlots = updatedSlots)
                     }
                 }
             }

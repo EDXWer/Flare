@@ -24,6 +24,7 @@ public struct EditRssSheet: View {
     @State private var selectedRssSources: [UiRssSource] = []
     @State private var selectedMastodonTypes: [SubscriptionType] = []
     @State private var pinnedInTabsOverride: Bool? = nil
+    @State private var originalSource: UiRssSource? = nil
     @State private var hasLoadedInitialTitle = false
     @State private var showFileImporter = false
 
@@ -54,9 +55,14 @@ public struct EditRssSheet: View {
             handleInputStateChange(newValue)
         }
         .onChange(of: presenter.state.data, initial: true) { _, newValue in
-            if !hasLoadedInitialTitle, case .success(let success) = onEnum(of: newValue) {
-                title = success.data.title ?? ""
-                hasLoadedInitialTitle = true
+            if case .success(let success) = onEnum(of: newValue) {
+                if id != nil, originalSource == nil {
+                    originalSource = success.data
+                }
+                if !hasLoadedInitialTitle {
+                    title = success.data.title ?? ""
+                    hasLoadedInitialTitle = true
+                }
             }
         }
         .navigationTitle(id == nil ? "add_rss_title" : "edit_rss_title")
@@ -262,15 +268,27 @@ public struct EditRssSheet: View {
         }
     }
 
+    private var loadedOriginalSource: UiRssSource? {
+        guard id != nil else {
+            return nil
+        }
+        if let originalSource {
+            return originalSource
+        }
+        if case .success(let dataSuccess) = onEnum(of: presenter.state.data) {
+            return dataSuccess.data
+        }
+        return nil
+    }
+
     private var currentPinnedInTabs: Bool? {
         guard showPinToHomeTabs,
-              id != nil,
-              case .success(let dataSuccess) = onEnum(of: presenter.state.data),
+              let source = loadedOriginalSource,
               case .success(let pinsSuccess) = onEnum(of: tabPresenter.state.pins)
         else {
             return nil
         }
-        return pinsSuccess.data.contains(item: dataSuccess.data)
+        return pinsSuccess.data.contains(item: source)
     }
 
     private var resolvedPinnedInTabs: Bool {
@@ -345,6 +363,8 @@ public struct EditRssSheet: View {
             return
         }
 
+        let originalSourceSnapshot = loadedOriginalSource
+        let currentPinnedSnapshot = currentPinnedInTabs
         let savedSources: [UiRssSource]
         switch onEnum(of: success.data) {
         case .rssFeed(let feed):
@@ -377,20 +397,51 @@ public struct EditRssSheet: View {
             savedSources = subscriptionInstance.save(selectedTypes: selectedMastodonTypes, typeNames: typeNames)
         }
 
-        if showPinToHomeTabs {
-            if id == nil {
-                if resolvedPinnedInTabs {
-                    tabPresenter.state.pinTabs(items: savedSources)
-                }
-            } else if let effectivePin = pinnedInTabsOverride ?? currentPinnedInTabs {
-                if effectivePin {
-                    tabPresenter.state.pinTabs(items: savedSources)
-                } else {
-                    for source in savedSources {
-                        tabPresenter.state.unpinTab(item: source)
-                    }
-                }
-            }
+        if let plan = RssPinReconciliation.plan(
+            isEditing: id != nil,
+            showPinToHomeTabs: showPinToHomeTabs,
+            pinnedInTabsOverride: pinnedInTabsOverride,
+            currentPinnedInTabs: currentPinnedSnapshot,
+            originalSource: originalSourceSnapshot,
+            savedSources: savedSources
+        ) {
+            tabPresenter.state.updatePins(pin: plan.pin, unpin: plan.unpin)
+        }
+    }
+}
+
+public enum RssPinReconciliation {
+    public struct Plan {
+        public let pin: [UiRssSource]
+        public let unpin: [UiRssSource]
+    }
+
+    public static func plan(
+        isEditing: Bool,
+        showPinToHomeTabs: Bool,
+        pinnedInTabsOverride: Bool?,
+        currentPinnedInTabs: Bool?,
+        originalSource: UiRssSource?,
+        savedSources: [UiRssSource]
+    ) -> Plan? {
+        guard showPinToHomeTabs else {
+            return nil
+        }
+
+        if !isEditing {
+            let shouldPin = pinnedInTabsOverride ?? false
+            return shouldPin ? Plan(pin: savedSources, unpin: []) : nil
+        }
+
+        guard let effectivePin = pinnedInTabsOverride ?? currentPinnedInTabs else {
+            return nil
+        }
+
+        let original = originalSource.map { [$0] } ?? []
+        if effectivePin {
+            return Plan(pin: savedSources, unpin: original)
+        } else {
+            return Plan(pin: [], unpin: original + savedSources)
         }
     }
 }

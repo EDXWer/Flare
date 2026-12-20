@@ -158,6 +158,129 @@ final class TabSettingsAndRssPinTests: XCTestCase {
         }
     }
 
+    func testRssPinReconciliationPlansOriginalPinUpdatesWhenUrlChanges() throws {
+        let original = makeRssSource(id: 7, url: "https://old.example/feed.xml", title: "Old")
+        let updated = makeRssSource(id: 7, url: "https://new.example/feed.xml", title: "New")
+
+        let keepPinnedPlan = try XCTUnwrap(RssPinReconciliation.plan(
+            isEditing: true,
+            showPinToHomeTabs: true,
+            pinnedInTabsOverride: nil,
+            currentPinnedInTabs: true,
+            originalSource: original,
+            savedSources: [updated]
+        ))
+        XCTAssertEqual(keepPinnedPlan.pin.map(\.url), [updated.url])
+        XCTAssertEqual(keepPinnedPlan.unpin.map(\.url), [original.url])
+
+        let unpinPlan = try XCTUnwrap(RssPinReconciliation.plan(
+            isEditing: true,
+            showPinToHomeTabs: true,
+            pinnedInTabsOverride: false,
+            currentPinnedInTabs: true,
+            originalSource: original,
+            savedSources: [updated]
+        ))
+        XCTAssertTrue(unpinPlan.pin.isEmpty)
+        XCTAssertEqual(unpinPlan.unpin.map(\.url), [original.url, updated.url])
+
+        XCTAssertNil(RssPinReconciliation.plan(
+            isEditing: true,
+            showPinToHomeTabs: true,
+            pinnedInTabsOverride: nil,
+            currentPinnedInTabs: nil,
+            originalSource: original,
+            savedSources: [updated]
+        ))
+
+        XCTAssertNil(RssPinReconciliation.plan(
+            isEditing: false,
+            showPinToHomeTabs: true,
+            pinnedInTabsOverride: nil,
+            currentPinnedInTabs: nil,
+            originalSource: nil,
+            savedSources: [updated]
+        ))
+
+        let newPinPlan = try XCTUnwrap(RssPinReconciliation.plan(
+            isEditing: false,
+            showPinToHomeTabs: true,
+            pinnedInTabsOverride: true,
+            currentPinnedInTabs: nil,
+            originalSource: nil,
+            savedSources: [updated]
+        ))
+        XCTAssertEqual(newPinPlan.pin.map(\.url), [updated.url])
+        XCTAssertTrue(newPinPlan.unpin.isEmpty)
+
+        XCTAssertNil(RssPinReconciliation.plan(
+            isEditing: true,
+            showPinToHomeTabs: false,
+            pinnedInTabsOverride: true,
+            currentPinnedInTabs: true,
+            originalSource: original,
+            savedSources: [updated]
+        ))
+    }
+
+    func testRssListWithTabsPresenterUpdatePinsReconcilesEditedFeedUrl() async throws {
+        let presenter = KotlinPresenter(presenter: RssListWithTabsPresenter())
+        let token = UUID().uuidString
+        let original = makeRssSource(id: 9998, url: "https://old-\(token).example/feed.xml", title: "Old Feed")
+        let updated = makeRssSource(id: 9998, url: "https://new-\(token).example/feed.xml", title: "New Feed")
+        let third = makeRssSource(id: 9998, url: "https://third-\(token).example/feed.xml", title: "Third Feed")
+
+        do {
+            try await eventually {
+                if case .success = onEnum(of: presenter.state.pins) {
+                    return true
+                }
+                return false
+            }
+
+            presenter.state.pinTabs(items: [original])
+            try await eventually {
+                self.pinnedValue(in: presenter.state.pins, for: original) == true
+            }
+
+            let replacePlan = try XCTUnwrap(RssPinReconciliation.plan(
+                isEditing: true,
+                showPinToHomeTabs: true,
+                pinnedInTabsOverride: nil,
+                currentPinnedInTabs: true,
+                originalSource: original,
+                savedSources: [updated]
+            ))
+            presenter.state.updatePins(pin: replacePlan.pin, unpin: replacePlan.unpin)
+            try await eventually {
+                self.pinnedValue(in: presenter.state.pins, for: original) == false
+                    && self.pinnedValue(in: presenter.state.pins, for: updated) == true
+            }
+
+            let disablePlan = try XCTUnwrap(RssPinReconciliation.plan(
+                isEditing: true,
+                showPinToHomeTabs: true,
+                pinnedInTabsOverride: false,
+                currentPinnedInTabs: true,
+                originalSource: updated,
+                savedSources: [third]
+            ))
+            presenter.state.updatePins(pin: disablePlan.pin, unpin: disablePlan.unpin)
+            try await eventually {
+                self.pinnedValue(in: presenter.state.pins, for: updated) == false
+                    && self.pinnedValue(in: presenter.state.pins, for: third) == false
+            }
+        } catch {
+            presenter.state.updatePins(pin: [], unpin: [original, updated, third])
+            _ = try? await eventually {
+                self.pinnedValue(in: presenter.state.pins, for: original) == false
+                    && self.pinnedValue(in: presenter.state.pins, for: updated) == false
+                    && self.pinnedValue(in: presenter.state.pins, for: third) == false
+            }
+            throw error
+        }
+    }
+
     private func pinnedValue(in state: UiState<PinTabs<AnyObject>>, for source: UiRssSource) -> Bool? {
         guard case .success(let success) = onEnum(of: state) else {
             return nil

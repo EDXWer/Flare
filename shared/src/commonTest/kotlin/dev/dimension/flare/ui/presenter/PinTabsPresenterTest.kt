@@ -340,6 +340,139 @@ class PinTabsPresenterTest : RobolectricTest() {
             assertEquals(listOf(first.id), persistedSlots.map { it.id })
         }
 
+    @Test
+    fun updatePinsReplacesOriginalInPlaceAndPreservesActiveSystemHomeMixedTimeline() =
+        runTest {
+            val first = accountSlot("1", "mastodon.social")
+            val oldFeed = accountSlot("2", "old.example")
+            val newFeed = accountSlot("3", "new.example")
+            settingsRepository.updateTabSettingsV2 {
+                TabSettingsV2(
+                    homeSlots = listOf(first, oldFeed).normalizeSystemHomeMixedTimeline(enabled = true),
+                )
+            }
+
+            withPresenterState { state ->
+                val oldTab = timelineResolver.toTabItem(oldFeed)
+                val newTab = timelineResolver.toTabItem(newFeed)
+                state().updatePins(pin = listOf(newTab), unpin = listOf(oldTab))
+                awaitAppScopeIdle()
+                advanceUntilIdle()
+
+                val persistedSlots = settingsRepository.tabSettingsV2.first().homeSlots
+                assertEquals(
+                    listOf(SYSTEM_HOME_MIXED_TIMELINE_ID, first.id, newFeed.id),
+                    persistedSlots.map { it.id },
+                )
+                val systemGroup = assertIs<TimelineSlotContent.Group>(persistedSlots.first().content)
+                assertEquals(
+                    listOf(first.id, newFeed.id),
+                    systemGroup.children.map { it.id },
+                )
+                assertFalse(state().pins.takeSuccess()!!.contains(oldTab))
+                assertTrue(state().pins.takeSuccess()!!.contains(newTab))
+            }
+        }
+
+    @Test
+    fun updatePinsPreservesMiddleSlotOrderWhenReplacingOriginal() =
+        runTest {
+            val first = accountSlot("1", "mastodon.social")
+            val oldFeed = accountSlot("2", "old.example")
+            val third = accountSlot("3", "bsky.social")
+            val newFeed = accountSlot("4", "new.example")
+            settingsRepository.updateTabSettingsV2 {
+                TabSettingsV2(homeSlots = listOf(first, oldFeed, third))
+            }
+
+            withPresenterState { state ->
+                val oldTab = timelineResolver.toTabItem(oldFeed)
+                val newTab = timelineResolver.toTabItem(newFeed)
+                state().updatePins(pin = listOf(newTab), unpin = listOf(oldTab))
+                awaitAppScopeIdle()
+                advanceUntilIdle()
+
+                val persistedSlots = settingsRepository.tabSettingsV2.first().homeSlots
+                assertEquals(listOf(first.id, newFeed.id, third.id), persistedSlots.map { it.id })
+            }
+        }
+
+    @Test
+    fun updatePinsUnpinsOriginalWhenEditingUrlWithPinDisabled() =
+        runTest {
+            val first = accountSlot("1", "mastodon.social")
+            val oldFeed = accountSlot("2", "old.example")
+            val newFeed = accountSlot("3", "new.example")
+            settingsRepository.updateTabSettingsV2 {
+                TabSettingsV2(
+                    homeSlots = listOf(first, oldFeed).normalizeSystemHomeMixedTimeline(enabled = true),
+                )
+            }
+
+            withPresenterState { state ->
+                val oldTab = timelineResolver.toTabItem(oldFeed)
+                val newTab = timelineResolver.toTabItem(newFeed)
+                state().updatePins(pin = emptyList(), unpin = listOf(oldTab, newTab))
+                awaitAppScopeIdle()
+                advanceUntilIdle()
+
+                val persistedSlots = settingsRepository.tabSettingsV2.first().homeSlots
+                assertEquals(listOf(first.id), persistedSlots.map { it.id })
+                assertFalse(state().pins.takeSuccess()!!.contains(oldTab))
+                assertFalse(state().pins.takeSuccess()!!.contains(newTab))
+            }
+        }
+
+    @Test
+    fun updatePinsRemovesOriginalWithoutDuplicatingAlreadyPinnedTarget() =
+        runTest {
+            val first = accountSlot("1", "mastodon.social")
+            val oldFeed = accountSlot("2", "old.example")
+            val existingNewFeed = accountSlot("3", "new.example")
+            settingsRepository.updateTabSettingsV2 {
+                TabSettingsV2(
+                    homeSlots = listOf(first, oldFeed, existingNewFeed).normalizeSystemHomeMixedTimeline(enabled = true),
+                )
+            }
+
+            withPresenterState { state ->
+                val oldTab = timelineResolver.toTabItem(oldFeed)
+                val newTab = timelineResolver.toTabItem(existingNewFeed)
+                state().updatePins(pin = listOf(newTab), unpin = listOf(oldTab))
+                awaitAppScopeIdle()
+                advanceUntilIdle()
+
+                val persistedSlots = settingsRepository.tabSettingsV2.first().homeSlots
+                assertEquals(
+                    listOf(SYSTEM_HOME_MIXED_TIMELINE_ID, first.id, existingNewFeed.id),
+                    persistedSlots.map { it.id },
+                )
+                val systemGroup = assertIs<TimelineSlotContent.Group>(persistedSlots.first().content)
+                assertEquals(listOf(first.id, existingNewFeed.id), systemGroup.children.map { it.id })
+            }
+        }
+
+    @Test
+    fun updatePinsKeepsTabInPlaceWhenOriginalAndTargetHaveSameId() =
+        runTest {
+            val first = accountSlot("1", "mastodon.social")
+            val feed = accountSlot("2", "same.example")
+            val third = accountSlot("3", "bsky.social")
+            settingsRepository.updateTabSettingsV2 {
+                TabSettingsV2(homeSlots = listOf(first, feed, third))
+            }
+
+            withPresenterState { state ->
+                val tab = timelineResolver.toTabItem(feed)
+                state().updatePins(pin = listOf(tab), unpin = listOf(tab))
+                awaitAppScopeIdle()
+                advanceUntilIdle()
+
+                val persistedSlots = settingsRepository.tabSettingsV2.first().homeSlots
+                assertEquals(listOf(first.id, feed.id, third.id), persistedSlots.map { it.id })
+            }
+        }
+
     private suspend fun TestScope.withPresenterState(block: suspend (() -> PinTabsPresenter.State<UiTimelineTabItem>) -> Unit) {
         val presenter = TestPinTabsPresenter()
         var latestState: PinTabsPresenter.State<UiTimelineTabItem>? = null
