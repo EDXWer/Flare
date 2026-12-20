@@ -1,6 +1,9 @@
+import KotlinSharedUI
 import SwiftUI
 
 public struct ScrollMinimizingNavigationBar: ViewModifier {
+    @Environment(\.globalAppearance) private var globalAppearance
+
     public init() {}
 
     @ViewBuilder
@@ -8,7 +11,7 @@ public struct ScrollMinimizingNavigationBar: ViewModifier {
         #if os(iOS)
         if #available(iOS 27.0, *) {
             content.toolbarMinimizationBehavior(
-                .onScrollDown,
+                globalAppearance.bottomBarBehavior.minimizesBarsOnScroll ? .onScrollDown : .never,
                 for: .navigationBar
             )
         } else {

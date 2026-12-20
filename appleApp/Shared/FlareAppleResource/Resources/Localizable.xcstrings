@@ -61275,6 +61275,38 @@
         }
       }
     },
+    "appearance_minimize_tab_bar_on_scroll" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Minimize tab bar on scroll"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "滚动时最小化底栏"
+          }
+        }
+      }
+    },
+    "appearance_minimize_tab_bar_on_scroll_description" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Minimize the tab bar and timeline navigation bar when scrolling down"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "向下滚动时自动最小化底栏和时间线导航栏"
+          }
+        }
+      }
+    },
     "appearance_post_action_style" : {
       "localizations" : {
         "af" : {
