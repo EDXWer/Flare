@@ -112,7 +112,12 @@ class AvatarScalingLayoutTest {
             if (scale < 1f) {
                 assertTrue(avatar.width < AvatarScaleRole.Post.baseSize.value, "Side avatar should shrink at fontScale=$scale")
             } else {
-                assertEquals(AvatarScaleRole.Post.baseSize.value, avatar.width, 0.5f, "Side avatar should stay at baseSize at fontScale=$scale")
+                assertEquals(
+                    AvatarScaleRole.Post.baseSize.value,
+                    avatar.width,
+                    0.5f,
+                    "Side avatar should stay at baseSize at fontScale=$scale",
+                )
             }
             assertEquals(avatar.right + 8f, headerName.left, 0.5f, "Header remains beside avatar at fontScale=$scale")
             assertTrue(headerName.top < avatar.bottom, "Must not auto-switch to full-width header at fontScale=$scale")
