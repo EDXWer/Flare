@@ -223,10 +223,15 @@ class WebViewProxyTest {
                     requests.add(headers)
                     if (headers.startsWith("GET /pending")) {
                         if (socket.getInputStream().read() == -1) pendingClosed.set(true)
-                    } else {
+                    } else if (headers.startsWith("GET /login")) {
                         val body = "<html><script>fetch('/pending')</script>ready</html>"
                         socket.getOutputStream().write(
                             "HTTP/1.1 200 OK\r\nSet-Cookie: session=keep; Path=/\r\nContent-Type: text/html\r\nCache-Control: no-store\r\nContent-Length: ${body.length}\r\nConnection: close\r\n\r\n$body"
+                                .toByteArray(),
+                        )
+                    } else {
+                        socket.getOutputStream().write(
+                            "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
                                 .toByteArray(),
                         )
                     }
@@ -376,6 +381,13 @@ class WebViewProxyTest {
                 tlsServer { socket ->
                     val headers = readHeaders(socket)
                     requests.add(headers)
+                    if (!headers.startsWith("GET /challenge")) {
+                        socket.getOutputStream().write(
+                            "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                                .toByteArray(),
+                        )
+                        return@tlsServer
+                    }
                     val body = "<html>ok</html>"
                     socket.getOutputStream().write(
                         (

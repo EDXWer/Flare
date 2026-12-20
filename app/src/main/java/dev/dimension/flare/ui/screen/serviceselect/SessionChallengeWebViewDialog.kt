@@ -5,6 +5,7 @@ import android.view.ViewGroup.LayoutParams
 import android.webkit.CookieManager
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebStorage
 import android.widget.FrameLayout
@@ -93,7 +94,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import org.koin.mp.KoinPlatformTools
+import java.io.ByteArrayInputStream
 import java.net.URI
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
 import kotlin.time.Duration.Companion.seconds
 import android.webkit.WebView as AndroidWebView
@@ -707,7 +710,18 @@ private fun AndroidChallengeWebView(
     var disposed by remember { mutableStateOf(false) }
     var finished by remember { mutableStateOf(false) }
     var webViewUserAgent by remember { mutableStateOf<String?>(null) }
+    var activeWebView by remember(handle.challengeId, route.key) { mutableStateOf<AndroidWebView?>(null) }
+    val networkStopped = remember(handle.challengeId, route.key) { AtomicBoolean(false) }
     val checkTriggers = remember(handle.challengeId) { Channel<Unit>(Channel.CONFLATED) }
+
+    fun stopChallengeWebView(view: AndroidWebView? = activeWebView) {
+        networkStopped.set(true)
+        if (view != null && !disposed) {
+            view.stopLoading()
+            view.settings.blockNetworkLoads = true
+            view.loadUrl("about:blank")
+        }
+    }
 
     DisposableEffect(handle.challengeId) {
         onDispose {
@@ -751,14 +765,18 @@ private fun AndroidChallengeWebView(
                             } catch (e: CancellationException) {
                                 if (!isActive) throw e
                                 finished = true
+                                stopChallengeWebView()
                                 latestOnError(expiredErrorText)
                                 break
                             } catch (e: RequireReLoginException) {
                                 finished = true
+                                stopChallengeWebView()
+                                clearAndroidChallengeStorageAndCookiesSuspend()
                                 latestOnRequireRelogin(e)
                                 break
                             } catch (e: Exception) {
                                 finished = true
+                                stopChallengeWebView()
                                 latestOnError(e.message?.takeIf { it.isNotBlank() } ?: expiredErrorText)
                                 break
                             }
@@ -772,6 +790,8 @@ private fun AndroidChallengeWebView(
 
                         SessionChallengeCheckResult.Completed -> {
                             finished = true
+                            stopChallengeWebView()
+                            clearAndroidChallengeStorageAndCookiesSuspend()
                             latestOnCompletedSuccess()
                             break
                         }
@@ -794,6 +814,16 @@ private fun AndroidChallengeWebView(
         client =
             remember(handle.challengeId, route.key) {
                 object : AccompanistWebViewClient() {
+                    override fun shouldInterceptRequest(
+                        view: AndroidWebView?,
+                        request: WebResourceRequest?,
+                    ): WebResourceResponse? {
+                        if (networkStopped.get() || !route.isValid()) {
+                            return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
+                        }
+                        return super.shouldInterceptRequest(view, request)
+                    }
+
                     override fun shouldOverrideUrlLoading(
                         view: AndroidWebView?,
                         request: WebResourceRequest?,
@@ -830,6 +860,7 @@ private fun AndroidChallengeWebView(
                 }
             },
         onCreated = { view ->
+            activeWebView = view
             view.clearCache(true)
             with(view.settings) {
                 webViewUserAgent = userAgentString
@@ -840,10 +871,11 @@ private fun AndroidChallengeWebView(
                 allowFileAccess = false
                 mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                 cacheMode = WebSettings.LOAD_NO_CACHE
-                blockNetworkLoads = !route.isValid()
+                blockNetworkLoads = !route.isValid() || networkStopped.get()
             }
             unsubscribe =
                 route.onInvalidated {
+                    networkStopped.set(true)
                     view.post {
                         if (disposed) return@post
                         view.stopLoading()
@@ -853,7 +885,11 @@ private fun AndroidChallengeWebView(
                 }
         },
         onDispose = { view ->
+            networkStopped.set(true)
             disposed = true
+            if (activeWebView === view) {
+                activeWebView = null
+            }
             unsubscribe?.invoke()
             unsubscribe = null
             clearAndroidChallengeWebView(view)
@@ -882,6 +918,23 @@ private suspend fun seedAndroidChallengeCookies(
     }
 }
 
+private suspend fun clearAndroidChallengeStorageAndCookiesSuspend() {
+    runCatching {
+        WebStorage.getInstance().deleteAllData()
+        val manager = CookieManager.getInstance()
+        suspendCancellableCoroutine { continuation ->
+            manager.removeAllCookies {
+                if (continuation.isActive) {
+                    continuation.resume(Unit)
+                }
+            }
+        }
+        manager.flush()
+    }.onFailure { error ->
+        if (error is CancellationException) throw error
+    }
+}
+
 private fun clearAndroidChallengeStorageAndCookies() {
     runCatching {
         WebStorage.getInstance().deleteAllData()
@@ -892,6 +945,8 @@ private fun clearAndroidChallengeStorageAndCookies() {
 
 private fun clearAndroidChallengeWebView(webView: AndroidWebView) {
     webView.stopLoading()
+    webView.settings.blockNetworkLoads = true
+    webView.loadUrl("about:blank")
     webView.clearHistory()
     webView.clearCache(true)
     webView.destroy()

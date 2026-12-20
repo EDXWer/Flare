@@ -16,6 +16,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.platform.LocalDensity
 import dev.dimension.flare.common.PagingState
 import dev.dimension.flare.common.onSuccess
@@ -127,6 +128,8 @@ internal fun rememberTimelineWithLazyListState(
                     restoring = true
                     try {
                         lazyListState.requestScrollToItem(index + leadingItemCount, anchor.scrollOffset)
+                        // Flush measurementScopeInvalidator so draw's trailing measureAndLayout settles before drawing.
+                        Snapshot.sendApplyNotifications()
                     } finally {
                         restoring = false
                     }

@@ -644,10 +644,11 @@ class MangaReaderCanvasTest {
             }
         }
 
-        // Drag upward by ~320px so page 0 still has ~80px visible at the top while page 1 covers viewport center (300px)
+        // Drag upward by ~320px and pause before release (no fling) so page 0 still has ~80px visible at the top while page 1 covers viewport center (300px)
         composeRule.onNodeWithTag("manga_webtoon_list").performTouchInput {
             down(Offset(200f, 450f))
             moveTo(Offset(200f, 130f))
+            advanceEventTime(200L)
             up()
         }
         composeRule.runOnIdle {
