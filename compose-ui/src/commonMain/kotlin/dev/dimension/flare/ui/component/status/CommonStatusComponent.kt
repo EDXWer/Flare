@@ -192,6 +192,7 @@ import kotlinx.collections.immutable.toImmutableList
 import moe.tlaster.precompose.molecule.producePresenter
 import org.jetbrains.compose.resources.stringResource
 import kotlin.math.ceil
+import kotlin.time.Clock
 
 @Composable
 public fun CommonStatusComponent(
@@ -1771,8 +1772,11 @@ private fun StatusPollComponent(
     poll: UiPoll,
     modifier: Modifier = Modifier,
 ) {
+    val now = Clock.System.now()
+    val isExpired = poll.isExpiredAt(now)
+    val canVote = poll.canVoteAt(now)
     val selectedOptions =
-        remember {
+        remember(poll) {
             mutableStateListOf(*poll.ownVotes.toTypedArray())
         }
     Column(
@@ -1783,7 +1787,7 @@ private fun StatusPollComponent(
             PollOption(
                 option = option,
                 modifier = Modifier.fillMaxWidth(),
-                canVote = poll.canVote,
+                canVote = canVote,
                 multiple = poll.multiple,
                 selected = selectedOptions.contains(index),
                 onClick = {
@@ -1800,7 +1804,7 @@ private fun StatusPollComponent(
                 },
             )
         }
-        if (poll.expired) {
+        if (isExpired) {
             PlatformText(
                 text = stringResource(resource = Res.string.poll_expired),
                 modifier =
@@ -1825,10 +1829,11 @@ private fun StatusPollComponent(
                 )
             }
         }
-        if (poll.canVote) {
+        if (canVote) {
             val uriHandler = LocalUriHandler.current
             PlatformFilledTonalButton(
                 modifier = Modifier.fillMaxWidth(),
+                enabled = selectedOptions.isNotEmpty(),
                 onClick = {
                     poll.onVote.invoke(
                         ClickContext(launcher = uriHandler::openUri),

@@ -83,8 +83,9 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
             allowsMediaCarousel: Bool,
             carouselOuterHorizontalPadding: CGFloat
         ) {
+            var now: KotlinInstant?
             statusKey = data.statusKey
-            renderHash = data.renderHash
+            renderHash = data.liveRenderHash(now: &now)
             self.isDetail = isDetail
             self.isQuote = isQuote
             self.withLeadingPadding = withLeadingPadding
@@ -96,9 +97,9 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
             self.aiTldrEnabled = aiTldrEnabled
             self.showParents = showParents
             self.parentKeys = inlineParents.map(\.statusKey)
-            self.parentRenderHashes = inlineParents.map { $0.renderHash }
+            self.parentRenderHashes = inlineParents.map { $0.liveRenderHash(now: &now) }
             self.quoteKeys = quotes.map(\.statusKey)
-            self.quoteRenderHashes = quotes.map { $0.renderHash }
+            self.quoteRenderHashes = quotes.map { $0.liveRenderHash(now: &now) }
             self.replyPreviewRenderHash = replyPreview?.renderHash
             self.allowsMediaCarousel = allowsMediaCarousel
             self.carouselOuterHorizontalPadding = carouselOuterHorizontalPadding

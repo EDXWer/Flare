@@ -821,6 +821,143 @@ final class StatusPostPresentationTests: XCTestCase {
         }
     }
 
+    func testPollOptionHitTestsSelfAndSubmittingVoteWorksWithoutCrashing() throws {
+        let poll = UiPoll(
+            id: "",
+            options: [
+                UiPoll.Option(title: "Option A", votesCount: 0, percentage: 0),
+                UiPoll.Option(title: "Option B", votesCount: 0, percentage: 0)
+            ],
+            multiple: false,
+            ownVotes: [],
+            voteEvent: nil,
+            expiresAt: nil,
+            enabled: true,
+            votersCount: nil
+        )
+        let post = replyPost("poll-post", text: "Pick one", replyToHandle: nil, poll: poll)
+
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        let controller = UIViewController()
+        window.rootViewController = controller
+        window.isHidden = false
+        defer { window.isHidden = true }
+
+        let view = StatusUIKitView()
+        controller.view.addSubview(view)
+        view.configure(data: post, appearance: StatusUIKitAppearance(timeline: TimelineAppearance.companion.Default), showTranslate: false)
+        let width: CGFloat = 360
+        view.prepareForFitting(width: width)
+        view.frame = CGRect(x: 0, y: 0, width: width, height: try XCTUnwrap(view.timelineHeight(for: width)))
+        view.layoutIfNeeded()
+
+        let pollView = try XCTUnwrap(descendants(view).compactMap { $0 as? StatusPollUIView }.first)
+        let voteButton = try XCTUnwrap(descendants(pollView).compactMap { $0 as? UIButton }.first)
+        let optionControls = descendants(pollView).compactMap { $0 as? UIControl }.filter { $0 !== voteButton }
+        XCTAssertEqual(optionControls.count, 2)
+        XCTAssertFalse(voteButton.isEnabled, "Vote button should be disabled until an option is selected")
+
+        let firstOption = optionControls[0]
+        let centerInPollView = firstOption.convert(CGPoint(x: firstOption.bounds.midX, y: firstOption.bounds.midY), to: pollView)
+        let hitView = pollView.hitTest(centerInPollView, with: nil)
+        XCTAssertTrue(hitView === firstOption, "Tapping a poll option must hit the UIControl itself, got \(String(describing: hitView))")
+
+        let originalOnVote = pollView.onVote
+        var recordedIndices: [[Int]] = []
+        pollView.onVote = { indices in
+            recordedIndices.append(indices)
+            originalOnVote?(indices)
+        }
+
+        // Submitting before selecting an option must be ignored.
+        voteButton.sendActions(for: .touchUpInside)
+        XCTAssertTrue(recordedIndices.isEmpty)
+
+        firstOption.sendActions(for: .touchUpInside)
+        XCTAssertTrue(voteButton.isEnabled, "Vote button should enable once an option is selected")
+
+        // Invoking vote must bridge [KotlinInt] to UiPoll.onVote without ClassCastException.
+        voteButton.sendActions(for: .touchUpInside)
+        XCTAssertEqual(recordedIndices, [[0]])
+    }
+
+    func testPollSwitchesToResultsAfterExpirationWithoutReplacingPostInstance() async throws {
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        let expiresAt = KotlinInstant.companion.fromEpochMilliseconds(epochMilliseconds: nowMs + 500)
+        let poll = UiPoll(
+            id: "",
+            options: [
+                UiPoll.Option(title: "Option A", votesCount: 3, percentage: 0.75),
+                UiPoll.Option(title: "Option B", votesCount: 1, percentage: 0.25)
+            ],
+            multiple: false,
+            ownVotes: [],
+            voteEvent: nil,
+            expiresAt: expiresAt,
+            enabled: true,
+            votersCount: nil
+        )
+        let post = replyPost("expiring-poll", text: "Expiring soon", replyToHandle: nil, poll: poll)
+        let wrapperPost = replyPost("wrapper-post", text: "Quoting a poll", replyToHandle: nil)
+        let timelineItem = UiTimelineV2.TimelinePostItem(
+            post: wrapperPost,
+            presentation: UiTimelineV2.PostPresentation(
+                message: nil,
+                inlineParents: [],
+                quotes: [post],
+                repost: nil,
+                notificationKey: nil
+            ),
+            itemKey: "wrapper-post"
+        )
+        let appearance = StatusUIKitAppearance(timeline: TimelineAppearance.companion.Default)
+
+        let view = StatusUIKitView()
+        view.configure(data: post, appearance: appearance, showTranslate: false)
+        view.prepareForFitting(width: 360)
+        view.frame = CGRect(x: 0, y: 0, width: 360, height: try XCTUnwrap(view.timelineHeight(for: 360)))
+        view.layoutIfNeeded()
+
+        let timelineView = TimelineUIView()
+        timelineView.configure(data: timelineItem, appearance: appearance, detailStatusKey: nil, showTranslate: false, onOpenURL: nil)
+        timelineView.prepareForFitting(width: 360)
+        timelineView.frame = CGRect(x: 0, y: 0, width: 360, height: try XCTUnwrap(timelineView.timelineHeight(for: 360)))
+        timelineView.layoutIfNeeded()
+
+        let pollView = try XCTUnwrap(descendants(view).compactMap { $0 as? StatusPollUIView }.first)
+        let quotedPollView = try XCTUnwrap(descendants(timelineView).compactMap { $0 as? StatusPollUIView }.first)
+        XCTAssertEqual(descendants(pollView).compactMap { $0 as? UIProgressView }.count, 0)
+        XCTAssertEqual(descendants(quotedPollView).compactMap { $0 as? UIProgressView }.count, 0)
+
+        let initialLiveHash = timelineItem.liveRenderHash
+        let deadline = Date().addingTimeInterval(2.0)
+        while !poll.expired && Date() < deadline {
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        XCTAssertTrue(poll.expired, "Poll should have expired before deadline")
+        XCTAssertNotEqual(timelineItem.liveRenderHash, initialLiveHash)
+
+        view.configure(data: post, appearance: appearance, showTranslate: false)
+        view.layoutIfNeeded()
+        XCTAssertEqual(descendants(pollView).compactMap { $0 as? UIProgressView }.count, 2)
+        XCTAssertEqual(descendants(pollView).compactMap { $0 as? UIButton }.count, 0)
+
+        timelineView.configure(data: timelineItem, appearance: appearance, detailStatusKey: nil, showTranslate: false, onOpenURL: nil)
+        timelineView.layoutIfNeeded()
+        XCTAssertEqual(descendants(quotedPollView).compactMap { $0 as? UIProgressView }.count, 2)
+        XCTAssertEqual(descendants(quotedPollView).compactMap { $0 as? UIButton }.count, 0)
+    }
+
+    func testPollExpiresAtEnglishLocalizationUsesFutureTense() {
+        let resource = LocalizedStringResource(
+            "poll_expires_at",
+            locale: Locale(identifier: "en"),
+            bundle: .atURL(Bundle(for: StatusUIKitView.self).bundleURL)
+        )
+        XCTAssertEqual(String(localized: resource), "Expires at")
+    }
+
     private func descendants(_ view: UIView) -> [UIView] {
         [view] + view.subviews.flatMap(descendants)
     }
@@ -829,14 +966,14 @@ final class StatusPostPresentationTests: XCTestCase {
                            replyToHandle: String? = "@context", images: [UiMedia] = [], actions: [ActionMenu] = [],
                            translationDisplayState: TranslationDisplayState = .hidden,
                            visibility: UiTimelineV2.PostVisibility? = nil, createdAt: UiDateTime? = nil,
-                           card: UiCard? = nil, communityNote: UiCommunityNote? = nil) -> UiTimelineV2.Post {
+                           card: UiCard? = nil, communityNote: UiCommunityNote? = nil, poll: UiPoll? = nil) -> UiTimelineV2.Post {
         let style = RenderTextStyle(link: nil, bold: false, italic: false, strikethrough: false,
                                     monospace: false, code: false, underline: false, small: false, time: false, imageLink: nil)
         let rich = UiRichText(renderRuns: text.isEmpty ? [] : [RenderContent.Text(runs: [RenderRun.Text(text: text, style: style)], block: RenderBlockStyle())],
                               isRtl: false, raw: text, innerText: text, imageUrls: [])
         return UiTimelineV2.Post(platformId: "mastodon", images: images, sensitive: false, contentWarning: nil,
                                 user: user, platformIcon: IconType.Material(icon: .world), sourceLanguages: [], translationDisplayState: translationDisplayState,
-                                content: UiTranslatableText(original: rich, translation: nil), actions: actions, poll: nil,
+                                content: UiTranslatableText(original: rich, translation: nil), actions: actions, poll: poll,
                                 statusKey: MicroBlogKey(id: id, host: "example.invalid"), card: card,
                                 createdAt: createdAt ?? KotlinInstant.companion.fromEpochMilliseconds(epochMilliseconds: 0).toUi(),
                                 emojiReactions: [], sourceChannel: nil, visibility: visibility, replyToHandle: replyToHandle,
