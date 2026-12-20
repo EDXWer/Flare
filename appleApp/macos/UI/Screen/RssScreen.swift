@@ -19,8 +19,15 @@ struct RssScreen: View {
         NavigationSplitView {
             List(selection: $selectedSourceId) {
                 ForEach(presenter.state.sources, id: \.id) { item in
+                    let isPinned = pinnedState(for: item)
                     RssSourceSidebarRow(
                         item: item,
+                        isPinned: isPinned,
+                        onTogglePin: {
+                            if let isPinned {
+                                togglePin(item, isPinned: isPinned)
+                            }
+                        },
                         onEdit: {
                             selectedEditItem = EditRssSelection(item)
                         },
@@ -30,6 +37,18 @@ struct RssScreen: View {
                     )
                     .tag(Int(item.id))
                     .contextMenu {
+                        if let isPinned {
+                            Button {
+                                togglePin(item, isPinned: isPinned)
+                            } label: {
+                                Label {
+                                    Text(isPinned ? "tab_settings_remove" : "rss_sources_pinned_in_tabs")
+                                } icon: {
+                                    Image(systemName: isPinned ? "pin.slash" : "pin")
+                                }
+                            }
+                        }
+
                         Button {
                             selectedEditItem = EditRssSelection(item)
                         } label: {
@@ -174,6 +193,21 @@ struct RssScreen: View {
         showAddSheet = false
         selectedEditItem = nil
         importOPMLSelection = OPMLImportSelection(url: url)
+    }
+
+    private func pinnedState(for item: UiRssSource) -> Bool? {
+        guard case .success(let pins) = onEnum(of: presenter.state.pins) else {
+            return nil
+        }
+        return pins.data.contains(item: item)
+    }
+
+    private func togglePin(_ item: UiRssSource, isPinned: Bool) {
+        if isPinned {
+            presenter.state.unpinTab(item: item)
+        } else {
+            presenter.state.pinTab(item: item)
+        }
     }
 }
 
@@ -903,6 +937,8 @@ private extension String {
 
 private struct RssSourceSidebarRow: View {
     let item: UiRssSource
+    let isPinned: Bool?
+    let onTogglePin: () -> Void
     let onEdit: () -> Void
     let onDelete: () -> Void
 
@@ -911,6 +947,17 @@ private struct RssSourceSidebarRow: View {
             UiRssView(data: item)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
+
+            if let isPinned {
+                Button(action: onTogglePin) {
+                    Image(systemName: isPinned ? "pin.fill" : "pin")
+                        .foregroundStyle(isPinned ? Color.accentColor : Color.secondary)
+                }
+                .buttonStyle(.borderless)
+                .help(String(localized: isPinned ? "tab_settings_remove" : "rss_sources_pinned_in_tabs", bundle: .main))
+                .accessibilityLabel(Text("rss_sources_pinned_in_tabs"))
+                .accessibilityValue(Text(isPinned ? "selected" : "not_selected"))
+            }
 
             Button(action: onEdit) {
                 Image(fontAwesome: .pen)

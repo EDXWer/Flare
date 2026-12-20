@@ -299,9 +299,11 @@ internal fun List<TimelineSlot>.normalizeSystemHomeMixedTimeline(enabled: Boolea
         }
 }
 
-private fun List<TimelineSlot>.anySystemHomeMixedTimeline(): Boolean = any { it.isSystemHomeMixedTimeline() }
+internal fun List<TimelineSlot>.anySystemHomeMixedTimeline(): Boolean = any { it.isSystemHomeMixedTimeline() }
 
-private fun List<TimelineSlot>.countNonSystemHomeTabs(): Int = count { !it.isSystemHomeMixedTimeline() }
+internal fun List<TimelineSlot>.countNonSystemHomeTabs(): Int = count { !it.isSystemHomeMixedTimeline() }
+
+internal fun List<TimelineSlot>.hasActiveSystemHomeMixedTimeline(): Boolean = anySystemHomeMixedTimeline() && countNonSystemHomeTabs() >= 2
 
 private fun TimelineSlot.isSystemHomeMixedTimeline(): Boolean = (content as? TimelineSlotContent.Group)?.source == GroupSource.SystemHome
 
