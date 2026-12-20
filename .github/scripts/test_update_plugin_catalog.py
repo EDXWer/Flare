@@ -76,8 +76,26 @@ class PluginCatalogTest(unittest.TestCase):
         with patch("update_plugin_catalog.fetch_snapshot", side_effect=OSError("offline")), \
              patch("update_plugin_catalog.published_releases", return_value={("plugin", seed["repository"] + "?path=other"): {"version": "2.0.0"}}), \
              patch("sys.stderr"):
-            refresh({"plugins": [entry]})
+            failed = refresh({"plugins": [entry]})
         self.assertEqual(seed, entry)
+        self.assertEqual(failed, ["plugin"])
+
+    def test_no_published_fallback_preserves_checked_in_snapshot_and_cli_writes_report(self):
+        seed = {"id": "plugin", "repository": "https://github.com/owner/repo", "version": "2.0.0",
+                "updatedAt": "2026-12-20", "commitSha": "b" * 40}
+        older_published = {("plugin", seed["repository"]): {"version": "1.0.0", "updatedAt": "2026-11-09", "commitSha": "a" * 40}}
+        with tempfile.TemporaryDirectory() as temp:
+            index = Path(temp) / "index.json"
+            report = Path(temp) / "report.json"
+            index.write_text(json.dumps({"schemaVersion": 1, "plugins": [seed]}, indent=2) + "\n", encoding="utf-8")
+            with patch("update_plugin_catalog.fetch_snapshot", side_effect=OSError("offline")), \
+                 patch("update_plugin_catalog.published_releases", return_value=older_published) as published_mock, \
+                 patch("sys.stderr"):
+                from update_plugin_catalog import main
+                self.assertEqual(main(["--no-published-fallback", "--report", str(report), str(index)]), 0)
+            published_mock.assert_not_called()
+            self.assertEqual(json.loads(index.read_text(encoding="utf-8"))["plugins"][0], seed)
+            self.assertEqual(json.loads(report.read_text(encoding="utf-8")), {"failed": ["plugin"]})
 
 
 if __name__ == "__main__":
