@@ -3,7 +3,6 @@ import Combine
 import FlareAppleUI
 import KotlinSharedUI
 import FlareAppleCore
-import SwiftUIBackports
 import UIKit
 
 extension Notification.Name {
@@ -109,8 +108,11 @@ struct FlareRoot: View {
                     NotificationCenter.default.post(name: .tabDoubleTapped, object: selectedTab)
                 }))
                 .tabViewStyle(.sidebarAdaptable)
-                .backport
-                .tabBarMinimizeBehavior(.onScrollDown)
+                .modifier(
+                    TabBarMinimizeModifier(
+                        minimizesOnScroll: globalAppearance.bottomBarBehavior.minimizesBarsOnScroll
+                    )
+                )
                 .background(Color(.systemGroupedBackground))
             }
             .flareSessionChallengeHost(collectGlobalPrompts: true) { relogin in

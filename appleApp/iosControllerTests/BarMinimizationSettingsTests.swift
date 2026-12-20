@@ -81,6 +81,47 @@ final class BarMinimizationSettingsTests: XCTestCase {
         XCTAssertEqual(list.safeAreaInsets.top, expandedTopInset, accuracy: 1)
     }
 
+    func testLiveToggleUpdatesMountedTabBarController() async throws {
+        guard #available(iOS 26.0, *) else { throw XCTSkip("Tab bar minimization requires iOS 26") }
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previousKeyWindow = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        let state = TabBarMinimizeTestState(minimizesOnScroll: true)
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+            previousKeyWindow?.makeKey()
+        }
+
+        let host = UIHostingController(rootView: ConfigurableTabBarHost(state: state))
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        try await Task.sleep(for: .milliseconds(500))
+
+        let tabBarController = try XCTUnwrap(findTabBarController(in: host))
+        XCTAssertEqual(tabBarController.tabBarMinimizeBehavior, .onScrollDown)
+
+        state.minimizesOnScroll = false
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(tabBarController.tabBarMinimizeBehavior, .never)
+
+        state.minimizesOnScroll = true
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(tabBarController.tabBarMinimizeBehavior, .onScrollDown)
+    }
+
+    private func findTabBarController(in controller: UIViewController) -> UITabBarController? {
+        if let tabBarController = controller as? UITabBarController {
+            return tabBarController
+        }
+        for child in controller.children {
+            if let found = findTabBarController(in: child) {
+                return found
+            }
+        }
+        return nil
+    }
+
     private func makePopulatedTimelineController() -> UITimelineCollectionViewController {
         let controller = UITimelineCollectionViewController(detailStatusKey: nil)
         var input = TimelineContent()
@@ -181,5 +222,31 @@ final class BarMinimizationSettingsTests: XCTestCase {
         let controller: UITimelineCollectionViewController
         func makeUIViewController(context: Context) -> UITimelineCollectionViewController { controller }
         func updateUIViewController(_ uiViewController: UITimelineCollectionViewController, context: Context) {}
+    }
+
+    private final class TabBarMinimizeTestState: ObservableObject {
+        @Published var minimizesOnScroll: Bool
+
+        init(minimizesOnScroll: Bool) {
+            self.minimizesOnScroll = minimizesOnScroll
+        }
+    }
+
+    @available(iOS 26.0, *)
+    private struct ConfigurableTabBarHost: View {
+        @ObservedObject var state: TabBarMinimizeTestState
+
+        var body: some View {
+            TabView {
+                Tab("Home", systemImage: "house") {
+                    Text("Home")
+                }
+                Tab("Discover", systemImage: "magnifyingglass") {
+                    Text("Discover")
+                }
+            }
+            .tabViewStyle(.sidebarAdaptable)
+            .modifier(TabBarMinimizeModifier(minimizesOnScroll: state.minimizesOnScroll))
+        }
     }
 }
