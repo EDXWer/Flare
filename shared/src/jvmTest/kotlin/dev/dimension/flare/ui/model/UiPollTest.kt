@@ -135,4 +135,112 @@ class UiPollTest {
         // Applying already-recorded votes is idempotent.
         assertEquals(voted, voted.withVotesApplied(listOf(0)))
     }
+
+    @Test
+    fun withVotesAppliedUsesVotersCountDenominatorForMultipleChoicePolls() {
+        val emptyPoll =
+            UiPoll(
+                id = "masto-multi",
+                options =
+                    persistentListOf(
+                        UiPoll.Option(title = "A", votesCount = 0, percentage = 0f),
+                        UiPoll.Option(title = "B", votesCount = 0, percentage = 0f),
+                    ),
+                multiple = true,
+                ownVotes = persistentListOf(),
+                voteEvent = null,
+                expiresAt = null,
+                votersCount = 0L,
+            )
+
+        val votedEmpty = assertNotNull(emptyPoll.withVotesApplied(listOf(0, 1)))
+        assertEquals(listOf(0, 1), votedEmpty.ownVotes)
+        assertEquals(listOf(1L, 1L), votedEmpty.options.map { it.votesCount })
+        assertEquals(listOf(1f, 1f), votedEmpty.options.map { it.percentage })
+
+        val existingPoll =
+            UiPoll(
+                id = "masto-multi-2",
+                options =
+                    persistentListOf(
+                        UiPoll.Option(title = "A", votesCount = 2, percentage = 2f / 3f),
+                        UiPoll.Option(title = "B", votesCount = 1, percentage = 1f / 3f),
+                        UiPoll.Option(title = "C", votesCount = 1, percentage = 1f / 3f),
+                    ),
+                multiple = true,
+                ownVotes = persistentListOf(),
+                voteEvent = null,
+                expiresAt = null,
+                votersCount = 3L,
+            )
+
+        val votedExisting = assertNotNull(existingPoll.withVotesApplied(listOf(0, 2)))
+        assertEquals(listOf(0, 2), votedExisting.ownVotes)
+        assertEquals(listOf(3L, 1L, 2L), votedExisting.options.map { it.votesCount })
+        assertEquals(listOf(0.75f, 0.25f, 0.5f), votedExisting.options.map { it.percentage })
+    }
+
+    @Test
+    fun withOwnVotesMergedPreservesNonZeroCountsAndFloorsStaleZeroCounts() {
+        val refreshedWithUpdatedCounts =
+            UiPoll(
+                id = "",
+                options =
+                    persistentListOf(
+                        UiPoll.Option(title = "A", votesCount = 1, percentage = 1f),
+                        UiPoll.Option(title = "B", votesCount = 0, percentage = 0f),
+                    ),
+                multiple = false,
+                ownVotes = persistentListOf(),
+                voteEvent = null,
+                expiresAt = null,
+            )
+
+        val mergedUpdated = refreshedWithUpdatedCounts.withOwnVotesMerged(listOf(0))
+        assertEquals(listOf(0), mergedUpdated.ownVotes)
+        assertEquals(listOf(1L, 0L), mergedUpdated.options.map { it.votesCount })
+        assertEquals(listOf(1f, 0f), mergedUpdated.options.map { it.percentage })
+
+        val staleZeroPoll =
+            UiPoll(
+                id = "",
+                options =
+                    persistentListOf(
+                        UiPoll.Option(title = "A", votesCount = 0, percentage = 0f),
+                        UiPoll.Option(title = "B", votesCount = 0, percentage = 0f),
+                    ),
+                multiple = false,
+                ownVotes = persistentListOf(),
+                voteEvent = null,
+                expiresAt = null,
+            )
+
+        val mergedStale = staleZeroPoll.withOwnVotesMerged(listOf(0))
+        assertEquals(listOf(0), mergedStale.ownVotes)
+        assertEquals(listOf(1L, 0L), mergedStale.options.map { it.votesCount })
+        assertEquals(listOf(1f, 0f), mergedStale.options.map { it.percentage })
+    }
+
+    @Test
+    fun withoutVotesAppliedRevertsFailedChoicesAndPreservesSucceededOnes() {
+        val optimistic =
+            UiPoll(
+                id = "",
+                options =
+                    persistentListOf(
+                        UiPoll.Option(title = "A", votesCount = 2, percentage = 0.25f),
+                        UiPoll.Option(title = "B", votesCount = 2, percentage = 0.25f),
+                        UiPoll.Option(title = "C", votesCount = 4, percentage = 0.5f),
+                    ),
+                multiple = true,
+                ownVotes = persistentListOf(0, 2),
+                voteEvent = null,
+                expiresAt = null,
+            )
+
+        val reconciled = optimistic.withoutVotesApplied(listOf(2))
+        assertEquals(listOf(0), reconciled.ownVotes)
+        assertEquals(listOf(2L, 2L, 3L), reconciled.options.map { it.votesCount })
+        assertEquals(listOf(2f / 7f, 2f / 7f, 3f / 7f), reconciled.options.map { it.percentage })
+    }
 }

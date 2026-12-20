@@ -296,6 +296,91 @@ class MisskeyVoteTest {
             assertEquals(listOf(0.25f, 0.75f, 0f), refreshedPoll.options.map { it.percentage })
         }
 
+    @Test
+    fun votePreservesRefreshedCountsWithoutDoubleCountingWhenNotesShowOmitsIsVoted() =
+        runTest {
+            showResponseOverride.set(
+                """
+                {
+                  "id": "poll-note",
+                  "createdAt": "2024-01-01T00:00:00Z",
+                  "text": "poll",
+                  "userId": "author",
+                  "user": {"id": "author", "username": "alice", "host": "remote.test"},
+                  "visibility": "public",
+                  "reactions": {},
+                  "renoteCount": 0,
+                  "repliesCount": 0,
+                  "poll": {
+                    "multiple": false,
+                    "expiresAt": null,
+                    "choices": [
+                      {"text": "A", "votes": 1},
+                      {"text": "B", "votes": 0}
+                    ]
+                  }
+                }
+                """.trimIndent(),
+            )
+            val source = createSource()
+            val updater = RecordingDatabaseUpdater(createInitialPost())
+
+            source.handle(
+                event =
+                    PostEvent.Misskey.Vote(
+                        accountKey = accountKey,
+                        postKey = postKey,
+                        options = persistentListOf(0),
+                    ),
+                updater = updater,
+            )
+
+            val refreshedPoll = assertNotNull((updater.current as? UiTimelineV2.Post)?.poll)
+            assertEquals(listOf(0), refreshedPoll.ownVotes)
+            assertEquals(listOf(1L, 0L), refreshedPoll.options.map { it.votesCount })
+            assertEquals(listOf(1f, 0f), refreshedPoll.options.map { it.percentage })
+        }
+
+    @Test
+    fun partialMultiChoiceFailureRevertsUnsuccessfulOptimisticChoicesWhenRefreshFails() =
+        runTest {
+            failVoteChoice.set(2)
+            failShow.set(true)
+            val source = createSource()
+            val initialPost = createInitialPost()
+            val preVotePoll =
+                assertNotNull(initialPost.poll).copy(
+                    options =
+                        persistentListOf(
+                            UiPoll.Option(title = "A", votesCount = 1, percentage = 1f / 6f),
+                            UiPoll.Option(title = "B", votesCount = 2, percentage = 2f / 6f),
+                            UiPoll.Option(title = "C", votesCount = 3, percentage = 3f / 6f),
+                        ),
+                )
+            val optimisticPost =
+                initialPost.copy(
+                    poll = assertNotNull(preVotePoll.withVotesApplied(listOf(0, 2))),
+                )
+            val updater = RecordingDatabaseUpdater(optimisticPost)
+
+            source.handle(
+                event =
+                    PostEvent.Misskey.Vote(
+                        accountKey = accountKey,
+                        postKey = postKey,
+                        options = persistentListOf(0, 2),
+                    ),
+                updater = updater,
+            )
+
+            assertEquals(listOf("poll-note" to 0), votedChoices.toList())
+            assertEquals(1, showCalls.get())
+            val reconciledPoll = assertNotNull((updater.current as? UiTimelineV2.Post)?.poll)
+            assertEquals(listOf(0), reconciledPoll.ownVotes)
+            assertEquals(listOf(2L, 2L, 3L), reconciledPoll.options.map { it.votesCount })
+            assertEquals(listOf(2f / 7f, 2f / 7f, 3f / 7f), reconciledPoll.options.map { it.percentage })
+        }
+
     private fun createSource() =
         MisskeyDataSource(
             accountKey,

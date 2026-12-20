@@ -72,12 +72,15 @@ public class PostEventHandler(
             if (event is PostEvent.PollEvent && originalData is UiTimelineV2.Post) {
                 val originalPoll = originalData.poll
                 if (originalPoll != null) {
-                    val validSelections =
+                    val newlySelected =
                         event.options
                             .distinct()
-                            .filter { it in originalPoll.options.indices }
-                    val updatedPoll = originalPoll.withVotesApplied(validSelections) ?: return@launch
-                    effectiveEvent = event.copyWithOptions(validSelections)
+                            .filter { it in originalPoll.options.indices && it !in originalPoll.ownVotes }
+                    if (newlySelected.isEmpty()) {
+                        return@launch
+                    }
+                    val updatedPoll = originalPoll.withVotesApplied(newlySelected) ?: return@launch
+                    effectiveEvent = event.copyWithOptions(newlySelected)
                     val updatedData = originalData.copy(poll = updatedPoll)
                     database.statusDao().update(
                         statusKey = event.postKey,

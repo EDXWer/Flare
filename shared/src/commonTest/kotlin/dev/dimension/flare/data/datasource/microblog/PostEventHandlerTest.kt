@@ -359,6 +359,52 @@ class PostEventHandlerTest : RobolectricTest() {
         }
 
     @Test
+    fun pollEventPreservesVotersCountDenominatorForMultipleChoicePolls() =
+        runTest {
+            startKoin {
+                modules(
+                    module {
+                        testSingle { db }
+                        testSingle<CoroutineScope> { this@runTest }
+                        testSingle<PlatformFormatter> { TestFormatter() }
+                    },
+                )
+            }
+
+            val poll =
+                UiPoll(
+                    id = "poll-multi",
+                    options =
+                        persistentListOf(
+                            UiPoll.Option(title = "A", votesCount = 0, percentage = 0f),
+                            UiPoll.Option(title = "B", votesCount = 0, percentage = 0f),
+                        ),
+                    multiple = true,
+                    ownVotes = persistentListOf(),
+                    voteEvent = null,
+                    expiresAt = null,
+                    votersCount = 0L,
+                )
+            insertPost(createPost(poll = poll))
+
+            handler = PostEventHandler(accountType = AccountType.Specific(accountKey), handler = fakeRemoteHandler)
+            handler.handleEvent(
+                PostEvent.Mastodon.Vote(
+                    id = "poll-multi",
+                    accountKey = accountKey,
+                    postKey = postKey,
+                    options = persistentListOf(0, 1),
+                ),
+            )
+            advanceUntilIdle()
+
+            val updatedPoll = assertNotNull(readPost()?.poll)
+            assertEquals(listOf(0, 1), updatedPoll.ownVotes)
+            assertEquals(listOf(1L, 1L), updatedPoll.options.map { it.votesCount })
+            assertEquals(listOf(1f, 1f), updatedPoll.options.map { it.percentage })
+        }
+
+    @Test
     fun cachedPluginVoteDispatchesAndRollsBackOnFailure() =
         runTest {
             startKoin {

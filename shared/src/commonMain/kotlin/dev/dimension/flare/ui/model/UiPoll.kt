@@ -22,6 +22,8 @@ public data class UiPoll public constructor(
     // null indicates no expiration
     private val expiresAt: Instant?,
     private val enabled: Boolean = true,
+    // When set (e.g. Mastodon multi-choice polls), percentages use votersCount instead of sum of option votes.
+    private val votersCount: Long? = null,
 ) {
     public fun isExpiredAt(now: Instant = Clock.System.now()): Boolean = expiresAt != null && expiresAt < now
 
@@ -66,16 +68,95 @@ public data class UiPoll public constructor(
                     option.votesCount
                 }
             }
-        val totalVotes = updatedCounts.sum()
-        return copy(
+        val updatedVotersCount =
+            votersCount?.let { count ->
+                if (ownVotes.isEmpty()) count + 1L else count
+            }
+        return withUpdatedOptions(
             ownVotes = mergedOwnVotes,
+            counts = updatedCounts,
+            votersCount = updatedVotersCount,
+        )
+    }
+
+    public fun withOwnVotesMerged(votedOptionIndexes: List<Int>): UiPoll {
+        val validVoted =
+            votedOptionIndexes
+                .distinct()
+                .filter { it in options.indices }
+        val missingOwnVotes = validVoted.filterNot { it in ownVotes }
+        if (missingOwnVotes.isEmpty()) {
+            return this
+        }
+        val mergedOwnVotes = (ownVotes + missingOwnVotes).distinct().toImmutableList()
+        val needsZeroCountFloor = missingOwnVotes.any { options[it].votesCount == 0L }
+        if (!needsZeroCountFloor) {
+            return copy(ownVotes = mergedOwnVotes)
+        }
+        val updatedCounts =
+            options.mapIndexed { index, option ->
+                if (index in missingOwnVotes && option.votesCount == 0L) {
+                    1L
+                } else {
+                    option.votesCount
+                }
+            }
+        val updatedVotersCount = votersCount?.let { maxOf(it, 1L) }
+        return withUpdatedOptions(
+            ownVotes = mergedOwnVotes,
+            counts = updatedCounts,
+            votersCount = updatedVotersCount,
+        )
+    }
+
+    public fun withoutVotesApplied(revertedOptionIndexes: List<Int>): UiPoll {
+        val toRevert =
+            revertedOptionIndexes
+                .distinct()
+                .filter { it in options.indices && it in ownVotes }
+        if (toRevert.isEmpty()) {
+            return this
+        }
+        val remainingOwnVotes = ownVotes.filterNot { it in toRevert }.toImmutableList()
+        val updatedCounts =
+            options.mapIndexed { index, option ->
+                if (index in toRevert) {
+                    (option.votesCount - 1L).coerceAtLeast(0L)
+                } else {
+                    option.votesCount
+                }
+            }
+        val updatedVotersCount =
+            votersCount?.let { count ->
+                if (remainingOwnVotes.isEmpty()) {
+                    (count - 1L).coerceAtLeast(0L)
+                } else {
+                    count
+                }
+            }
+        return withUpdatedOptions(
+            ownVotes = remainingOwnVotes,
+            counts = updatedCounts,
+            votersCount = updatedVotersCount,
+        )
+    }
+
+    private fun withUpdatedOptions(
+        ownVotes: SerializableImmutableList<Int>,
+        counts: List<Long>,
+        votersCount: Long?,
+    ): UiPoll {
+        val denominator = votersCount ?: counts.sum()
+        return copy(
+            ownVotes = ownVotes,
+            votersCount = votersCount,
             options =
                 options
                     .mapIndexed { index, option ->
-                        val votesCount = updatedCounts[index]
+                        val votesCount = counts[index]
                         option.copy(
                             votesCount = votesCount,
-                            percentage = pollOptionPercentage(votesCount, totalVotes),
+                            percentage = pollOptionPercentage(votesCount, denominator),
                         )
                     }.toImmutableList(),
         )
@@ -111,7 +192,7 @@ public fun pollOptionPercentage(
     totalVotes: Long,
 ): Float =
     if (totalVotes > 0L) {
-        votesCount.toFloat() / totalVotes.toFloat()
+        (votesCount.toFloat() / totalVotes.toFloat()).coerceIn(0f, 1f)
     } else {
         0f
     }

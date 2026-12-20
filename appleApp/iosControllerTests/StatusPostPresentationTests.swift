@@ -832,7 +832,8 @@ final class StatusPostPresentationTests: XCTestCase {
             ownVotes: [],
             voteEvent: nil,
             expiresAt: nil,
-            enabled: true
+            enabled: true,
+            votersCount: nil
         )
         let post = replyPost("poll-post", text: "Pick one", replyToHandle: nil, poll: poll)
 
@@ -894,7 +895,8 @@ final class StatusPostPresentationTests: XCTestCase {
             ownVotes: [],
             voteEvent: nil,
             expiresAt: expiresAt,
-            enabled: true
+            enabled: true,
+            votersCount: nil
         )
         let post = replyPost("expiring-poll", text: "Expiring soon", replyToHandle: nil, poll: poll)
         let wrapperPost = replyPost("wrapper-post", text: "Quoting a poll", replyToHandle: nil)
