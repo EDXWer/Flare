@@ -64,6 +64,7 @@ final class RssDetailWebViewTests: XCTestCase {
             html: """
             <div style="height: 1600px">Long intro pushing images below the initial viewport</div>
             <img id="corp" loading="lazy" src="\(crossOriginHost)/corp.png">
+            <img id="crossorigin" loading="lazy" crossorigin="anonymous" src="\(crossOriginHost)/corp.png?cors=1">
             <img id="needs-referer" loading="lazy" src="\(crossOriginHost)/require-referer.png">
             <img id="forbids-referer" loading="lazy" src="\(crossOriginHost)/forbid-referer.png">
             <img id="srcset-fallback" loading="lazy" src="\(crossOriginHost)/good.png" srcset="\(crossOriginHost)/missing-404.png 2x">
@@ -99,7 +100,7 @@ final class RssDetailWebViewTests: XCTestCase {
                   let items = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
                 return false
             }
-            return items.count == 4 && items.allSatisfy {
+            return items.count == 5 && items.allSatisfy {
                 ($0["nw"] as? Int) == 200 &&
                     ($0["nh"] as? Int) == 100 &&
                     ($0["loading"] as? String) == "eager"
@@ -120,6 +121,27 @@ final class RssDetailWebViewTests: XCTestCase {
         XCTAssertEqual(mediaImage.uri, "\(crossOriginHost)/corp.png")
         XCTAssertEqual(mediaImage.customHeaders?["Referer"], "http://127.0.0.1:\(port)/")
         XCTAssertEqual(mediaImage.customHeaders?["User-Agent"], RssWebImageSupport.imageUserAgent)
+
+        // Clicking an image that succeeded only after no-Referer fallback must omit Referer so the viewer loads it.
+        openedURLs.removeAll()
+        _ = try await webView.evaluateJavaScript("document.getElementById('forbids-referer').click();")
+        try await eventually { !openedURLs.isEmpty }
+        let forbidClickedURL = try XCTUnwrap(openedURLs.last)
+        let forbidRoute = DeeplinkRoute.companion.parse(uri: forbidClickedURL.absoluteString)
+        let forbidMedia = try XCTUnwrap(forbidRoute as? DeeplinkRoute.Media.MediaImage)
+        XCTAssertEqual(forbidMedia.uri, "\(crossOriginHost)/forbid-referer.png")
+        XCTAssertNil(forbidMedia.customHeaders?["Referer"])
+        XCTAssertEqual(forbidMedia.customHeaders?["User-Agent"], RssWebImageSupport.imageUserAgent)
+        let viewerMedia = UiMediaImage(
+            url: forbidMedia.uri,
+            proxy: forbidMedia.proxy,
+            headers: forbidMedia.customHeaders
+        )
+        _ = try await ProxyMediaImages.shared.retrieve(viewerMedia)
+        let downloaded = try await MediaTransfer.data(viewerMedia)
+        let downloadedImage = try XCTUnwrap(UIImage(data: downloaded))
+        XCTAssertEqual(Int(downloadedImage.size.width * downloadedImage.scale), 200)
+        XCTAssertEqual(Int(downloadedImage.size.height * downloadedImage.scale), 100)
 
         // Switching to shorter content (e.g. toggling translation) must shrink dynamicHeight instead of pinning it.
         let expandedHeight = state.webViewHeight
@@ -286,7 +308,8 @@ private final class RssDetailTestImageServer {
                     return
                 }
                 let lines = text.components(separatedBy: "\r\n")
-                let path = lines.first?.split(separator: " ").dropFirst().first.map(String.init) ?? "/"
+                let rawPath = lines.first?.split(separator: " ").dropFirst().first.map(String.init) ?? "/"
+                let path = rawPath.split(separator: "?").first.map(String.init) ?? rawPath
                 let hasReferer = lines.contains { $0.lowercased().hasPrefix("referer:") }
 
                 let response: Data

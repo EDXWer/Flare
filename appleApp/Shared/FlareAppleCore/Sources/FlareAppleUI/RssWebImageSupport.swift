@@ -72,10 +72,11 @@ public enum RssWebImageSupport {
 
     public nonisolated static func mediaImageDeeplinkURL(
         fromClickURL rawImageURL: String,
-        articleURL: URL?
+        articleURL: URL?,
+        includeReferer: Bool = true
     ) -> URL? {
         guard let imageURL = unwrapOriginalImageURL(rawImageURL) else { return nil }
-        let headers = imageRequestHeaders(articleURL: articleURL)
+        let headers = imageRequestHeaders(articleURL: includeReferer ? articleURL : nil)
         let uri = DeeplinkRoute.Media.MediaImage(
             uri: imageURL.absoluteString,
             previewUrl: nil,
@@ -545,7 +546,7 @@ public enum RssWebImageSupport {
 
         for attr in tag.attributes {
             switch attr.lowerName {
-            case "loading", "data-flare-original-src":
+            case "loading", "data-flare-original-src", "crossorigin":
                 continue
             case "src":
                 emittedSrc = true
@@ -633,7 +634,10 @@ public enum RssWebImageSupport {
               let proxied = proxiedURL(for: resolved) else {
             return tag.rawTag
         }
-        let parts = tag.attributes.map { attr -> String in
+        let parts = tag.attributes.compactMap { attr -> String? in
+            if attr.lowerName == "crossorigin" {
+                return nil
+            }
             if attr.lowerName == "poster" {
                 return "poster=\"\(escapeHTMLAttribute(proxied.absoluteString))\""
             }
@@ -781,10 +785,17 @@ public enum RssWebImageSupport {
 public final class RssWebImageSchemeHandler: NSObject, WKURLSchemeHandler {
     private static let maxImageBytes: Int64 = 50 * 1024 * 1024
 
-    public var baseURL: URL?
+    public var baseURL: URL? {
+        didSet {
+            if baseURL != oldValue {
+                noRefererURLs.removeAll()
+            }
+        }
+    }
 
     private let isRouteValid: () -> Bool
     private var activeTasks: [ObjectIdentifier: (task: Task<Void, Never>, schemeTask: any WKURLSchemeTask)] = [:]
+    private var noRefererURLs: Set<String> = []
     private let sessionBox = SchemeSessionBox()
     private var closed = false
 
@@ -807,8 +818,19 @@ public final class RssWebImageSchemeHandler: NSObject, WKURLSchemeHandler {
         // Cancel tasks before invalidating URLSession; invalidating first can raise NSException on new tasks.
         let entries = Array(activeTasks.values)
         activeTasks.removeAll()
+        noRefererURLs.removeAll()
         entries.forEach { $0.task.cancel() }
         sessionBox.invalidateAll()
+    }
+
+    public func mediaImageDeeplinkURL(fromClickURL rawImageURL: String) -> URL? {
+        guard let imageURL = RssWebImageSupport.unwrapOriginalImageURL(rawImageURL) else { return nil }
+        let includeReferer = !noRefererURLs.contains(imageURL.absoluteString)
+        return RssWebImageSupport.mediaImageDeeplinkURL(
+            fromClickURL: imageURL.absoluteString,
+            articleURL: baseURL,
+            includeReferer: includeReferer
+        )
     }
 
     public func webView(_ webView: WKWebView, start urlSchemeTask: any WKURLSchemeTask) {
@@ -866,7 +888,9 @@ public final class RssWebImageSchemeHandler: NSObject, WKURLSchemeHandler {
     }
 
     private func fetchImageData(for targetURL: URL, articleURL: URL?) async throws -> (Data, String) {
-        var headers = RssWebImageSupport.imageRequestHeaders(articleURL: articleURL)
+        let key = targetURL.absoluteString
+        let includeReferer = !noRefererURLs.contains(key)
+        var headers = RssWebImageSupport.imageRequestHeaders(articleURL: includeReferer ? articleURL : nil)
         headers["Accept"] = "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8"
 
         let session = try await resolvedSession()
@@ -881,11 +905,17 @@ public final class RssWebImageSchemeHandler: NSObject, WKURLSchemeHandler {
             guard case .success(let data, let mimeType) = retry else {
                 throw URLError(.badServerResponse)
             }
+            if articleURL == baseURL, noRefererURLs.count < 512 {
+                noRefererURLs.insert(key)
+            }
             return (data, mimeType)
         }
 
         guard case .success(let data, let mimeType) = first else {
             throw URLError(.badServerResponse)
+        }
+        if headers["Referer"] != nil {
+            noRefererURLs.remove(key)
         }
         return (data, mimeType)
     }

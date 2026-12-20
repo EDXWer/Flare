@@ -726,10 +726,7 @@ private struct MacRssHtmlWebView: NSViewRepresentable {
             if targetURL.scheme == "flare-media-image",
                let components = URLComponents(url: targetURL, resolvingAgainstBaseURL: false),
                let rawImageUrl = components.queryItems?.first(where: { $0.name == "url" })?.value {
-                if let deeplink = RssWebImageSupport.mediaImageDeeplinkURL(
-                    fromClickURL: rawImageUrl,
-                    articleURL: parent.baseURL
-                ) {
+                if let deeplink = imageSchemeHandler.mediaImageDeeplinkURL(fromClickURL: rawImageUrl) {
                     parent.onOpenURL?(deeplink)
                 }
                 decisionHandler(.cancel)

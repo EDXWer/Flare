@@ -44,14 +44,14 @@ final class RssWebImageTests: XCTestCase {
         let baseURL = URL(string: "https://blog.example/posts/hello.html")!
         let html = """
         <p>Intro</p>
-        <img src="/img/hero.jpg?w=800&amp;sig=a+b" loading="lazy" alt="Quote &quot;ok&quot; > 0">
+        <img src="/img/hero.jpg?w=800&amp;sig=a+b" loading="lazy" crossorigin="anonymous" alt="Quote &quot;ok&quot; > 0">
         <img src="data:image/svg+xml;base64,PHN2Zz4=" data-src="//cdn.example/lazy.webp" data-srcset="//cdn.example/w_400,q_auto/lazy.webp 400w, /img/lazy@2x.webp 800w">
         <img src="data:image/png;base64,iVBORw0KGgo=" alt="Inline">
         <picture>
           <source srcset="data:image/gif;base64,R0lGODlhAQABAAAAACw=" data-srcset="/img/pic.avif 1x, //cdn.example/pic@2x.avif 2x" type="image/avif">
           <img src="assets/pic.jpg" loading="lazy">
         </picture>
-        <video controls poster="/img/poster.jpg"><source src="https://cdn.example/clip.mp4" type="video/mp4"></video>
+        <video controls crossorigin="use-credentials" poster="/img/poster.jpg"><source src="https://cdn.example/clip.mp4" type="video/mp4"></video>
         <pre><code><img src="https://blog.example/should-stay-literal.jpg"></code></pre>
         <!-- <img src="https://blog.example/commented.jpg"> -->
         """
@@ -79,6 +79,7 @@ final class RssWebImageTests: XCTestCase {
         XCTAssertTrue(rewritten.contains("<pre><code><img src=\"https://blog.example/should-stay-literal.jpg\"></code></pre>"))
         XCTAssertTrue(rewritten.contains("<!-- <img src=\"https://blog.example/commented.jpg\"> -->"))
         XCTAssertFalse(rewritten.contains("loading=\"lazy\""))
+        XCTAssertFalse(rewritten.lowercased().contains("crossorigin"))
         XCTAssertTrue(rewritten.contains("loading=\"eager\""))
         XCTAssertEqual(
             RssWebImageSupport.originalURL(from: expectedHero)?.absoluteString,
@@ -119,6 +120,8 @@ final class RssWebImageTests: XCTestCase {
         let rawArticleHtml = """
         <p>Article</p>
         <img id="corp" loading="lazy" src="\(crossOriginHost)/corp.png?sig=a+b">
+        <img id="crossorigin-anon" crossorigin="anonymous" src="\(crossOriginHost)/corp.png">
+        <img id="crossorigin-creds" crossorigin="use-credentials" src="\(crossOriginHost)/good.png">
         <img id="needs-referer" src="\(crossOriginHost)/require-referer.png">
         <img id="forbids-referer" src="\(crossOriginHost)/forbid-referer.png">
         <img id="srcset-fallback" src="\(crossOriginHost)/good.png" srcset="\(crossOriginHost)/missing-404.png 2x">
@@ -163,7 +166,15 @@ final class RssWebImageTests: XCTestCase {
                 guard let id = item["id"] as? String else { return nil }
                 return (id, item)
             })
-            let expectedLoaded = ["corp", "needs-referer", "forbids-referer", "srcset-fallback", "srcset-only-plus"]
+            let expectedLoaded = [
+                "corp",
+                "crossorigin-anon",
+                "crossorigin-creds",
+                "needs-referer",
+                "forbids-referer",
+                "srcset-fallback",
+                "srcset-only-plus",
+            ]
             let loadedOk = expectedLoaded.allSatisfy { id in
                 guard let item = byId[id] else { return false }
                 return (item["nw"] as? Int ?? 0) > 0 && (item["loading"] as? String) == "eager"
@@ -183,6 +194,20 @@ final class RssWebImageTests: XCTestCase {
         _ = try await webView.evaluateJavaScript("document.getElementById('srcset-only-plus').click();")
         try await eventually { navDelegate.lastClickedImageURL != nil }
         XCTAssertEqual(navDelegate.lastClickedImageURL, "\(crossOriginHost)/good.png?token=x+y")
+
+        // Scheme handler must preserve the winning Referer choice when generating fullscreen media deeplinks.
+        let corpDeeplink = try XCTUnwrap(handler.mediaImageDeeplinkURL(fromClickURL: "\(crossOriginHost)/corp.png?sig=a+b"))
+        let corpMedia = try XCTUnwrap(DeeplinkRoute.companion.parse(uri: corpDeeplink.absoluteString) as? DeeplinkRoute.Media.MediaImage)
+        XCTAssertEqual(corpMedia.customHeaders?["Referer"], "http://127.0.0.1:\(port)/")
+        XCTAssertEqual(corpMedia.customHeaders?["User-Agent"], RssWebImageSupport.imageUserAgent)
+
+        let forbidRefererDeeplink = try XCTUnwrap(handler.mediaImageDeeplinkURL(fromClickURL: "\(crossOriginHost)/forbid-referer.png"))
+        let forbidRefererMedia = try XCTUnwrap(
+            DeeplinkRoute.companion.parse(uri: forbidRefererDeeplink.absoluteString) as? DeeplinkRoute.Media.MediaImage
+        )
+        XCTAssertEqual(forbidRefererMedia.uri, "\(crossOriginHost)/forbid-referer.png")
+        XCTAssertNil(forbidRefererMedia.customHeaders?["Referer"])
+        XCTAssertEqual(forbidRefererMedia.customHeaders?["User-Agent"], RssWebImageSupport.imageUserAgent)
 
         // JS fetch() against the custom scheme must be blocked by CORS (no Access-Control-Allow-Origin: *).
         let proxiedCorp = try XCTUnwrap(RssWebImageSupport.proxiedURL(for: URL(string: "\(crossOriginHost)/corp.png")!))
