@@ -270,7 +270,7 @@ private final class UserChipView: UIView, ManualLayoutMeasurable, TimelineHeight
 
     private let compat = UserCompatUIView()
     private var user: UiProfile?
-    private var contentSizeCategory: UIContentSizeCategory = .large
+    private var contentSizeCategory: UIContentSizeCategory = FlareDynamicType.defaultContentSizeCategory
     private var onOpenURL: ((URL) -> Void)?
 
     override init(frame: CGRect) {
@@ -296,7 +296,7 @@ private final class UserChipView: UIView, ManualLayoutMeasurable, TimelineHeight
 
     func configure(
         user: UiProfile,
-        contentSizeCategory: UIContentSizeCategory = .large,
+        contentSizeCategory: UIContentSizeCategory = FlareDynamicType.defaultContentSizeCategory,
         onOpenURL: ((URL) -> Void)?
     ) {
         self.user = user

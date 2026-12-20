@@ -19,13 +19,18 @@ public enum FlareDynamicType {
         .accessibility5,
     ]
 
-    public static let defaultBodyPointSize: CGFloat = 17
+    /// Flare's default Dynamic Type baseline (matches 1.8.0's `.medium` at iOS default `.large`).
+    public static let defaultDynamicTypeSize: DynamicTypeSize = .medium
+    public static let defaultBodyPointSize: CGFloat = 16
+    /// Shifts system Dynamic Type by one step so system `.large` + `fontSizeDiff == 0` resolves to `.medium`.
+    public static let baselineOffset: Int = -1
 
+    /// Shifts an unadjusted system Dynamic Type size by `fontSizeDiff` relative to Flare's `.medium` baseline.
     public static func adjusted(_ base: DynamicTypeSize, fontSizeDiff: Float) -> DynamicTypeSize {
-        let offset = Int(fontSizeDiff.rounded())
-        guard offset != 0, let baseIndex = orderedSizes.firstIndex(of: base) else {
+        guard let baseIndex = orderedSizes.firstIndex(of: base) else {
             return base
         }
+        let offset = Int(fontSizeDiff.rounded()) + baselineOffset
         let targetIndex = min(max(baseIndex + offset, 0), orderedSizes.count - 1)
         return orderedSizes[targetIndex]
     }
@@ -81,8 +86,10 @@ public extension FlareDynamicType {
         .accessibilityExtraExtraExtraLarge,
     ]
 
+    static let defaultContentSizeCategory: UIContentSizeCategory = .medium
+
     static func normalized(_ category: UIContentSizeCategory) -> UIContentSizeCategory {
-        orderedContentSizeCategories.contains(category) ? category : .large
+        orderedContentSizeCategories.contains(category) ? category : defaultContentSizeCategory
     }
 
     static func contentSizeCategory(for dynamicTypeSize: DynamicTypeSize) -> UIContentSizeCategory {
@@ -99,7 +106,7 @@ public extension FlareDynamicType {
         case .accessibility3: return .accessibilityExtraLarge
         case .accessibility4: return .accessibilityExtraExtraLarge
         case .accessibility5: return .accessibilityExtraExtraExtraLarge
-        @unknown default: return .large
+        @unknown default: return defaultContentSizeCategory
         }
     }
 
@@ -117,16 +124,18 @@ public extension FlareDynamicType {
         case .accessibilityExtraLarge: return .accessibility3
         case .accessibilityExtraExtraLarge: return .accessibility4
         case .accessibilityExtraExtraExtraLarge: return .accessibility5
-        default: return .large
+        default: return defaultDynamicTypeSize
         }
     }
 
+    /// Shifts an unadjusted system `UIContentSizeCategory` (`.unspecified` treated as system `.large`)
+    /// by `fontSizeDiff` relative to Flare's `.medium` baseline.
     static func adjusted(_ base: UIContentSizeCategory, fontSizeDiff: Float) -> UIContentSizeCategory {
-        let normalizedBase = normalized(base)
-        let offset = Int(fontSizeDiff.rounded())
-        guard offset != 0, let baseIndex = orderedContentSizeCategories.firstIndex(of: normalizedBase) else {
-            return normalizedBase
+        guard let baseIndex = orderedContentSizeCategories.firstIndex(of: base)
+            ?? orderedContentSizeCategories.firstIndex(of: .large) else {
+            return defaultContentSizeCategory
         }
+        let offset = Int(fontSizeDiff.rounded()) + baselineOffset
         let targetIndex = min(max(baseIndex + offset, 0), orderedContentSizeCategories.count - 1)
         return orderedContentSizeCategories[targetIndex]
     }
@@ -134,7 +143,7 @@ public extension FlareDynamicType {
     static func fontScale(for category: UIContentSizeCategory) -> CGFloat {
         let baseline = UIFont.preferredFont(
             forTextStyle: .body,
-            compatibleWith: UITraitCollection(preferredContentSizeCategory: .large)
+            compatibleWith: UITraitCollection(preferredContentSizeCategory: defaultContentSizeCategory)
         ).pointSize
         guard baseline > 0 else { return 1 }
         let current = UIFont.preferredFont(

@@ -293,7 +293,6 @@ struct HomeTimelineScreen: View {
                 toCompose()
             } label: {
                 Image(fontAwesome: .penToSquare)
-                    .font(.title2)
             }
             .accessibilityLabel(Text("compose_title_new"))
         }

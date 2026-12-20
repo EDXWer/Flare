@@ -56,7 +56,10 @@ struct ShareSheetCardContainer<Content: View>: View {
 
 extension View {
     @MainActor
-    func snapshot(colorScheme: ColorScheme, dynamicTypeSize: DynamicTypeSize = .large) async throws -> UIImage {
+    func snapshot(
+        colorScheme: ColorScheme,
+        dynamicTypeSize: DynamicTypeSize = FlareDynamicType.defaultDynamicTypeSize
+    ) async throws -> UIImage {
         let loading = ShareImageLoading()
         let controller = UIHostingController(rootView: self.environment(\.shareImageLoading, loading).dynamicTypeSize(dynamicTypeSize).fixedSize())
         // Screenshot padding must not inherit the window's safe area.
