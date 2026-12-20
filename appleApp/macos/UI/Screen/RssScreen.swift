@@ -682,8 +682,13 @@ private struct MacRssHtmlWebView: NSViewRepresentable {
 
     final class Coordinator: NSObject, WKNavigationDelegate {
         var parent: MacRssHtmlWebView
-        var renderedHTML: String?
+        var renderedSourceHTML: String?
         var renderedBaseURL: URL?
+        var renderedColorScheme: ColorScheme?
+        lazy var imageSchemeHandler = RssWebImageSchemeHandler(
+            baseURL: parent.baseURL,
+            isRouteValid: { [weak self] in self?.parent.route.isValid ?? false }
+        )
 
         init(_ parent: MacRssHtmlWebView) {
             self.parent = parent
@@ -720,16 +725,22 @@ private struct MacRssHtmlWebView: NSViewRepresentable {
 
             if targetURL.scheme == "flare-media-image",
                let components = URLComponents(url: targetURL, resolvingAgainstBaseURL: false),
-               let imageUrl = components.queryItems?.first(where: { $0.name == "url" })?.value,
-               let url = URL(string: imageUrl) {
-                parent.onOpenURL?(url)
+               let rawImageUrl = components.queryItems?.first(where: { $0.name == "url" })?.value {
+                if let deeplink = RssWebImageSupport.mediaImageDeeplinkURL(
+                    fromClickURL: rawImageUrl,
+                    articleURL: parent.baseURL
+                ) {
+                    parent.onOpenURL?(deeplink)
+                }
                 decisionHandler(.cancel)
                 return
             }
 
-            if let baseURL = parent.baseURL,
-               targetURL.host() == baseURL.host(),
-               targetURL.scheme == baseURL.scheme {
+            if RssWebImageSupport.shouldAllowMainFrameNavigation(
+                targetURL: targetURL,
+                navigationType: navigationAction.navigationType,
+                baseURL: parent.baseURL
+            ) {
                 decisionHandler(.allow)
                 return
             }
@@ -746,10 +757,14 @@ private struct MacRssHtmlWebView: NSViewRepresentable {
     func makeNSView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = route.dataStore
+        config.setURLSchemeHandler(context.coordinator.imageSchemeHandler, forURLScheme: RssWebImageSupport.mediaScheme)
 
         let webView = WKWebView(frame: .zero, configuration: config)
         webView.navigationDelegate = context.coordinator
         route.bind(webView)
+        route.onStop { [weak handler = context.coordinator.imageSchemeHandler] in
+            handler?.close()
+        }
 
         loadHTMLIfNeeded(in: webView, context: context)
         return webView
@@ -761,6 +776,7 @@ private struct MacRssHtmlWebView: NSViewRepresentable {
     }
 
     static func dismantleNSView(_ nsView: WKWebView, coordinator: Coordinator) {
+        coordinator.imageSchemeHandler.close()
         nsView.stopLoading()
         nsView.navigationDelegate = nil
         nsView.loadHTMLString("", baseURL: nil)
@@ -771,18 +787,22 @@ private struct MacRssHtmlWebView: NSViewRepresentable {
             return
         }
 
-        let renderedHTML = htmlData(html: html, scheme: colorScheme)
-        guard context.coordinator.renderedHTML != renderedHTML ||
-                context.coordinator.renderedBaseURL != baseURL else {
+        context.coordinator.imageSchemeHandler.baseURL = baseURL
+        guard context.coordinator.renderedSourceHTML != html ||
+                context.coordinator.renderedBaseURL != baseURL ||
+                context.coordinator.renderedColorScheme != colorScheme else {
             return
         }
 
-        context.coordinator.renderedHTML = renderedHTML
+        context.coordinator.renderedSourceHTML = html
         context.coordinator.renderedBaseURL = baseURL
+        context.coordinator.renderedColorScheme = colorScheme
+        let renderedHTML = htmlData(html: html, scheme: colorScheme)
         webView.loadHTMLString(renderedHTML, baseURL: baseURL)
     }
 
     private func htmlData(html: String, scheme: ColorScheme) -> String {
+        let rewrittenHtml = RssWebImageSupport.rewriteHTMLImages(html, baseURL: baseURL)
         let foreground = scheme == .dark ? "#f0f0f0" : "#24292f"
         let secondary = scheme == .dark ? "#8b949e" : "#57606a"
         let link = scheme == .dark ? "#58a6ff" : "#0969da"
@@ -840,25 +860,7 @@ private struct MacRssHtmlWebView: NSViewRepresentable {
             }
           </style>
           <script>
-            function bindFlareImageClicks() {
-              const images = document.querySelectorAll('.markdown-body img');
-              images.forEach((img) => {
-                img.loading = 'lazy';
-                if (img.dataset.flareClickable === 'true') {
-                  return;
-                }
-                img.dataset.flareClickable = 'true';
-                img.addEventListener('click', function(event) {
-                  event.preventDefault();
-                  event.stopPropagation();
-                  const src = img.currentSrc || img.src;
-                  if (!src) {
-                    return;
-                  }
-                  window.location.href = 'flare-media-image://open?url=' + encodeURIComponent(src);
-                });
-              });
-            }
+            \(RssWebImageSupport.imageEnhancementScript(onLayoutChange: nil))
 
             document.addEventListener('DOMContentLoaded', function() {
               bindFlareImageClicks();
@@ -867,7 +869,7 @@ private struct MacRssHtmlWebView: NSViewRepresentable {
         </head>
         <body>
         <article class="markdown-body">
-          \(html)
+          \(rewrittenHtml)
         </article>
         <script>
           bindFlareImageClicks();
