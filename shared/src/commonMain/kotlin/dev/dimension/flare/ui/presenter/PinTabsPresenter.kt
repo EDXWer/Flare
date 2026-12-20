@@ -5,6 +5,8 @@ import androidx.compose.runtime.getValue
 import dev.dimension.flare.data.model.tab.TimelineResolver
 import dev.dimension.flare.data.model.tab.UiTimelineTabItem
 import dev.dimension.flare.data.repository.SettingsRepository
+import dev.dimension.flare.data.repository.hasActiveSystemHomeMixedTimeline
+import dev.dimension.flare.data.repository.normalizeSystemHomeMixedTimeline
 import dev.dimension.flare.di.koinInject
 import dev.dimension.flare.ui.model.UiState
 import dev.dimension.flare.ui.model.collectAsUiState
@@ -29,6 +31,8 @@ public abstract class PinTabsPresenter<T> : PresenterBase<PinTabsPresenter.State
 
         public fun pinTab(item: T)
 
+        public fun pinTabs(items: List<T>)
+
         public fun unpinTab(item: T)
 
         public fun timelineTabItem(item: T): UiTimelineTabItem
@@ -49,15 +53,29 @@ public abstract class PinTabsPresenter<T> : PresenterBase<PinTabsPresenter.State
             override val pins = pins
 
             override fun pinTab(item: T) {
+                pinTabs(listOf(item))
+            }
+
+            override fun pinTabs(items: List<T>) {
+                if (items.isEmpty()) return
                 appScope.launch {
                     settingsRepository.updateTabSettingsV2 {
-                        val tabItem = getTimelineTabItem(item)
-                        if (homeSlots.any { it.id == tabItem.id }) {
+                        val existingIds = homeSlots.mapTo(mutableSetOf()) { it.id }
+                        val newSlots =
+                            items
+                                .map { getTimelineTabItem(it) }
+                                .distinctBy { it.id }
+                                .filter { it.id !in existingIds }
+                                .map { timelineResolver.toSlot(it) }
+                        if (newSlots.isEmpty()) {
                             return@updateTabSettingsV2 this
                         }
                         copy(
                             homeSlots =
-                                homeSlots + timelineResolver.toSlot(tabItem),
+                                (homeSlots + newSlots)
+                                    .normalizeSystemHomeMixedTimeline(
+                                        enabled = homeSlots.hasActiveSystemHomeMixedTimeline(),
+                                    ),
                         )
                     }
                 }
@@ -67,8 +85,15 @@ public abstract class PinTabsPresenter<T> : PresenterBase<PinTabsPresenter.State
                 appScope.launch {
                     settingsRepository.updateTabSettingsV2 {
                         val tabItemId = getTimelineTabItemId(item)
+                        val remaining = homeSlots.filterNot { it.id == tabItemId }
+                        if (remaining.size == homeSlots.size) {
+                            return@updateTabSettingsV2 this
+                        }
                         copy(
-                            homeSlots = homeSlots.filterNot { it.id == tabItemId },
+                            homeSlots =
+                                remaining.normalizeSystemHomeMixedTimeline(
+                                    enabled = remaining.hasActiveSystemHomeMixedTimeline(),
+                                ),
                         )
                     }
                 }

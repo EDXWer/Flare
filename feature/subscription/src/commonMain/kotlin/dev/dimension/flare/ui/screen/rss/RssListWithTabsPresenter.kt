@@ -24,7 +24,7 @@ public class RssListWithTabsPresenter : PresenterBase<RssListWithTabsPresenter.S
                     .candidate(
                         url = item.url,
                         type = item.type,
-                        title = UiText.Raw(item.title ?: item.url),
+                        title = UiText.Raw(item.title?.takeIf { it.isNotBlank() } ?: item.url),
                         icon =
                             item.favIcon?.let { IconType.Url(it) }
                                 ?: if (item.type == SubscriptionType.RSS) {
