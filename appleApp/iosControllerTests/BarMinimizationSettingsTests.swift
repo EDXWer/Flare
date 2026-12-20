@@ -17,6 +17,85 @@ final class BarMinimizationSettingsTests: XCTestCase {
         XCTAssertEqual(BottomBarBehavior.forMinimizeOnScroll(false), .alwaysShow)
     }
 
+    func testToggleDescriptionMatchesOSMinimizationCapability() throws {
+        let ios26Key = BottomBarMinimizationCopy.descriptionKey(supportsNavigationBarMinimization: false)
+        let ios27Key = BottomBarMinimizationCopy.descriptionKey(supportsNavigationBarMinimization: true)
+        XCTAssertNotEqual(ios26Key, ios27Key)
+
+        let englishBundlePath = try XCTUnwrap(
+            FlareAppleUILocalization.bundle.path(forResource: "en", ofType: "lproj")
+        )
+        let englishBundle = try XCTUnwrap(Bundle(path: englishBundlePath))
+        let ios26Text = englishBundle.localizedString(forKey: ios26Key, value: nil, table: nil)
+        let ios27Text = englishBundle.localizedString(forKey: ios27Key, value: nil, table: nil)
+
+        XCTAssertNotEqual(ios26Text, ios26Key)
+        XCTAssertNotEqual(ios27Text, ios27Key)
+        XCTAssertTrue(ios26Text.localizedCaseInsensitiveContains("tab bar"))
+        XCTAssertFalse(ios26Text.localizedCaseInsensitiveContains("navigation bar"))
+        XCTAssertTrue(ios27Text.localizedCaseInsensitiveContains("tab bar"))
+        XCTAssertTrue(ios27Text.localizedCaseInsensitiveContains("navigation bar"))
+    }
+
+    func testTabBarMinimizeModifierSyncsUIKitController() throws {
+        guard #available(iOS 26.0, *) else { throw XCTSkip("Tab bar minimization requires iOS 26") }
+        let controller = UITabBarController()
+        TabBarMinimizeModifier.apply(minimizesOnScroll: true, to: controller)
+        XCTAssertEqual(controller.tabBarMinimizeBehavior, .onScrollDown)
+
+        TabBarMinimizeModifier.apply(minimizesOnScroll: false, to: controller)
+        XCTAssertEqual(controller.tabBarMinimizeBehavior, .never)
+
+        TabBarMinimizeModifier.apply(minimizesOnScroll: true, to: controller)
+        XCTAssertEqual(controller.tabBarMinimizeBehavior, .onScrollDown)
+    }
+
+    func testTogglingOffWhileMinimizedRestoresExpandedBarsWithoutScrollingUp() async throws {
+        guard #available(iOS 27.0, *) else { throw XCTSkip("Navigation bar minimization requires iOS 27") }
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previousKeyWindow = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        let controller = makePopulatedTimelineController()
+        let state = AppearanceState(bottomBarBehavior: .minimizeOnScroll)
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+            previousKeyWindow?.makeKey()
+        }
+
+        let host = UIHostingController(
+            rootView: ConfigurableCombinedBarHost(controller: controller, state: state)
+        )
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        try await Task.sleep(for: .milliseconds(800))
+
+        let list = try XCTUnwrap(controller.view.subviews.compactMap { $0 as? TimelineCollectionView }.first)
+        let tabBarController = try XCTUnwrap(findTabBarController(in: host))
+        let expandedTopInset = list.safeAreaInsets.top
+        let expandedBottomInset = list.safeAreaInsets.bottom
+
+        try await scrollDownAndWait(list: list, expandedTopInset: expandedTopInset, expectMinimization: true)
+        XCTAssertGreaterThan(expandedTopInset - list.safeAreaInsets.top, 20)
+        XCTAssertEqual(tabBarController.tabBarMinimizeBehavior, .onScrollDown)
+
+        // Flip OFF while still scrolled down and minimized — do NOT scroll back to top.
+        state.bottomBarBehavior = .alwaysShow
+        let deadline = ContinuousClock.now.advanced(by: .seconds(2))
+        while ContinuousClock.now < deadline {
+            if tabBarController.tabBarMinimizeBehavior == .never &&
+                abs(list.safeAreaInsets.top - expandedTopInset) <= 1 &&
+                abs(list.safeAreaInsets.bottom - expandedBottomInset) <= 1 {
+                break
+            }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+
+        XCTAssertEqual(tabBarController.tabBarMinimizeBehavior, .never)
+        XCTAssertEqual(list.safeAreaInsets.top, expandedTopInset, accuracy: 1)
+        XCTAssertEqual(list.safeAreaInsets.bottom, expandedBottomInset, accuracy: 1)
+    }
+
     func testScrollMinimizingNavigationBarDefaultsToMinimizing() async throws {
         guard #available(iOS 27.0, *) else { throw XCTSkip("Navigation bar minimization requires iOS 27") }
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
@@ -247,6 +326,32 @@ final class BarMinimizationSettingsTests: XCTestCase {
             }
             .tabViewStyle(.sidebarAdaptable)
             .modifier(TabBarMinimizeModifier(minimizesOnScroll: state.minimizesOnScroll))
+        }
+    }
+
+    @available(iOS 27.0, *)
+    private struct ConfigurableCombinedBarHost: View {
+        let controller: UITimelineCollectionViewController
+        @ObservedObject var state: AppearanceState
+
+        var body: some View {
+            TabView {
+                Tab("Home", systemImage: "house") {
+                    NavigationStack {
+                        HostedTimeline(controller: controller)
+                            .ignoresSafeArea(edges: .vertical)
+                            .navigationTitle("Timeline")
+                            .navigationBarTitleDisplayMode(.inline)
+                            .modifier(ScrollMinimizingNavigationBar())
+                    }
+                    .environment(\.globalAppearance, state.globalAppearance)
+                }
+                Tab("Discover", systemImage: "magnifyingglass") {
+                    Text("Discover")
+                }
+            }
+            .tabViewStyle(.sidebarAdaptable)
+            .modifier(TabBarMinimizeModifier(minimizesOnScroll: state.bottomBarBehavior.minimizesBarsOnScroll))
         }
     }
 }

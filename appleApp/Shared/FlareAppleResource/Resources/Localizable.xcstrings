@@ -61296,6 +61296,22 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
+            "value" : "Minimize the tab bar when scrolling down"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "向下滚动时自动最小化底栏"
+          }
+        }
+      }
+    },
+    "appearance_minimize_tab_bar_on_scroll_description_ios27" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
             "value" : "Minimize the tab bar and timeline navigation bar when scrolling down"
           }
         },

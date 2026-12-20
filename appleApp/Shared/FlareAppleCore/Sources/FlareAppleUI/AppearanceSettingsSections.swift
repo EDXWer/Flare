@@ -156,7 +156,21 @@ public struct AppearanceLayoutSettingsSection<PostActionLayoutLink: View>: View 
                     )
                 })) {
                     Text("appearance_minimize_tab_bar_on_scroll", bundle: FlareAppleUILocalization.bundle)
-                    Text("appearance_minimize_tab_bar_on_scroll_description", bundle: FlareAppleUILocalization.bundle)
+                    if #available(iOS 27.0, *) {
+                        Text(
+                            LocalizedStringKey(
+                                BottomBarMinimizationCopy.descriptionKey(supportsNavigationBarMinimization: true)
+                            ),
+                            bundle: FlareAppleUILocalization.bundle
+                        )
+                    } else {
+                        Text(
+                            LocalizedStringKey(
+                                BottomBarMinimizationCopy.descriptionKey(supportsNavigationBarMinimization: false)
+                            ),
+                            bundle: FlareAppleUILocalization.bundle
+                        )
+                    }
                 }
             }
             Toggle(isOn: Binding(get: {
