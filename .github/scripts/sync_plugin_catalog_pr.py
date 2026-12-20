@@ -11,6 +11,7 @@ import sys
 import tempfile
 from pathlib import Path
 from typing import Callable, Dict, List, Optional
+from urllib.parse import quote
 
 
 PR_TITLE = "chore(plugin): update plugin catalog versions"
@@ -198,20 +199,32 @@ def _create_catalog_commit(repo: Path, rel_path: str, head_oid: str) -> str:
 
 
 def _fetch_remote_branch(repo: Path, pr_branch: str, auth_env: Dict[str, str]) -> Optional[str]:
+    ls_remote = _git_text(
+        "ls-remote",
+        "--heads",
+        "origin",
+        f"refs/heads/{pr_branch}",
+        cwd=repo,
+        env=auth_env,
+    )
+    if not ls_remote.stdout.strip():
+        return None
     remote_ref = f"refs/remotes/origin/{pr_branch}"
-    fetch = _git_text(
+    _git_text(
         "fetch",
         "--quiet",
         "origin",
         f"+refs/heads/{pr_branch}:{remote_ref}",
         cwd=repo,
         env=auth_env,
-        check=False,
     )
-    if fetch.returncode != 0:
-        return None
-    rev = _git_text("rev-parse", "--verify", "--quiet", remote_ref, cwd=repo, check=False)
-    return rev.stdout.strip() if rev.returncode == 0 else None
+    return _git_text("rev-parse", "--verify", "--quiet", remote_ref, cwd=repo).stdout.strip()
+
+
+def _is_same_repository_pr(pr: dict) -> bool:
+    head_repo = ((pr.get("head") or {}).get("repo") or {}).get("full_name")
+    base_repo = ((pr.get("base") or {}).get("repo") or {}).get("full_name")
+    return bool(head_repo and base_repo and head_repo == base_repo)
 
 
 def _enable_auto_merge(
@@ -250,26 +263,13 @@ def sync_pr(
     head_bytes = _git_bytes("show", f"HEAD:{rel_path}", cwd=repo).stdout
     current_bytes = (repo / rel_path).read_bytes()
 
-    open_prs = json.loads(
-        runner(
-            [
-                "pr",
-                "list",
-                "--base",
-                base_branch,
-                "--head",
-                pr_branch,
-                "--state",
-                "open",
-                "--json",
-                "number,url,title,body,autoMergeRequest",
-            ],
-            repo,
-            gh_env,
-        )
-        or "[]"
+    endpoint = (
+        "repos/{owner}/{repo}/pulls?state=open"
+        f"&base={quote(base_branch, safe='')}"
+        f"&head={{owner}}:{quote(pr_branch, safe='')}"
     )
-    existing_pr = open_prs[0] if open_prs else None
+    open_prs = json.loads(runner(["api", endpoint], repo, gh_env) or "[]")
+    existing_pr = next((pr for pr in open_prs if _is_same_repository_pr(pr)), None)
 
     if current_bytes == head_bytes:
         if existing_pr is not None:
@@ -302,8 +302,8 @@ def sync_pr(
                 repo,
                 gh_env,
             )
-        if not existing_pr.get("autoMergeRequest"):
-            _enable_auto_merge(existing_pr["url"], repo, gh_env, runner)
+        if not existing_pr.get("auto_merge"):
+            _enable_auto_merge(existing_pr["html_url"], repo, gh_env, runner)
         return "up_to_date_pr"
 
     commit_oid = _create_catalog_commit(repo, rel_path, head_oid)
@@ -319,8 +319,8 @@ def sync_pr(
             repo,
             gh_env,
         )
-        if not existing_pr.get("autoMergeRequest"):
-            _enable_auto_merge(existing_pr["url"], repo, gh_env, runner)
+        if not existing_pr.get("auto_merge"):
+            _enable_auto_merge(existing_pr["html_url"], repo, gh_env, runner)
         return "updated_pr"
 
     pr_url = runner(
@@ -352,13 +352,23 @@ def main(argv: Optional[List[str]] = None) -> int:
     args = parser.parse_args(argv)
 
     token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
-    action = sync_pr(
-        repo=Path(args.repo).resolve(),
-        catalog_path=args.catalog,
-        base_branch=args.base,
-        pr_branch=args.branch,
-        token=token,
-    )
+    try:
+        action = sync_pr(
+            repo=Path(args.repo).resolve(),
+            catalog_path=args.catalog,
+            base_branch=args.base,
+            pr_branch=args.branch,
+            token=token,
+        )
+    except subprocess.CalledProcessError as error:
+        details = error.stderr or error.output or str(error)
+        if isinstance(details, bytes):
+            details = details.decode("utf-8", errors="replace")
+        details = details.strip()
+        print(f"Command failed ({error.returncode}): {error.cmd}", file=sys.stderr)
+        if details:
+            print(details, file=sys.stderr)
+        return error.returncode or 1
     print(f"plugin-catalog-pr-sync: {action}")
     return 0
 

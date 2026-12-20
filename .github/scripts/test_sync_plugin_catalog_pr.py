@@ -14,7 +14,7 @@ from sync_plugin_catalog_pr import (
     COMMIT_MESSAGE,
     PR_TITLE,
     git_auth_env,
-    needs_branch_update,
+    main,
     render_pr_body,
     summarize_changes,
     sync_pr,
@@ -45,6 +45,26 @@ def make_plugin(plugin_id: str, name: str, version: str, updated_at: str, commit
     }
 
 
+def make_pr(
+    number: int,
+    url: str,
+    title: str = PR_TITLE,
+    body: str = "",
+    auto_merge=None,
+    head_repo: str = "flaresocialapp/Flare",
+    base_repo: str = "flaresocialapp/Flare",
+) -> dict:
+    return {
+        "number": number,
+        "html_url": url,
+        "title": title,
+        "body": body,
+        "auto_merge": auto_merge,
+        "head": {"repo": {"full_name": head_repo} if head_repo is not None else None},
+        "base": {"repo": {"full_name": base_repo}},
+    }
+
+
 def init_repo_with_remote(temp_dir: Path, initial_plugins: list):
     remote = temp_dir / "remote.git"
     repo = temp_dir / "work"
@@ -69,7 +89,7 @@ class FakeGh:
 
     def __call__(self, args, cwd, env):
         self.calls.append(list(args))
-        if args[:2] == ["pr", "list"]:
+        if args[:1] == ["api"] and len(args) >= 2 and args[1].startswith("repos/{owner}/{repo}/pulls?"):
             return json.dumps(self.open_prs)
         if args[:2] == ["pr", "create"]:
             return self.create_url + "\n"
@@ -147,8 +167,10 @@ class SyncPluginCatalogPrTest(unittest.TestCase):
             gh = FakeGh()
             result = sync_pr(repo, "docs/plugins/index.json", "master", "chore/update-plugin-catalog", "tok", gh_runner=gh)
             self.assertEqual(result, "noop")
-            self.assertEqual(gh.calls, [["pr", "list", "--base", "master", "--head", "chore/update-plugin-catalog",
-                                         "--state", "open", "--json", "number,url,title,body,autoMergeRequest"]])
+            self.assertEqual(
+                gh.calls,
+                [["api", "repos/{owner}/{repo}/pulls?state=open&base=master&head={owner}:chore%2Fupdate-plugin-catalog"]],
+            )
             self.assertEqual(git("branch", "-a", cwd=remote), "* master")
 
     def test_closes_stale_pr_when_catalog_matches_head(self):
@@ -157,18 +179,70 @@ class SyncPluginCatalogPrTest(unittest.TestCase):
                 Path(tmp),
                 [make_plugin("dev.example.zhihu", "知乎", "0.3.0", "2026-12-12", "a" * 40)],
             )
-            gh = FakeGh(open_prs=[{
-                "number": 77,
-                "url": "https://github.com/flaresocialapp/Flare/pull/77",
-                "title": PR_TITLE,
-                "body": "old",
-                "autoMergeRequest": None,
-            }])
+            gh = FakeGh(open_prs=[make_pr(77, "https://github.com/flaresocialapp/Flare/pull/77", body="old")])
             result = sync_pr(repo, "docs/plugins/index.json", "master", "chore/update-plugin-catalog", "tok", gh_runner=gh)
             self.assertEqual(result, "closed_stale_pr")
             close_calls = [call for call in gh.calls if call[:2] == ["pr", "close"]]
             self.assertEqual(len(close_calls), 1)
             self.assertEqual(close_calls[0][:4], ["pr", "close", "77", "--delete-branch"])
+
+    def test_ignores_cross_repository_fork_prs_and_never_arms_auto_merge_on_them(self):
+        fork_pr = make_pr(
+            999,
+            "https://github.com/flaresocialapp/Flare/pull/999",
+            title="Evil fork PR",
+            body="malicious",
+            head_repo="attacker/Flare",
+        )
+        # Case 1: Catalog matches HEAD -> fork PR must NOT be closed.
+        with tempfile.TemporaryDirectory() as tmp:
+            _, repo = init_repo_with_remote(
+                Path(tmp),
+                [make_plugin("dev.example.zhihu", "知乎", "0.3.0", "2026-12-12", "a" * 40)],
+            )
+            gh = FakeGh(open_prs=[fork_pr])
+            self.assertEqual(
+                sync_pr(repo, "docs/plugins/index.json", "master", "chore/update-plugin-catalog", "tok", gh_runner=gh),
+                "noop",
+            )
+            self.assertEqual([c for c in gh.calls if c[:2] == ["pr", "close"]], [])
+
+        # Case 2: Catalog changed, only fork PR present -> must create a new same-repo PR, never edit/merge fork PR.
+        with tempfile.TemporaryDirectory() as tmp:
+            _, repo = init_repo_with_remote(
+                Path(tmp),
+                [make_plugin("dev.example.zhihu", "知乎", "0.1.11", "2026-11-11", "a" * 40)],
+            )
+            write_catalog(repo, [make_plugin("dev.example.zhihu", "知乎", "0.3.0", "2026-12-12", "b" * 40)])
+            gh = FakeGh(open_prs=[fork_pr])
+            self.assertEqual(
+                sync_pr(repo, "docs/plugins/index.json", "master", "chore/update-plugin-catalog", "tok", gh_runner=gh),
+                "created_pr",
+            )
+            self.assertEqual([c for c in gh.calls if c[:2] == ["pr", "edit"]], [])
+            self.assertEqual(
+                [c for c in gh.calls if c[:2] == ["pr", "merge"]],
+                [["pr", "merge", "--auto", "--merge", gh.create_url]],
+            )
+
+        # Case 3: Fork PR listed ahead of legitimate same-repo PR -> must update/merge ONLY the same-repo PR.
+        with tempfile.TemporaryDirectory() as tmp:
+            _, repo = init_repo_with_remote(
+                Path(tmp),
+                [make_plugin("dev.example.zhihu", "知乎", "0.1.11", "2026-11-11", "a" * 40)],
+            )
+            write_catalog(repo, [make_plugin("dev.example.zhihu", "知乎", "0.3.0", "2026-12-12", "b" * 40)])
+            legit_pr = make_pr(42, "https://github.com/flaresocialapp/Flare/pull/42", body="old")
+            gh = FakeGh(open_prs=[fork_pr, legit_pr])
+            self.assertEqual(
+                sync_pr(repo, "docs/plugins/index.json", "master", "chore/update-plugin-catalog", "tok", gh_runner=gh),
+                "updated_pr",
+            )
+            edit_calls = [c for c in gh.calls if c[:2] == ["pr", "edit"]]
+            merge_calls = [c for c in gh.calls if c[:2] == ["pr", "merge"]]
+            self.assertEqual(len(edit_calls), 1)
+            self.assertEqual(edit_calls[0][2], "42")
+            self.assertEqual(merge_calls, [["pr", "merge", "--auto", "--merge", legit_pr["html_url"]]])
 
     def test_creates_pr_and_enables_auto_merge_when_catalog_changed(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -182,7 +256,6 @@ class SyncPluginCatalogPrTest(unittest.TestCase):
             result = sync_pr(repo, "docs/plugins/index.json", "master", "chore/update-plugin-catalog", "tok", gh_runner=gh)
             self.assertEqual(result, "created_pr")
 
-            # Working tree stays on master and remote PR branch has a single clean commit on master.
             self.assertEqual(git("rev-parse", "HEAD", cwd=repo), master_head)
             remote_pr_oid = git("rev-parse", "refs/heads/chore/update-plugin-catalog", cwd=remote)
             self.assertEqual(git("rev-parse", f"{remote_pr_oid}^1", cwd=remote), master_head)
@@ -217,14 +290,7 @@ class SyncPluginCatalogPrTest(unittest.TestCase):
             first_oid = git("rev-parse", "refs/heads/chore/update-plugin-catalog", cwd=remote)
             created_body = first_gh.calls[1][first_gh.calls[1].index("--body") + 1]
 
-            # Second run: open PR has autoMergeRequest=None -> no push, enables auto-merge.
-            second_gh = FakeGh(open_prs=[{
-                "number": 42,
-                "url": first_gh.create_url,
-                "title": PR_TITLE,
-                "body": created_body,
-                "autoMergeRequest": None,
-            }])
+            second_gh = FakeGh(open_prs=[make_pr(42, first_gh.create_url, body=created_body, auto_merge=None)])
             self.assertEqual(
                 sync_pr(repo, "docs/plugins/index.json", "master", "chore/update-plugin-catalog", "tok", gh_runner=second_gh),
                 "up_to_date_pr",
@@ -234,14 +300,9 @@ class SyncPluginCatalogPrTest(unittest.TestCase):
                              [["pr", "merge", "--auto", "--merge", first_gh.create_url]])
             self.assertEqual([c for c in second_gh.calls if c[:2] == ["pr", "edit"]], [])
 
-            # Third run: autoMergeRequest already enabled -> skips pr merge too.
-            third_gh = FakeGh(open_prs=[{
-                "number": 42,
-                "url": first_gh.create_url,
-                "title": PR_TITLE,
-                "body": created_body,
-                "autoMergeRequest": {"enabledAt": "2026-12-20T00:00:00Z"},
-            }])
+            third_gh = FakeGh(open_prs=[
+                make_pr(42, first_gh.create_url, body=created_body, auto_merge={"merge_method": "merge"}),
+            ])
             self.assertEqual(
                 sync_pr(repo, "docs/plugins/index.json", "master", "chore/update-plugin-catalog", "tok", gh_runner=third_gh),
                 "up_to_date_pr",
@@ -261,7 +322,6 @@ class SyncPluginCatalogPrTest(unittest.TestCase):
             sync_pr(repo, "docs/plugins/index.json", "master", "chore/update-plugin-catalog", "tok", gh_runner=first_gh)
             first_oid = git("rev-parse", "refs/heads/chore/update-plugin-catalog", cwd=remote)
 
-            # Master advances with another catalog change (e.g. description tweak), then refresh produces same file.
             write_catalog(repo, [make_plugin("dev.example.zhihu", "知乎", "0.2.0", "2026-12-01", "c" * 40)])
             git("add", "docs/plugins/index.json", cwd=repo)
             git("-c", "commit.gpgsign=false", "commit", "-qm", "master catalog change", cwd=repo)
@@ -269,13 +329,7 @@ class SyncPluginCatalogPrTest(unittest.TestCase):
             new_master = git("rev-parse", "HEAD", cwd=repo)
 
             write_catalog(repo, updated)
-            second_gh = FakeGh(open_prs=[{
-                "number": 42,
-                "url": first_gh.create_url,
-                "title": PR_TITLE,
-                "body": "stale",
-                "autoMergeRequest": {"enabledAt": "2026-12-20T00:00:00Z"},
-            }])
+            second_gh = FakeGh(open_prs=[make_pr(42, first_gh.create_url, body="stale", auto_merge={"merge_method": "merge"})])
             result = sync_pr(repo, "docs/plugins/index.json", "master", "chore/update-plugin-catalog", "tok", gh_runner=second_gh)
             self.assertEqual(result, "updated_pr")
             new_oid = git("rev-parse", "refs/heads/chore/update-plugin-catalog", cwd=remote)
@@ -295,13 +349,7 @@ class SyncPluginCatalogPrTest(unittest.TestCase):
             first_oid = git("rev-parse", "refs/heads/chore/update-plugin-catalog", cwd=remote)
 
             write_catalog(repo, [make_plugin("dev.example.zhihu", "知乎", "0.3.0", "2026-12-12", "c" * 40)])
-            second_gh = FakeGh(open_prs=[{
-                "number": 42,
-                "url": first_gh.create_url,
-                "title": PR_TITLE,
-                "body": "old body",
-                "autoMergeRequest": None,
-            }])
+            second_gh = FakeGh(open_prs=[make_pr(42, first_gh.create_url, body="old body", auto_merge=None)])
             result = sync_pr(repo, "docs/plugins/index.json", "master", "chore/update-plugin-catalog", "tok", gh_runner=second_gh)
             self.assertEqual(result, "updated_pr")
             new_oid = git("rev-parse", "refs/heads/chore/update-plugin-catalog", cwd=remote)
@@ -337,6 +385,35 @@ class SyncPluginCatalogPrTest(unittest.TestCase):
             gh = FakeGh(merge_error="HTTP 401: Bad credentials")
             with self.assertRaises(subprocess.CalledProcessError):
                 sync_pr(repo, "docs/plugins/index.json", "master", "chore/update-plugin-catalog", "tok", gh_runner=gh)
+
+    def test_fetch_remote_branch_raises_on_transport_error_instead_of_treating_as_missing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            _, repo = init_repo_with_remote(
+                Path(tmp),
+                [make_plugin("dev.example.zhihu", "知乎", "0.1.11", "2026-11-11", "a" * 40)],
+            )
+            write_catalog(repo, [make_plugin("dev.example.zhihu", "知乎", "0.3.0", "2026-12-12", "b" * 40)])
+            # Point origin at a nonexistent path to simulate transport/auth failure during remote inspection.
+            git("remote", "set-url", "origin", str(Path(tmp) / "missing-remote.git"), cwd=repo)
+            gh = FakeGh(open_prs=[make_pr(42, "https://github.com/flaresocialapp/Flare/pull/42", body="old")])
+            with self.assertRaises(subprocess.CalledProcessError) as ctx:
+                sync_pr(repo, "docs/plugins/index.json", "master", "chore/update-plugin-catalog", "tok", gh_runner=gh)
+            # Must fail during remote ls-remote/fetch before attempting to push or edit the PR.
+            self.assertIn(ctx.exception.cmd[1], ("ls-remote", "fetch"))
+            self.assertEqual([c for c in gh.calls if c[:2] in (["pr", "edit"], ["pr", "create"])], [])
+
+    def test_main_prints_subprocess_stderr_on_called_process_error(self):
+        error = subprocess.CalledProcessError(
+            128,
+            ["git", "push", "origin", "abc:refs/heads/chore/update-plugin-catalog"],
+            output="",
+            stderr="remote: permission denied\n",
+        )
+        stderr = io.StringIO()
+        with patch("sync_plugin_catalog_pr.sync_pr", side_effect=error), patch("sys.stderr", stderr):
+            code = main(["--catalog", "docs/plugins/index.json", "--base", "master", "--branch", "chore/update-plugin-catalog"])
+        self.assertEqual(code, 128)
+        self.assertIn("remote: permission denied", stderr.getvalue())
 
 
 if __name__ == "__main__":
