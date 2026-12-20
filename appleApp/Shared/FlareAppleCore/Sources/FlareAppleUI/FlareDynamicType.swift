@@ -156,15 +156,15 @@ public extension FlareDynamicType {
 #endif
 
 public enum AvatarScaleRole: CaseIterable, Sendable {
-    /// Primary timeline / post avatar (48pt base, clamped to 40...60pt).
+    /// Primary timeline / post avatar (48pt base, clamped to 40...48pt).
     case post
-    /// Standard user list / row avatar (44pt base, clamped to 36...56pt).
+    /// Standard user list / row avatar (44pt base, clamped to 36...44pt).
     case standard
-    /// Direct message bubble avatar on iOS (40pt base, clamped to 34...50pt).
+    /// Direct message bubble avatar on iOS (40pt base, clamped to 34...40pt).
     case dmMessage
-    /// Inline medium avatar for gallery tiles and manga author rows (24pt base, clamped to 20...36pt).
+    /// Inline medium avatar for gallery tiles and manga author rows (24pt base, clamped to 20...24pt).
     case inlineMedium
-    /// Inline small avatar for quotes and reply previews (20pt base, clamped to 16...32pt).
+    /// Inline small avatar for quotes and reply previews (20pt base, clamped to 16...20pt).
     case inline
 
     public var baseSize: CGFloat {
@@ -196,13 +196,7 @@ public enum AvatarScaleRole: CaseIterable, Sendable {
     }
 
     public var maxSize: CGFloat {
-        switch self {
-        case .post: return 60
-        case .standard: return 56
-        case .dmMessage: return 50
-        case .inlineMedium: return 36
-        case .inline: return 32
-        }
+        baseSize
     }
 
     public func scaledSize(forFontScale fontScale: CGFloat) -> CGFloat {

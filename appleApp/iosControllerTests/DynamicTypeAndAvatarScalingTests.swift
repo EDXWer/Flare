@@ -75,12 +75,15 @@ final class DynamicTypeAndAvatarScalingTests: XCTestCase {
 
     func testAvatarScaleRolesAreExactAtDefaultMonotonicAndClamped() {
         for role in AvatarScaleRole.allCases {
+            XCTAssertEqual(role.maxSize, role.baseSize, "\(role) maxSize should match baseSize")
             XCTAssertEqual(role.scaledSize(for: DynamicTypeSize.medium), role.baseSize, "\(role) at .medium")
             XCTAssertEqual(role.scaledSize(for: UIContentSizeCategory.medium), role.baseSize, "\(role) at UIKit .medium")
             XCTAssertEqual(role.scaledSize(forFontScale: 0), role.baseSize)
             XCTAssertEqual(role.scaledSize(forFontScale: -1), role.baseSize)
             XCTAssertEqual(role.scaledSize(forFontScale: .nan), role.baseSize)
             XCTAssertEqual(role.scaledSize(forFontScale: .infinity), role.baseSize)
+            XCTAssertEqual(role.scaledSize(forFontScale: -.infinity), role.baseSize)
+            XCTAssertEqual(role.scaledSize(forFontScale: 0.5), role.minSize, "\(role) at 0.5x")
 
             var previous: CGFloat = 0
             for (swiftUISize, uiKitCategory) in zip(FlareDynamicType.orderedSizes, FlareDynamicType.orderedContentSizeCategories) {
@@ -90,14 +93,30 @@ final class DynamicTypeAndAvatarScalingTests: XCTestCase {
                 XCTAssertGreaterThanOrEqual(swiftUIValue, role.minSize)
                 XCTAssertLessThanOrEqual(swiftUIValue, role.maxSize)
                 XCTAssertGreaterThanOrEqual(swiftUIValue, previous)
+                if swiftUISize < FlareDynamicType.defaultDynamicTypeSize {
+                    XCTAssertLessThanOrEqual(swiftUIValue, role.baseSize, "\(role) should not exceed baseSize at \(swiftUISize)")
+                } else {
+                    XCTAssertEqual(swiftUIValue, role.baseSize, "\(role) should stay at baseSize at \(swiftUISize)")
+                }
                 previous = swiftUIValue
             }
         }
 
-        XCTAssertLessThan(AvatarScaleRole.post.scaledSize(for: UIContentSizeCategory.extraSmall), 48)
-        XCTAssertGreaterThan(AvatarScaleRole.post.scaledSize(for: UIContentSizeCategory.extraExtraExtraLarge), 48)
-        XCTAssertEqual(AvatarScaleRole.post.scaledSize(for: UIContentSizeCategory.accessibilityExtraExtraExtraLarge), 60)
-        XCTAssertEqual(AvatarScaleRole.inline.scaledSize(for: UIContentSizeCategory.accessibilityExtraExtraExtraLarge), 32)
+        XCTAssertEqual(AvatarScaleRole.post.scaledSize(forFontScale: 0.75), 43)
+        XCTAssertEqual(AvatarScaleRole.standard.scaledSize(forFontScale: 0.75), 39)
+        XCTAssertEqual(AvatarScaleRole.dmMessage.scaledSize(forFontScale: 0.75), 36)
+        XCTAssertEqual(AvatarScaleRole.inlineMedium.scaledSize(forFontScale: 0.75), 20)
+        XCTAssertEqual(AvatarScaleRole.inline.scaledSize(forFontScale: 0.75), 17)
+
+        XCTAssertEqual(AvatarScaleRole.post.scaledSize(for: UIContentSizeCategory.extraSmall), 45)
+        XCTAssertEqual(AvatarScaleRole.standard.scaledSize(for: UIContentSizeCategory.extraSmall), 42)
+        XCTAssertEqual(AvatarScaleRole.dmMessage.scaledSize(for: UIContentSizeCategory.extraSmall), 38)
+        XCTAssertEqual(AvatarScaleRole.inlineMedium.scaledSize(for: UIContentSizeCategory.extraSmall), 22)
+        XCTAssertEqual(AvatarScaleRole.inline.scaledSize(for: UIContentSizeCategory.extraSmall), 18)
+
+        XCTAssertEqual(AvatarScaleRole.post.scaledSize(for: UIContentSizeCategory.extraExtraExtraLarge), 48)
+        XCTAssertEqual(AvatarScaleRole.post.scaledSize(for: UIContentSizeCategory.accessibilityExtraExtraExtraLarge), 48)
+        XCTAssertEqual(AvatarScaleRole.inline.scaledSize(for: UIContentSizeCategory.accessibilityExtraExtraExtraLarge), 20)
     }
 
     func testStatusUIKitViewScalesAvatarsThreadLineAndKeepsSideLayoutAtAXSizes() throws {
@@ -198,7 +217,12 @@ final class DynamicTypeAndAvatarScalingTests: XCTestCase {
             itemKey: "user-row"
         )
 
-        for category in [UIContentSizeCategory.large, .extraExtraExtraLarge] {
+        for category in [
+            UIContentSizeCategory.extraSmall,
+            .large,
+            .extraExtraExtraLarge,
+            .accessibilityExtraExtraExtraLarge,
+        ] {
             let appearance = StatusUIKitAppearance(
                 timeline: TimelineAppearance.companion.Default,
                 preferredContentSizeCategory: category
@@ -272,6 +296,16 @@ final class DynamicTypeAndAvatarScalingTests: XCTestCase {
         let user = try XCTUnwrap(row.post.user)
 
         let compat = UserCompatUIView()
+        compat.configure(data: user, trailing: nil, onClicked: nil, contentSizeCategory: .extraSmall)
+        let smallSize = compat.systemLayoutSizeFitting(
+            CGSize(width: 370, height: UIView.layoutFittingCompressedSize.height),
+            withHorizontalFittingPriority: .required,
+            verticalFittingPriority: .fittingSizeLevel
+        )
+        compat.frame = CGRect(origin: .zero, size: smallSize)
+        compat.layoutIfNeeded()
+        XCTAssertEqual(compat.avatar.bounds.size, CGSize(width: 42, height: 42))
+
         compat.configure(data: user, trailing: nil, onClicked: nil, contentSizeCategory: .extraExtraExtraLarge)
         let largeSize = compat.systemLayoutSizeFitting(
             CGSize(width: 370, height: UIView.layoutFittingCompressedSize.height),
@@ -280,8 +314,7 @@ final class DynamicTypeAndAvatarScalingTests: XCTestCase {
         )
         compat.frame = CGRect(origin: .zero, size: largeSize)
         compat.layoutIfNeeded()
-        let expectedStandardLarge = AvatarScaleRole.standard.scaledSize(for: .extraExtraExtraLarge)
-        XCTAssertEqual(compat.avatar.bounds.size, CGSize(width: expectedStandardLarge, height: expectedStandardLarge))
+        XCTAssertEqual(compat.avatar.bounds.size, CGSize(width: 44, height: 44))
 
         compat.configure(data: user, trailing: nil, onClicked: nil, contentSizeCategory: .unspecified)
         let defaultSize = compat.systemLayoutSizeFitting(
@@ -294,14 +327,20 @@ final class DynamicTypeAndAvatarScalingTests: XCTestCase {
         XCTAssertEqual(compat.avatar.bounds.size, CGSize(width: 44, height: 44))
 
         let placeholder = TimelinePlaceholderUIView()
+        placeholder.preferredContentSizeCategory = .extraSmall
+        XCTAssertEqual(placeholder.timelineHeight(for: 370), 45 + 12 + 96)
+
         placeholder.preferredContentSizeCategory = .extraExtraExtraLarge
-        let expectedPostLarge = AvatarScaleRole.post.scaledSize(for: .extraExtraExtraLarge)
-        XCTAssertEqual(placeholder.timelineHeight(for: 370), expectedPostLarge + 12 + 96)
+        XCTAssertEqual(placeholder.timelineHeight(for: 370), 48 + 12 + 96)
 
         let traitPlaceholder = TimelinePlaceholderUIView()
+        traitPlaceholder.traitOverrides.preferredContentSizeCategory = .extraSmall
+        traitPlaceholder.updateTraitsIfNeeded()
+        XCTAssertEqual(traitPlaceholder.timelineHeight(for: 370), 45 + 12 + 96)
+
         traitPlaceholder.traitOverrides.preferredContentSizeCategory = .extraExtraExtraLarge
         traitPlaceholder.updateTraitsIfNeeded()
-        XCTAssertEqual(traitPlaceholder.timelineHeight(for: 370), expectedPostLarge + 12 + 96)
+        XCTAssertEqual(traitPlaceholder.timelineHeight(for: 370), 48 + 12 + 96)
     }
 
     func testReplyPreviewUIViewScalesInlineAvatarWithPreferredContentSizeCategory() throws {
