@@ -479,6 +479,8 @@ private struct GalleryMetadataRow: View {
 }
 
 private struct GalleryCommentsPreview: View {
+    @Environment(\.timelineAppearance.postActionStyle) private var postActionStyle
+    @Environment(\.timelineAppearance.postActionLayout) private var postActionLayout
     let comments: PagingState<UiTimelineV2>
     let limit: Int?
     let onViewMore: () -> Void
@@ -498,7 +500,8 @@ private struct GalleryCommentsPreview: View {
                     ListCardView(index: index, totalCount: 3) {
                         TimelinePlaceholderView()
                             .padding(.horizontal, 16)
-                            .padding(.vertical, 8)
+                            .padding(.top, StatusPostLayoutMetrics.topPadding)
+                            .padding(.bottom, StatusPostLayoutMetrics.bottomPaddingWithoutActions)
                     }
                 }
             }
@@ -510,10 +513,24 @@ private struct GalleryCommentsPreview: View {
                     GallerySectionTitle("Comments")
                     ForEach(0..<visible, id: \.self) { index in
                         if let item = success.peek(index: Int32(index)) {
+                            let post = item.timelineContentPost
+                            let bottomPadding: CGFloat = if let post {
+                                StatusPostLayoutMetrics.bottomPadding(
+                                    showsActions: StatusPostLayoutMetrics.hasVisiblePostActions(
+                                        actions: Array(post.actions),
+                                        postActionStyle: postActionStyle,
+                                        postActionLayout: postActionLayout,
+                                        isDetail: false
+                                    )
+                                )
+                            } else {
+                                8
+                            }
                             ListCardView(index: index, totalCount: visible) {
                                 TimelineView(data: item, detailStatusKey: nil)
                                     .padding(.horizontal, 16)
-                                    .padding(.vertical, 8)
+                                    .padding(.top, post == nil ? 8 : StatusPostLayoutMetrics.topPadding)
+                                    .padding(.bottom, bottomPadding)
                             }
                             .onAppear {
                                 success.get(index: Int32(index))

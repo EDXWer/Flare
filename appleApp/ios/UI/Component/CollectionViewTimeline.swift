@@ -707,7 +707,12 @@ final class UITimelineCollectionViewController: UIViewController, UICollectionVi
         card.setContent(
             UIView.padding(
                 sizingPlaceholderView,
-                insets: UIEdgeInsets(top: 12, left: 10, bottom: 6, right: 10)
+                insets: UIEdgeInsets(
+                    top: StatusPostLayoutMetrics.topPadding,
+                    left: TimelineHorizontalInsets.content,
+                    bottom: StatusPostLayoutMetrics.bottomPaddingWithoutActions,
+                    right: TimelineHorizontalInsets.content
+                )
             )
         )
         card.isMultipleColumn = true

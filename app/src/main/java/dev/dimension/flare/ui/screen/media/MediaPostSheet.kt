@@ -71,6 +71,7 @@ import dev.dimension.flare.ui.component.status.CommonStatusComponent
 import dev.dimension.flare.ui.component.status.LocalStatusBackgroundColor
 import dev.dimension.flare.ui.component.status.StatusComponentDefaults
 import dev.dimension.flare.ui.component.status.StatusSummaryComponent
+import dev.dimension.flare.ui.component.status.hasVisiblePostActions
 import dev.dimension.flare.ui.model.UiTimelineV2
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.coroutines.launch
@@ -275,10 +276,21 @@ private fun MediaPostContent(
                     exit = fadeOut(tween(easing = LinearEasing)),
                 )
             val semanticsModifier = if (expanded == (progress >= 0.5f)) Modifier else Modifier.clearAndSetSemantics {}
+            val appearance = LocalTimelineAppearance.current
+            val showsActions =
+                post.hasVisiblePostActions(
+                    appearance = appearance,
+                    isDetail = expanded,
+                    forceHideActions = appearance.postActionStyle == PostActionStyle.Hidden,
+                )
             val padding =
                 Modifier
-                    .padding(horizontal = StatusComponentDefaults.horizontalPadding, vertical = 8.dp)
-                    .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
+                    .padding(
+                        start = StatusComponentDefaults.horizontalPadding,
+                        top = 8.dp,
+                        end = StatusComponentDefaults.horizontalPadding,
+                        bottom = StatusComponentDefaults.postBottomPadding(showsActions),
+                    ).windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
             if (expanded) {
                 CommonStatusComponent(
                     item = post,

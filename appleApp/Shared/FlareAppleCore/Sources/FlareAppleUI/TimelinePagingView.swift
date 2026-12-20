@@ -2,12 +2,6 @@ import SwiftUI
 import KotlinSharedUI
 import FlareAppleCore
 
-#if os(iOS)
-let timelinePostBottomPadding: CGFloat = 6
-#else
-let timelinePostBottomPadding: CGFloat = 8
-#endif
-
 extension EnvironmentValues {
     @Entry var timelineGalleryFallback = false
 }
@@ -98,8 +92,8 @@ public struct TimelinePagingContent: View {
         AdaptiveTimelineCard(index: index, totalCount: totalCount) {
             TimelinePlaceholderView()
                 .padding(.horizontal, TimelineHorizontalInsets.content)
-                .padding(.top, 12)
-                .padding(.bottom, timelinePostBottomPadding)
+                .padding(.top, StatusPostLayoutMetrics.topPadding)
+                .padding(.bottom, StatusPostLayoutMetrics.bottomPaddingWithoutActions)
         }
     }
 
@@ -155,6 +149,8 @@ private struct TimelinePagingRow: Identifiable {
 }
 
 private struct TimelinePagingRowView: View {
+    @Environment(\.timelineAppearance.postActionStyle) private var postActionStyle
+    @Environment(\.timelineAppearance.postActionLayout) private var postActionLayout
     let row: TimelinePagingRow
     let totalCount: Int
     let detailStatusKey: MicroBlogKey?
@@ -163,18 +159,31 @@ private struct TimelinePagingRowView: View {
     var body: some View {
         Group {
             if let item = row.item {
+                let post = item.timelineContentPost
+                let bottomPadding: CGFloat = if let post {
+                    StatusPostLayoutMetrics.bottomPadding(
+                        showsActions: StatusPostLayoutMetrics.hasVisiblePostActions(
+                            actions: Array(post.actions),
+                            postActionStyle: postActionStyle,
+                            postActionLayout: postActionLayout,
+                            isDetail: detailStatusKey == post.statusKey
+                        )
+                    )
+                } else {
+                    8
+                }
                 AdaptiveTimelineCard(index: row.index, totalCount: totalCount) {
                     TimelineView(data: item, detailStatusKey: detailStatusKey)
                         .padding(.horizontal, TimelineHorizontalInsets.content)
-                        .padding(.top, item.timelineContentPost == nil ? 8 : 12)
-                        .padding(.bottom, item.timelineContentPost == nil ? 8 : timelinePostBottomPadding)
+                        .padding(.top, post == nil ? 8 : StatusPostLayoutMetrics.topPadding)
+                        .padding(.bottom, bottomPadding)
                 }
             } else {
                 AdaptiveTimelineCard(index: row.index, totalCount: totalCount) {
                     TimelinePlaceholderView()
                         .padding(.horizontal, TimelineHorizontalInsets.content)
-                        .padding(.top, 12)
-                        .padding(.bottom, timelinePostBottomPadding)
+                        .padding(.top, StatusPostLayoutMetrics.topPadding)
+                        .padding(.bottom, StatusPostLayoutMetrics.bottomPaddingWithoutActions)
                 }
             }
         }

@@ -5,6 +5,8 @@ import FlareAppleCore
 
 #if os(macOS)
 import AppKit
+#else
+import UIKit
 #endif
 
 public typealias TimelineMediaOpenAction = (UiTimelineV2.Post, any UiMedia, Int) -> Void
@@ -59,6 +61,7 @@ public struct StatusView: View {
     @Environment(\.timelineAppearance.compatLinkPreview) private var compatLinkPreview
     @Environment(\.timelineAppearance.showEmojiReactions) private var showEmojiReactions
     @Environment(\.timelineAppearance.postActionStyle) private var postActionStyle
+    @Environment(\.timelineAppearance.postActionLayout) private var postActionLayout
     @Environment(\.timelineAppearance.showPlatformLogo) private var showPlatformLogo
     @Environment(\.timelineAppearance.expandContentWarning) private var expandContentWarning
     @Environment(\.timelineAppearance.lineLimit) private var appearanceLineLimit
@@ -74,8 +77,10 @@ public struct StatusView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     #if os(macOS)
     @ScaledMetric(relativeTo: .body) private var bodyFontSize = NSFont.preferredFont(forTextStyle: .body).pointSize
+    @ScaledMetric(relativeTo: .body) private var postCapHeight = NSFont.preferredFont(forTextStyle: .body).capHeight
     #else
     @ScaledMetric(relativeTo: .body) private var bodyFontSize: CGFloat = 17
+    @ScaledMetric(relativeTo: .body) private var postCapHeight = UIFont.systemFont(ofSize: 17).capHeight
     #endif
     @ScaledMetric(relativeTo: .body) private var sideAvatarTopInset: CGFloat = 4
     private let data: UiTimelineV2.Post
@@ -216,19 +221,26 @@ public struct StatusView: View {
             !hasBodyAfterReply && showsAttachments ? firstAttachmentSpacing : 8
         }
         let replyBottomSpacing: CGFloat = isGalleryFallback ? (hasBodyAfterReply ? 8 : 0) : 4
-        let showsActions = (postActionStyle != .hidden || isDetail) && !forceHideActions
-        let actionsFollowHeader = hasFullWidthHeader && !isDetail && !hasPreMediaBody && !showsAttachments && !showsReactions
+        let showsActions = StatusPostLayoutMetrics.hasVisiblePostActions(
+            actions: actions,
+            postActionStyle: postActionStyle,
+            postActionLayout: postActionLayout,
+            isDetail: isDetail,
+            forceHideActions: forceHideActions
+        )
         let actionSpacing: CGFloat = if replyBeforeTimestampOrActions && !isDetail {
-            0
+            max(0, StatusPostLayoutMetrics.actionsSpacing - 4)
         } else {
-            actionsFollowHeader ? 8 : 2
+            StatusPostLayoutMetrics.actionsSpacing
         }
         let bodyTopSpacing: CGFloat = if user == nil || replyToHandle != nil {
             0
-        } else if hasFullWidthHeader || !hasPreMediaText {
+        } else if hasFullWidthHeader {
             8
+        } else if isGalleryFallback {
+            hasPreMediaText ? 2 : 8
         } else {
-            isQuote && !isGalleryFallback ? 4 : 2
+            4
         }
 
         VStack(
@@ -237,6 +249,12 @@ public struct StatusView: View {
         ) {
             if !parents.isEmpty, showParents {
                 ForEach(parents, id: \.itemKey) { parent in
+                    let parentShowsActions = StatusPostLayoutMetrics.hasVisiblePostActions(
+                        actions: Array(parent.displayPost.actions),
+                        postActionStyle: postActionStyle,
+                        postActionLayout: postActionLayout,
+                        isDetail: false
+                    )
                     VStack(
                         spacing: 0
                     ) {
@@ -248,7 +266,7 @@ public struct StatusView: View {
                             carouselOuterHorizontalPadding: carouselOuterHorizontalPadding
                         )
                         Spacer()
-                            .frame(height: timelinePostBottomPadding + 14)
+                            .frame(height: StatusPostLayoutMetrics.bottomPadding(showsActions: parentShowsActions) + 14)
                     }
                     .overlay(alignment: .leading) {
                         Rectangle()
@@ -661,6 +679,10 @@ public struct StatusView: View {
         bodyFontSize - 2
     }
 
+    private var topEndIconHeight: CGFloat {
+        postCapHeight * topEndFontSize / bodyFontSize
+    }
+
     private func topEndContent(
         visibility: UiTimelineV2.PostVisibility?,
         translationDisplayState: TranslationDisplayState,
@@ -672,15 +694,15 @@ public struct StatusView: View {
     ) -> some View {
         HStack(spacing: 4) {
             if let visibility {
-                StatusVisibilityView(data: visibility, iconSize: topEndFontSize)
+                StatusVisibilityView(data: visibility, iconSize: topEndIconHeight)
                     .flareSecondaryText()
             }
             if translationDisplayState != .hidden {
-                TranslateStatusComponent(data: translationDisplayState, iconSize: topEndFontSize)
+                TranslateStatusComponent(data: translationDisplayState, iconSize: topEndIconHeight)
                     .flareSecondaryText()
             }
             if showPlatformLogo {
-                TabIcon(icon: platformIcon, size: topEndFontSize)
+                TabIcon(icon: platformIcon, size: topEndIconHeight, preserveAspectWidth: true)
                     .flareSecondaryText()
                     .accessibilityLabel(
                         Text(
@@ -700,28 +722,36 @@ public struct StatusView: View {
                     .flareSecondaryText()
             }
             if agentEnabled, !isQuote {
-                let insightHitSize = max(24, topEndFontSize + 4)
-                let insightHitInset = (insightHitSize - topEndFontSize) / 2
-                Button {
-                    let route = DeeplinkRoute.StatusInsight(
-                        accountType: accountType,
-                        statusKey: statusKey
-                    )
-                    if let url = URL(string: route.toUri()) {
-                        openURL(url)
+                let insightHitSize = max(24, topEndIconHeight + 4)
+                Image(fontAwesome: .robot)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(height: topEndIconHeight)
+                    .hidden()
+                    .accessibilityHidden(true)
+                    .overlay {
+                        Button {
+                            let route = DeeplinkRoute.StatusInsight(
+                                accountType: accountType,
+                                statusKey: statusKey
+                            )
+                            if let url = URL(string: route.toUri()) {
+                                openURL(url)
+                            }
+                        } label: {
+                            Image(fontAwesome: .robot)
+                                .resizable()
+                                .scaledToFit()
+                                .frame(height: topEndIconHeight)
+                                .fixedSize()
+                                .padding(.horizontal, 2)
+                                .frame(minWidth: insightHitSize, minHeight: insightHitSize)
+                                .contentShape(Rectangle())
+                                .flareSecondaryText()
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(Text("status_insight_title", bundle: FlareAppleUILocalization.bundle))
                     }
-                } label: {
-                    Image(fontAwesome: .robot)
-                        .resizable()
-                        .scaledToFit()
-                        .frame(width: topEndFontSize, height: topEndFontSize)
-                        .frame(width: insightHitSize, height: insightHitSize)
-                        .contentShape(Rectangle())
-                        .flareSecondaryText()
-                }
-                .buttonStyle(.plain)
-                .padding(-insightHitInset)
-                .accessibilityLabel(Text("status_insight_title", bundle: FlareAppleUILocalization.bundle))
             }
         }
     }

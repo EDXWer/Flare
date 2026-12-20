@@ -725,6 +725,12 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
     }
 
     private func contentSpacing(before child: UIView, after previousChild: UIView) -> CGFloat {
+        if child === actionsContainerStorage {
+            if previousChild === replyToContainerStorage {
+                return max(0, StatusPostLayoutMetrics.actionsSpacing - 4)
+            }
+            return StatusPostLayoutMetrics.actionsSpacing
+        }
         if child === replyToContainerStorage || previousChild === replyToContainerStorage { return 0 }
         let followsHeader = previousChild === currentHeaderView
         let isText = child is RichTextUIView || child === translateViewStorage
@@ -735,8 +741,7 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
             child === compatCardViewStorage || child === quotesContainerStorage ||
             child === replyPreviewViewStorage || child === communityNoteViewStorage || child === pluginWidgetHostViewStorage
         if followsHeader && !usesSideAvatar && !isQuote { return 8 }
-        if followsHeader && isText { return isQuote ? 4 : 2 }
-        if child === actionsContainerStorage { return 2 }
+        if followsHeader && (isText || child === pollViewStorage) { return 4 }
         if child === pluginWidgetHostViewStorage && isPrecedingAttachment { return 8 }
         if isAttachment && !(child === quotesContainerStorage && previousChild === mediaViewStorage) { return 10 }
         return 8
@@ -1212,6 +1217,13 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
         }
         for (i, parent) in parentData.enumerated() {
             let container = parentContainers[i]
+            let parentShowsActions = StatusPostLayoutMetrics.hasVisiblePostActions(
+                actions: Array(parent.displayPost.actions),
+                postActionStyle: appearance.postActionStyle,
+                postActionLayout: appearance.postActionLayout,
+                isDetail: false
+            )
+            container.bottomSpacing = StatusPostLayoutMetrics.bottomPadding(showsActions: parentShowsActions) + 14
             container.child.openURL = openURL
             container.child.onLocalHeightInvalidated = { [weak self] in
                 self?.notifyLocalHeightInvalidated()
@@ -1932,11 +1944,17 @@ private final class CommunityNoteUIView: UIView, TimelineHeightProviding {
 // MARK: - Parent container
 
 /// Wraps a `StatusUIKitView` with SwiftUI-equivalent leading line overlay and
-/// the rendered parent-to-parent/main gap (6pt bottom + 2pt connector + 12pt top).
+/// the rendered parent-to-parent/main gap (post bottom + 2pt connector + 12pt top).
 private final class ParentContainerView: UIView, ManualLayoutMeasurable, TimelineHeightProviding {
     let child = StatusUIKitView()
     private let line = UIView()
-    private static let bottomSpacing: CGFloat = 20
+    var bottomSpacing: CGFloat = StatusPostLayoutMetrics.bottomPadding(showsActions: true) + 14 {
+        didSet {
+            guard bottomSpacing != oldValue else { return }
+            invalidateIntrinsicContentSize()
+            setNeedsLayout()
+        }
+    }
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -1949,7 +1967,7 @@ private final class ParentContainerView: UIView, ManualLayoutMeasurable, Timelin
     override func layoutSubviews() {
         super.layoutSubviews()
         let w = bounds.width
-        let childH = max(bounds.height - Self.bottomSpacing, 0)
+        let childH = max(bounds.height - bottomSpacing, 0)
         child.frame = CGRect(x: 0, y: 0, width: w, height: childH)
         let avatarSize = child.avatarSize
         let avatarBottom = child.sideAvatarBottom ?? avatarSize
@@ -1963,7 +1981,7 @@ private final class ParentContainerView: UIView, ManualLayoutMeasurable, Timelin
     func timelineHeight(for width: CGFloat) -> CGFloat? {
         guard width > 0, width.isFinite else { return nil }
         let childH = childHeight(of: child, for: width)
-        return ceil(childH + Self.bottomSpacing)
+        return ceil(childH + bottomSpacing)
     }
 
     override func systemLayoutSizeFitting(

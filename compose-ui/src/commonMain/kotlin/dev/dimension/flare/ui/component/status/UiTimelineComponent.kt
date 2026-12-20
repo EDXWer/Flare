@@ -503,6 +503,7 @@ private fun StatusContent(
 ) {
     val post = data.displayPost
     val presentation = data.presentation
+    val appearance = LocalTimelineAppearance.current
     Column(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -513,7 +514,7 @@ private fun StatusContent(
                 content = {
                     CompositionLocalProvider(
                         LocalTimelineAppearance provides
-                            LocalTimelineAppearance.current.copy(
+                            appearance.copy(
                                 fullWidthPost = false,
                             ),
                     ) {
@@ -521,6 +522,11 @@ private fun StatusContent(
                             verticalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
                             presentation.inlineParents.fastForEach {
+                                val parentShowsActions =
+                                    it.displayPost.hasVisiblePostActions(
+                                        appearance = appearance,
+                                        isDetail = false,
+                                    )
                                 CommonStatusComponent(
                                     item = it.displayPost,
                                     quotes = it.presentation.quotes,
@@ -533,7 +539,7 @@ private fun StatusContent(
                                             start = StatusComponentDefaults.horizontalPadding,
                                             top = StatusComponentDefaults.topPadding,
                                             end = StatusComponentDefaults.horizontalPadding,
-                                            bottom = 8.dp,
+                                            bottom = StatusComponentDefaults.postBottomPadding(parentShowsActions),
                                         ),
                                 )
                             }
@@ -599,9 +605,15 @@ private fun StatusContent(
                             ),
                 )
             }
+            val isDetail = post.statusKey == detailStatusKey
+            val showsActions =
+                post.hasVisiblePostActions(
+                    appearance = appearance,
+                    isDetail = isDetail,
+                )
             CommonStatusComponent(
                 item = post,
-                isDetail = post.statusKey == detailStatusKey,
+                isDetail = isDetail,
                 maxLines = Int.MAX_VALUE.takeIf { detailStatusKey?.host == vvoHost },
                 showReplyTo = presentation.inlineParents.isEmpty(),
                 allowMediaCarousel = true,
@@ -612,7 +624,7 @@ private fun StatusContent(
                             horizontal = StatusComponentDefaults.horizontalPadding,
                         ).padding(
                             top = if (presentation.message == null) StatusComponentDefaults.topPadding else 2.dp,
-                            bottom = 8.dp,
+                            bottom = StatusComponentDefaults.postBottomPadding(showsActions),
                         ),
                 quotes = presentation.quotes,
                 replyPreview = presentation.replyPreview,

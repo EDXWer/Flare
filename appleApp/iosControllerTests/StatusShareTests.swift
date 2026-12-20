@@ -121,9 +121,12 @@ final class StatusShareTests: XCTestCase {
         let logo = try XCTUnwrap(view.subviews.compactMap { $0 as? UIImageView }.first { !$0.isHidden && $0.isAccessibilityElement })
         try await Task.sleep(for: .milliseconds(100))
         XCTAssertNil(logo.image, "A failed plugin image must not become a World icon")
-        let iconSize = UIFont.preferredFont(forTextStyle: .body,
-            compatibleWith: UITraitCollection(preferredContentSizeCategory: FlareDynamicType.defaultContentSizeCategory)).pointSize - 2
-        XCTAssertEqual(view.intrinsicContentSize, CGSize(width: iconSize, height: iconSize))
+        let bodyFont = UIFont.preferredFont(
+            forTextStyle: .body,
+            compatibleWith: UITraitCollection(preferredContentSizeCategory: FlareDynamicType.defaultContentSizeCategory)
+        )
+        let expectedSide = ceil(bodyFont.withSize(bodyFont.pointSize - 2).capHeight)
+        XCTAssertEqual(view.intrinsicContentSize, CGSize(width: expectedSide, height: expectedSide))
     }
 
     func testPlatformLogoLoadsLocalImageOnceAndKeepsLayoutStable() async throws {
@@ -145,10 +148,14 @@ final class StatusShareTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(20))
         }
         let image = try XCTUnwrap(logo.image)
-        let iconSize = UIFont.preferredFont(forTextStyle: .body,
-            compatibleWith: UITraitCollection(preferredContentSizeCategory: FlareDynamicType.defaultContentSizeCategory)).pointSize - 2
+        let bodyFont = UIFont.preferredFont(
+            forTextStyle: .body,
+            compatibleWith: UITraitCollection(preferredContentSizeCategory: FlareDynamicType.defaultContentSizeCategory)
+        )
+        let iconSize = bodyFont.withSize(bodyFont.pointSize - 2).capHeight
+        let expectedScale = max(view.traitCollection.displayScale, 2)
         XCTAssertEqual(image.size.width, iconSize, accuracy: 1)
-        XCTAssertLessThanOrEqual(try XCTUnwrap(image.cgImage).width, Int(iconSize * view.traitCollection.displayScale) + 1)
+        XCTAssertLessThanOrEqual(try XCTUnwrap(image.cgImage).width, Int(iconSize * expectedScale) + 1)
         XCTAssertEqual(view.sizeThatFits(CGSize(width: 100, height: 20)), size)
         view.configure(post: data, showPlatformLogo: true, absoluteTimestamp: false, isDetail: true, showAgentInsight: false, onInsightTapped: nil)
         XCTAssertTrue(image === logo.image, "Rebinding an unchanged icon must not restart image loading")

@@ -80,7 +80,7 @@ public fun CommonStatusHeaderComponent(
         supportingContent = {
             PlatformText(
                 text = subtitle,
-                style = if (isPost) PlatformTheme.typography.postBody else PlatformTheme.typography.caption,
+                style = profileHandleTextStyle(isPost),
                 color = if (isPost) StatusComponentDefaults.secondaryColor else PlatformTheme.colorScheme.caption,
                 modifier =
                     handleModifier.profileTextClick(data.key, onUserClick),

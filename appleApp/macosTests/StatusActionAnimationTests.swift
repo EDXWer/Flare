@@ -36,7 +36,8 @@ final class MacStatusActionAnimationTests: XCTestCase {
 
     func testTopEndIconsFitBodyPointSizeWithoutOverflow() throws {
         _ = NSApplication.shared
-        let iconSize = NSFont.preferredFont(forTextStyle: .body).pointSize - 2
+        let bodyFont = NSFont.preferredFont(forTextStyle: .body)
+        let iconSize = bodyFont.capHeight * (bodyFont.pointSize - 2) / bodyFont.pointSize
 
         func renderedInkSize<V: View>(_ view: V) throws -> CGSize {
             let canvasSize: CGFloat = 60
@@ -60,26 +61,29 @@ final class MacStatusActionAnimationTests: XCTestCase {
         }
 
         let channelVisibility = StatusVisibilityView(data: .channel, iconSize: iconSize)
-        XCTAssertEqual(NSHostingView(rootView: channelVisibility).fittingSize, CGSize(width: iconSize, height: iconSize))
+        let channelFitting = NSHostingView(rootView: channelVisibility).fittingSize
+        XCTAssertEqual(channelFitting.height, ceil(iconSize), accuracy: 0.5)
+        XCTAssertGreaterThan(channelFitting.width, iconSize * 1.15, "TV visibility icon should keep its natural wider aspect ratio")
         let channelInk = try renderedInkSize(channelVisibility)
         XCTAssertGreaterThan(channelInk.width, 0)
         XCTAssertGreaterThan(channelInk.height, 0)
-        XCTAssertLessThanOrEqual(channelInk.width, iconSize + 0.5)
-        XCTAssertLessThanOrEqual(channelInk.height, iconSize + 0.5)
+        XCTAssertLessThanOrEqual(channelInk.width, channelFitting.width + 0.5)
+        XCTAssertLessThanOrEqual(channelInk.height, ceil(iconSize) + 0.5)
+        XCTAssertGreaterThan(channelInk.width, channelInk.height * 1.1)
 
         let translating = TranslateStatusComponent(data: .translating, iconSize: iconSize)
         let translatingHost = NSHostingView(rootView: translating)
-        XCTAssertEqual(translatingHost.fittingSize.height, iconSize, accuracy: 0.1)
+        XCTAssertEqual(translatingHost.fittingSize.height, ceil(iconSize), accuracy: 0.5)
         let translatingInk = try renderedInkSize(translating)
         XCTAssertGreaterThan(translatingInk.height, 0)
-        XCTAssertGreaterThan(translatingInk.width, iconSize + 2, "Translating badge must render both language icon and progress indicator")
-        XCTAssertLessThanOrEqual(translatingInk.height, iconSize + 0.5)
+        XCTAssertGreaterThan(translatingInk.width, iconSize * 2.3, "Translating badge must render natural-width language icon and progress indicator")
+        XCTAssertLessThanOrEqual(translatingInk.height, ceil(iconSize) + 0.5)
 
         let footnoteSize = NSFont.preferredFont(forTextStyle: .footnote).pointSize
         let feedTranslating = TranslateStatusComponent(data: .translating, iconSize: footnoteSize)
         XCTAssertEqual(NSHostingView(rootView: feedTranslating).fittingSize.height, footnoteSize, accuracy: 0.1)
         let feedInk = try renderedInkSize(feedTranslating)
-        XCTAssertGreaterThan(feedInk.width, footnoteSize + 2)
+        XCTAssertGreaterThan(feedInk.width, footnoteSize * 2)
         XCTAssertLessThanOrEqual(feedInk.height, footnoteSize + 0.5)
 
         let profileTranslating = TranslateStatusComponent(data: .translating).font(.caption)
@@ -155,22 +159,24 @@ final class MacStatusActionAnimationTests: XCTestCase {
         host.layoutSubtreeIfNeeded()
         try await Task.sleep(for: .milliseconds(80))
 
-        let iconSize = NSFont.preferredFont(forTextStyle: .body).pointSize - 2
+        let bodyFont = NSFont.preferredFont(forTextStyle: .body)
+        let iconHeight = bodyFont.capHeight * (bodyFont.pointSize - 2) / bodyFont.pointSize
+        let robotWidth = iconHeight * 1.25
         let buttonRightX = padding + 380
-        let buttonCenterX = buttonRightX - iconSize / 2
+        let buttonCenterX = buttonRightX - robotWidth / 2
         let topRowTopY = size.height - padding
         let buttonCenterY = topRowTopY - 8
         let outsetPoints = [
             CGPoint(x: buttonCenterX, y: buttonCenterY),
             CGPoint(x: buttonRightX + 2.5, y: buttonCenterY),
             CGPoint(x: buttonCenterX, y: topRowTopY + 1.5),
-            CGPoint(x: buttonCenterX, y: buttonCenterY - iconSize / 2 - 2.5),
+            CGPoint(x: buttonCenterX, y: buttonCenterY - iconHeight / 2 - 2.5),
         ]
         let expectedInsightURL = try XCTUnwrap(URL(string: DeeplinkRoute.StatusInsight(
             accountType: post.accountType,
             statusKey: post.statusKey
         ).toUri()))
-        let postBodyPoint = CGPoint(x: padding + 80, y: buttonCenterY - iconSize - 4)
+        let postBodyPoint = CGPoint(x: padding + 80, y: buttonCenterY - iconHeight - 4)
         for (pt, expectedURL) in outsetPoints.map({ ($0, expectedInsightURL) }) + [(postBodyPoint, postURL)] {
             openedURLs.removeAll()
             let down = try XCTUnwrap(NSEvent.mouseEvent(
@@ -197,6 +203,20 @@ final class MacStatusActionAnimationTests: XCTestCase {
         await fixture.settle(100)
         assertPixels(try fixture.pixels(), expected,
                      "Timeline and detail actions must use the same body size and secondary color")
+    }
+
+    func testPostActionMetricsCenterRowsAndBalanceVerticalSpacing() {
+        XCTAssertEqual(StatusPostLayoutMetrics.topPadding, 12)
+        XCTAssertEqual(StatusPostLayoutMetrics.actionsSpacing, 8)
+        XCTAssertEqual(StatusPostLayoutMetrics.bottomPadding(showsActions: true), 8)
+        XCTAssertEqual(StatusPostLayoutMetrics.bottomPadding(showsActions: false), 12)
+
+        let metrics = StatusActionLayoutMetrics(fontSize: 13, scale: 2, isPostAction: true)
+        XCTAssertEqual(metrics.size(titleWidth: nil, reservesNumberWidth: false).height,
+                       metrics.size(titleWidth: 30, reservesNumberWidth: false).height)
+        let sizes = [CGSize(width: 40, height: 24), CGSize(width: 100, height: 28), CGSize(width: 28, height: 22)]
+        let frames = metrics.frames(width: 300, sizes: sizes, style: .stretch, allowSpacer: true, lastHasNumber: false)
+        XCTAssertTrue(frames.allSatisfy { abs($0.midY - 14) <= 0.5 })
     }
 
     func testProfileToolbarMenuMatchesTheNativeMenuInLightAndDark() async throws {

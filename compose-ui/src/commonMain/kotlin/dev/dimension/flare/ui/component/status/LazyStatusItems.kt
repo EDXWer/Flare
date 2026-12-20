@@ -247,8 +247,10 @@ private fun OnLoading(modifier: Modifier = Modifier) {
             modifier =
                 Modifier
                     .padding(
-                        horizontal = StatusComponentDefaults.horizontalPadding,
-                        vertical = 8.dp,
+                        start = StatusComponentDefaults.horizontalPadding,
+                        top = StatusComponentDefaults.topPadding,
+                        end = StatusComponentDefaults.horizontalPadding,
+                        bottom = StatusComponentDefaults.postBottomPadding(showsActions = false),
                     ),
         )
     }
@@ -280,7 +282,7 @@ public fun StatusItem(
                     start = StatusComponentDefaults.horizontalPadding,
                     top = StatusComponentDefaults.topPadding,
                     end = StatusComponentDefaults.horizontalPadding,
-                    bottom = 8.dp,
+                    bottom = StatusComponentDefaults.postBottomPadding(showsActions = false),
                 ),
         ) {
             StatusPlaceholder()
@@ -346,7 +348,7 @@ public fun UserPlaceholder(
             Spacer(modifier = Modifier.height(4.dp))
             PlatformText(
                 text = "username@Placeholder",
-                style = if (isPost) PlatformTheme.typography.postBody else PlatformTheme.typography.caption,
+                style = profileHandleTextStyle(isPost),
                 color = if (isPost) StatusComponentDefaults.secondaryColor else PlatformTheme.colorScheme.caption,
                 modifier =
                     Modifier
