@@ -334,12 +334,20 @@ internal fun MangaReaderContent(
                     awaitPointerEventScope {
                         while (true) {
                             val event = awaitPointerEvent(PointerEventPass.Initial)
-                            if (event.type == PointerEventType.Move) {
-                                val pos = event.changes.firstOrNull()?.position
-                                if (pos != null) {
-                                    val prev = lastPointerMovePosition
+                            val change = event.changes.firstOrNull() ?: continue
+                            val pos = change.position
+                            when (event.type) {
+                                PointerEventType.Enter,
+                                PointerEventType.Press,
+                                PointerEventType.Release,
+                                -> {
                                     lastPointerMovePosition = pos
-                                    if (prev == null || (pos - prev).getDistanceSquared() > 1f) {
+                                }
+
+                                PointerEventType.Move -> {
+                                    val prev = lastPointerMovePosition ?: change.previousPosition
+                                    lastPointerMovePosition = pos
+                                    if ((pos - prev).getDistanceSquared() > 1f) {
                                         manuallyHiddenUntilMove = false
                                         hudVisible = true
                                         pointerActivityNonce++
