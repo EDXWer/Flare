@@ -34,7 +34,7 @@ struct MediaViewerScreen: View {
     @State private var selectedIndex: Int
     @State private var isPlaying: Bool = true
     @State private var videoState: VideoState = .idle
-    @State private var playbackTimes: [String: CMTime] = [:]
+    @State private var playbackTimeStore = VideoPlaybackTimeStore()
     @State private var opacity: CGFloat = 1
     @State private var dismissTransform = MediaViewerDismissTransform()
     @State private var isDismissing = false
@@ -45,6 +45,7 @@ struct MediaViewerScreen: View {
     @State private var didApplyInitialSelection = false
     @State private var isPreparingShare = false
     @State private var playbackRate: Float = 1
+    @State private var isFastPlayback = false
     @State private var isLandscapeViewing = false
     @State private var postSheetPresented = false
     @State private var postSummary = MediaViewerPostSummaryState()
@@ -165,7 +166,8 @@ struct MediaViewerScreen: View {
                             config.preloadAmount = 99
                         }
 
-                        if shouldShowBottomOverlay, !postSheetPresented, !reservesPostSheet, !isDismissing {
+                        if (shouldShowBottomOverlay && !postSheetPresented && !reservesPostSheet && !isDismissing)
+                            || shouldShowFloatingFastPlaybackOverlay {
                             bottomOverlay
                                 .offset(
                                     y: MediaViewerDismissGesturePolicy.verticalOffset(
@@ -229,6 +231,7 @@ struct MediaViewerScreen: View {
             isPlaying = true
             videoState = .idle
             playbackRate = selectedPlaybackSpeed?.rate ?? 1
+            isFastPlayback = false
         }
         .onChange(of: isLandscapeViewing) { _, newValue in
             MediaOrientationController.setLandscape(newValue)
@@ -312,9 +315,10 @@ struct MediaViewerScreen: View {
                     data: video,
                     play: $isPlaying,
                     videoState: $videoState,
-                    time: timeBinding(for: video.url),
+                    timeStore: playbackTimeStore,
                     playbackRate: $playbackRate,
-                    normalPlaybackRate: selectedSpeed.rate
+                    normalPlaybackRate: selectedSpeed.rate,
+                    onFastPlaybackChanged: { isFastPlayback = $0 }
                 )
             } else {
                 NetworkImage(data: video.preview)
@@ -448,10 +452,12 @@ struct MediaViewerScreen: View {
             if let selectedMedia, case .video(let video) = onEnum(of: selectedMedia), let selectedSpeed = selectedPlaybackSpeed {
                 VideoControlView(
                     isPlaying: $isPlaying,
-                    currentTime: timeBinding(for: selectedMedia.url),
+                    timeStore: playbackTimeStore,
+                    mediaURL: selectedMedia.url,
                     videoState: videoState,
                     playbackRate: playbackRate,
                     selectedSpeed: selectedSpeed,
+                    isFastPlayback: isFastPlayback,
                     onSpeedSelected: video.kind == .video ? { playbackSettings.state.selectSpeed(speed: $0) } : nil
                 )
                 .id(selectedMedia.url)
@@ -602,17 +608,6 @@ struct MediaViewerScreen: View {
         )
     }
 
-    private func timeBinding(for url: String?) -> Binding<CMTime> {
-        guard let url else { return .constant(.zero) }
-        return Binding(
-            get: { playbackTimes[url] ?? CMTime(seconds: MediaPlaybackMemory.shared.position(for: url), preferredTimescale: 600) },
-            set: {
-                playbackTimes[url] = $0
-                VideoPlaybackSession.setPosition(for: url, seconds: $0.seconds)
-            }
-        )
-    }
-
     private var selectedMedia: (any UiMedia)? {
         guard medias.indices.contains(selectedIndex) else {
             return nil
@@ -629,6 +624,10 @@ struct MediaViewerScreen: View {
             return chromeVisible
         }
         return chromeVisible && !isLandscapeViewing && (medias.count > 1)
+    }
+
+    private var shouldShowFloatingFastPlaybackOverlay: Bool {
+        selectedMediaIsVideo && isFastPlayback && !postSheetPresented && !shouldShowPostSheet && !isDismissing
     }
 
     private var mediaSignature: String {

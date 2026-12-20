@@ -311,6 +311,37 @@ final class MediaViewerInteractionTests: XCTestCase {
     }
 
     @MainActor
+    func testVideoSpeedRemainsSelectableWhilePlaying() {
+        for withoutPost in [true, false] {
+            let app = openMedia(video: true, withoutPost: withoutPost)
+            defer { app.terminate() }
+            let speed = app.buttons["video-playback-speed"]
+            XCTAssertTrue(speed.waitForExistence(timeout: 10))
+            XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 5))
+
+            for label in ["4×", "0.75×", "1×"] {
+                let started = Date()
+                speed.tap()
+                let option = app.buttons[label]
+                XCTAssertTrue(option.waitForExistence(timeout: 5), "Option \(label) did not appear while playing (withoutPost=\(withoutPost))")
+                option.tap()
+                let selected = NSPredicate(format: "value == %@", label)
+                XCTAssertEqual(
+                    XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: selected, object: speed)], timeout: 5),
+                    .completed,
+                    "Failed to select \(label) while playing (withoutPost=\(withoutPost))"
+                )
+                XCTAssertLessThan(
+                    Date().timeIntervalSince(started),
+                    15,
+                    "Selecting \(label) while playing stalled waiting for menu animations (withoutPost=\(withoutPost))"
+                )
+                XCTAssertTrue(app.buttons["Pause"].exists, "Video must remain playing after selecting speed \(label)")
+            }
+        }
+    }
+
+    @MainActor
     func testAnimatedVideosDoNotOfferPlaybackSpeed() {
         for kind in ["--live-photo", "--gif-video"] {
             let app = XCUIApplication()

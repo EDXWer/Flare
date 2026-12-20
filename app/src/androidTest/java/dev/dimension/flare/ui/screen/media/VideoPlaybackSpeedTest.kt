@@ -16,6 +16,7 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
@@ -45,9 +46,11 @@ import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import java.io.File
+import kotlin.math.abs
 
 @OptIn(ExperimentalComposeUiApi::class)
 class VideoPlaybackSpeedTest {
@@ -196,9 +199,31 @@ class VideoPlaybackSpeedTest {
             compose.onAllNodesWithContentDescription("Fixture video").onFirst().performTouchInput { down(center) }
             awaitSpeed(2f)
             awaitAudio(true)
+            val sliderBounds =
+                compose
+                    .onNodeWithContentDescription(context.getString(R.string.media_playback_position))
+                    .getUnclippedBoundsInRoot()
+            val fastBadgeBounds =
+                compose
+                    .onNodeWithText("2×")
+                    .assertIsDisplayed()
+                    .getUnclippedBoundsInRoot()
+            compose.onNodeWithText("16×").assertDoesNotExist()
+            assertTrue(
+                "Expected 2x indicator ($fastBadgeBounds) to sit to the right of slider ($sliderBounds)",
+                fastBadgeBounds.left >= sliderBounds.right,
+            )
+            val sliderCenterY = (sliderBounds.top.value + sliderBounds.bottom.value) / 2f
+            val badgeCenterY = (fastBadgeBounds.top.value + fastBadgeBounds.bottom.value) / 2f
+            assertTrue(
+                "Expected 2x indicator ($fastBadgeBounds) to align vertically with slider ($sliderBounds)",
+                abs(badgeCenterY - sliderCenterY) <= (sliderBounds.bottom.value - sliderBounds.top.value),
+            )
             compose.onAllNodesWithContentDescription("Fixture video").onFirst().performTouchInput { up() }
             awaitSpeed(16f)
             awaitAudio(false)
+            compose.onNodeWithText("16×").assertIsDisplayed()
+            compose.onNodeWithText("2×").assertDoesNotExist()
             compose.runOnIdle { assertEquals(false, manager.player.playWhenReady) }
             assertEquals(16f, runBlocking { repository.appSettings.first().videoPlaybackSpeed })
             for (kind in listOf(UiMedia.Video.Kind.Gif, UiMedia.Video.Kind.LivePhoto)) {
@@ -206,6 +231,21 @@ class VideoPlaybackSpeedTest {
                 awaitSpeed(1f)
                 instrumentation.runOnMainSync { manager.player.pause() }
                 awaitControl(context.getString(R.string.media_play))
+                speedButton.assertDoesNotExist()
+                compose.onAllNodesWithContentDescription("Fixture video").onFirst().performTouchInput { down(center) }
+                awaitSpeed(2f)
+                val animatedSliderBounds =
+                    compose
+                        .onNodeWithContentDescription(context.getString(R.string.media_playback_position))
+                        .getUnclippedBoundsInRoot()
+                val animatedBadgeBounds =
+                    compose
+                        .onNodeWithText("2×")
+                        .assertIsDisplayed()
+                        .getUnclippedBoundsInRoot()
+                assertTrue(animatedBadgeBounds.left >= animatedSliderBounds.right)
+                compose.onAllNodesWithContentDescription("Fixture video").onFirst().performTouchInput { up() }
+                awaitSpeed(1f)
                 speedButton.assertDoesNotExist()
                 awaitAudio(true)
                 assertEquals(16f, runBlocking { repository.appSettings.first().videoPlaybackSpeed })
