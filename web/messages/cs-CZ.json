@@ -601,5 +601,6 @@
   "settingsAiUseShared": "Používat nastavení AI pro překlady a shrnutí",
   "settingsAiUseSharedDescription": "Vypnout pro konfiguraci samostatného serveru, modelu a nastavení uvažování pro Agenta.",
   "settingsAiAgentEnabled": "Zapnout AI Agenta",
-  "settingsAiAgentDescription": "Zobrazit vstupní body AI Agenta, pokud je nakonfigurován kompatibilní model."
+  "settingsAiAgentDescription": "Zobrazit vstupní body AI Agenta, pokud je nakonfigurován kompatibilní model.",
+  "settingsAiModelLoadError": "Nepodařilo se načíst modely"
 }

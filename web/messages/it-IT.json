@@ -601,5 +601,6 @@
   "settingsAiUseShared": "Usa le impostazioni AI di traduzione e riassunto",
   "settingsAiUseSharedDescription": "Disattiva per configurare server, modello e impostazioni di ragionamento separati per l'Agente.",
   "settingsAiAgentEnabled": "Abilita Agente AI",
-  "settingsAiAgentDescription": "Mostra i punti di ingresso dell'Agente AI quando è configurato un modello compatibile."
+  "settingsAiAgentDescription": "Mostra i punti di ingresso dell'Agente AI quando è configurato un modello compatibile.",
+  "settingsAiModelLoadError": "Impossibile caricare i modelli"
 }

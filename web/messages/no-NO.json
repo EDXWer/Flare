@@ -601,5 +601,6 @@
   "settingsAiUseShared": "Bruk oversettelses- og sammendrags-AI-innstillinger",
   "settingsAiUseSharedDescription": "Slå av for å konfigurere en egen server, modell og resonneringsinnstillinger for agenten.",
   "settingsAiAgentEnabled": "Aktiver AI-agent",
-  "settingsAiAgentDescription": "Vis AI-agentens inngangspunkter når en kompatibel modell er konfigurert."
+  "settingsAiAgentDescription": "Vis AI-agentens inngangspunkter når en kompatibel modell er konfigurert.",
+  "settingsAiModelLoadError": "Kunne ikke laste modeller"
 }

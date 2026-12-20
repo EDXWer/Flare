@@ -36,6 +36,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -57,7 +58,6 @@ import dev.dimension.flare.ui.component.RichText
 import dev.dimension.flare.ui.component.resolveText
 import dev.dimension.flare.ui.component.status.ListEmptyView
 import dev.dimension.flare.ui.model.UiState
-import dev.dimension.flare.ui.model.onError
 import dev.dimension.flare.ui.model.onLoading
 import dev.dimension.flare.ui.model.onSuccess
 import dev.dimension.flare.ui.presenter.invoke
@@ -134,6 +134,20 @@ internal fun AiConfigScreen(onBack: () -> Unit) {
                         is UiState.Error -> true
                         is UiState.Success -> openAIModels.data.isEmpty()
                         is UiState.Loading -> false
+                    }
+                LaunchedEffect(shouldShowManualModelInput) {
+                    if (shouldShowManualModelInput) {
+                        state.setShowModelDropdown(false)
+                    }
+                }
+                val modelLoadError =
+                    (state.openAIModels as? UiState.Error)?.let { error ->
+                        val prefix = stringResource(id = R.string.settings_ai_config_model_error)
+                        val detail =
+                            error.throwable.message
+                                ?.trim()
+                                .orEmpty()
+                        if (detail.isBlank()) prefix else "$prefix: $detail"
                     }
                 Text(
                     stringResource(
@@ -449,12 +463,16 @@ internal fun AiConfigScreen(onBack: () -> Unit) {
                                         Text(
                                             text =
                                                 state.openAIModel.ifBlank {
-                                                    stringResource(id = R.string.settings_ai_config_model_select)
+                                                    if (state.openAIModels is UiState.Loading) {
+                                                        stringResource(id = R.string.settings_ai_config_model_loading)
+                                                    } else {
+                                                        stringResource(id = R.string.settings_ai_config_model_select)
+                                                    }
                                                 },
                                         )
                                     }
                                     FlareDropdownMenu(
-                                        expanded = state.showModelDropdown,
+                                        expanded = state.showModelDropdown && !shouldShowManualModelInput,
                                         onDismissRequest = {
                                             state.setShowModelDropdown(false)
                                         },
@@ -463,12 +481,6 @@ internal fun AiConfigScreen(onBack: () -> Unit) {
                                             .onLoading {
                                                 DropdownMenuItem(
                                                     text = { Text(stringResource(id = R.string.settings_ai_config_model_loading)) },
-                                                    onClick = {},
-                                                    enabled = false,
-                                                )
-                                            }.onError {
-                                                DropdownMenuItem(
-                                                    text = { Text(stringResource(id = R.string.settings_ai_config_model_error)) },
                                                     onClick = {},
                                                     enabled = false,
                                                 )
@@ -502,6 +514,8 @@ internal fun AiConfigScreen(onBack: () -> Unit) {
                             value = state.openAIModel,
                             shapes = ListItemDefaults.last(),
                             placeholder = modelPlaceholder,
+                            errorMessage = modelLoadError,
+                            onRetry = if (modelLoadError != null) state::reloadOpenAIModels else null,
                             onConfirm = state::setOpenAIModel,
                         )
                     }

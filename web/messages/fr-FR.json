@@ -601,5 +601,6 @@
   "settingsAiUseShared": "Utiliser les paramètres d'IA de traduction et de résumé",
   "settingsAiUseSharedDescription": "Désactiver pour configurer un serveur, un modèle et des paramètres de raisonnement séparés pour l'Agent.",
   "settingsAiAgentEnabled": "Activer l'Agent IA",
-  "settingsAiAgentDescription": "Afficher les points d'entrée de l'Agent IA lorsqu'un modèle compatible est configuré."
+  "settingsAiAgentDescription": "Afficher les points d'entrée de l'Agent IA lorsqu'un modèle compatible est configuré.",
+  "settingsAiModelLoadError": "Échec du chargement des modèles"
 }

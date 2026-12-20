@@ -601,5 +601,6 @@
   "settingsAiUseShared": "Használja a fordítási és összefoglaló AI beállításokat",
   "settingsAiUseSharedDescription": "Kikapcsolja, ha külön szerver-, modell- és élettér beállításokat szeretne konfigurálni az Ügynök számára.",
   "settingsAiAgentEnabled": "AI Ügynök engedélyezése",
-  "settingsAiAgentDescription": "Megjeleníti az AI Ügynök bemeneti pontjait, ha kompatibilis modell van konfigurálva."
+  "settingsAiAgentDescription": "Megjeleníti az AI Ügynök bemeneti pontjait, ha kompatibilis modell van konfigurálva.",
+  "settingsAiModelLoadError": "Nem sikerült betölteni a modelleket"
 }

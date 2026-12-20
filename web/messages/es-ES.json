@@ -601,5 +601,6 @@
   "settingsAiUseShared": "Usar los ajustes de IA de traducción y resúmenes",
   "settingsAiUseSharedDescription": "Desactiva esta opción para configurar un servidor, un modelo y un nivel de razonamiento propios para el asistente.",
   "settingsAiAgentEnabled": "Activar el asistente de IA",
-  "settingsAiAgentDescription": "Muestra los accesos al asistente de IA cuando hay un modelo compatible configurado."
+  "settingsAiAgentDescription": "Muestra los accesos al asistente de IA cuando hay un modelo compatible configurado.",
+  "settingsAiModelLoadError": "No se pudieron cargar los modelos"
 }

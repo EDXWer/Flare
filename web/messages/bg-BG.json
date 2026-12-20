@@ -601,5 +601,6 @@
   "settingsAiUseShared": "Използване на настройки за превод и резюме на AI",
   "settingsAiUseSharedDescription": "Изключете, за да конфигурирате отделен сървър, модел и настройки за логическо мислене за Агента.",
   "settingsAiAgentEnabled": "Включи AI Агент",
-  "settingsAiAgentDescription": "Показване на входни точки на AI Агента, когато е конфигуриран съвместим модел."
+  "settingsAiAgentDescription": "Показване на входни точки на AI Агента, когато е конфигуриран съвместим модел.",
+  "settingsAiModelLoadError": "Неуспешно зареждане на модели"
 }

@@ -601,5 +601,6 @@
   "settingsAiUseShared": "Використовувати налаштування ШІ для перекладу та резюме",
   "settingsAiUseSharedDescription": "Вимкнути, щоб налаштувати окремий сервер, модель та налаштування міркувань для Агента.",
   "settingsAiAgentEnabled": "Увімкнути ШІ-агента",
-  "settingsAiAgentDescription": "Показувати точки входу ШІ-агента, коли налаштована сумісна модель."
+  "settingsAiAgentDescription": "Показувати точки входу ШІ-агента, коли налаштована сумісна модель.",
+  "settingsAiModelLoadError": "Не вдалося завантажити моделі"
 }

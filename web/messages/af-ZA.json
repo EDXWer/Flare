@@ -601,5 +601,6 @@
   "settingsAiUseShared": "Gebruik vertaling en opsomming KI-instellings",
   "settingsAiUseSharedDescription": "Skakel af om 'n aparte bediener, model en redeneringsinstellings vir die Agent te konfigureer.",
   "settingsAiAgentEnabled": "KI-agent inskakel",
-  "settingsAiAgentDescription": "Toon KI-agent invoeringspunte wanneer 'n bietlike model gekonfigureer is."
+  "settingsAiAgentDescription": "Toon KI-agent invoeringspunte wanneer 'n bietlike model gekonfigureer is.",
+  "settingsAiModelLoadError": "Kon nie modelle laai nie"
 }
