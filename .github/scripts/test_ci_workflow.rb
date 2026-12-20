@@ -59,18 +59,54 @@ groups = builds.map do |id|
 end
 check(groups.uniq.size == builds.size, 'Independent platforms must not cancel each other')
 
-other_workflows = %w[static plugin-sdk dependabot].to_h do |name|
+other_workflows = %w[static plugin-sdk dependabot update-plugin-catalog].to_h do |name|
   [name, load_yaml.call(File.join(root, ".github/workflows/#{name}.yml"))]
 end
 other_triggers = other_workflows.transform_values { |config| config['on'] || config[true] }
 check(other_triggers.dig('static', 'push', 'branches') == ['master'], 'static must automatically run on master')
+check(other_workflows.dig('static', 'permissions', 'contents') == 'read', 'static must keep read-only repository contents permission')
 check(other_triggers.dig('plugin-sdk', 'pull_request', 'paths') == ['feature/plugin/sdk/**', 'README.md', 'LICENSE', '.github/workflows/plugin-sdk.yml'], 'SDK changes must automatically validate on pull requests')
 check(other_triggers.dig('plugin-sdk', 'push', 'tags') == ['plugin-sdk-v*'], 'SDK releases must retain their own tag trigger')
 check(other_workflows.dig('plugin-sdk', 'jobs', 'publish', 'if') == "github.event_name == 'push' && startsWith(github.ref, 'refs/tags/plugin-sdk-v')", 'SDK PRs and manual validations must not publish to npm')
-%w[static plugin-sdk].each do |name|
+%w[static plugin-sdk update-plugin-catalog].each do |name|
   check(other_triggers.fetch(name).key?('workflow_dispatch'), "#{name} must retain manual dispatch")
 end
 check(other_workflows.dig('dependabot', 'jobs', 'dependabot', 'if') == "github.event.pull_request.user.login == 'dependabot[bot]' && github.repository == 'flaresocialapp/Flare'", 'Dependabot automation must target the migrated repository')
+
+catalog_sync = other_workflows.fetch('update-plugin-catalog')
+catalog_schedule = Array(other_triggers.dig('update-plugin-catalog', 'schedule'))
+check(catalog_schedule.any? { |entry| entry.is_a?(Hash) && !entry['cron'].to_s.strip.empty? }, 'update-plugin-catalog must run on a cron schedule')
+check(catalog_sync.dig('permissions', 'contents') == 'write' && catalog_sync.dig('permissions', 'pull-requests') == 'write', 'update-plugin-catalog must request write permissions for contents and pull requests')
+check(catalog_sync.dig('concurrency', 'cancel-in-progress') == false && !catalog_sync.dig('concurrency', 'group').to_s.strip.empty?, 'update-plugin-catalog must serialize runs without cancellation')
+catalog_job = catalog_sync.fetch('jobs').fetch('update')
+check(catalog_job['if'] == "github.repository == 'flaresocialapp/Flare'", 'update-plugin-catalog must only run on flaresocialapp/Flare')
+catalog_steps = catalog_job.fetch('steps')
+catalog_checkout = catalog_steps.find { |step| step['uses'] == 'actions/checkout@v7' }
+check(
+  catalog_checkout &&
+    catalog_checkout.dig('with', 'ref') == 'master' &&
+    catalog_checkout.dig('with', 'fetch-depth') == 0 &&
+    catalog_checkout.dig('with', 'filter') == 'blob:none' &&
+    catalog_checkout.dig('with', 'persist-credentials') == false,
+  'update-plugin-catalog must checkout master with full commit graph, blobless filter, and no persisted credentials'
+)
+catalog_tests = catalog_steps.find { |step| step['run'].to_s.include?('test_update_plugin_catalog.py') && step['run'].to_s.include?('test_sync_plugin_catalog_pr.py') }
+catalog_refresh = catalog_steps.find { |step| step['run'].to_s.include?('update_plugin_catalog.py') && step['run'].to_s.include?('docs/plugins/index.json') }
+catalog_pr_sync = catalog_steps.find { |step| step['run'].to_s.include?('sync_plugin_catalog_pr.py --catalog docs/plugins/index.json --base master --branch chore/update-plugin-catalog') }
+check(catalog_tests && catalog_refresh && catalog_pr_sync, 'update-plugin-catalog must test, refresh, and sync the plugin catalog')
+check(
+  catalog_refresh['run'].to_s.include?('--no-published-fallback') &&
+    catalog_refresh['run'].to_s.include?('--report "${{ runner.temp }}/plugin-catalog-refresh.json"') &&
+    catalog_pr_sync['run'].to_s.include?('--refresh-report "${{ runner.temp }}/plugin-catalog-refresh.json"'),
+  'update-plugin-catalog must disable published fallback and pass the refresh failure report to PR sync'
+)
+check(catalog_steps.index(catalog_tests) < catalog_steps.index(catalog_refresh), 'update-plugin-catalog must run unit tests before refreshing the catalog')
+check(catalog_steps.index(catalog_refresh) < catalog_steps.index(catalog_pr_sync), 'update-plugin-catalog must refresh the catalog before syncing the PR')
+[catalog_sync['env'], catalog_job['env'], catalog_refresh['env']].each do |env|
+  env_hash = env || {}
+  check(!env_hash.key?('GH_TOKEN') && !env_hash.key?('GITHUB_TOKEN'), 'update-plugin-catalog must not expose GitHub tokens while fetching third-party plugin repos')
+end
+check(catalog_pr_sync.dig('env', 'GH_TOKEN') == '${{ secrets.GITHUB_TOKEN }}', 'update-plugin-catalog must pass GITHUB_TOKEN only to the PR sync step')
 
 check(jobs.fetch('upload').fetch('needs').to_set == (builds + ['lint']).to_set, 'Publishing must wait for every validation job')
 check(jobs.fetch('upload').fetch('if') == "startsWith(github.ref, 'refs/tags/')", 'Publishing must remain tag-only')
@@ -249,6 +285,7 @@ expected_selectors = %w[
   TimelineControllerTests/FlareTextColorTests
   TimelineControllerTests/FlareTextColorIntegrationTests
   TimelineControllerTests/DateTimeTextTests
+  TimelineControllerTests/LocalizationFallbackTests
   TimelineControllerTests/StatusShareTests
   TimelineControllerTests/TimelineMediaPreviewTests/testSwiftUIMediaKeepsItsInitialHeightWhenLazyRowsAppearAndReturn
   TimelineControllerTests/TimelineMediaPreviewTests/testSwiftUIMediaIgnoresPlaybackViewportAndChromeInsetsButRespondsToResize

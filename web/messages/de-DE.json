@@ -601,5 +601,6 @@
   "settingsAiUseShared": "Übersetzungs- und Zusammenfassungs-KI-Einstellungen verwenden",
   "settingsAiUseSharedDescription": "Deaktivieren, um separate Server-, Modell- und Denk-Einstellungen für den Agenten zu konfigurieren.",
   "settingsAiAgentEnabled": "KI-Agent aktivieren",
-  "settingsAiAgentDescription": "Zeige die Einstiegspunkte des KI-Agenten an, wenn ein kompatibles Modell konfiguriert ist."
+  "settingsAiAgentDescription": "Zeige die Einstiegspunkte des KI-Agenten an, wenn ein kompatibles Modell konfiguriert ist.",
+  "settingsAiModelLoadError": "Laden der Modelle fehlgeschlagen"
 }

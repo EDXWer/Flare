@@ -601,5 +601,6 @@
   "settingsAiUseShared": "استخدام إعدادات الذكاء الاصطناعي للترجمة والملخصات",
   "settingsAiUseSharedDescription": "إيقاف لتكوين خادم ونموذج وإعدادات استدلال منفصلة للوكيل.",
   "settingsAiAgentEnabled": "تمكين وكيل الذكاء الاصطناعي",
-  "settingsAiAgentDescription": "عرض نقاط دخول وكيل الذكاء الاصطناعي عند تكوين نموذج متوافق."
+  "settingsAiAgentDescription": "عرض نقاط دخول وكيل الذكاء الاصطناعي عند تكوين نموذج متوافق.",
+  "settingsAiModelLoadError": "فشل تحميل النماذج"
 }

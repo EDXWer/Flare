@@ -601,5 +601,6 @@
   "settingsAiUseShared": "השתמש בהגדרות תרגום וסיכום של AI",
   "settingsAiUseSharedDescription": "השבתה כדי להגדיר שרת, מודל והגדרות היסק נפרדים לסוכן.",
   "settingsAiAgentEnabled": "הפעלת סוכן AI",
-  "settingsAiAgentDescription": "הצג נקודות כניסה של סוכן בינה מלאכותית כאשר מוגדר מודל תואם."
+  "settingsAiAgentDescription": "הצג נקודות כניסה של סוכן בינה מלאכותית כאשר מוגדר מודל תואם.",
+  "settingsAiModelLoadError": "טעינת מודלים נכשלה"
 }

@@ -601,5 +601,6 @@
   "settingsAiUseShared": "Usar definições de IA de tradução e resumo",
   "settingsAiUseSharedDescription": "Desativar para configurar um servidor, modelo e definições de raciocínio separados para o Agente.",
   "settingsAiAgentEnabled": "Ativar Agente de IA",
-  "settingsAiAgentDescription": "Mostrar pontos de entrada do Agente de IA quando um modelo compatível estiver configurado."
+  "settingsAiAgentDescription": "Mostrar pontos de entrada do Agente de IA quando um modelo compatível estiver configurado.",
+  "settingsAiModelLoadError": "Falha ao carregar modelos"
 }

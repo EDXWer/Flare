@@ -601,5 +601,6 @@
   "settingsAiUseShared": "Utilitzar configuració d'IA de traducció i resum",
   "settingsAiUseSharedDescription": "Desactiva per configurar un servidor, un model i una configuració de raonament separats per a l'Agent.",
   "settingsAiAgentEnabled": "Habilitar Agent d'IA",
-  "settingsAiAgentDescription": "Mostra els punts d'entrada de l'Agent d'IA quan es configura un model compatible."
+  "settingsAiAgentDescription": "Mostra els punts d'entrada de l'Agent d'IA quan es configura un model compatible.",
+  "settingsAiModelLoadError": "No s'han pogut carregar els models"
 }

@@ -601,5 +601,6 @@
   "settingsAiUseShared": "Использовать настройки ИИ для перевода и резюме",
   "settingsAiUseSharedDescription": "Отключить для настройки отдельных настроек сервера, модели и рассуждений для Агента.",
   "settingsAiAgentEnabled": "Включить ИИ-агента",
-  "settingsAiAgentDescription": "Показывать точки входа ИИ-агента при настройке совместимой модели."
+  "settingsAiAgentDescription": "Показывать точки входа ИИ-агента при настройке совместимой модели.",
+  "settingsAiModelLoadError": "Не удалось загрузить модели"
 }

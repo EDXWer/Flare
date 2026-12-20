@@ -114,6 +114,7 @@ import dev.dimension.flare.settings_ai_config_enable_tldr
 import dev.dimension.flare.settings_ai_config_extra_body
 import dev.dimension.flare.settings_ai_config_model
 import dev.dimension.flare.settings_ai_config_model_description
+import dev.dimension.flare.settings_ai_config_model_error
 import dev.dimension.flare.settings_ai_config_model_loading
 import dev.dimension.flare.settings_ai_config_model_manual_input
 import dev.dimension.flare.settings_ai_config_model_select
@@ -1929,11 +1930,27 @@ internal fun SettingsScreen(
                                         is UiState.Success -> openAIModels.data.isEmpty()
                                         is UiState.Loading -> false
                                     }
+                                LaunchedEffect(shouldShowManualModelInput) {
+                                    if (shouldShowManualModelInput) {
+                                        aiConfigState.setShowModelDropdown(false)
+                                    }
+                                }
+                                val modelLoadError =
+                                    (aiConfigState.openAIModels as? UiState.Error)?.let { error ->
+                                        val prefix = stringResource(Res.string.settings_ai_config_model_error)
+                                        val detail =
+                                            error.throwable.message
+                                                ?.trim()
+                                                .orEmpty()
+                                        if (detail.isBlank()) prefix else "$prefix: $detail"
+                                    }
                                 if (shouldShowManualModelInput) {
                                     AiConfigTextSetting(
                                         title = modelTitle,
                                         value = aiConfigState.openAIModel,
                                         placeholder = modelPlaceholder,
+                                        errorMessage = modelLoadError,
+                                        onRetry = if (modelLoadError != null) aiConfigState::reloadOpenAIModels else null,
                                         onConfirm = aiConfigState::setOpenAIModel,
                                     )
                                     ExpanderItemSeparator()
@@ -1949,12 +1966,16 @@ internal fun SettingsScreen(
                                             ) {
                                                 Text(
                                                     aiConfigState.openAIModel.ifBlank {
-                                                        stringResource(Res.string.settings_ai_config_model_select)
+                                                        if (aiConfigState.openAIModels is UiState.Loading) {
+                                                            stringResource(Res.string.settings_ai_config_model_loading)
+                                                        } else {
+                                                            stringResource(Res.string.settings_ai_config_model_select)
+                                                        }
                                                     },
                                                 )
                                             }
                                             MenuFlyout(
-                                                visible = aiConfigState.showModelDropdown,
+                                                visible = aiConfigState.showModelDropdown && !shouldShowManualModelInput,
                                                 onDismissRequest = { aiConfigState.setShowModelDropdown(false) },
                                                 placement = FlyoutPlacement.BottomAlignedEnd,
                                                 modifier = Modifier.heightIn(max = 200.dp),

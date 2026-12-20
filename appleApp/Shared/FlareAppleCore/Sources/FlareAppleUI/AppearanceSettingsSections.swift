@@ -147,6 +147,32 @@ public struct AppearanceLayoutSettingsSection<PostActionLayoutLink: View>: View 
                 Text("appearance_show_bottom_bar_labels", bundle: FlareAppleUILocalization.bundle)
                 Text("appearance_show_bottom_bar_labels_description", bundle: FlareAppleUILocalization.bundle)
             }
+            if #available(iOS 26.0, *) {
+                Toggle(isOn: Binding(get: {
+                    globalAppearance.bottomBarBehavior.minimizesBarsOnScroll
+                }, set: { newValue in
+                    presenter.state.updateBottomBarBehavior(
+                        value: BottomBarBehavior.forMinimizeOnScroll(newValue)
+                    )
+                })) {
+                    Text("appearance_minimize_tab_bar_on_scroll", bundle: FlareAppleUILocalization.bundle)
+                    if #available(iOS 27.0, *) {
+                        Text(
+                            LocalizedStringKey(
+                                BottomBarMinimizationCopy.descriptionKey(supportsNavigationBarMinimization: true)
+                            ),
+                            bundle: FlareAppleUILocalization.bundle
+                        )
+                    } else {
+                        Text(
+                            LocalizedStringKey(
+                                BottomBarMinimizationCopy.descriptionKey(supportsNavigationBarMinimization: false)
+                            ),
+                            bundle: FlareAppleUILocalization.bundle
+                        )
+                    }
+                }
+            }
             Toggle(isOn: Binding(get: {
                 globalAppearance.deckMode
             }, set: { newValue in

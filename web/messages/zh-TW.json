@@ -601,5 +601,6 @@
   "composeVisibilityFriends": "好友圈可見",
   "composeVisibilityFriendsDescription": "僅互相關注的好友可以看到此微博",
   "composeVisibilitySelf": "僅自己可見",
-  "composeVisibilitySelfDescription": "僅你自己可以看到此微博"
+  "composeVisibilitySelfDescription": "僅你自己可以看到此微博",
+  "settingsAiModelLoadError": "載入模型失敗"
 }

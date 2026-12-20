@@ -65,6 +65,7 @@ import dev.dimension.flare.ui.presenter.home.rss.RssDetailPresenter
 import dev.dimension.flare.ui.presenter.home.rss.RssDetailTranslatePresenter
 import dev.dimension.flare.ui.presenter.invoke
 import dev.dimension.flare.ui.presenter.server.AiTLDRPresenter
+import dev.dimension.flare.ui.render.parseHtml
 import dev.dimension.flare.ui.theme.screenHorizontalPadding
 import io.github.composefluent.FluentTheme
 import io.github.composefluent.component.ListItemSeparator
@@ -293,8 +294,10 @@ internal fun RssDetailScreen(
                             }
                             SelectionContainer {
                                 val html = state.translateState?.displayHtml ?: data.content
-                                val displayData = remember(data, html) { data.copy(content = html) }
-                                RssRichText(element = displayData.element, modifier = Modifier.fillMaxWidth())
+                                RssRichText(
+                                    element = remember(html, url) { parseHtml(html, baseUri = url) },
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
                             }
                             state.translateState?.let { translation ->
                                 if (translation.error != null) TranslationRetryButton(translation::retry)

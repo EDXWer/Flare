@@ -601,5 +601,6 @@
   "settingsAiUseShared": "Çeviri ve özet yapay zeka ayarlarını kullan",
   "settingsAiUseSharedDescription": "Ajan için ayrı sunucu, model ve muhakeme ayarları yapılandırmak için kapatın.",
   "settingsAiAgentEnabled": "Yapay Zeka Ajanını etkinleştir",
-  "settingsAiAgentDescription": "Uygun bir model yapılandırıldığında Yapay Zeka Ajanı giriş noktalarını göster."
+  "settingsAiAgentDescription": "Uygun bir model yapılandırıldığında Yapay Zeka Ajanı giriş noktalarını göster.",
+  "settingsAiModelLoadError": "Modeller yüklenemedi"
 }

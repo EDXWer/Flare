@@ -202,6 +202,23 @@ private struct AiConfigSettingsSectionsContent: View {
 
                         if shouldShowManualModelInput {
                             editButton(field: .model, value: state.presenter.state.openAIModel)
+                            if let errorText = modelLoadErrorText {
+                                HStack(alignment: .top, spacing: 12) {
+                                    Text(errorText)
+                                        .font(.footnote)
+                                        .foregroundStyle(.red)
+                                        .lineLimit(3)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                    Button {
+                                        state.presenter.state.reloadOpenAIModels()
+                                    } label: {
+                                        Text("action_retry", bundle: FlareAppleUILocalization.bundle)
+                                    }
+                                    .buttonStyle(.bordered)
+                                    .controlSize(.small)
+                                }
+                                .transition(.opacity.combined(with: .move(edge: .top)))
+                            }
                         }
                     }
                 } header: {
@@ -294,6 +311,17 @@ private struct AiConfigSettingsSectionsContent: View {
         case .success(let data):
             let models = (data.data as NSArray).cast(NSString.self).map(String.init)
             return models.isEmpty
+        }
+    }
+
+    private var modelLoadErrorText: String? {
+        switch onEnum(of: state.presenter.state.openAIModels) {
+        case .error(let error):
+            let prefix = FlareAppleUILocalization.string("Failed to load models")
+            let detail = error.throwable.message?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            return detail.isEmpty ? prefix : "\(prefix): \(detail)"
+        default:
+            return nil
         }
     }
 }

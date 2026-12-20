@@ -15,6 +15,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.platform.LocalDensity
 import dev.dimension.flare.common.PagingState
 import dev.dimension.flare.common.onSuccess
 import dev.dimension.flare.data.model.tab.UiTimelineTabItem
@@ -204,7 +206,8 @@ internal fun rememberTimelineWithLazyListState(
                     val visible = lazyStaggeredGridState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == anchor.itemKey }
                     if (visible?.index == index + currentLeadingItemCount && visible.offset.y == -anchor.scrollOffset) return@collect
                     lazyStaggeredGridState.requestScrollToItem(index + currentLeadingItemCount, anchor.scrollOffset)
-                }
+                // Flush measurementScopeInvalidator so draw's trailing measureAndLayout settles before drawing.
+                        Snapshot.sendApplyNotifications()}
             }
         }
 

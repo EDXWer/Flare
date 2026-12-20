@@ -601,5 +601,6 @@
   "settingsAiUseShared": "Sử dụng cài đặt AI dịch và tóm tắt",
   "settingsAiUseSharedDescription": "Tắt để cấu hình máy chủ, mô hình và cài đặt suy luận riêng cho Tác nhân.",
   "settingsAiAgentEnabled": "Bật Tác nhân AI",
-  "settingsAiAgentDescription": "Hiển thị các điểm vào của Tác nhân AI khi cấu hình mô hình tương thích."
+  "settingsAiAgentDescription": "Hiển thị các điểm vào của Tác nhân AI khi cấu hình mô hình tương thích.",
+  "settingsAiModelLoadError": "Tải mô hình thất bại"
 }

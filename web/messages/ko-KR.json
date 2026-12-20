@@ -601,5 +601,6 @@
   "settingsAiUseShared": "번역 및 요약 AI 설정 사용",
   "settingsAiUseSharedDescription": "끄면 에이전트를 위한 별도의 서버, 모델 및 추론 설정을 구성할 수 있습니다.",
   "settingsAiAgentEnabled": "AI 에이전트 사용",
-  "settingsAiAgentDescription": "호환되는 모델이 구성된 경우 AI 에이전트 진입점을 표시합니다."
+  "settingsAiAgentDescription": "호환되는 모델이 구성된 경우 AI 에이전트 진입점을 표시합니다.",
+  "settingsAiModelLoadError": "모델 로드 실패"
 }

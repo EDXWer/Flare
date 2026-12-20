@@ -227,11 +227,15 @@ public class SettingsRepository internal constructor(
 
     public suspend fun removeHomeTimelineTabBySourceId(sourceId: String) {
         updateTabSettingsV2 {
+            val remaining =
+                homeSlots
+                    .mapNotNull { it.removeSource(sourceId) }
+                    .distinctBy { it.id }
             copy(
                 homeSlots =
-                    homeSlots
-                        .mapNotNull { it.removeSource(sourceId) }
-                        .distinctBy { it.id },
+                    remaining.normalizeSystemHomeMixedTimeline(
+                        enabled = remaining.hasActiveSystemHomeMixedTimeline(),
+                    ),
             )
         }
     }

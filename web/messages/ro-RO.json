@@ -601,5 +601,6 @@
   "settingsAiUseShared": "Folosește setările AI de traducere și rezumat",
   "settingsAiUseSharedDescription": "Dezactivează pentru a configura un server, un model și setări de raționament separate pentru Agent.",
   "settingsAiAgentEnabled": "Activează Agentul AI",
-  "settingsAiAgentDescription": "Afișează punctele de intrare ale Agentului AI atunci când este configurat un model compatibil."
+  "settingsAiAgentDescription": "Afișează punctele de intrare ale Agentului AI atunci când este configurat un model compatibil.",
+  "settingsAiModelLoadError": "Eroare la încărcarea modelelor"
 }

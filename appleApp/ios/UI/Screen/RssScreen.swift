@@ -13,12 +13,25 @@ struct RssScreen: View {
     var body: some View {
         List {
             ForEach(presenter.state.sources, id: \.id) { item in
+                let isPinned = pinnedState(for: item)
                 NavigationLink(value: Route.timeline(
                     presenter.state.timelineTabItem(item: item)
                 )) {
-                    HStack {
+                    HStack(spacing: 12) {
                         UiRssView(data: item)
                         Spacer()
+                        if let isPinned {
+                            Button {
+                                togglePin(item, isPinned: isPinned)
+                            } label: {
+                                Image(systemName: isPinned ? "pin.fill" : "pin")
+                                    .foregroundStyle(isPinned ? Color.accentColor : Color.secondary)
+                            }
+                            .accessibilityLabel(Text("rss_sources_pinned_in_tabs"))
+                            .accessibilityValue(Text(isPinned ? "selected" : "not_selected"))
+                            .accessibilityIdentifier("rss-pin-button-\(item.id)")
+                            .buttonStyle(.plain)
+                        }
                         Button {
                             selectedEditItem = item
                         } label: {
@@ -26,6 +39,20 @@ struct RssScreen: View {
                         }
                         .accessibilityLabel(Text("edit_rss_title"))
                         .buttonStyle(.plain)
+                    }
+                }
+                .swipeActions(edge: .leading) {
+                    if let isPinned {
+                        Button {
+                            togglePin(item, isPinned: isPinned)
+                        } label: {
+                            Label {
+                                Text(isPinned ? "tab_settings_remove" : "rss_sources_pinned_in_tabs")
+                            } icon: {
+                                Image(systemName: isPinned ? "pin.slash" : "pin")
+                            }
+                        }
+                        .tint(isPinned ? .orange : .accentColor)
                     }
                 }
                 .swipeActions {
@@ -108,6 +135,21 @@ struct RssScreen: View {
             NavigationStack {
                 ImportOPMLScreen(url: url)
             }
+        }
+    }
+
+    private func pinnedState(for item: UiRssSource) -> Bool? {
+        guard case .success(let pins) = onEnum(of: presenter.state.pins) else {
+            return nil
+        }
+        return pins.data.contains(item: item)
+    }
+
+    private func togglePin(_ item: UiRssSource, isPinned: Bool) {
+        if isPinned {
+            presenter.state.unpinTab(item: item)
+        } else {
+            presenter.state.pinTab(item: item)
         }
     }
 }

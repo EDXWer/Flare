@@ -53,7 +53,7 @@ kotlin {
                 api(libs.richtext.ui)
                 implementation(libs.richtext.commonmark)
                 implementation(libs.compose.placeholder)
-                implementation(libs.ksoup)
+                api(libs.ksoup)
                 implementation(libs.kotlinx.immutable)
                 implementation(libs.precompose.molecule)
                 implementation(libs.kotlinx.datetime)

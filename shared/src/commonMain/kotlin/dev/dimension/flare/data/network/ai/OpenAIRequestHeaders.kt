@@ -20,12 +20,29 @@ public fun openAIRequestHeaders(
     }
 }
 
+private const val MIN_RAW_API_KEY_REDACT_LENGTH = 8
+
 @HiddenFromObjC
-public fun String.redactAiHeaderValues(headers: List<AiRequestHeader>): String =
-    headers
-        .map { it.value.trim(' ', '\t') }
-        .filter(String::isNotEmpty)
+public fun String.redactAiHeaderValues(headers: List<AiRequestHeader>): String = redactAiSecrets(apiKey = "", headers = headers)
+
+@HiddenFromObjC
+public fun String.redactAiSecrets(
+    apiKey: String,
+    headers: List<AiRequestHeader>,
+): String {
+    val trimmedKey = apiKey.trim(' ', '\t')
+    val keyTokens =
+        buildList {
+            if (trimmedKey.isNotEmpty()) {
+                add("Bearer $trimmedKey")
+                if (trimmedKey.length >= MIN_RAW_API_KEY_REDACT_LENGTH) {
+                    add(trimmedKey)
+                }
+            }
+        }
+    return (headers.map { it.value.trim(' ', '\t') }.filter(String::isNotEmpty) + keyTokens)
         .flatMap { listOf(it, JsonPrimitive(it).toString().removeSurrounding("\"")) }
         .distinct()
         .sortedByDescending(String::length)
         .fold(this) { message, value -> message.replace(value, "[redacted]") }
+}
