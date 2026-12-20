@@ -54,10 +54,10 @@ public enum class AvatarScaleRole(
     public val minSize: Dp,
     public val maxSize: Dp,
 ) {
-    Post(baseSize = 48.dp, damping = 0.45f, minSize = 40.dp, maxSize = 60.dp),
-    Standard(baseSize = 44.dp, damping = 0.45f, minSize = 36.dp, maxSize = 56.dp),
-    InlineMedium(baseSize = 24.dp, damping = 0.65f, minSize = 20.dp, maxSize = 36.dp),
-    Inline(baseSize = 20.dp, damping = 0.7f, minSize = 16.dp, maxSize = 32.dp),
+    Post(baseSize = 48.dp, damping = 0.45f, minSize = 40.dp, maxSize = 48.dp),
+    Standard(baseSize = 44.dp, damping = 0.45f, minSize = 36.dp, maxSize = 44.dp),
+    InlineMedium(baseSize = 24.dp, damping = 0.65f, minSize = 20.dp, maxSize = 24.dp),
+    Inline(baseSize = 20.dp, damping = 0.7f, minSize = 16.dp, maxSize = 20.dp),
 }
 
 public fun AvatarScaleRole.scaledSize(fontScale: Float): Dp {
