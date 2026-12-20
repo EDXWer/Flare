@@ -345,9 +345,11 @@ public class DirectMessageHandler(
         if (rooms.isEmpty()) {
             return
         }
-        val lastMessages = rooms.mapNotNull { it.lastMessage }
+        val lastMessages = rooms.filterNot { it.isGroup && it.users.isEmpty() }.mapNotNull { it.lastMessage }
         val users = rooms.flatMap { it.users } + lastMessages.map { it.user }
-        database.upsertUsers(users.map { it.toDbUser(host = accountKey.host) })
+        if (users.isNotEmpty()) {
+            database.upsertUsers(users.map { it.toDbUser(host = accountKey.host) })
+        }
         if (loader.persistRoomLastMessage) {
             val lastMessageItems = rooms.mapNotNull { room -> room.lastMessage?.toDbMessageItem(room.key) }
             if (lastMessageItems.isNotEmpty()) {
@@ -398,7 +400,10 @@ public class DirectMessageHandler(
             return
         }
         val resolvedMessages = messages.withCachedUsers()
-        database.upsertUsers(resolvedMessages.map { it.user.toDbUser(host = accountKey.host) })
+        val users = resolvedMessages.map { it.user }.filter { it.name.raw.isNotBlank() || it.handle.raw.isNotBlank() }
+        if (users.isNotEmpty()) {
+            database.upsertUsers(users.map { it.toDbUser(host = accountKey.host) })
+        }
         database.messageDao().insertMessages(resolvedMessages.map { it.toDbMessageItem(roomKey) })
     }
 

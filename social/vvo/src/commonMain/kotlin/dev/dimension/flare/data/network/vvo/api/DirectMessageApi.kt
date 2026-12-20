@@ -27,6 +27,15 @@ internal interface DirectMessageApi {
         @Query("unfollowing") unfollowing: Int = 0,
     ): VVOResponse<JsonElement>
 
+    @GET("api/groupchat/list")
+    suspend fun getGroupMessages(
+        @Query("gid") gid: String,
+        @Query("count") count: Int,
+        @Query("max_id") maxId: String? = null,
+        @Query("since_id") sinceId: String? = null,
+        @Query("is_continuous") isContinuous: Int? = null,
+    ): VVOResponse<JsonElement>
+
     @POST("api/chat/send")
     @FormUrlEncoded
     suspend fun postDirectMessage(
@@ -38,9 +47,29 @@ internal interface DirectMessageApi {
         @Field("media_type") mediaType: Int? = null,
     ): VVOResponse<JsonElement>
 
+    @POST("api/groupchat/send")
+    @FormUrlEncoded
+    suspend fun postGroupMessage(
+        @Field("gid") gid: String,
+        @Field("content") content: String,
+        @Field("st") st: String,
+        @Header("Referer") referer: String,
+        @Header("X-Xsrf-Token") xsrfToken: String = st,
+        @Field("fids") fileId: String? = null,
+        @Field("media_type") mediaType: Int? = null,
+    ): VVOResponse<JsonElement>
+
     @POST("api/chat/send")
     @Multipart
     suspend fun uploadDirectMessageImage(
+        @Body body: MultiPartFormDataContent,
+        @Header("Referer") referer: String,
+        @Header("X-Xsrf-Token") xsrfToken: String,
+    ): VVOResponse<JsonElement>
+
+    @POST("api/chat/upload")
+    @Multipart
+    suspend fun uploadGroupMessageImage(
         @Body body: MultiPartFormDataContent,
         @Header("Referer") referer: String,
         @Header("X-Xsrf-Token") xsrfToken: String,

@@ -9,7 +9,16 @@ import kotlin.test.assertTrue
 class WeiboDirectMessageLoggingTest {
     @Test
     fun absoluteWeiboChatAndSessionRequestsAreExcludedFromHttpLogging() {
-        for (path in listOf("/message/msglist", "/api/chat/list", "/api/chat/send", "/api/config", "/api/remind/unread")) {
+        for (path in listOf(
+            "/message/msglist",
+            "/api/chat/list",
+            "/api/chat/send",
+            "/api/chat/upload",
+            "/api/groupchat/list",
+            "/api/groupchat/send",
+            "/api/config",
+            "/api/remind/unread",
+        )) {
             assertTrue(
                 HttpRequestBuilder().apply { url("https://m.weibo.cn$path?uid=42") }.isPrivateWeiboRequest(),
                 path,

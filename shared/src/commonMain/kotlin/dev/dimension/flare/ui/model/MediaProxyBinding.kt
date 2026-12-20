@@ -273,4 +273,6 @@ public fun UiDMRoom.withProxy(proxy: ProxyRef): UiDMRoom =
     copy(
         users = users.map { it.filterPluginMedia(pluginId).withProxy(proxy) }.toImmutableList(),
         lastMessage = lastMessage?.filterPluginMedia(pluginId)?.withProxy(proxy),
+        title = title?.filterPluginMedia(pluginId)?.withProxy(proxy),
+        avatar = avatar?.takeIf { it.allowedForPlugin(pluginId) }?.copy(proxy = proxy),
     )

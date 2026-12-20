@@ -651,13 +651,9 @@ private struct MacDMConversationColumn: View {
     }
 
     private var dynamicTitle: String {
-        switch onEnum(of: presenter.state.users) {
+        switch onEnum(of: presenter.state.room) {
         case .success(let success):
-            let users = success.data.cast(UiProfile.self)
-            if users.count == 1, let user = users.first {
-                return user.name.raw.isEmpty ? user.handle.display : user.name.raw
-            }
-            return String(localized: "dm_conversation", bundle: .main)
+            return success.data.dmTitle(fallback: String(localized: "dm_conversation", bundle: .main))
         case .loading, .error:
             return selection.title
         }
@@ -901,8 +897,8 @@ private struct MacDMRoomAvatar: View {
     let room: UiDMRoom
 
     var body: some View {
-        if room.hasUser, let firstUser = room.users.first {
-            AvatarView(data: firstUser.avatar)
+        if let avatar = room.displayAvatar {
+            AvatarView(data: avatar)
                 .frame(width: 42, height: 42)
         } else {
             Image(fontAwesome: .circleUser)
@@ -1020,11 +1016,17 @@ private struct MacDMRoomResolveRequest: Identifiable {
 
 private extension UiDMRoom {
     var dmTitle: String {
-        if users.count == 1, let user = users.first {
-            let name = user.name.raw
-            return name.isEmpty ? user.handle.display : name
+        dmTitle(fallback: String(localized: "direct_messages_title", bundle: .main))
+    }
+
+    func dmTitle(fallback: String) -> String {
+        if let title = displayTitle?.innerText, !title.isEmpty {
+            return title
         }
-        return String(localized: "direct_messages_title", bundle: .main)
+        if let peer = directPeer {
+            return peer.handle.display
+        }
+        return fallback
     }
 }
 
