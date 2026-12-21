@@ -12,7 +12,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import dev.dimension.flare.compose.ui.Res
 import dev.dimension.flare.compose.ui.profile_open_user
 import dev.dimension.flare.data.model.TimelineDisplayMode
@@ -83,7 +85,7 @@ public fun UserCompat(
                 )
                 PlatformText(
                     text = subtitle,
-                    style = if (isPost) PlatformTheme.typography.postBody else PlatformTheme.typography.caption,
+                    style = profileHandleTextStyle(isPost),
                     color = if (isPost) StatusComponentDefaults.secondaryColor else PlatformTheme.colorScheme.caption,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -106,6 +108,18 @@ internal fun profileNameTextStyle(isPost: Boolean): TextStyle {
         }
     return style.copy(fontWeight = weight)
 }
+
+@Composable
+internal fun profileHandleTextStyle(isPost: Boolean): TextStyle =
+    if (isPost) {
+        val postBody = PlatformTheme.typography.postBody
+        postBody.copy(
+            fontSize = (postBody.fontSize.value - 2).sp,
+            lineHeight = TextUnit.Unspecified,
+        )
+    } else {
+        PlatformTheme.typography.caption
+    }
 
 @Composable
 internal fun profileNameColor(isPost: Boolean): Color {

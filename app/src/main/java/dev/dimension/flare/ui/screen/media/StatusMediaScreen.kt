@@ -163,6 +163,7 @@ import dev.dimension.flare.ui.component.status.CommonStatusComponent
 import dev.dimension.flare.ui.component.status.ListEmptyView
 import dev.dimension.flare.ui.component.status.LocalStatusBackgroundColor
 import dev.dimension.flare.ui.component.status.StatusComponentDefaults
+import dev.dimension.flare.ui.component.status.hasVisiblePostActions
 import dev.dimension.flare.ui.humanizer.humanize
 import dev.dimension.flare.ui.model.UiMedia
 import dev.dimension.flare.ui.model.UiState
@@ -828,6 +829,13 @@ internal fun MediaViewerScreen(
                                     LocalUriHandler provides uriHandler,
                                     LocalStatusBackgroundColor provides MaterialTheme.colorScheme.surface,
                                 ) {
+                                    val appearance = LocalTimelineAppearance.current
+                                    val showsActions =
+                                        status.hasVisiblePostActions(
+                                            appearance = appearance,
+                                            isDetail = true,
+                                            forceHideActions = appearance.postActionStyle == PostActionStyle.Hidden,
+                                        )
                                     CommonStatusComponent(
                                         item = status,
                                         quotes = quotes,
@@ -835,8 +843,10 @@ internal fun MediaViewerScreen(
                                         modifier =
                                             Modifier
                                                 .padding(
-                                                    horizontal = StatusComponentDefaults.horizontalPadding,
-                                                    vertical = 8.dp,
+                                                    start = StatusComponentDefaults.horizontalPadding,
+                                                    top = StatusComponentDefaults.topPadding,
+                                                    end = StatusComponentDefaults.horizontalPadding,
+                                                    bottom = StatusComponentDefaults.postBottomPadding(showsActions),
                                                 ).windowInsetsPadding(
                                                     WindowInsets.systemBars.only(
                                                         WindowInsetsSides.End + WindowInsetsSides.Vertical,
@@ -846,7 +856,7 @@ internal fun MediaViewerScreen(
                                         showExpandButton = false,
                                         isQuote = false,
                                         isDetail = true,
-                                        forceHideActions = LocalTimelineAppearance.current.postActionStyle == PostActionStyle.Hidden,
+                                        forceHideActions = appearance.postActionStyle == PostActionStyle.Hidden,
                                     )
                                 }
                             }

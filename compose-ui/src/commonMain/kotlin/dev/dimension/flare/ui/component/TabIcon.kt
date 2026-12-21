@@ -110,6 +110,7 @@ import dev.dimension.flare.data.model.tab.UiTimelineTabItem
 import dev.dimension.flare.model.AccountType
 import dev.dimension.flare.ui.component.platform.PlatformText
 import dev.dimension.flare.ui.component.platform.PlatformTextStyle
+import dev.dimension.flare.ui.model.UiIcon
 import dev.dimension.flare.ui.model.UiStrings
 import dev.dimension.flare.ui.model.UiText
 import dev.dimension.flare.ui.model.onLoading
@@ -196,6 +197,7 @@ public fun TabIcon(
     iconOnly: Boolean = false,
     color: Color = PlatformContentColor.current,
     size: Dp = 24.dp,
+    fitHeight: Boolean = false,
 ) {
     when (icon) {
         is IconType.Avatar -> {
@@ -216,25 +218,25 @@ public fun TabIcon(
         }
 
         is IconType.Material -> {
-            FAIcon(
-                imageVector = icon.icon.toImageVector(),
+            TabMaterialIcon(
+                icon = icon.icon,
                 contentDescription = contentDescription,
-                modifier =
-                    modifier
-                        .size(size),
-                tint = color,
+                size = size,
+                fitHeight = fitHeight,
+                color = color,
+                modifier = modifier,
             )
         }
 
         is IconType.Mixed -> {
             if (iconOnly) {
-                FAIcon(
-                    imageVector = icon.icon.toImageVector(),
+                TabMaterialIcon(
+                    icon = icon.icon,
                     contentDescription = contentDescription,
-                    modifier =
-                        modifier
-                            .size(size),
-                    tint = color,
+                    size = size,
+                    fitHeight = fitHeight,
+                    color = color,
+                    modifier = modifier,
                 )
             } else {
                 val userState by producePresenter(key = "avatar:${icon.accountKey}") {
@@ -297,11 +299,13 @@ public fun TabIcon(
                 val request = rememberMediaImageRequest(media, crossfade = allowHardware && shareObserver == null)
                 var failed by remember(icon.url, request) { mutableStateOf(false) }
                 if (failed || media == null) {
-                    FAIcon(
-                        imageVector = fallback.toImageVector(),
+                    TabMaterialIcon(
+                        icon = fallback,
                         contentDescription = contentDescription,
-                        modifier = modifier.size(size),
-                        tint = color,
+                        size = size,
+                        fitHeight = fitHeight,
+                        color = color,
+                        modifier = modifier,
                     )
                 } else {
                     AsyncImage(
@@ -329,6 +333,33 @@ public fun TabIcon(
         is IconType.FavIcon -> {
             FavIcon(icon.host, modifier, contentDescription?.let(UiText::Raw), size)
         }
+    }
+}
+
+@Composable
+private fun TabMaterialIcon(
+    icon: UiIcon,
+    contentDescription: String?,
+    size: Dp,
+    fitHeight: Boolean,
+    color: Color,
+    modifier: Modifier = Modifier,
+) {
+    if (fitHeight) {
+        FAIcon(
+            imageVector = icon.toImageVector(),
+            contentDescription = contentDescription,
+            height = size,
+            modifier = modifier,
+            tint = color,
+        )
+    } else {
+        FAIcon(
+            imageVector = icon.toImageVector(),
+            contentDescription = contentDescription,
+            modifier = modifier.size(size),
+            tint = color,
+        )
     }
 }
 

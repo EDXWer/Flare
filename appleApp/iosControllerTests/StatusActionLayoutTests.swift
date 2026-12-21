@@ -25,6 +25,9 @@ final class StatusActionLayoutTests: XCTestCase {
             let post = StatusActionLayoutMetrics(fontSize: fontSize, scale: 3, isPostAction: true)
             XCTAssertEqual(post.iconHeight, 16)
             XCTAssertEqual(post.fontSize, fontSize - 2)
+            let iconOnlyHeight = post.size(titleWidth: nil, reservesNumberWidth: false).height
+            let withCountHeight = post.size(titleWidth: 30, reservesNumberWidth: false).height
+            XCTAssertEqual(iconOnlyHeight, withCountHeight)
             for countWidth: CGFloat? in [nil, 30] {
                 XCTAssertEqual(post.size(titleWidth: countWidth, reservesNumberWidth: false).height,
                                body.size(titleWidth: countWidth, reservesNumberWidth: false).height)
@@ -220,7 +223,7 @@ final class StatusActionLayoutTests: XCTestCase {
         let sizes = [CGSize(width: 40, height: 24), CGSize(width: 100, height: 28), CGSize(width: 28, height: 23)]
         let frames = metrics.frames(width: 300, sizes: sizes, style: .stretch, allowSpacer: true, lastHasNumber: false)
         XCTAssertEqual(frames.map(\.minX), [0, 136, 272])
-        XCTAssertTrue(frames.allSatisfy { $0.maxY == 28 })
+        XCTAssertTrue(frames.allSatisfy { abs($0.midY - 14) <= 1.0 / 3 })
         let changedCounts = metrics.frames(width: 300, sizes: sizes.map { CGSize(width: $0.width * 2, height: $0.height) },
                                           style: .stretch, allowSpacer: true, lastHasNumber: false)
         XCTAssertEqual(frames.map(\.minX), changedCounts.map(\.minX))

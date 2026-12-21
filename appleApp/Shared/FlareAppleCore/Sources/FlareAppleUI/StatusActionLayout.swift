@@ -80,9 +80,12 @@ public nonisolated struct StatusActionLayoutMetrics: Sendable {
         let hasTitle = titleWidth != nil || reservesNumberWidth
         let width = max(titleWidth ?? 0, reservesNumberWidth ? numberWidth : 0)
         let iconSlotHeight = max(iconHeight, baseFontSize + 2)
+        let contentHeight = hasIcon
+            ? max(iconSlotHeight, titleSlotHeight)
+            : (hasTitle ? titleSlotHeight : 0)
         return CGSize(
             width: (hasIcon ? Self.iconWidth : 0) + (hasIcon && hasTitle ? Self.labelSpacing : 0) + width + inset * 2,
-            height: ceil(max(hasIcon ? iconSlotHeight : 0, hasTitle ? titleSlotHeight : 0) + inset * 2)
+            height: ceil(contentHeight + inset * 2)
         )
     }
 
@@ -117,10 +120,56 @@ public nonisolated struct StatusActionLayoutMetrics: Sendable {
             if hasSpacer && index == widths.count - 1 { x += spacer + Self.actionSpacing }
             let start = (x * scale).rounded() / scale
             let end = ((x + itemWidth) * scale).rounded() / scale
+            let y = (((height - sizes[index].height) / 2) * scale).rounded() / scale
             let frame = CGRect(x: rightToLeft ? width - end : start,
-                               y: height - sizes[index].height, width: end - start, height: sizes[index].height)
+                               y: y, width: end - start, height: sizes[index].height)
             x += itemWidth + (stretched ? 0 : Self.actionSpacing)
             return frame
+        }
+    }
+}
+
+public enum StatusPostLayoutMetrics {
+    public static let topPadding: CGFloat = 12
+    #if os(iOS)
+    public static let actionsSpacing: CGFloat = 6
+    #else
+    public static let actionsSpacing: CGFloat = 8
+    #endif
+    public static let bottomPaddingWithoutActions: CGFloat = topPadding
+
+    public static func bottomPadding(showsActions: Bool) -> CGFloat {
+        showsActions ? actionsSpacing : bottomPaddingWithoutActions
+    }
+
+    public static func hasVisiblePostActions(
+        actions: [ActionMenu],
+        postActionStyle: PostActionStyle,
+        postActionLayout: PostActionLayoutConfig,
+        isDetail: Bool,
+        forceHideActions: Bool = false
+    ) -> Bool {
+        guard (postActionStyle != .hidden || isDetail), !forceHideActions else {
+            return false
+        }
+        if !postActionLayout.enabled {
+            return actions.contains { action in
+                if case .divider = onEnum(of: action) { return false }
+                return true
+            }
+        }
+        let resolved: Any = PostActionLayoutHelpers.shared.apply(actions: actions, config: postActionLayout)
+        let menus: [ActionMenu]
+        if let typed = resolved as? [ActionMenu] {
+            menus = typed
+        } else if let array = resolved as? NSArray {
+            menus = array.cast(ActionMenu.self)
+        } else {
+            menus = []
+        }
+        return menus.contains { action in
+            if case .divider = onEnum(of: action) { return false }
+            return true
         }
     }
 }

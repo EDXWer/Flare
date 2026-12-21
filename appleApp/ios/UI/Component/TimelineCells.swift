@@ -163,7 +163,25 @@ final class TimelineUIKitCollectionViewCell: UICollectionViewCell {
         let timelineView = resolvedTimelineView()
         let timelineCard = resolvedTimelineCard()
         let horizontalPadding = TimelineHorizontalInsets.content
-        timelinePaddingStorage?.insets = UIEdgeInsets(top: data.timelineContentPost == nil ? 8 : 12, left: horizontalPadding, bottom: data.timelineContentPost == nil ? 8 : 6, right: horizontalPadding)
+        let post = data.timelineContentPost
+        let bottomPadding: CGFloat = if let post {
+            StatusPostLayoutMetrics.bottomPadding(
+                showsActions: StatusPostLayoutMetrics.hasVisiblePostActions(
+                    actions: Array(post.actions),
+                    postActionStyle: appearance.status.postActionStyle,
+                    postActionLayout: appearance.status.postActionLayout,
+                    isDetail: detailStatusKey == post.statusKey
+                )
+            )
+        } else {
+            8
+        }
+        timelinePaddingStorage?.insets = UIEdgeInsets(
+            top: post == nil ? 8 : StatusPostLayoutMetrics.topPadding,
+            left: horizontalPadding,
+            bottom: bottomPadding,
+            right: horizontalPadding
+        )
         timelineView.onLocalHeightInvalidated = { [weak self] in
             self?.handleLocalTimelineHeightInvalidated()
         }

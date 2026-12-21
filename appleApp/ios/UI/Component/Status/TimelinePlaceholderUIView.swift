@@ -106,7 +106,12 @@ func makeTimelinePlaceholderCardUIView() -> AdaptiveTimelineCardUIView {
     card.setContent(
         UIView.padding(
             TimelinePlaceholderUIView(),
-            insets: UIEdgeInsets(top: 12, left: 10, bottom: 6, right: 10)
+            insets: UIEdgeInsets(
+                top: StatusPostLayoutMetrics.topPadding,
+                left: TimelineHorizontalInsets.content,
+                bottom: StatusPostLayoutMetrics.bottomPaddingWithoutActions,
+                right: TimelineHorizontalInsets.content
+            )
         )
     )
     return card

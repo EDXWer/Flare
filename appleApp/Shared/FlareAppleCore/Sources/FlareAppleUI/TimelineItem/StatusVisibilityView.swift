@@ -22,7 +22,7 @@ public struct StatusVisibilityView: View {
             Image(fontAwesome: value)
                 .resizable()
                 .scaledToFit()
-                .frame(width: iconSize, height: iconSize)
+                .frame(height: iconSize)
         } else {
             Image(fontAwesome: value)
         }

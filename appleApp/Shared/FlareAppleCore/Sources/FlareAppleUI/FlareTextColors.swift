@@ -94,12 +94,14 @@ private nonisolated struct FlarePostContentKey: EnvironmentKey {
     static let defaultValue = false
 }
 
-extension EnvironmentValues {
+public extension EnvironmentValues {
     nonisolated var isPostContent: Bool {
         get { self[FlarePostContentKey.self] }
         set { self[FlarePostContentKey.self] = newValue }
     }
+}
 
+extension EnvironmentValues {
     nonisolated var flareTextRole: FlareTextRole {
         get { self[FlareTextRoleKey.self] }
         set { self[FlareTextRoleKey.self] = newValue }

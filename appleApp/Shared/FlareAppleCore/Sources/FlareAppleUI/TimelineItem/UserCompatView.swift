@@ -2,10 +2,19 @@ import SwiftUI
 import KotlinSharedUI
 import FlareAppleCore
 
+#if os(macOS)
+import AppKit
+#endif
+
 public struct UserCompatView<TrailingContent: View>: View {
     @Environment(\.isPostContent) private var isPostContent
     @Environment(\.timelineGalleryFallback) private var isGalleryFallback
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    #if os(macOS)
+    @ScaledMetric(relativeTo: .body) private var bodyFontSize = NSFont.preferredFont(forTextStyle: .body).pointSize
+    #else
+    @ScaledMetric(relativeTo: .body) private var bodyFontSize: CGFloat = 17
+    #endif
     private let data: UiProfile
     private let subtitle: String
     private let trailing: () -> TrailingContent
@@ -44,7 +53,7 @@ public struct UserCompatView<TrailingContent: View>: View {
                 RichText(text: data.name, usesDisplayNameFont: !isGalleryFallback)
                     .fontWeight(isGalleryFallback ? (isPostContent ? .heavy : nil) : .bold)
                 Text(subtitle)
-                    .font(isPostContent ? .body : .caption)
+                    .font(isPostContent ? .system(size: bodyFontSize - 2) : .caption)
                     .flareSecondaryText()
             }
             .if(onClicked != nil) { view in
@@ -74,6 +83,11 @@ public extension UserCompatView {
 public struct UserLoadingView: View {
     @Environment(\.isPostContent) private var isPostContent
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    #if os(macOS)
+    @ScaledMetric(relativeTo: .body) private var bodyFontSize = NSFont.preferredFont(forTextStyle: .body).pointSize
+    #else
+    @ScaledMetric(relativeTo: .body) private var bodyFontSize: CGFloat = 17
+    #endif
     public init() {}
 
     public var body: some View {
@@ -91,7 +105,7 @@ public struct UserLoadingView: View {
                     .flarePrimaryText()
                     .fontWeight(isPostContent ? .bold : nil)
                 Text("#loading", bundle: FlareAppleUILocalization.bundle)
-                    .font(isPostContent ? .body : .caption)
+                    .font(isPostContent ? .system(size: bodyFontSize - 2) : .caption)
                     .flareSecondaryText()
             }
             .frame(maxWidth: .infinity, alignment: .leading)

@@ -33,6 +33,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -73,7 +74,15 @@ public fun StatusActionButton(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val appearanceSettings = LocalTimelineAppearance.current
+    val density = LocalDensity.current
+    val textLineHeight = PlatformTextStyle.current.lineHeight
     val iconSlotWidth = maxOf(StatusComponentDefaults.actionIconSlotWidth, iconWidth)
+    val iconSlotHeight =
+        maxOf(
+            iconSize,
+            StatusComponentDefaults.actionIconSize,
+            if (textLineHeight.isSp) with(density) { textLineHeight.toDp() } else 0.dp,
+        )
     val displayNumber = number.visibleActionNumber(appearanceSettings.showNumbers)
     val actionDescription = contentDescription?.takeIf { it.isNotBlank() }
     val accessibilityDescription =
@@ -142,7 +151,7 @@ public fun StatusActionButton(
                                 ),
                         ).size(
                             width = iconSlotWidth,
-                            height = maxOf(iconSize, StatusComponentDefaults.actionIconSize),
+                            height = iconSlotHeight,
                         ).wrapContentSize()
                         .size(width = iconWidth, height = iconSize),
                 tint = color,
