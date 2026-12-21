@@ -429,4 +429,71 @@ class TranslationBarPolicyTest {
             ),
         )
     }
+
+    @Test
+    fun bulgarianAndAmbiguousCyrillicAreNotSuppressedAsRussian() {
+        val bulgarian = "Това е нова публикация за проекта"
+        assertFalse(
+            TranslationBarPolicy.shouldSkipAutoTranslation(
+                sourceLanguages = emptyList(),
+                sampleText = bulgarian,
+                targetLanguage = "ru",
+                excludedLanguages = emptyList(),
+            ),
+        )
+        assertFalse(
+            TranslationBarPolicy.shouldSkipAutoTranslation(
+                sourceLanguages = emptyList(),
+                sampleText = bulgarian,
+                targetLanguage = "en",
+                excludedLanguages = listOf("ru"),
+            ),
+        )
+        val bulgarianForRussian =
+            TranslationBarPolicy.resolve(
+                sourceLanguages = emptyList(),
+                sampleText = bulgarian,
+                hasTranslatableContent = true,
+                displayState = TranslationDisplayState.Hidden,
+                detectedSourceLanguage = null,
+                targetLanguage = "ru",
+                canTriggerTranslation = true,
+                translateClickEvent = translateClick,
+                displayLanguageName = fakeDisplayLanguageNames,
+            )
+        assertNotNull(bulgarianForRussian)
+        assertEquals(TranslationBarState.Status.Idle, bulgarianForRussian.status)
+
+        val ambiguousCyrillic = "Проект"
+        assertFalse(
+            TranslationBarPolicy.shouldSkipAutoTranslation(
+                sourceLanguages = emptyList(),
+                sampleText = ambiguousCyrillic,
+                targetLanguage = "ru",
+                excludedLanguages = emptyList(),
+            ),
+        )
+        assertFalse(
+            TranslationBarPolicy.shouldSkipAutoTranslation(
+                sourceLanguages = emptyList(),
+                sampleText = ambiguousCyrillic,
+                targetLanguage = "en",
+                excludedLanguages = listOf("ru"),
+            ),
+        )
+        val ambiguousForEnglish =
+            TranslationBarPolicy.resolve(
+                sourceLanguages = emptyList(),
+                sampleText = ambiguousCyrillic,
+                hasTranslatableContent = true,
+                displayState = TranslationDisplayState.Hidden,
+                detectedSourceLanguage = null,
+                targetLanguage = "en",
+                canTriggerTranslation = true,
+                translateClickEvent = translateClick,
+                displayLanguageName = fakeDisplayLanguageNames,
+            )
+        assertNotNull(ambiguousForEnglish)
+        assertEquals(TranslationBarState.Status.Idle, ambiguousForEnglish.status)
+    }
 }

@@ -8,21 +8,22 @@ internal actual fun detectPlatformLanguage(
 ): String? =
     when (script) {
         TextScript.Latin -> detectLatinLanguage(cleanedText)
+        TextScript.Cyrillic -> detectCyrillicPlatformLanguage(cleanedText)
         else -> detectByScript(cleanedText, script)
     }
 
-private const val MIN_LATIN_SCORE = 3.0
-private const val MIN_LATIN_MARGIN = 1.2
+private const val MIN_PROFILE_SCORE = 3.0
+private const val MIN_PROFILE_MARGIN = 1.2
 
-private data class LatinProfile(
+private data class LanguageProfile(
     val code: String,
     val stopwords: Set<String>,
     val trigrams: Set<String>,
 )
 
-private val LATIN_PROFILES: List<LatinProfile> =
+private val LATIN_PROFILES: List<LanguageProfile> =
     listOf(
-        LatinProfile(
+        LanguageProfile(
             code = "en",
             stopwords =
                 setOf(
@@ -41,7 +42,7 @@ private val LATIN_PROFILES: List<LatinProfile> =
                     "hat", "tha", "his", "thi", "for", "or ", "re ", "ate", "ent", "ati",
                 ),
         ),
-        LatinProfile(
+        LanguageProfile(
             code = "es",
             stopwords =
                 setOf(
@@ -60,7 +61,7 @@ private val LATIN_PROFILES: List<LatinProfile> =
                     "con", "est", "sta", "las", "los", "del", "una", "un ", "por", "or ",
                 ),
         ),
-        LatinProfile(
+        LanguageProfile(
             code = "fr",
             stopwords =
                 setOf(
@@ -80,7 +81,7 @@ private val LATIN_PROFILES: List<LatinProfile> =
                     "our", "pou", "est", "st ", "re ", "ait", "des", "par", "dan", "ans",
                 ),
         ),
-        LatinProfile(
+        LanguageProfile(
             code = "de",
             stopwords =
                 setOf(
@@ -100,7 +101,7 @@ private val LATIN_PROFILES: List<LatinProfile> =
                     "ver", "ber", "ge ", " di", " de", " da", " ei", "gen", "cht", "für",
                 ),
         ),
-        LatinProfile(
+        LanguageProfile(
             code = "pt",
             stopwords =
                 setOf(
@@ -119,7 +120,7 @@ private val LATIN_PROFILES: List<LatinProfile> =
                     " no", "não", " nã", "es ", "em ", "por", "or ", "to ", "ra ", "nte",
                 ),
         ),
-        LatinProfile(
+        LanguageProfile(
             code = "it",
             stopwords =
                 setOf(
@@ -138,7 +139,7 @@ private val LATIN_PROFILES: List<LatinProfile> =
                     "zio", "one", "ne ", "tti", "sto", "sta", "est", " ch", " un", "una",
                 ),
         ),
-        LatinProfile(
+        LanguageProfile(
             code = "nl",
             stopwords =
                 setOf(
@@ -157,7 +158,7 @@ private val LATIN_PROFILES: List<LatinProfile> =
                     "at ", " op", "op ", " he", " va", " ee", "sch", "aan", "nie", "met",
                 ),
         ),
-        LatinProfile(
+        LanguageProfile(
             code = "vi",
             stopwords =
                 setOf(
@@ -175,7 +176,7 @@ private val LATIN_PROFILES: List<LatinProfile> =
                     "này", "cho", " ch", "với", "và ", "là ", "có ", "đã ", "các", "trê",
                 ),
         ),
-        LatinProfile(
+        LanguageProfile(
             code = "id",
             stopwords =
                 setOf(
@@ -194,7 +195,7 @@ private val LATIN_PROFILES: List<LatinProfile> =
                     "ini", "itu", "unt", "ntu", "tuk", "dar", "ari", "tid", "ida", "dak",
                 ),
         ),
-        LatinProfile(
+        LanguageProfile(
             code = "tr",
             stopwords =
                 setOf(
@@ -212,7 +213,7 @@ private val LATIN_PROFILES: List<LatinProfile> =
                     "ığı", "iği", "ını", "ini", "ara", "ere", "ola", "ol ", "çok", "dah",
                 ),
         ),
-        LatinProfile(
+        LanguageProfile(
             code = "pl",
             stopwords =
                 setOf(
@@ -230,7 +231,7 @@ private val LATIN_PROFILES: List<LatinProfile> =
                     "ści", "cie", "ego", "go ", "ych", "ch ", "ami", "mi ", "ków", " z ",
                 ),
         ),
-        LatinProfile(
+        LanguageProfile(
             code = "sv",
             stopwords =
                 setOf(
@@ -248,7 +249,7 @@ private val LATIN_PROFILES: List<LatinProfile> =
                     "med", "ed ", "int", "nte", "har", " på", "på ", "är ", " är", " av",
                 ),
         ),
-        LatinProfile(
+        LanguageProfile(
             code = "no",
             stopwords =
                 setOf(
@@ -266,7 +267,7 @@ private val LATIN_PROFILES: List<LatinProfile> =
                     "nde", "de ", "hva", "hvo", "vor", " på", "på ", " er", " av", "fra",
                 ),
         ),
-        LatinProfile(
+        LanguageProfile(
             code = "da",
             stopwords =
                 setOf(
@@ -284,7 +285,7 @@ private val LATIN_PROFILES: List<LatinProfile> =
                     "af ", "hva", "vad", "ogs", "gså", "så ", " på", "på ", "ede", "de ",
                 ),
         ),
-        LatinProfile(
+        LanguageProfile(
             code = "fi",
             stopwords =
                 setOf(
@@ -302,7 +303,7 @@ private val LATIN_PROFILES: List<LatinProfile> =
                     "iin", "in ", "ist", "sti", "isi", "ksi", "si ", "hei", "kii", "ito",
                 ),
         ),
-        LatinProfile(
+        LanguageProfile(
             code = "cs",
             stopwords =
                 setOf(
@@ -320,7 +321,7 @@ private val LATIN_PROFILES: List<LatinProfile> =
                     "jsm", "sme", "jso", "sou", "ou ", "by ", "byl", "dne", "nes", "kdy",
                 ),
         ),
-        LatinProfile(
+        LanguageProfile(
             code = "ro",
             stopwords =
                 setOf(
@@ -338,7 +339,7 @@ private val LATIN_PROFILES: List<LatinProfile> =
                     "une", "căr", "ări", "ții", "ați", "că ", " că", " cu", "cu ", "din",
                 ),
         ),
-        LatinProfile(
+        LanguageProfile(
             code = "ca",
             stopwords =
                 setOf(
@@ -356,7 +357,7 @@ private val LATIN_PROFILES: List<LatinProfile> =
                     "les", "els", "del", "una", " un", " en", " no", "és ", "són", "aig",
                 ),
         ),
-        LatinProfile(
+        LanguageProfile(
             code = "hu",
             stopwords =
                 setOf(
@@ -376,31 +377,142 @@ private val LATIN_PROFILES: List<LatinProfile> =
         ),
     )
 
-private val STOPWORD_WEIGHTS: Map<String, Double> =
+private fun buildWeightedIndex(
+    profiles: List<LanguageProfile>,
+    baseWeight: Double,
+    extract: (LanguageProfile) -> Set<String>,
+): Map<String, Double> =
     buildMap {
         val docFreq = mutableMapOf<String, Int>()
-        for (profile in LATIN_PROFILES) {
-            for (word in profile.stopwords) {
-                docFreq[word] = (docFreq[word] ?: 0) + 1
+        for (profile in profiles) {
+            for (item in extract(profile)) {
+                docFreq[item] = (docFreq[item] ?: 0) + 1
             }
         }
-        for ((word, df) in docFreq) {
-            put(word, 2.5 / sqrt(df.toDouble()))
+        for ((item, df) in docFreq) {
+            put(item, baseWeight / sqrt(df.toDouble()))
         }
     }
 
-private val TRIGRAM_WEIGHTS: Map<String, Double> =
-    buildMap {
-        val docFreq = mutableMapOf<String, Int>()
-        for (profile in LATIN_PROFILES) {
-            for (trigram in profile.trigrams) {
-                docFreq[trigram] = (docFreq[trigram] ?: 0) + 1
-            }
-        }
-        for ((trigram, df) in docFreq) {
-            put(trigram, 0.45 / sqrt(df.toDouble()))
-        }
-    }
+private val LATIN_STOPWORD_WEIGHTS: Map<String, Double> =
+    buildWeightedIndex(LATIN_PROFILES, baseWeight = 2.5) { it.stopwords }
+
+private val LATIN_TRIGRAM_WEIGHTS: Map<String, Double> =
+    buildWeightedIndex(LATIN_PROFILES, baseWeight = 0.45) { it.trigrams }
+
+private val CYRILLIC_PROFILES: List<LanguageProfile> =
+    listOf(
+        LanguageProfile(
+            code = "ru",
+            stopwords =
+                setOf(
+                    "и", "в", "не", "на", "я", "что", "с", "он", "как", "это", "по", "но", "из", "у",
+                    "к", "за", "от", "для", "о", "же", "все", "всё", "так", "его", "она", "они", "мы",
+                    "вы", "был", "была", "было", "были", "есть", "будет", "будут", "очень", "просто",
+                    "только", "еще", "ещё", "уже", "если", "когда", "здесь", "там", "чтобы", "потому",
+                    "через", "после", "перед", "между", "который", "которая", "которые", "новый",
+                    "новая", "новое", "новые", "привет", "твои", "дела", "сегодня", "спасибо",
+                    "пожалуйста", "можно", "нужно", "этого", "этом", "этой", "эту", "эти", "наш",
+                ),
+            trigrams =
+                setOf(
+                    " не", "не ", " на", "на ", " по", "по ", "то ", "что", "это", "ого", "ени", "ние",
+                    "ост", "ств", "про", "при", "как", "оль", "его", "она", "они", "ать", "ять", "еть",
+                    "ова", "ный", "ная", "ное", "ные", "ся ", "ть ", "ий ", "ый ", "ой ", "ей ", "ом ",
+                ),
+        ),
+        LanguageProfile(
+            code = "bg",
+            stopwords =
+                setOf(
+                    "и", "в", "на", "да", "не", "се", "за", "е", "са", "от", "с", "по", "че", "това",
+                    "като", "ще", "съм", "си", "сме", "сте", "беше", "бъде", "или", "но", "ако",
+                    "когато", "където", "който", "която", "което", "които", "също", "много", "само",
+                    "вече", "още", "тук", "там", "този", "тази", "тези", "нова", "нов", "ново", "нови",
+                    "през", "след", "пред", "между", "със", "без", "при", "здравей", "благодаря",
+                    "моля", "днес", "какво", "защо", "искам", "може", "има", "няма", "те", "ние", "вие",
+                    "той", "тя", "то", "него", "нея", "тях", "моя", "твоя", "нашия", "публикация",
+                ),
+            trigrams =
+                setOf(
+                    " на", "на ", " за", "за ", " от", "от ", " да", "да ", " се", "се ", " е ", " са",
+                    "са ", "тов", "ова", "ата", "ите", "ото", "ете", "ция", "ия ", "ще ", " ще", "като",
+                    "съм", "същ", "бъл", "много", "пре", "сле", "кой", "коя", "кое", "кои", "таз", "тоз",
+                ),
+        ),
+        LanguageProfile(
+            code = "uk",
+            stopwords =
+                setOf(
+                    "і", "в", "у", "на", "не", "що", "з", "до", "та", "як", "це", "за", "від", "про",
+                    "але", "для", "він", "вона", "вони", "ми", "ви", "був", "була", "було", "були",
+                    "буде", "дуже", "просто", "тільки", "ще", "вже", "якщо", "коли", "тут", "там",
+                    "щоб", "тому", "через", "після", "перед", "між", "який", "яка", "яке", "які",
+                    "новий", "нова", "нове", "нові", "привіт", "твої", "справи", "сьогодні", "дякую",
+                    "будь", "ласка", "можна", "потрібно", "цього", "цьому", "цій", "цю", "ці", "також",
+                ),
+            trigrams =
+                setOf(
+                    " на", "на ", " не", "не ", " що", "що ", " це", "це ", " та", "та ", " до", "до ",
+                    " від", "від", " про", "про", " для", "для", " ого", "ого", " ння", "ння", "енн",
+                    "ськ", "кий", "ати", "ити", "тися", "ся ", "ти ", "ний", "на ", "не ", "ні ", "ій ",
+                ),
+        ),
+        LanguageProfile(
+            code = "sr",
+            stopwords =
+                setOf(
+                    "и", "у", "је", "да", "на", "се", "не", "за", "са", "од", "су", "као", "што", "али",
+                    "или", "ако", "када", "где", "који", "која", "које", "ово", "ова", "ове", "тај",
+                    "та", "то", "био", "била", "било", "били", "ће", "сам", "си", "смо", "сте", "веома",
+                    "само", "већ", "још", "овде", "тамо", "јер", "кроз", "после", "пре", "између",
+                    "нови", "нова", "ново", "нове", "здраво", "хвала", "молим", "данас", "како",
+                    "зашто", "може", "има", "нема", "они", "ми", "ви", "он", "она", "оно", "такође",
+                ),
+            trigrams =
+                setOf(
+                    " је", "је ", " да", "да ", " на", "на ", " се", "се ", " за", "за ", " од", "од ",
+                    " су", "су ", "ово", "ова", "кој", "што", "али", "или", "ако", "кад", "ија", "ије",
+                    "ост", "ств", "про", "при", "как", "дан", "ана", "нас", "ити", "ати", "них", "ним",
+                ),
+        ),
+        LanguageProfile(
+            code = "be",
+            stopwords =
+                setOf(
+                    "і", "ў", "у", "на", "не", "што", "з", "да", "як", "гэта", "за", "ад", "пра", "але",
+                    "для", "ён", "яна", "яны", "мы", "вы", "быў", "была", "было", "былі", "будзе",
+                    "вельмі", "проста", "толькі", "яшчэ", "ужо", "калі", "тут", "там", "каб", "таму",
+                    "праз", "пасля", "перад", "паміж", "які", "якая", "якое", "якія", "новы", "новая",
+                    "новае", "новыя", "прывітанне", "дзякуй", "калі", "ласка", "можна", "трэба", "таксама",
+                ),
+            trigrams =
+                setOf(
+                    " на", "на ", " не", "не ", " што", "што", " да", "да ", " ад", "ад ", " пра", "пра",
+                    " для", "для", "гэт", "эта", "ага", "енн", "нне", "скi", "скі", "аць", "іць", "ыць",
+                    "цца", "ць ", "ны ", "ная", "нае", "ныя", "вель", "толь", "яшч", "памі", "такса",
+                ),
+        ),
+    )
+
+private val CYRILLIC_STOPWORD_WEIGHTS: Map<String, Double> =
+    buildWeightedIndex(CYRILLIC_PROFILES, baseWeight = 2.5) { it.stopwords }
+
+private val CYRILLIC_TRIGRAM_WEIGHTS: Map<String, Double> =
+    buildWeightedIndex(CYRILLIC_PROFILES, baseWeight = 0.45) { it.trigrams }
+
+private val CYRILLIC_CHAR_WEIGHTS: Map<Char, Map<String, Double>> =
+    mapOf(
+        'ы' to mapOf("ru" to 0.9, "be" to 0.9),
+        'э' to mapOf("ru" to 0.9, "be" to 0.9),
+        'ё' to mapOf("ru" to 0.9, "be" to 0.9),
+        'і' to mapOf("uk" to 0.9, "be" to 0.9),
+        'ј' to mapOf("sr" to 1.4),
+        'љ' to mapOf("sr" to 1.4),
+        'њ' to mapOf("sr" to 1.4),
+        'џ' to mapOf("sr" to 1.4),
+        'ъ' to mapOf("bg" to 0.4),
+    )
 
 private val DIACRITIC_WEIGHTS: Map<Char, Map<String, Double>> =
     mapOf(
@@ -494,14 +606,46 @@ private val DIACRITIC_WEIGHTS: Map<Char, Map<String, Double>> =
         'ự' to mapOf("vi" to 2.2),
     )
 
-private fun detectLatinLanguage(cleanedText: String): String? {
+private fun detectLatinLanguage(cleanedText: String): String? =
+    scoreLanguageProfiles(
+        cleanedText = cleanedText,
+        minLetters = MIN_LATIN_LETTERS,
+        profiles = LATIN_PROFILES,
+        stopwordWeights = LATIN_STOPWORD_WEIGHTS,
+        trigramWeights = LATIN_TRIGRAM_WEIGHTS,
+        charWeights = DIACRITIC_WEIGHTS,
+    )
+
+private fun detectCyrillicPlatformLanguage(cleanedText: String): String? {
+    detectByScript(cleanedText, TextScript.Cyrillic)?.let { return it }
+    return scoreLanguageProfiles(
+        cleanedText = cleanedText,
+        minLetters = MIN_CYRILLIC_LETTERS,
+        profiles = CYRILLIC_PROFILES,
+        stopwordWeights = CYRILLIC_STOPWORD_WEIGHTS,
+        trigramWeights = CYRILLIC_TRIGRAM_WEIGHTS,
+        charWeights = CYRILLIC_CHAR_WEIGHTS,
+        isEligible = { lower, code -> !hasIncompatibleCyrillicChars(lower, code) },
+    )
+}
+
+private fun scoreLanguageProfiles(
+    cleanedText: String,
+    minLetters: Int,
+    profiles: List<LanguageProfile>,
+    stopwordWeights: Map<String, Double>,
+    trigramWeights: Map<String, Double>,
+    charWeights: Map<Char, Map<String, Double>>,
+    isEligible: (lower: String, code: String) -> Boolean = { _, _ -> true },
+): String? {
     val letterCount = cleanedText.count(Char::isLetter)
-    if (letterCount < MIN_LATIN_LETTERS) {
+    if (letterCount < minLetters) {
         return null
     }
     val lower = cleanedText.lowercase()
-    val scores = DoubleArray(LATIN_PROFILES.size)
-    val indexByCode = LATIN_PROFILES.withIndex().associate { (index, profile) -> profile.code to index }
+    val eligible = BooleanArray(profiles.size) { index -> isEligible(lower, profiles[index].code) }
+    val scores = DoubleArray(profiles.size)
+    val indexByCode = profiles.withIndex().associate { (index, profile) -> profile.code to index }
 
     val wordCounts = mutableMapOf<String, Int>()
     for (token in lower.split(' ')) {
@@ -510,20 +654,22 @@ private fun detectLatinLanguage(cleanedText: String): String? {
         }
     }
     for ((word, rawCount) in wordCounts) {
-        val weight = STOPWORD_WEIGHTS[word] ?: continue
+        val weight = stopwordWeights[word] ?: continue
         val effectiveCount = rawCount.coerceAtMost(2)
-        for (i in LATIN_PROFILES.indices) {
-            if (word in LATIN_PROFILES[i].stopwords) {
+        for (i in profiles.indices) {
+            if (eligible[i] && word in profiles[i].stopwords) {
                 scores[i] += weight * effectiveCount
             }
         }
     }
 
     for (ch in lower) {
-        val boosts = DIACRITIC_WEIGHTS[ch] ?: continue
+        val boosts = charWeights[ch] ?: continue
         for ((code, boost) in boosts) {
             val idx = indexByCode[code] ?: continue
-            scores[idx] += boost
+            if (eligible[idx]) {
+                scores[idx] += boost
+            }
         }
     }
 
@@ -531,15 +677,15 @@ private fun detectLatinLanguage(cleanedText: String): String? {
     val seenTrigrams = mutableMapOf<String, Int>()
     for (i in 0..padded.length - 3) {
         val trigram = padded.substring(i, i + 3)
-        if (trigram in TRIGRAM_WEIGHTS) {
+        if (trigram in trigramWeights) {
             seenTrigrams[trigram] = (seenTrigrams[trigram] ?: 0) + 1
         }
     }
     for ((trigram, rawCount) in seenTrigrams) {
-        val weight = TRIGRAM_WEIGHTS[trigram] ?: continue
+        val weight = trigramWeights[trigram] ?: continue
         val effectiveCount = rawCount.coerceAtMost(2)
-        for (i in LATIN_PROFILES.indices) {
-            if (trigram in LATIN_PROFILES[i].trigrams) {
+        for (i in profiles.indices) {
+            if (eligible[i] && trigram in profiles[i].trigrams) {
                 scores[i] += weight * effectiveCount
             }
         }
@@ -549,6 +695,7 @@ private fun detectLatinLanguage(cleanedText: String): String? {
     var bestScore = 0.0
     var secondScore = 0.0
     for (i in scores.indices) {
+        if (!eligible[i]) continue
         val score = scores[i]
         if (score > bestScore) {
             secondScore = bestScore
@@ -559,8 +706,8 @@ private fun detectLatinLanguage(cleanedText: String): String? {
         }
     }
 
-    if (bestIndex < 0 || bestScore < MIN_LATIN_SCORE || bestScore - secondScore < MIN_LATIN_MARGIN) {
+    if (bestIndex < 0 || bestScore < MIN_PROFILE_SCORE || bestScore - secondScore < MIN_PROFILE_MARGIN) {
         return null
     }
-    return LATIN_PROFILES[bestIndex].code
+    return profiles[bestIndex].code
 }

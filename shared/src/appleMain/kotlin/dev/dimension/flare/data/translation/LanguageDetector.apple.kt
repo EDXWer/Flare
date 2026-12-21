@@ -2,7 +2,10 @@ package dev.dimension.flare.data.translation
 
 import kotlinx.cinterop.BetaInteropApi
 import kotlinx.cinterop.autoreleasepool
+import platform.Foundation.NSNumber
 import platform.NaturalLanguage.NLLanguageRecognizer
+
+private const val MIN_CYRILLIC_APPLE_CONFIDENCE = 0.75
 
 @OptIn(BetaInteropApi::class)
 internal actual fun detectPlatformLanguage(
@@ -11,6 +14,9 @@ internal actual fun detectPlatformLanguage(
 ): String? {
     if (script == TextScript.Latin && cleanedText.count(Char::isLetter) < MIN_LATIN_LETTERS) {
         return null
+    }
+    if (script == TextScript.Cyrillic) {
+        return detectCyrillicAppleLanguage(cleanedText)
     }
     val recognized =
         autoreleasepool {
@@ -28,4 +34,34 @@ internal actual fun detectPlatformLanguage(
     } else {
         null
     }
+}
+
+@OptIn(BetaInteropApi::class)
+private fun detectCyrillicAppleLanguage(cleanedText: String): String? {
+    detectByScript(cleanedText, TextScript.Cyrillic)?.let { return it }
+    if (cleanedText.count(Char::isLetter) < MIN_CYRILLIC_LETTERS) {
+        return null
+    }
+    val topHypothesis =
+        autoreleasepool {
+            val recognizer = NLLanguageRecognizer()
+            recognizer.processString(cleanedText)
+            val hypotheses = recognizer.languageHypothesesWithMaximum(2uL)
+            var bestTag: String? = null
+            var bestConfidence = 0.0
+            for ((key, value) in hypotheses) {
+                val rawTag = key as? String ?: continue
+                val confidence = (value as? NSNumber)?.doubleValue ?: continue
+                if (confidence > bestConfidence) {
+                    bestConfidence = confidence
+                    bestTag = rawTag
+                }
+            }
+            if (bestConfidence >= MIN_CYRILLIC_APPLE_CONFIDENCE) bestTag else null
+        }
+    val sanitized = LanguageDetector.sanitizeLanguageTag(topHypothesis) ?: return null
+    if (hasIncompatibleCyrillicChars(cleanedText, sanitized)) {
+        return null
+    }
+    return sanitized
 }

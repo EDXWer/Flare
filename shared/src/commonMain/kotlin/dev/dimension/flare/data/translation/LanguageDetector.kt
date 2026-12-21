@@ -108,13 +108,14 @@ internal object LanguageDetector {
         }
     }
 
-    private val CYRILLIC_LANGUAGES = setOf("ru", "uk", "bg", "sr", "be")
+    private val CYRILLIC_LANGUAGES = setOf("ru", "uk", "bg", "sr", "be", "mk")
     private val ARABIC_LANGUAGES = setOf("ar", "fa", "ur")
     private val HEBREW_LANGUAGES = setOf("he", "iw")
     private val DEVANAGARI_LANGUAGES = setOf("hi", "mr", "ne")
 }
 
 internal const val MIN_LATIN_LETTERS: Int = 6
+internal const val MIN_CYRILLIC_LETTERS: Int = 6
 
 internal expect fun detectPlatformLanguage(
     cleanedText: String,
@@ -298,16 +299,46 @@ private fun detectChineseVariant(text: String): String {
     }
 }
 
-private fun detectCyrillicLanguage(text: String): String {
+private fun detectCyrillicLanguage(text: String): String? {
+    var detected: String? = null
     for (ch in text) {
-        when (ch.lowercaseChar()) {
-            'ї', 'є', 'ґ' -> return "uk"
-            'ђ', 'ј', 'љ', 'њ', 'ћ', 'џ' -> return "sr"
-            'ў' -> return "be"
+        val candidate =
+            when (ch.lowercaseChar()) {
+                'ї', 'є', 'ґ' -> "uk"
+                'ђ', 'ћ' -> "sr"
+                'ѓ', 'ќ', 'ѕ' -> "mk"
+                'ў' -> "be"
+                else -> null
+            } ?: continue
+        if (detected != null && detected != candidate) {
+            return null
         }
+        detected = candidate
     }
-    return "ru"
+    return detected
 }
+
+internal fun hasIncompatibleCyrillicChars(
+    text: String,
+    languageCode: String,
+): Boolean {
+    val forbidden =
+        when (languageCode) {
+            "ru" -> RU_FORBIDDEN_CYRILLIC_CHARS
+            "bg" -> BG_FORBIDDEN_CYRILLIC_CHARS
+            "uk" -> UK_FORBIDDEN_CYRILLIC_CHARS
+            "sr" -> SR_FORBIDDEN_CYRILLIC_CHARS
+            "be" -> BE_FORBIDDEN_CYRILLIC_CHARS
+            else -> return false
+        }
+    return text.any { it.lowercaseChar() in forbidden }
+}
+
+private val RU_FORBIDDEN_CYRILLIC_CHARS = setOf('і', 'ї', 'є', 'ґ', 'ў', 'ђ', 'ћ', 'ј', 'љ', 'њ', 'џ', 'ѓ', 'ќ', 'ѕ')
+private val BG_FORBIDDEN_CYRILLIC_CHARS = setOf('ы', 'э', 'ё', 'і', 'ї', 'є', 'ґ', 'ў', 'ђ', 'ћ', 'ј', 'љ', 'њ', 'џ', 'ѓ', 'ќ', 'ѕ')
+private val UK_FORBIDDEN_CYRILLIC_CHARS = setOf('ы', 'э', 'ё', 'ъ', 'ў', 'ђ', 'ћ', 'ј', 'љ', 'њ', 'џ', 'ѓ', 'ќ', 'ѕ')
+private val SR_FORBIDDEN_CYRILLIC_CHARS = setOf('ы', 'э', 'ё', 'ъ', 'ь', 'й', 'щ', 'ю', 'я', 'і', 'ї', 'є', 'ґ', 'ў', 'ѓ', 'ќ', 'ѕ')
+private val BE_FORBIDDEN_CYRILLIC_CHARS = setOf('ъ', 'щ', 'ї', 'є', 'ґ', 'ђ', 'ћ', 'ј', 'љ', 'њ', 'џ', 'ѓ', 'ќ', 'ѕ')
 
 private fun detectArabicLanguage(text: String): String {
     for (ch in text) {

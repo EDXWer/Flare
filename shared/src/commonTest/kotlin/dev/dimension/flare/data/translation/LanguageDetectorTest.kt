@@ -2,6 +2,7 @@ package dev.dimension.flare.data.translation
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 
 class LanguageDetectorTest {
@@ -17,6 +18,8 @@ class LanguageDetectorTest {
         assertEquals("zh-hant", LanguageDetector.detect("今天我們討論這個專案の發展計劃").languageCode)
         assertEquals("zh", LanguageDetector.detect("今日大吉").languageCode)
         assertEquals("ru", LanguageDetector.detect("Привет, как твои дела сегодня?").languageCode)
+        assertEquals("bg", LanguageDetector.detect("Това е нова публикация за проекта").languageCode)
+        assertEquals("uk", LanguageDetector.detect("Привіт, як твої справи сьогодні?").languageCode)
         assertEquals("ar", LanguageDetector.detect("مرحبا كيف حالك اليوم").languageCode)
         assertEquals("th", LanguageDetector.detect("สวัสดีครับ วันนี้เป็นอย่างไรบ้าง").languageCode)
     }
@@ -46,6 +49,19 @@ class LanguageDetectorTest {
         val result = LanguageDetector.detect("WIP")
         assertNull(result.languageCode)
         assertEquals(TextScript.Latin, result.dominantScript)
+    }
+
+    @Test
+    fun ambiguousCyrillicPreservesScriptAndDoesNotDefaultToRussian() {
+        for (sample in listOf("Проект", "Мир")) {
+            val result = LanguageDetector.detect(sample)
+            assertNull(result.languageCode, "Expected null for ambiguous Cyrillic sample '$sample'")
+            assertEquals(TextScript.Cyrillic, result.dominantScript)
+        }
+
+        val serbian = LanguageDetector.detect("Здраво, ово је нови пројекат")
+        assertEquals(TextScript.Cyrillic, serbian.dominantScript)
+        assertNotEquals("ru", serbian.languageCode)
     }
 
     @Test
