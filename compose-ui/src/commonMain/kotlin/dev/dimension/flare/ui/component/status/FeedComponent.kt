@@ -1,6 +1,5 @@
 package dev.dimension.flare.ui.component.status
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -11,17 +10,17 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import dev.dimension.flare.compose.ui.Res
 import dev.dimension.flare.compose.ui.feed_open_article
 import dev.dimension.flare.ui.component.DateTimeText
+import dev.dimension.flare.ui.component.LocalTimelineAppearance
 import dev.dimension.flare.ui.component.NetworkImage
+import dev.dimension.flare.ui.component.TranslationBar
 import dev.dimension.flare.ui.component.accessibleDescription
 import dev.dimension.flare.ui.component.platform.PlatformText
 import dev.dimension.flare.ui.model.ClickContext
-import dev.dimension.flare.ui.model.TranslationDisplayState
 import dev.dimension.flare.ui.model.UiTimelineV2
 import dev.dimension.flare.ui.theme.PlatformTheme
 import org.jetbrains.compose.resources.stringResource
@@ -33,6 +32,10 @@ internal fun FeedComponent(
 ) {
     val uriHandler = LocalUriHandler.current
     val openArticleLabel = stringResource(Res.string.feed_open_article)
+    val appearance = LocalTimelineAppearance.current
+    val showOriginal = appearance.aiConfig.showOriginalWithTranslation
+    val visibleTitle = data.visibleTitle(showOriginal)
+    val visibleDescription = data.visibleDescription(showOriginal)
     Column(
         modifier =
             Modifier
@@ -63,18 +66,6 @@ internal fun FeedComponent(
                 modifier = Modifier.weight(1f),
                 maxLines = 1,
             )
-            val captionIconSize =
-                with(LocalDensity.current) {
-                    PlatformTheme.typography.caption.fontSize
-                        .toDp()
-                }
-            AnimatedVisibility(data.translationDisplayState != TranslationDisplayState.Hidden) {
-                TranslationDisplayBadge(
-                    state = data.translationDisplayState,
-                    iconSize = captionIconSize,
-                    color = PlatformTheme.colorScheme.caption,
-                )
-            }
             data.actualCreatedAt?.let {
                 DateTimeText(
                     it,
@@ -83,7 +74,10 @@ internal fun FeedComponent(
                 )
             }
         }
-        data.title?.let { title ->
+        data.translationBar?.takeIf { appearance.showTranslateButton }?.let { bar ->
+            TranslationBar(state = bar)
+        }
+        visibleTitle?.let { title ->
             PlatformText(
                 text = title,
                 style = PlatformTheme.typography.title,
@@ -92,7 +86,7 @@ internal fun FeedComponent(
         Row(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            data.description?.let {
+            visibleDescription?.let {
                 PlatformText(
                     text = it,
                     style = PlatformTheme.typography.caption,
@@ -115,7 +109,7 @@ internal fun FeedComponent(
                     modifier =
                         Modifier
                             .let {
-                                if (data.description != null) {
+                                if (visibleDescription != null) {
                                     it.size(80.dp)
                                 } else {
                                     it.aspectRatio(16f / 9f)
