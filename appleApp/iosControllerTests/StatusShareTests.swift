@@ -471,7 +471,9 @@ final class StatusShareTests: XCTestCase {
             bottomContent: nil,
             pluginId: nil,
             clearedMarks: [],
-            url: nil
+            url: nil,
+            descriptionTranslation: nil,
+            translationBar: nil
         )
     }
 
@@ -529,7 +531,8 @@ final class StatusShareTests: XCTestCase {
                                 createdAt: KotlinInstant.companion.fromEpochMilliseconds(epochMilliseconds: 0).toUi(),
                                 emojiReactions: [], sourceChannel: nil, visibility: nil, replyToHandle: nil,
                                 references: [], clickEvent: ClickEventNoop.shared, mediaClickPolicy: .openStatusMedia,
-                                accountType: AccountType.Guest.shared, itemKey: id, pluginId: nil, authorSubtitleInternal: nil, communityNote: nil)
+                                accountType: AccountType.Guest.shared, itemKey: id, pluginId: nil, authorSubtitleInternal: nil, communityNote: nil,
+                                pluginWidgets: [], translationBar: nil, detectedSourceLanguage: nil)
     }
 
     private final class ReplyPickerState: NSObject, StatusSharePresenterState {

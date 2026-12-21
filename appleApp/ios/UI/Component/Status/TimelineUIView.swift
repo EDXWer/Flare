@@ -210,7 +210,11 @@ final class TimelineUIView: UIView, ManualLayoutMeasurable, TimelineHeightProvid
             desired.append(gapView)
         case .feed(let feed):
             feedView.onOpenURL = onOpenURL
-            feedView.configure(data: feed)
+            feedView.configure(
+                data: feed,
+                showTranslate: showTranslate,
+                showOriginalWithTranslation: appearance.showOriginalWithTranslation
+            )
             desired.append(feedView)
 
         case .post(let post):

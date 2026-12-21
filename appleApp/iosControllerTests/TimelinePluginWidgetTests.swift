@@ -933,7 +933,9 @@ final class TimelinePluginWidgetTests: XCTestCase {
             bottomContent: nil,
             pluginId: nil,
             clearedMarks: [],
-            url: nil
+            url: nil,
+            descriptionTranslation: nil,
+            translationBar: nil
         )
         let action = ActionMenu.Item(
             updateKey: "like",
@@ -972,7 +974,9 @@ final class TimelinePluginWidgetTests: XCTestCase {
             pluginId: nil,
             authorSubtitleInternal: nil,
             communityNote: nil,
-            pluginWidgets: pluginWidgets
+            pluginWidgets: pluginWidgets,
+            translationBar: nil,
+            detectedSourceLanguage: nil
         )
     }
 

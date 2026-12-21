@@ -8,10 +8,12 @@ import FlareAppleUI
 ///
 /// The rest of the UIKit timeline uses manual frame layout, so this view does
 /// the same to keep the date and thumbnail anchored to the full timeline width.
-final class FeedUIView: UIView, ManualLayoutMeasurable, TimelineHeightProviding {
+final class FeedUIView: UIView, UIGestureRecognizerDelegate, ManualLayoutMeasurable, TimelineHeightProviding {
     var onOpenURL: ((URL) -> Void)?
 
     private var data: UiTimelineV2.Feed?
+    private var showTranslate: Bool = true
+    private var showOriginalWithTranslation: Bool = false
 
     private static let verticalSpacing: CGFloat = 4
     private static let horizontalSpacing: CGFloat = 8
@@ -34,11 +36,7 @@ final class FeedUIView: UIView, ManualLayoutMeasurable, TimelineHeightProviding 
         return l
     }()
 
-    private let translation: TranslateStatusStateView = {
-        let v = TranslateStatusStateView()
-        v.stateIconMatchesIconSize = true
-        return v
-    }()
+    private let translationBar = TranslationBarUIView()
 
     private let dateLabel: DateTimeUILabel = {
         let l = DateTimeUILabel()
@@ -76,28 +74,44 @@ final class FeedUIView: UIView, ManualLayoutMeasurable, TimelineHeightProviding 
         super.init(frame: frame)
         addSubview(sourceIcon)
         addSubview(sourceName)
-        addSubview(translation)
         addSubview(dateLabel)
+        translationBar.isHidden = true
+        addSubview(translationBar)
         addSubview(titleLabel)
         addSubview(descriptionLabel)
         addSubview(mediaView)
 
         let tap = UITapGestureRecognizer(target: self, action: #selector(onTap))
+        tap.cancelsTouchesInView = false
+        tap.delegate = self
         addGestureRecognizer(tap)
         isAccessibilityElement = true
-        syncTranslationIconSize()
         registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (view: FeedUIView, _) in
-            view.syncTranslationIconSize()
+            view.refreshTranslationBarForTraitChange()
             view.invalidateIntrinsicContentSize()
             view.setNeedsLayout()
         }
     }
 
-    private func syncTranslationIconSize() {
-        let footnote = UIFont.preferredFont(forTextStyle: .footnote, compatibleWith: traitCollection)
-        translation.iconSize = footnote.pointSize
-        translation.invalidateIntrinsicContentSize()
-        translation.setNeedsLayout()
+    private func refreshTranslationBarForTraitChange() {
+        guard showTranslate, let bar = data?.translationBar else { return }
+        configureTranslationBar(bar)
+    }
+
+    private func configureTranslationBar(_ bar: TranslationBarState) {
+        let category = FlareDynamicType.normalized(traitCollection.preferredContentSizeCategory)
+        translationBar.isHidden = false
+        translationBar.configure(
+            state: bar,
+            preferredContentSizeCategory: category
+        ) { [weak self] in
+            ClickContextKt.onClicked(bar.clickEvent)(
+                ClickContext(launcher: AppleUriLauncher(openUrl: OpenURLAction { [weak self] url in
+                    self?.onOpenURL?(url)
+                    return .handled
+                }))
+            )
+        }
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) not supported") }
@@ -172,14 +186,6 @@ final class FeedUIView: UIView, ManualLayoutMeasurable, TimelineHeightProviding 
                 width: header.sourceNameWidth,
                 height: header.sourceNameHeight
             )
-            if !translation.isHidden {
-                translation.frame = CGRect(
-                    x: header.translationX,
-                    y: y + (header.height - header.translationSize.height) / 2,
-                    width: header.translationSize.width,
-                    height: header.translationSize.height
-                )
-            }
             if !dateLabel.isHidden {
                 dateLabel.frame = CGRect(
                     x: header.dateX,
@@ -190,6 +196,15 @@ final class FeedUIView: UIView, ManualLayoutMeasurable, TimelineHeightProviding 
             }
         }
         y += header.height
+
+        if !translationBar.isHidden {
+            y += Self.verticalSpacing
+            let barHeight = childHeight(of: translationBar, for: width)
+            if assignFrames {
+                translationBar.frame = CGRect(x: 0, y: y, width: width, height: barHeight)
+            }
+            y += barHeight
+        }
 
         if !titleLabel.isHidden {
             y += Self.verticalSpacing
@@ -243,8 +258,6 @@ final class FeedUIView: UIView, ManualLayoutMeasurable, TimelineHeightProviding 
         let sourceNameX: CGFloat
         let sourceNameWidth: CGFloat
         let sourceNameHeight: CGFloat
-        let translationX: CGFloat
-        let translationSize: CGSize
         let dateX: CGFloat
         let dateSize: CGSize
     }
@@ -256,9 +269,6 @@ final class FeedUIView: UIView, ManualLayoutMeasurable, TimelineHeightProviding 
         }
 
         let dateSize = dateLabel.isHidden ? .zero : dateLabel.intrinsicContentSize.ceilPositive()
-        let translationSize = translation.isHidden
-            ? .zero
-            : translation.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize).ceilPositive()
 
         var trailingX = width
         let dateX: CGFloat
@@ -269,25 +279,12 @@ final class FeedUIView: UIView, ManualLayoutMeasurable, TimelineHeightProviding 
             dateX = width
         }
 
-        let translationX: CGFloat
-        if translationSize.width > 0 {
-            if dateSize.width > 0 {
-                trailingX -= Self.horizontalSpacing
-            }
-            trailingX -= translationSize.width
-            translationX = trailingX
-        } else {
-            translationX = trailingX
-        }
-
-        let hasTrailingContent = dateSize.width > 0 || translationSize.width > 0
-        let trailingSpacing = hasTrailingContent ? Self.horizontalSpacing : 0
+        let trailingSpacing = dateSize.width > 0 ? Self.horizontalSpacing : 0
         let sourceNameWidth = max(trailingX - leadingX - trailingSpacing, 1)
         let sourceNameHeight = estimatedLabelHeight(sourceName, width: sourceNameWidth)
         let height = max(
             sourceIcon.isHidden ? 0 : Self.sourceIconSize,
             sourceNameHeight,
-            translationSize.height,
             dateSize.height
         )
 
@@ -296,8 +293,6 @@ final class FeedUIView: UIView, ManualLayoutMeasurable, TimelineHeightProviding 
             sourceNameX: leadingX,
             sourceNameWidth: sourceNameWidth,
             sourceNameHeight: sourceNameHeight,
-            translationX: translationX,
-            translationSize: translationSize,
             dateX: dateX,
             dateSize: dateSize
         )
@@ -334,8 +329,14 @@ final class FeedUIView: UIView, ManualLayoutMeasurable, TimelineHeightProviding 
         return ceil(size.height)
     }
 
-    func configure(data: UiTimelineV2.Feed) {
+    func configure(
+        data: UiTimelineV2.Feed,
+        showTranslate: Bool = true,
+        showOriginalWithTranslation: Bool = false
+    ) {
         self.data = data
+        self.showTranslate = showTranslate
+        self.showOriginalWithTranslation = showOriginalWithTranslation
 
         if let media = data.source.media {
             sourceIcon.isHidden = false
@@ -346,12 +347,11 @@ final class FeedUIView: UIView, ManualLayoutMeasurable, TimelineHeightProviding 
         }
         sourceName.text = data.source.name
 
-        if data.translationDisplayState != .hidden {
-            translation.isHidden = false
-            syncTranslationIconSize()
-            translation.set(state: data.translationDisplayState)
+        if showTranslate, let bar = data.translationBar {
+            configureTranslationBar(bar)
         } else {
-            translation.isHidden = true
+            translationBar.reset()
+            translationBar.isHidden = true
         }
 
         if let date = data.actualCreatedAt {
@@ -361,7 +361,8 @@ final class FeedUIView: UIView, ManualLayoutMeasurable, TimelineHeightProviding 
             dateLabel.isHidden = true
         }
 
-        if let title = data.title, !title.isEmpty {
+        let visibleTitle = data.visibleTitle(showOriginal: showOriginalWithTranslation)
+        if let title = visibleTitle, !title.isEmpty {
             titleLabel.isHidden = false
             titleLabel.text = title
         } else {
@@ -369,7 +370,8 @@ final class FeedUIView: UIView, ManualLayoutMeasurable, TimelineHeightProviding 
             titleLabel.text = nil
         }
 
-        if let description = data.description_, !description.isEmpty {
+        let visibleDescription = data.visibleDescription(showOriginal: showOriginalWithTranslation)
+        if let description = visibleDescription, !description.isEmpty {
             descriptionLabel.isHidden = false
             descriptionLabel.text = description
         } else {
@@ -385,20 +387,35 @@ final class FeedUIView: UIView, ManualLayoutMeasurable, TimelineHeightProviding 
             mediaView.cancelImageLoad()
         }
 
-        accessibilityLabel = [
-            data.source.name,
-            data.title,
-            data.description_,
-            data.media?.accessibleDescription,
-            translation.isHidden ? nil : translation.accessibilityLabel,
-            dateLabel.isHidden ? nil : (dateLabel.accessibilityLabel ?? dateLabel.text),
-        ]
-        .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
-        .filter { !$0.isEmpty }
-        .joined(separator: ", ")
+        isAccessibilityElement = translationBar.isHidden
+        if isAccessibilityElement {
+            accessibilityLabel = [
+                data.source.name,
+                visibleTitle,
+                visibleDescription,
+                data.media?.accessibleDescription,
+                dateLabel.isHidden ? nil : (dateLabel.accessibilityLabel ?? dateLabel.text),
+            ]
+            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+            .joined(separator: ", ")
+        } else {
+            accessibilityLabel = nil
+        }
 
         invalidateIntrinsicContentSize()
         setNeedsLayout()
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        var current = touch.view
+        while let view = current, view !== self {
+            if view is TranslationBarUIView || view is UIControl {
+                return false
+            }
+            current = view.superview
+        }
+        return true
     }
 
     @objc private func onTap() {

@@ -149,7 +149,7 @@ final class DateTimeUILabel: UILabel {
 // MARK: - FontAwesomeOpticalMetrics
 // Static tight-glyph geometry derived from FontAwesome.xcassets symbol templates so
 // UIKit can size native SF Symbols directly via SymbolConfiguration with zero caches.
-private struct FontAwesomeOpticalMetrics {
+struct FontAwesomeOpticalMetrics {
     // SF Symbol template Capline-S to Baseline-S ratio (70.459 / 100).
     static let symbolCapHeightRatio: CGFloat = 0.70459
 
@@ -166,7 +166,7 @@ private struct FontAwesomeOpticalMetrics {
     }
 }
 
-private extension FontAwesomeIcon {
+extension FontAwesomeIcon {
     var opticalMetrics: FontAwesomeOpticalMetrics {
         switch self {
         case .globe, .at, .circleExclamation:
@@ -272,179 +272,6 @@ final class StatusVisibilityImageView: UIImageView {
         if iconChanged {
             image = UIImage(fontAwesome: icon)
         }
-    }
-}
-
-// MARK: - TranslateStatusStateView
-// Mirrors TranslateStatusComponent.swift — language icon + state icon/spinner.
-final class TranslateStatusStateView: UIView, ManualLayoutMeasurable, TimelineHeightProviding {
-    private let langIcon = UIImageView(image: UIImage(fontAwesome: .language))
-    private let stateIcon = UIImageView(image: UIImage(fontAwesome: .circleExclamation))
-    private let spinner = UIActivityIndicatorView(style: .medium)
-    private var currentState: TranslationDisplayState?
-    private var configuredLangHeight: CGFloat = 0
-    private var configuredStateHeight: CGFloat = 0
-    var iconSize: CGFloat = 16 {
-        didSet {
-            guard iconSize != oldValue else { return }
-            refreshSymbolConfigurations()
-            invalidateIntrinsicContentSize()
-            setNeedsLayout()
-        }
-    }
-    var iconSpacing: CGFloat = 4 {
-        didSet {
-            guard iconSpacing != oldValue else { return }
-            invalidateIntrinsicContentSize()
-            setNeedsLayout()
-        }
-    }
-    var stateIconMatchesIconSize = false {
-        didSet {
-            guard stateIconMatchesIconSize != oldValue else { return }
-            refreshSymbolConfigurations()
-            invalidateIntrinsicContentSize()
-            setNeedsLayout()
-        }
-    }
-    var isPostContent = false {
-        didSet {
-            tintColor = isPostContent ? .flarePostSecondaryLabel : .secondaryLabel
-            spinner.color = isPostContent ? .flarePostSecondaryLabel : nil
-            guard isPostContent != oldValue else { return }
-            refreshSymbolConfigurations()
-            invalidateIntrinsicContentSize()
-            setNeedsLayout()
-        }
-    }
-
-    override init(frame: CGRect) {
-        super.init(frame: frame)
-        tintColor = .secondaryLabel
-        langIcon.contentMode = .center
-        stateIcon.contentMode = .center
-        stateIcon.isHidden = true
-        spinner.isHidden = true
-        refreshSymbolConfigurations()
-        addSubview(langIcon)
-        addSubview(stateIcon)
-        addSubview(spinner)
-        isAccessibilityElement = true
-    }
-    required init(coder: NSCoder) { fatalError("init(coder:) not supported") }
-
-    func set(state: TranslationDisplayState) {
-        guard currentState != state else { return }
-        currentState = state
-        switch state {
-        case .failed:
-            accessibilityLabel = String(
-                localized: "translation_failed",
-                defaultValue: "Translation failed"
-            )
-            stateIcon.isHidden = false
-            spinner.stopAnimating()
-            spinner.isHidden = true
-        case .translating:
-            accessibilityLabel = String(
-                localized: "translation_in_progress",
-                defaultValue: "Translation in progress"
-            )
-            stateIcon.isHidden = true
-            spinner.isHidden = false
-            spinner.startAnimating()
-        case .translated:
-            accessibilityLabel = String(
-                localized: "translation_translated",
-                defaultValue: "Translated"
-            )
-            stateIcon.isHidden = true
-            spinner.stopAnimating()
-            spinner.isHidden = true
-        default:
-            accessibilityLabel = String(
-                localized: "translation_available",
-                defaultValue: "Translation available"
-            )
-            stateIcon.isHidden = true
-            spinner.stopAnimating()
-            spinner.isHidden = true
-        }
-        refreshSymbolConfigurations()
-        invalidateIntrinsicContentSize()
-        setNeedsLayout()
-    }
-
-    private var resolvedStateSize: CGFloat {
-        (isPostContent || stateIconMatchesIconSize) ? iconSize : 12
-    }
-
-    private func refreshSymbolConfigurations() {
-        if configuredLangHeight != iconSize {
-            configuredLangHeight = iconSize
-            langIcon.preferredSymbolConfiguration =
-                FontAwesomeIcon.language.opticalMetrics.symbolConfiguration(forTargetHeight: iconSize)
-        }
-        let stateSize = resolvedStateSize
-        if !stateIcon.isHidden, configuredStateHeight != stateSize {
-            configuredStateHeight = stateSize
-            stateIcon.preferredSymbolConfiguration =
-                FontAwesomeIcon.circleExclamation.opticalMetrics.symbolConfiguration(forTargetHeight: stateSize)
-        }
-    }
-
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        let size = preferredSize()
-        let y = max((bounds.height - size.height) / 2, 0)
-        let langWidth = FontAwesomeIcon.language.opticalMetrics.size(forTargetHeight: iconSize).width
-        langIcon.frame = CGRect(x: 0, y: y, width: langWidth, height: iconSize)
-        let stateSize = resolvedStateSize
-        let stateWidth = stateIcon.isHidden
-            ? stateSize
-            : FontAwesomeIcon.circleExclamation.opticalMetrics.size(forTargetHeight: stateSize).width
-        let stateFrame = CGRect(x: langWidth + iconSpacing, y: y + (iconSize - stateSize) / 2,
-                                width: stateWidth, height: stateSize)
-        stateIcon.frame = stateIcon.isHidden ? .zero : stateFrame
-        spinner.transform = .identity
-        if isPostContent || stateIconMatchesIconSize, !spinner.isHidden {
-            let nativeSize = spinner.intrinsicContentSize
-            spinner.bounds = CGRect(origin: .zero, size: nativeSize)
-            spinner.center = CGPoint(x: stateFrame.midX, y: stateFrame.midY)
-            spinner.transform = CGAffineTransform(scaleX: stateSize / nativeSize.width, y: stateSize / nativeSize.height)
-        } else {
-            spinner.frame = spinner.isHidden ? .zero : stateFrame
-        }
-    }
-
-    override func sizeThatFits(_ size: CGSize) -> CGSize {
-        preferredSize()
-    }
-
-    override var intrinsicContentSize: CGSize {
-        preferredSize()
-    }
-
-    override func systemLayoutSizeFitting(
-        _ targetSize: CGSize,
-        withHorizontalFittingPriority horizontalFittingPriority: UILayoutPriority,
-        verticalFittingPriority: UILayoutPriority
-    ) -> CGSize {
-        preferredSize()
-    }
-
-    func timelineHeight(for width: CGFloat) -> CGFloat? {
-        iconSize
-    }
-
-    private func preferredSize() -> CGSize {
-        let langWidth = FontAwesomeIcon.language.opticalMetrics.size(forTargetHeight: iconSize).width
-        let stateSize = resolvedStateSize
-        let hasState = !stateIcon.isHidden || !spinner.isHidden
-        let stateWidth = !stateIcon.isHidden
-            ? FontAwesomeIcon.circleExclamation.opticalMetrics.size(forTargetHeight: stateSize).width
-            : stateSize
-        return CGSize(width: langWidth + (hasState ? iconSpacing + stateWidth : 0), height: iconSize)
     }
 }
 
@@ -776,11 +603,10 @@ private final class StatusTopEndIconButton: UIButton {
 }
 
 // MARK: - StatusTopEndView
-// Mirrors `topEndContent` in StatusView.swift — visibility + translation state
-// + optional platform logo + timestamp in an HStack.
+// Mirrors `topEndContent` in StatusView.swift — visibility + optional platform logo
+// + timestamp + optional insight button in an HStack.
 final class StatusTopEndView: UIView, ManualLayoutMeasurable, TimelineHeightProviding {
     private let visibility = StatusVisibilityImageView()
-    private let translation = TranslateStatusStateView()
     private let platformLogo = UIImageView()
     private var platformIcon: IconType?
     private var platformSymbolIcon: FontAwesomeIcon?
@@ -848,10 +674,6 @@ final class StatusTopEndView: UIView, ManualLayoutMeasurable, TimelineHeightProv
         platformLogo.tintColor = .flarePostSecondaryLabel
         platformLogo.setContentHuggingPriority(.required, for: .horizontal)
         platformLogo.setContentCompressionResistancePriority(.required, for: .horizontal)
-        translation.isPostContent = true
-        translation.iconSpacing = 4
-        translation.setContentHuggingPriority(.required, for: .horizontal)
-        translation.setContentCompressionResistancePriority(.required, for: .horizontal)
         insightButton.tintColor = .flarePostSecondaryLabel
         insightButton.setImage(UIImage(fontAwesome: .robot), for: .normal)
         insightButton.imageView?.contentMode = .center
@@ -867,7 +689,6 @@ final class StatusTopEndView: UIView, ManualLayoutMeasurable, TimelineHeightProv
         insightButton.setContentHuggingPriority(.required, for: .horizontal)
         insightButton.setContentCompressionResistancePriority(.required, for: .horizontal)
         addSubview(visibility)
-        addSubview(translation)
         addSubview(platformLogo)
         addSubview(time)
         addSubview(insightButton)
@@ -903,9 +724,6 @@ final class StatusTopEndView: UIView, ManualLayoutMeasurable, TimelineHeightProv
     private func preferredSingleLineHeight() -> CGFloat {
         var height: CGFloat = 0
         if !visibility.isHidden {
-            height = max(height, iconHeight)
-        }
-        if !translation.isHidden {
             height = max(height, iconHeight)
         }
         if !platformLogo.isHidden {
@@ -952,14 +770,6 @@ final class StatusTopEndView: UIView, ManualLayoutMeasurable, TimelineHeightProv
             visibility.set(visibility: v, height: iconHeight)
         } else {
             visibility.isHidden = true
-        }
-
-        if post.translationDisplayState != .hidden {
-            translation.isHidden = false
-            translation.iconSize = iconHeight
-            translation.set(state: post.translationDisplayState)
-        } else {
-            translation.isHidden = true
         }
 
         if showPlatformLogo {
@@ -1032,9 +842,6 @@ final class StatusTopEndView: UIView, ManualLayoutMeasurable, TimelineHeightProv
         var items: [(UIView, CGSize)] = []
         if !visibility.isHidden {
             items.append((visibility, visibility.preferredIconSize))
-        }
-        if !translation.isHidden {
-            items.append((translation, translation.sizeThatFits(.zero)))
         }
         if !platformLogo.isHidden {
             let size = platformSymbolIcon.map { $0.opticalMetrics.size(forTargetHeight: iconHeight) }

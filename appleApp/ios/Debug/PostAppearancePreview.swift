@@ -120,7 +120,8 @@ private struct PostAppearanceTimeline: UIViewControllerRepresentable {
             platformIcon: IconType.Material(icon: .x), clickEvent: ClickEventNoop.shared,
             banner: nil, description: nil, sourceLanguages: [], translationDisplayState: .hidden,
             matrices: UiProfile.Matrices(fansCount: 0, followsCount: 0, statusesCount: 0, platformFansCount: nil),
-            mark: [], bottomContent: nil, pluginId: nil, clearedMarks: [], url: nil)
+            mark: [], bottomContent: nil, pluginId: nil, clearedMarks: [], url: nil,
+            descriptionTranslation: nil, translationBar: nil)
         let actions: [ActionMenu] = [
             action("reply", icon: .reply, count: counts[0], family: .reply),
             action("retweet", icon: .retweet, count: counts[1], family: .repost),
@@ -135,7 +136,8 @@ private struct PostAppearanceTimeline: UIViewControllerRepresentable {
             createdAt: KotlinInstant.companion.fromEpochMilliseconds(epochMilliseconds: Int64(Date().timeIntervalSince1970 * 1000) - secondsAgo * 1000).toUi(),
             emojiReactions: [], sourceChannel: nil, visibility: nil, replyToHandle: replyTo,
             references: [], clickEvent: ClickEventNoop.shared, mediaClickPolicy: .openStatusMedia,
-            accountType: AccountType.Guest.shared, itemKey: id, pluginId: nil, authorSubtitleInternal: nil, communityNote: nil)
+            accountType: AccountType.Guest.shared, itemKey: id, pluginId: nil, authorSubtitleInternal: nil, communityNote: nil,
+            pluginWidgets: [], translationBar: nil, detectedSourceLanguage: nil)
     }
 
     private func action(_ id: String, icon: UiIcon, count: Int64?, family: PostActionFamily?) -> ActionMenu.Item {

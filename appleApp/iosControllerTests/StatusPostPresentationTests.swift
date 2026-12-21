@@ -21,7 +21,8 @@ final class StatusPostPresentationTests: XCTestCase {
                 platformIcon: IconType.Material(icon: .world), clickEvent: ClickEventNoop.shared,
                 banner: nil, description: nil, sourceLanguages: [], translationDisplayState: .hidden,
                 matrices: UiProfile.Matrices(fansCount: 0, followsCount: 0, statusesCount: 0, platformFansCount: nil),
-                mark: [], bottomContent: nil, pluginId: nil, clearedMarks: [], url: nil
+                mark: [], bottomContent: nil, pluginId: nil, clearedMarks: [], url: nil,
+                descriptionTranslation: nil, translationBar: nil
             )
             return replyPost(id, text: text, user: user, replyToHandle: nil, createdAt: date)
         }
@@ -147,7 +148,8 @@ final class StatusPostPresentationTests: XCTestCase {
                              platformIcon: IconType.Material(icon: .x), clickEvent: ClickEventNoop.shared,
                              banner: nil, description: nil, sourceLanguages: [], translationDisplayState: .hidden,
                              matrices: UiProfile.Matrices(fansCount: 0, followsCount: 0, statusesCount: 0, platformFansCount: nil),
-                             mark: [], bottomContent: nil, pluginId: nil, clearedMarks: [], url: nil)
+                             mark: [], bottomContent: nil, pluginId: nil, clearedMarks: [], url: nil,
+                             descriptionTranslation: nil, translationBar: nil)
         let message = UiTimelineV2.Message(user: user, statusKey: MicroBlogKey(id: "repost", host: "x.com"), icon: .retweet,
                                           type: UiTimelineV2.MessageTypeLocalized(data: .repost, args: []),
                                           createdAt: replyPost("repost").createdAt, clickEvent: ClickEventNoop.shared,
@@ -435,7 +437,8 @@ final class StatusPostPresentationTests: XCTestCase {
                 avatar: avatar, nameInternal: replyPost(handle, text: name).content.original,
                 platformId: fixtureUser.platformId, platformIcon: fixtureUser.platformIcon, clickEvent: ClickEventNoop.shared,
                 banner: nil, description: nil, sourceLanguages: [], translationDisplayState: .hidden,
-                matrices: fixtureUser.matrices, mark: [], bottomContent: nil, pluginId: nil, clearedMarks: [], url: nil)
+                matrices: fixtureUser.matrices, mark: [], bottomContent: nil, pluginId: nil, clearedMarks: [], url: nil,
+                descriptionTranslation: nil, translationBar: nil)
         }
         let createdAt = KotlinInstant.companion.fromEpochMilliseconds(
             epochMilliseconds: Int64((Date().timeIntervalSince1970 - 300) * 1_000)).toUi()
@@ -551,7 +554,7 @@ final class StatusPostPresentationTests: XCTestCase {
         }
     }
 
-    func testHeaderIconsFollowBodySizeIncludingTranslationProgress() throws {
+    func testHeaderIconsFollowBodySize() throws {
         let view = StatusTopEndView()
         for category in [UIContentSizeCategory.medium, .extraExtraExtraLarge] {
             let font = UIFont.preferredFont(forTextStyle: .body,
@@ -568,20 +571,10 @@ final class StatusPostPresentationTests: XCTestCase {
                 for icon in view.subviews.compactMap({ $0 as? UIImageView }).filter({ !$0.isHidden }) {
                     XCTAssertEqual(icon.bounds.height, expectedIconHeight, accuracy: 0.05)
                 }
-                let badge = try XCTUnwrap(view.subviews.compactMap { $0 as? TranslateStatusStateView }.first)
-                badge.layoutIfNeeded()
-                XCTAssertEqual(badge.bounds.height, expectedIconHeight, accuracy: 0.05)
-                if state == .translated {
-                    XCTAssertGreaterThan(badge.bounds.width, expectedIconHeight * 1.5,
-                                         "Language badge should use its natural wider aspect ratio")
-                } else if state == .translating {
-                    let spinner = try XCTUnwrap(badge.subviews.compactMap { $0 as? UIActivityIndicatorView }.first)
-                    XCTAssertEqual(spinner.frame.height, expectedIconHeight, accuracy: 0.05)
-                } else if state == .failed {
-                    let icons = badge.subviews.compactMap { $0 as? UIImageView }.filter { !$0.isHidden }
-                    XCTAssertEqual(icons.count, 2)
-                    XCTAssertTrue(icons.allSatisfy { abs($0.frame.height - expectedIconHeight) < 0.05 })
-                }
+                XCTAssertTrue(
+                    view.subviews.allSatisfy { String(describing: type(of: $0)) != "TranslateStatusStateView" },
+                    "StatusTopEndView must no longer render TranslateStatusStateView"
+                )
                 let insight = try XCTUnwrap(view.subviews.compactMap { $0 as? UIButton }.first)
                 insight.layoutIfNeeded()
                 XCTAssertEqual(insight.bounds.height, expectedIconHeight, accuracy: 0.05)
@@ -663,47 +656,65 @@ final class StatusPostPresentationTests: XCTestCase {
         }
     }
 
-    func testFeedTranslationIconMatchesFootnoteTimestampFontSize() throws {
+    func testFeedTranslationBarPlacesAboveTitleAndFollowsCaption1Size() throws {
         let row = try XCTUnwrap(makeTimelineTestRow(1, mediaCount: 0, textRepeatCount: 0) as? UiTimelineV2.TimelinePostItem)
         let view = FeedUIView(frame: CGRect(x: 0, y: 0, width: 360, height: 160))
         for category in [UIContentSizeCategory.medium, .extraExtraExtraLarge] {
             view.traitOverrides.preferredContentSizeCategory = category
             view.updateTraitsIfNeeded()
-            for state in [TranslationDisplayState.translating, .failed] {
+            for (displayState, barStatus) in [
+                (TranslationDisplayState.translating, TranslationBarState.Status.translating),
+                (.failed, .failed),
+            ] {
                 let feed = UiTimelineV2.Feed(
                     title: "Feed title",
                     description: "Feed description",
                     descriptionHtml: nil,
                     url: "https://example.invalid/feed",
                     sourceLanguages: [],
-                    translationDisplayState: state,
+                    translationDisplayState: displayState,
                     createdAt: row.post.createdAt,
                     source: UiTimelineV2.FeedSource(name: "Blog", icon: nil, proxy: ProxyRef.Unbound.shared),
                     media: nil,
                     clickEvent: ClickEventNoop.shared,
                     accountType: row.post.accountType,
                     itemKey: "feed-1",
-                    pluginId: nil
+                    pluginId: nil,
+                    translationBar: TranslationBarState(
+                        status: barStatus,
+                        sourceLanguageCode: nil,
+                        sourceLanguageDisplayName: nil,
+                        clickEvent: ClickEventNoop.shared
+                    ),
+                    translatedTitle: nil,
+                    translatedDescription: nil
                 )
                 view.configure(data: feed)
                 view.layoutIfNeeded()
-                let badge = try XCTUnwrap(view.subviews.compactMap { $0 as? TranslateStatusStateView }.first)
+                let bar = try XCTUnwrap(view.subviews.compactMap { $0 as? TranslationBarUIView }.first { !$0.isHidden })
                 let date = try XCTUnwrap(view.subviews.compactMap { $0 as? DateTimeUILabel }.first)
-                badge.layoutIfNeeded()
-                let expected = UIFont.preferredFont(
+                let title = try XCTUnwrap(view.subviews.compactMap { $0 as? UILabel }.first { $0.text == "Feed title" })
+                let barLabel = try XCTUnwrap(bar.subviews.compactMap { $0 as? UILabel }.first)
+                let expectedCaption = UIFont.preferredFont(
+                    forTextStyle: .caption1,
+                    compatibleWith: UITraitCollection(preferredContentSizeCategory: category)
+                ).pointSize
+                let expectedFootnote = UIFont.preferredFont(
                     forTextStyle: .footnote,
                     compatibleWith: UITraitCollection(preferredContentSizeCategory: category)
                 ).pointSize
-                XCTAssertEqual(date.font.pointSize, expected, accuracy: 0.01)
-                XCTAssertEqual(badge.bounds.height, expected, accuracy: 0.01)
-                XCTAssertEqual(badge.tintColor, .secondaryLabel)
-                if state == .translating {
-                    let spinner = try XCTUnwrap(badge.subviews.compactMap { $0 as? UIActivityIndicatorView }.first)
-                    XCTAssertEqual(spinner.frame.height, expected, accuracy: 0.01)
+                XCTAssertEqual(date.font.pointSize, expectedFootnote, accuracy: 0.01)
+                XCTAssertEqual(barLabel.font.pointSize, expectedCaption, accuracy: 0.01)
+                XCTAssertLessThanOrEqual(date.frame.maxY, bar.frame.minY + 0.5)
+                XCTAssertLessThanOrEqual(bar.frame.maxY, title.frame.minY + 0.5)
+                if barStatus == .translating {
+                    let spinner = try XCTUnwrap(bar.subviews.compactMap { $0 as? UIActivityIndicatorView }.first { !$0.isHidden })
+                    XCTAssertTrue(spinner.isAnimating)
+                    XCTAssertEqual(barLabel.textColor, .flarePostSecondaryLabel)
                 } else {
-                    let icons = badge.subviews.compactMap { $0 as? UIImageView }.filter { !$0.isHidden }
-                    XCTAssertEqual(icons.count, 2)
-                    XCTAssertTrue(icons.allSatisfy { abs($0.frame.height - expected) < 0.01 })
+                    let icon = try XCTUnwrap(bar.subviews.compactMap { $0 as? UIImageView }.first { !$0.isHidden })
+                    XCTAssertNotNil(icon.image)
+                    XCTAssertEqual(barLabel.textColor, .systemRed)
                 }
             }
         }
@@ -1139,6 +1150,7 @@ final class StatusPostPresentationTests: XCTestCase {
                                 createdAt: createdAt ?? KotlinInstant.companion.fromEpochMilliseconds(epochMilliseconds: 0).toUi(),
                                 emojiReactions: [], sourceChannel: nil, visibility: visibility, replyToHandle: replyToHandle,
                                 references: [], clickEvent: ClickEventNoop.shared, mediaClickPolicy: .openStatusMedia,
-                                accountType: AccountType.Guest.shared, itemKey: id, pluginId: nil, authorSubtitleInternal: nil, communityNote: communityNote)
+                                accountType: AccountType.Guest.shared, itemKey: id, pluginId: nil, authorSubtitleInternal: nil, communityNote: communityNote,
+                                pluginWidgets: [], translationBar: nil, detectedSourceLanguage: nil)
     }
 }
