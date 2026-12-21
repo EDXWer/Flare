@@ -109,6 +109,16 @@ class AvatarScalingLayoutTest {
             val headerName = compose.onNodeWithText("Reader", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
             assertEquals(expected, avatar.width, 0.5f, "Side avatar width at fontScale=$scale")
             assertEquals(expected, avatar.height, 0.5f, "Side avatar height at fontScale=$scale")
+            if (scale < 1f) {
+                assertTrue(avatar.width < AvatarScaleRole.Post.baseSize.value, "Side avatar should shrink at fontScale=$scale")
+            } else {
+                assertEquals(
+                    AvatarScaleRole.Post.baseSize.value,
+                    avatar.width,
+                    0.5f,
+                    "Side avatar should stay at baseSize at fontScale=$scale",
+                )
+            }
             assertEquals(avatar.right + 8f, headerName.left, 0.5f, "Header remains beside avatar at fontScale=$scale")
             assertTrue(headerName.top < avatar.bottom, "Must not auto-switch to full-width header at fontScale=$scale")
         }
@@ -153,6 +163,11 @@ class AvatarScalingLayoutTest {
                 val avatar = compose.onNodeWithContentDescription(avatarLabel, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
                 assertEquals(expected, avatar.width, 0.5f, "$targetMode avatar width at fontScale=$scale")
                 assertEquals(expected, avatar.height, 0.5f, "$targetMode avatar height at fontScale=$scale")
+                if (scale < 1f) {
+                    assertTrue(avatar.width < role.baseSize.value, "$targetMode avatar should shrink at fontScale=$scale")
+                } else {
+                    assertEquals(role.baseSize.value, avatar.width, 0.5f, "$targetMode avatar should stay at baseSize at fontScale=$scale")
+                }
             }
         }
     }
