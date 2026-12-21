@@ -6,6 +6,7 @@ import app.cash.molecule.moleculeFlow
 import dev.dimension.flare.RobolectricTest
 import dev.dimension.flare.common.Cacheable
 import dev.dimension.flare.common.Locale
+import dev.dimension.flare.common.OnDeviceAI
 import dev.dimension.flare.createTestFileSystem
 import dev.dimension.flare.createTestRootPath
 import dev.dimension.flare.data.database.cache.CacheDatabase
@@ -24,9 +25,13 @@ import dev.dimension.flare.data.datasource.microblog.paging.RemoteLoader
 import dev.dimension.flare.data.datastore.AppDataStore
 import dev.dimension.flare.data.datastore.model.AppSettings
 import dev.dimension.flare.data.io.OkioFileStorage
+import dev.dimension.flare.data.network.ai.AiCompletionService
+import dev.dimension.flare.data.network.ai.OpenAIService
 import dev.dimension.flare.data.repository.AccountMicroblogDataSource
 import dev.dimension.flare.data.repository.AccountService
 import dev.dimension.flare.data.translation.NoopPreTranslationService
+import dev.dimension.flare.data.translation.PluginTranslationProvider
+import dev.dimension.flare.data.translation.PluginTranslationService
 import dev.dimension.flare.data.translation.PreTranslationService
 import dev.dimension.flare.deleteTestRootPath
 import dev.dimension.flare.di.startKoin
@@ -47,6 +52,8 @@ import dev.dimension.flare.ui.model.UiState
 import dev.dimension.flare.ui.model.UiTimelineV2
 import dev.dimension.flare.ui.render.RenderContent
 import dev.dimension.flare.ui.render.RenderRun
+import dev.dimension.flare.ui.render.TranslationDocument
+import dev.dimension.flare.ui.render.TranslationTokenKind
 import dev.dimension.flare.ui.render.parseHtml
 import dev.dimension.flare.ui.render.toUi
 import dev.dimension.flare.ui.render.toUiPlainText
@@ -61,6 +68,7 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
@@ -482,6 +490,195 @@ class GalleryTranslationTest : RobolectricTest() {
                 runCurrent()
                 assertEquals(0, requests)
                 assertNull(latest?.translationBar)
+            }
+        }
+
+    @Test
+    fun pluginGalleryDetailPresenterResetsTranslationOverrideWhenStatusKeyChanges() =
+        runTest {
+            val firstWork =
+                detail().copy(
+                    statusKey = MicroBlogKey("work-1", "pixiv.net"),
+                    title = "日本語のタイトル",
+                    content = "日本語の説明文".toUiPlainText(),
+                    translation = null,
+                    sourceLanguages = persistentListOf(),
+                )
+            val secondWork =
+                firstWork.copy(
+                    statusKey = MicroBlogKey("work-2", "pixiv.net"),
+                    title = "二番目の作品です",
+                    content = "二番目の説明文です".toUiPlainText(),
+                )
+            val detailFlow = MutableStateFlow(firstWork)
+            val config = MutableStateFlow(AppSettings.TranslateConfig(preTranslate = false))
+            var requests = 0
+            withGalleryKoin(detailFlow, NoopPreTranslationService) { presenterScope ->
+                val presenter =
+                    GalleryDetailPresenter(
+                        accountType = firstWork.accountType,
+                        statusKey = firstWork.statusKey,
+                        targetLanguage = "zh-Hans",
+                        config = config,
+                        translate = { item, _ ->
+                            requests++
+                            TranslatedGalleryResult(
+                                detail =
+                                    item.copy(
+                                        translation =
+                                            GalleryDetail.Translation(
+                                                title = "译文:${item.statusKey.id}",
+                                                content = "说明:${item.statusKey.id}".toUiPlainText(),
+                                                state = TranslationDisplayState.Translated,
+                                                detectedSourceLanguage = "ja",
+                                            ),
+                                    ),
+                                detectedSourceLanguage = "ja",
+                            )
+                        },
+                    )
+                var latest: GalleryDetailPresenter.State? = null
+                presenterScope.launch {
+                    moleculeFlow(RecompositionMode.Immediate) { presenter.body() }.collect { latest = it }
+                }
+                runCurrent()
+                assertEquals(TranslationBarState.Status.Idle, latest?.translationBar?.status)
+                assertEquals(0, requests)
+
+                // Manually translate work-1 -> translationOverride becomes true.
+                latest?.onTranslationBarClick()
+                runCurrent()
+                assertEquals(TranslationBarState.Status.Translated, latest?.translationBar?.status)
+                assertEquals("译文:work-1", (latest?.detail as? UiState.Success)?.data?.title)
+                assertEquals(1, requests)
+
+                // Switch to work-2 while preTranslate = false -> translationOverride MUST reset to null (Idle).
+                detailFlow.value = secondWork
+                runCurrent()
+                assertEquals(TranslationBarState.Status.Idle, latest?.translationBar?.status)
+                assertEquals("二番目の作品です", (latest?.detail as? UiState.Success)?.data?.title)
+                assertEquals(1, requests)
+
+                // Enable preTranslate and hide work-2 manually -> switching back to work-1 MUST auto-translate.
+                config.value = config.value.copy(preTranslate = true)
+                runCurrent()
+                assertEquals(TranslationBarState.Status.Translated, latest?.translationBar?.status)
+                assertEquals(2, requests)
+                latest?.onTranslationBarClick()
+                runCurrent()
+                assertEquals(TranslationBarState.Status.Idle, latest?.translationBar?.status)
+
+                detailFlow.value = firstWork
+                runCurrent()
+                assertEquals(TranslationBarState.Status.Translated, latest?.translationBar?.status)
+                assertEquals("译文:work-1", (latest?.detail as? UiState.Success)?.data?.title)
+                assertEquals(3, requests)
+            }
+        }
+
+    @Test
+    fun translateGalleryDetailDecodesDetectedSourceLanguageFromJson() =
+        runTest {
+            val root = createTestRootPath()
+            val store = AppDataStore(OkioFileStorage(createTestFileSystem(), root))
+            store.appSettingsStore.updateData {
+                it.copy(
+                    translateConfig =
+                        AppSettings.TranslateConfig(
+                            provider = AppSettings.TranslateConfig.Provider.Plugin("test-plugin"),
+                        ),
+                )
+            }
+            val jsonCodec =
+                Json {
+                    encodeDefaults = true
+                    ignoreUnknownKeys = true
+                    explicitNulls = false
+                }
+            val pluginService =
+                object : PluginTranslationService {
+                    override val providers: StateFlow<List<PluginTranslationProvider>> = MutableStateFlow(emptyList())
+
+                    override suspend fun translate(
+                        pluginId: String,
+                        sourceTemplate: String?,
+                        sourceJson: String,
+                        targetLanguage: String,
+                        prompt: String,
+                        batch: Boolean,
+                    ): String {
+                        val doc = jsonCodec.decodeFromString(TranslationDocument.serializer(), sourceJson)
+                        val translated =
+                            doc.copy(
+                                targetLanguage = targetLanguage,
+                                detectedSourceLanguage = "ja",
+                                blocks =
+                                    doc.blocks.map { block ->
+                                        block.copy(
+                                            tokens =
+                                                block.tokens.map { token ->
+                                                    if (token.kind == TranslationTokenKind.Translatable) {
+                                                        token.copy(text = "译文:${token.text}")
+                                                    } else {
+                                                        token
+                                                    }
+                                                },
+                                        )
+                                    },
+                            )
+                        return jsonCodec.encodeToString(TranslationDocument.serializer(), translated)
+                    }
+
+                    override suspend fun <T> withCurrent(
+                        pluginId: String,
+                        expectedKey: String,
+                        block: suspend () -> T,
+                    ): T = block()
+                }
+            val unavailableAI =
+                object : OnDeviceAI {
+                    override suspend fun isAvailable(): Boolean = false
+
+                    override suspend fun translate(
+                        source: String,
+                        targetLanguage: String,
+                        prompt: String,
+                    ): String? = null
+
+                    override suspend fun tldr(
+                        source: String,
+                        targetLanguage: String,
+                        prompt: String,
+                    ): String? = null
+                }
+            startKoin {
+                modules(
+                    module {
+                        testSingle<PluginTranslationService> { pluginService }
+                    },
+                )
+            }
+            try {
+                val source =
+                    detail().copy(
+                        title = "日本語のタイトル",
+                        content = "日本語の説明文".toUiPlainText(),
+                        translation = null,
+                    )
+                val result =
+                    translateGalleryDetail(
+                        detail = source,
+                        targetLanguage = "zh-Hans",
+                        appDataStore = store,
+                        aiCompletionService = AiCompletionService(OpenAIService(), unavailableAI),
+                    )
+                assertEquals("ja", result.detectedSourceLanguage)
+                assertEquals("ja", result.detail.translation?.detectedSourceLanguage)
+                assertEquals("译文:日本語のタイトル", result.detail.translation?.title)
+                assertEquals("译文:日本語の説明文", result.detail.translation?.content?.innerText)
+            } finally {
+                stopKoin()
+                deleteTestRootPath(root)
             }
         }
 

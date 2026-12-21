@@ -139,21 +139,23 @@ public class GalleryDetailPresenter(
         val loadedDetail = (detail as? UiState.Success)?.data
         val onDemandState =
             if (loadedDetail != null && loadedDetail.translation == null) {
-                remember(loadedDetail.statusKey, targetLanguage) {
-                    GalleryOnDemandTranslatePresenter(
-                        targetLanguage = targetLanguage,
-                        config = translateConfigFlow ?: appDataStore.appSettingsStore.data.map { it.translateConfig },
-                        translate =
-                            onDemandTranslate ?: { item, language ->
-                                translateGalleryDetail(
-                                    detail = item,
-                                    targetLanguage = language,
-                                    appDataStore = appDataStore,
-                                    aiCompletionService = aiCompletionService,
-                                )
-                            },
-                    )
-                }.present(loadedDetail)
+                key(loadedDetail.statusKey, targetLanguage) {
+                    remember(loadedDetail.statusKey, targetLanguage) {
+                        GalleryOnDemandTranslatePresenter(
+                            targetLanguage = targetLanguage,
+                            config = translateConfigFlow ?: appDataStore.appSettingsStore.data.map { it.translateConfig },
+                            translate =
+                                onDemandTranslate ?: { item, language ->
+                                    translateGalleryDetail(
+                                        detail = item,
+                                        targetLanguage = language,
+                                        appDataStore = appDataStore,
+                                        aiCompletionService = aiCompletionService,
+                                    )
+                                },
+                        )
+                    }.present(loadedDetail)
+                }
             } else {
                 null
             }
