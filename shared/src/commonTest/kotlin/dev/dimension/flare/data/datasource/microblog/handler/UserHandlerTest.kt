@@ -478,6 +478,7 @@ class UserHandlerTest : RobolectricTest() {
             val expected =
                 createProfile(id = "pretranslate", host = "test.social", handle = "@pretranslate@test.social").copy(
                     description = "Original profile bio".toUiPlainText(),
+                    sourceLanguages = persistentListOf(nonTargetLanguageTag()),
                 )
             loader.nextById = expected
             appDataStore.appSettingsStore.updateData {
@@ -557,6 +558,7 @@ class UserHandlerTest : RobolectricTest() {
             val expected =
                 createProfile(id = "retry-translation", host = "test.social", handle = "@retry-translation@test.social").copy(
                     description = "Retry profile bio".toUiPlainText(),
+                    sourceLanguages = persistentListOf(nonTargetLanguageTag()),
                 )
             loader.nextById = expected
             appDataStore.appSettingsStore.updateData {
@@ -614,6 +616,7 @@ class UserHandlerTest : RobolectricTest() {
             val expected =
                 createProfile(id = "auto-retry-translation", host = "test.social", handle = "@auto-retry-translation@test.social").copy(
                     description = "Auto retry profile bio".toUiPlainText(),
+                    sourceLanguages = persistentListOf(nonTargetLanguageTag()),
                 )
             loader.nextById = expected
             appDataStore.appSettingsStore.updateData {

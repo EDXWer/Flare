@@ -821,18 +821,17 @@ class PostHandlerTest : RobolectricTest() {
                 )
             }
 
-            val longText =
-                if (Locale.language.startsWith("zh", ignoreCase = true)) {
-                    buildString {
-                        while (length < 520) append("hello world ")
-                    }.trimEnd()
-                } else {
-                    buildString { repeat(520) { append('长') } }
-                }
-            val reply = createPost(statusKey = MicroBlogKey("reply", postKey.host), text = "Preview reply")
+            val foreignLanguage = if (Locale.language.startsWith("en", ignoreCase = true)) "ja" else "en"
+            val longText = buildString { repeat(520) { append('长') } }
+            val reply =
+                createPost(statusKey = MicroBlogKey("reply", postKey.host), text = "Preview reply").copy(
+                    sourceLanguages = persistentListOf(foreignLanguage),
+                )
             fakeLoader.nextStatus =
                 UiTimelineV2.TimelinePostItem(
-                    createPost(statusKey = postKey, text = longText),
+                    createPost(statusKey = postKey, text = longText).copy(
+                        sourceLanguages = persistentListOf(foreignLanguage),
+                    ),
                     UiTimelineV2.PostPresentation(replyPreview = UiTimelineV2.ReplyPreview(persistentListOf(reply))),
                 )
             val handler = PostHandler(accountType = accountType, loader = fakeLoader)

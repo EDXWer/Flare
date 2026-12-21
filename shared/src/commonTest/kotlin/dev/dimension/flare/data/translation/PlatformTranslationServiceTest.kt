@@ -499,12 +499,14 @@ class PlatformTranslationServiceTest : RobolectricTest() {
         original: String = "source sentence",
     ): UiTimelineV2.Post {
         val sample = createSampleStatus(createSampleUser())
+        val foreignLanguage = if (Locale.language.startsWith("en", ignoreCase = true)) "ja" else "en"
         return sample.copy(
             platformId = "xQt",
             statusKey = sample.statusKey.copy(id = key),
+            sourceLanguages = persistentListOf(foreignLanguage),
             content =
                 UiTranslatableText(
-                    original.toUiPlainText(listOf(if (Locale.language.startsWith("en")) "ja" else "en")),
+                    original.toUiPlainText(listOf(foreignLanguage)),
                     platformTranslation?.toUiPlainText(),
                 ),
         )

@@ -1506,13 +1506,14 @@ class MixedRemoteMediatorTest : RobolectricTest() {
             val accountType = AccountType.Specific(accountKey)
             val rootUser = profile(MicroBlogKey("root-pretranslation", "test.social"), "Root")
             val parentUser = profile(MicroBlogKey("parent-pretranslation", "test.social"), "Parent")
+            val foreignLanguage = nonTargetLanguageTag()
             val parent =
                 createPost(
                     user = parentUser,
                     accountType = accountType,
                     statusKey = MicroBlogKey(id = "parent-status-pretranslation", host = "test.social"),
                     text = "parent source",
-                )
+                ).copy(sourceLanguages = persistentListOf(foreignLanguage))
             val rootPost =
                 timelinePostItem(
                     post =
@@ -1521,7 +1522,7 @@ class MixedRemoteMediatorTest : RobolectricTest() {
                             accountType = accountType,
                             statusKey = MicroBlogKey(id = "root-status-pretranslation", host = "test.social"),
                             text = "root source",
-                        ),
+                        ).copy(sourceLanguages = persistentListOf(foreignLanguage)),
                     inlineParents = listOf(parent),
                 )
             val loader =
@@ -1621,7 +1622,7 @@ class MixedRemoteMediatorTest : RobolectricTest() {
                     user = profile(MicroBlogKey("user-longtext-home", "test.social"), "User"),
                     statusKey = MicroBlogKey("status-longtext-home", "test.social"),
                     text = longText,
-                )
+                ).copy(sourceLanguages = persistentListOf(nonTargetLanguageTag()))
             val loader =
                 FakeLoader("home") { request ->
                     when (request) {
@@ -1878,7 +1879,7 @@ class MixedRemoteMediatorTest : RobolectricTest() {
                         user = profile(MicroBlogKey("user-ai-skipped", "test.social"), "User"),
                         statusKey = MicroBlogKey("status-ai-skipped", "test.social"),
                         text = "already target language",
-                    )
+                    ).copy(sourceLanguages = persistentListOf(nonTargetLanguageTag()))
                 val loader =
                     FakeLoader("home") { request ->
                         when (request) {
@@ -2060,6 +2061,7 @@ class MixedRemoteMediatorTest : RobolectricTest() {
                         text = "source content",
                     ).copy(
                         platformId = "xQt",
+                        sourceLanguages = persistentListOf(nonTargetLanguageTag()),
                         content =
                             UiTranslatableText(
                                 original = "source content".toUiPlainText(),
@@ -2278,6 +2280,7 @@ class MixedRemoteMediatorTest : RobolectricTest() {
             try {
                 val accountKey = MicroBlogKey(id = "account-pending-queue", host = "test.social")
                 val accountType = AccountType.Specific(accountKey)
+                val foreignLanguage = nonTargetLanguageTag()
                 val firstStatus =
                     TimelinePagingMapper
                         .toDb(
@@ -2286,7 +2289,7 @@ class MixedRemoteMediatorTest : RobolectricTest() {
                                 user = profile(MicroBlogKey("user-pending-1", "test.social"), "User"),
                                 statusKey = MicroBlogKey("status-pending-1", "test.social"),
                                 text = "first source",
-                            ),
+                            ).copy(sourceLanguages = persistentListOf(foreignLanguage)),
                             pagingKey = "home",
                         ).status.status.data
                 val secondStatus =
@@ -2297,7 +2300,7 @@ class MixedRemoteMediatorTest : RobolectricTest() {
                                 user = profile(MicroBlogKey("user-pending-2", "test.social"), "User"),
                                 statusKey = MicroBlogKey("status-pending-2", "test.social"),
                                 text = "second source",
-                            ),
+                            ).copy(sourceLanguages = persistentListOf(foreignLanguage)),
                             pagingKey = "home",
                         ).status.status.data
 
@@ -2383,6 +2386,7 @@ class MixedRemoteMediatorTest : RobolectricTest() {
             try {
                 val accountKey = MicroBlogKey(id = "account-provider-switch", host = "test.social")
                 val accountType = AccountType.Specific(accountKey)
+                val foreignLanguage = nonTargetLanguageTag()
                 val firstStatus =
                     TimelinePagingMapper
                         .toDb(
@@ -2391,7 +2395,7 @@ class MixedRemoteMediatorTest : RobolectricTest() {
                                 user = profile(MicroBlogKey("user-provider-switch-1", "test.social"), "User"),
                                 statusKey = MicroBlogKey("status-provider-switch-1", "test.social"),
                                 text = "first source",
-                            ),
+                            ).copy(sourceLanguages = persistentListOf(foreignLanguage)),
                             pagingKey = "home",
                         ).status.status.data
                 val secondStatus =
@@ -2402,7 +2406,7 @@ class MixedRemoteMediatorTest : RobolectricTest() {
                                 user = profile(MicroBlogKey("user-provider-switch-2", "test.social"), "User"),
                                 statusKey = MicroBlogKey("status-provider-switch-2", "test.social"),
                                 text = "second source",
-                            ),
+                            ).copy(sourceLanguages = persistentListOf(foreignLanguage)),
                             pagingKey = "home",
                         ).status.status.data
 
