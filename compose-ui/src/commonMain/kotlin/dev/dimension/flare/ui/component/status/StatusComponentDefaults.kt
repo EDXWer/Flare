@@ -12,12 +12,30 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.dimension.flare.common.SystemUtils
+import dev.dimension.flare.data.datasource.microblog.ActionMenu
+import dev.dimension.flare.data.datasource.microblog.applyPostActionLayout
+import dev.dimension.flare.data.model.PostActionStyle
+import dev.dimension.flare.data.model.appearance.TimelineAppearance
+import dev.dimension.flare.ui.model.UiTimelineV2
 import dev.dimension.flare.ui.theme.PlatformContentColor
 import dev.dimension.flare.ui.theme.PlatformTheme
 import dev.dimension.flare.ui.theme.isLightTheme
 
 public val LocalStatusBackgroundColor: ProvidableCompositionLocal<Color?> = staticCompositionLocalOf { null }
 internal val LocalStatusQuoteAttachmentShape: ProvidableCompositionLocal<Shape?> = staticCompositionLocalOf { null }
+
+public fun UiTimelineV2.Post.hasVisiblePostActions(
+    appearance: TimelineAppearance,
+    isDetail: Boolean = false,
+    forceHideActions: Boolean = false,
+): Boolean {
+    if ((appearance.postActionStyle == PostActionStyle.Hidden && !isDetail) || forceHideActions) {
+        return false
+    }
+    return actions
+        .applyPostActionLayout(appearance.postActionLayout)
+        .any { it != ActionMenu.Divider }
+}
 
 public object StatusComponentDefaults {
     public val horizontalPadding: Dp = 10.dp
@@ -38,13 +56,16 @@ public object StatusComponentDefaults {
     internal val quoteAttachmentShape = RoundedCornerShape(quoteAttachmentRadius)
     public val topPadding: Dp = 12.dp
     internal val attachmentSpacing: Dp = 10.dp
-    internal val actionsSpacing: Dp = 2.dp
+    internal val actionsSpacing: Dp = 8.dp
     internal val actionIconSize: Dp = 16.dp
     internal val postActionIconSize: Dp = if (SystemUtils.isAndroid) 15.dp else 14.dp
     internal val postActionTextSizeReduction = if (SystemUtils.isAndroid) 3 else 4
     internal val actionIconSlotWidth: Dp = 20.dp
     internal val actionLabelSpacing: Dp = 2.dp
     internal val actionButtonPadding: Dp = 4.dp
+    public val topEndIconCapHeightRatio: Float = 0.72f
+
+    public fun postBottomPadding(showsActions: Boolean): Dp = if (showsActions) actionsSpacing else topPadding
 
     internal val contentColor: Color
         @Composable

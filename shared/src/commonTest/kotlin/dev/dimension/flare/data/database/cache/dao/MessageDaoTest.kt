@@ -17,6 +17,7 @@ import dev.dimension.flare.ui.model.ClickEvent
 import dev.dimension.flare.ui.model.UiDMItem
 import dev.dimension.flare.ui.model.UiDMRoom
 import dev.dimension.flare.ui.model.UiHandle
+import dev.dimension.flare.ui.model.UiMedia
 import dev.dimension.flare.ui.model.UiProfile
 import dev.dimension.flare.ui.render.toUi
 import dev.dimension.flare.ui.render.toUiPlainText
@@ -124,6 +125,56 @@ class MessageDaoTest : RobolectricTest() {
             val savedText = assertIs<UiDMItem.Message.Text>(savedLastMessage.content)
             assertEquals("hello dm", savedText.text.raw)
             assertEquals("cursor-1", db.messageDao().getLatestMessage(roomKey)?.remoteCursor)
+        }
+
+    @Test
+    fun groupRoomMetadata_roundTripsThroughProtobufCache() =
+        runTest {
+            val accountKey = MicroBlogKey("42", "m.weibo.cn")
+            val roomKey = MicroBlogKey("vvo-group:42:5001", "m.weibo.cn")
+            val avatar =
+                UiMedia.Image(
+                    url = "https://example.com/group.jpg",
+                    previewUrl = "https://example.com/group.jpg",
+                    description = null,
+                    width = 0f,
+                    height = 0f,
+                    sensitive = false,
+                )
+            val room =
+                UiDMRoom(
+                    key = roomKey,
+                    users = persistentListOf(),
+                    lastMessage = null,
+                    unreadCount = 3,
+                    title = "测试群聊".toUiPlainText(),
+                    avatar = avatar,
+                    isGroup = true,
+                )
+
+            db.messageDao().insertTimeline(
+                listOf(
+                    DbDirectMessageTimeline(
+                        accountType = AccountType.Specific(accountKey),
+                        roomKey = roomKey,
+                        sortId = 456,
+                        unreadCount = 3,
+                        content = room,
+                    ),
+                ),
+            )
+
+            val savedRoom =
+                assertNotNull(
+                    db
+                        .messageDao()
+                        .getRoomInfo(roomKey, AccountType.Specific(accountKey))
+                        .first(),
+                )
+            assertEquals(true, savedRoom.content.isGroup)
+            assertEquals("测试群聊", savedRoom.content.title?.raw)
+            assertEquals("https://example.com/group.jpg", savedRoom.content.avatar?.url)
+            assertEquals(emptyList(), savedRoom.content.users)
         }
 
     @Test

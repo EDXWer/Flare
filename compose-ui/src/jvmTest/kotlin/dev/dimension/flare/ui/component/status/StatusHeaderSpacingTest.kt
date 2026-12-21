@@ -76,6 +76,7 @@ import dev.dimension.flare.ui.model.UiHandle
 import dev.dimension.flare.ui.model.UiIcon
 import dev.dimension.flare.ui.model.UiMedia
 import dev.dimension.flare.ui.model.UiNumber
+import dev.dimension.flare.ui.model.UiPoll
 import dev.dimension.flare.ui.model.UiTimelineV2
 import dev.dimension.flare.ui.model.UiTranslatableText
 import dev.dimension.flare.ui.model.createSampleStatus
@@ -519,14 +520,14 @@ class StatusHeaderSpacingTest {
         assertEquals(8f, quoteFrame.top - media.bottom, 0.1f)
         assertEquals(12f, quoteText.boundsInRoot.left - quoteFrame.left, 0.1f)
         assertEquals(12f, quoteFrame.bottom - quoteText.boundsInRoot.bottom, 0.1f)
-        assertEquals(2f, actions.top - quoteFrame.bottom, 0.1f)
+        assertEquals(8f, actions.top - quoteFrame.bottom, 0.1f)
         assertEquals(bodyBounds.left - 4f, actions.left, 0.1f)
         val count = compose.onNodeWithText("10", useUnmergedTree = true)
         val countLayouts = mutableListOf<TextLayoutResult>()
         count.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(countLayouts) }
         val countStyle = countLayouts.single().layoutInput.style
         assertEquals(bodyStyle.fontSize.value - 4, countStyle.fontSize.value)
-        assertEquals(bodyStyle.lineHeight, countStyle.lineHeight)
+        assertEquals(16f, countStyle.lineHeight.value, 0.1f)
         assertEquals(bodyStyle.letterSpacing, countStyle.letterSpacing)
         assertEquals(26f, count.fetchSemanticsNode().boundsInRoot.left - actions.left, 0.1f)
         val expectedTopEndSize = bodyStyle.fontSize.value - 2
@@ -536,6 +537,7 @@ class StatusHeaderSpacingTest {
             .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(timestampLayouts) }
         val timestampStyle = timestampLayouts.single().layoutInput.style
         assertEquals(expectedTopEndSize, timestampStyle.fontSize.value)
+        val expectedTopEndIconHeight = expectedTopEndSize * StatusComponentDefaults.topEndIconCapHeightRatio
         for ((state, label) in listOf(
             TranslationDisplayState.Translating to "Translating…",
             TranslationDisplayState.Failed to "Translation failed",
@@ -545,7 +547,7 @@ class StatusHeaderSpacingTest {
             for (description in listOf("Platform: X", label)) {
                 val icons = compose.onAllNodesWithContentDescription(description, useUnmergedTree = true).fetchSemanticsNodes()
                 check(icons.isNotEmpty())
-                icons.forEach { assertEquals(expectedTopEndSize, it.boundsInRoot.height, 0.1f) }
+                icons.forEach { assertEquals(expectedTopEndIconHeight, it.boundsInRoot.height, 0.5f) }
             }
         }
         val mediaPixels = mediaNode.captureToImage().toPixelMap()
@@ -1056,9 +1058,10 @@ class StatusHeaderSpacingTest {
         assertEquals(themeBody.letterSpacing, postBodyStyle.letterSpacing)
         assertEquals(Color(0xFF71767B), layout("@kzwolf123").layoutInput.style.color)
         assertEquals(layout(reposter).layoutInput.style.fontSize, layout(timestamp).layoutInput.style.fontSize)
+        assertEquals(layout(timestamp).layoutInput.style.fontSize, layout("@kzwolf123").layoutInput.style.fontSize)
         val header = rowBounds(author, timestamp)
         assertEquals(2f * density.density, header.top - rowBounds(reposter, "reposted a post").bottom, 0.1f)
-        assertEquals(2f * density.density, texts.first().bounds.top - header.bottom, 0.1f)
+        assertEquals(4f * density.density, texts.first().bounds.top - header.bottom, 0.1f)
         System.getenv("FLARE_POST_SCREENSHOT")?.let { path ->
             val directory = File(path).parentFile.apply { mkdirs() }
             for ((wide, name) in listOf(false to "compose-post-calibration.png", true to "compose-post-full-width.png")) {
@@ -1083,6 +1086,9 @@ class StatusHeaderSpacingTest {
             compose.runOnIdle { fullWidth = false }
             File(directory, "compose-post-calibration.json").writeText(postCalibrationJson(density, themeBody, bounds, timestamp, texts))
         }
+        compose.runOnIdle { fullWidth = true }
+        assertEquals(layout(timestamp).layoutInput.style.fontSize, layout("@kzwolf123").layoutInput.style.fontSize)
+        compose.runOnIdle { fullWidth = false }
         compose.runOnIdle { background = Color(0xFF202020) }
         assertEquals(Color(0xFFD9D9D9), layout(body).layoutInput.style.color)
         assertEquals(themeCaption, layout("@kzwolf123").layoutInput.style.color)
@@ -1175,7 +1181,8 @@ class StatusHeaderSpacingTest {
                 TranslationDisplayState.Failed to "Translation failed",
             )) {
                 compose.runOnIdle { translationState = state }
-                val expectedPostIcon = (postBodyStyle.fontSize.value - 2) * scale
+                val expectedPostIcon =
+                    (postBodyStyle.fontSize.value - 2) * StatusComponentDefaults.topEndIconCapHeightRatio * scale
                 val expectedFeedIcon = captionStyle.fontSize.value * scale
                 val timestampNodes = compose.onAllNodesWithText("5m", useUnmergedTree = true)
                 val postTimestampLayouts = mutableListOf<TextLayoutResult>()
@@ -1188,13 +1195,36 @@ class StatusHeaderSpacingTest {
                 )
                 val timestamps = timestampNodes.fetchSemanticsNodes()
                 val postTimestamp = timestamps.first().boundsInRoot
-                for (description in listOf("Public", "Platform: X", "View post insight")) {
-                    val icon = compose.onNodeWithContentDescription(description, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
-                    assertEquals(expectedPostIcon, icon.height, 0.5f, "$description at fontScale=$scale")
+                val publicIcon = compose.onNodeWithContentDescription("Public", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+                val platformIcon =
+                    compose.onNodeWithContentDescription("Platform: X", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+                val insightBounds =
+                    compose.onNodeWithContentDescription("View post insight", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+                for ((description, icon) in listOf(
+                    "Public" to publicIcon,
+                    "Platform: X" to platformIcon,
+                    "View post insight" to insightBounds,
+                )) {
+                    assertEquals(expectedPostIcon, icon.height, 0.5f, "$description height at fontScale=$scale")
                 }
+                assertEquals(expectedPostIcon, publicIcon.width, 0.5f, "Public globe should be square at fontScale=$scale")
+                assertTrue(
+                    platformIcon.width > expectedPostIcon * 1.05f,
+                    "Platform X (${platformIcon.width}) should preserve wider natural width over height ($expectedPostIcon)",
+                )
+                assertTrue(
+                    insightBounds.width > expectedPostIcon * 1.15f,
+                    "Robot insight (${insightBounds.width}) should preserve wider natural width over height ($expectedPostIcon)",
+                )
                 val badges = compose.onAllNodesWithContentDescription(label, useUnmergedTree = true).fetchSemanticsNodes()
                 assertEquals(2, badges.size, "Expected post and feed translation badges for $label")
                 assertEquals(expectedPostIcon, badges[0].boundsInRoot.height, 0.5f, "Post $label at fontScale=$scale")
+                if (state == TranslationDisplayState.Translated) {
+                    assertTrue(
+                        badges[0].boundsInRoot.width > expectedPostIcon * 1.5f,
+                        "Language icon (${badges[0].boundsInRoot.width}) should preserve natural width at fontScale=$scale",
+                    )
+                }
                 assertEquals(expectedFeedIcon, badges[1].boundsInRoot.height, 0.5f, "Feed $label at fontScale=$scale")
 
                 val authorNode = compose.onNodeWithText("Reader", useUnmergedTree = true).fetchSemanticsNode()
@@ -1263,7 +1293,7 @@ class StatusHeaderSpacingTest {
             when {
                 isQuote -> 4f
                 fullWidthPost -> 8f
-                else -> 2f
+                else -> 4f
             }
         val sample = samplePost()
         var post by mutableStateOf(sample)
@@ -1419,7 +1449,72 @@ class StatusHeaderSpacingTest {
     }
 
     @Test
-    fun replyContextKeepsFourDpWhenActionsComeNext() {
+    fun pollOnlyPostUsesFourDpGapBelowCompactHeaderAndEightDpBelowFullWidthHeader() {
+        val sample = samplePost()
+        val poll =
+            UiPoll(
+                id = "poll-1",
+                options =
+                    persistentListOf(
+                        UiPoll.Option(title = "Option A", votesCount = 3, percentage = 0.6f),
+                        UiPoll.Option(title = "Option B", votesCount = 2, percentage = 0.4f),
+                    ),
+                multiple = false,
+                ownVotes = persistentListOf(0),
+                voteEvent = null,
+                expiresAt = null,
+            )
+        var fullWidth by mutableStateOf(false)
+        val pollPost = sample.copy(content = UiTranslatableText("".toUiPlainText()), poll = poll)
+        compose.setContent {
+            FluentTheme {
+                CompositionLocalProvider(
+                    LocalTimelineAppearance provides
+                        TimelineAppearance(
+                            fullWidthPost = fullWidth,
+                            expandContentWarning = true,
+                            showPlatformLogo = false,
+                            videoAutoplay = VideoAutoplay.NEVER,
+                        ),
+                    PlatformTextStyle provides PlatformTheme.typography.body,
+                    LocalDensity provides Density(1f),
+                ) {
+                    Box(Modifier.width(360.dp)) {
+                        CommonStatusComponent(
+                            pollPost,
+                            isClickable = false,
+                        )
+                    }
+                }
+            }
+        }
+        fun firstOptionTop(): Float {
+            var coordinates =
+                compose
+                    .onNodeWithText("Option A", useUnmergedTree = true)
+                    .fetchSemanticsNode()
+                    .layoutInfo.coordinates
+            val siblingCenter =
+                compose
+                    .onNodeWithText("Option B", useUnmergedTree = true)
+                    .fetchSemanticsNode()
+                    .boundsInRoot.center
+            var optionTop = coordinates.boundsInRoot().top
+            while (coordinates.parentLayoutCoordinates != null &&
+                !checkNotNull(coordinates.parentLayoutCoordinates).boundsInRoot().contains(siblingCenter)
+            ) {
+                coordinates = checkNotNull(coordinates.parentLayoutCoordinates)
+                optionTop = coordinates.boundsInRoot().top
+            }
+            return optionTop
+        }
+        assertEquals(4f, firstOptionTop() - headerBounds().bottom, 0.5f)
+        compose.runOnIdle { fullWidth = true }
+        assertEquals(8f, firstOptionTop() - headerBounds().bottom, 0.5f)
+    }
+
+    @Test
+    fun replyContextKeepsSymmetricActionsSpacingWhenActionsComeNext() {
         val sample = samplePost()
         val reply =
             sample.copy(
@@ -1431,7 +1526,108 @@ class StatusHeaderSpacingTest {
         val prompt = compose.onNodeWithText("@context", substring = true, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         val actions = compose.onNodeWithTag("post-actions").fetchSemanticsNode().boundsInRoot
         assertEquals(4f, prompt.top - headerBounds().bottom, 0.1f)
-        assertEquals(4f, actions.top - prompt.bottom, 0.1f)
+        assertEquals(8f, actions.top - prompt.bottom, 0.1f)
+    }
+
+    @Test
+    fun postActionsKeepUniformHeightWithAndWithoutNumbers() {
+        var showNumbers by mutableStateOf(true)
+        var actionStyle by mutableStateOf(PostActionStyle.Stretch)
+        var fontScale by mutableStateOf(1f)
+        val items =
+            persistentListOf(
+                ActionMenu.Item(
+                    icon = UiIcon.Reply,
+                    text = ActionMenu.Item.Text.Raw("Reply"),
+                    count = UiNumber(10),
+                ),
+                ActionMenu.Item(
+                    icon = UiIcon.More,
+                    text = ActionMenu.Item.Text.Raw("More"),
+                    count = null,
+                ),
+            )
+        compose.setContent {
+            FluentTheme {
+                CompositionLocalProvider(
+                    LocalTimelineAppearance provides
+                        TimelineAppearance(
+                            showNumbers = showNumbers,
+                            postActionStyle = actionStyle,
+                            postActionFixedWidth = false,
+                        ),
+                    LocalDensity provides Density(1f, fontScale = fontScale),
+                ) {
+                    Box(Modifier.width(360.dp)) {
+                        StatusActions(items, modifier = Modifier.fillMaxWidth().testTag("uniform-actions"))
+                    }
+                }
+            }
+        }
+        for (scale in listOf(1f, 1.5f)) {
+            compose.runOnIdle { fontScale = scale }
+            for (style in listOf(PostActionStyle.Stretch, PostActionStyle.LeftAligned)) {
+                compose.runOnIdle {
+                    actionStyle = style
+                    showNumbers = true
+                }
+                val withNumbers = compose.onNodeWithTag("uniform-actions").fetchSemanticsNode().boundsInRoot
+                val reply = compose.onNodeWithContentDescription("Reply, 10").fetchSemanticsNode().boundsInRoot
+                val more = compose.onNodeWithContentDescription("More").fetchSemanticsNode().boundsInRoot
+                assertEquals(reply.height, more.height, 0.1f)
+                assertEquals(reply.center.y, more.center.y, 0.1f)
+                if (scale == 1f) {
+                    assertEquals(24f, withNumbers.height, 0.1f)
+                }
+                compose.runOnIdle { showNumbers = false }
+                val withoutNumbers = compose.onNodeWithTag("uniform-actions").fetchSemanticsNode().boundsInRoot
+                assertEquals(withNumbers.height, withoutNumbers.height, 0.1f)
+            }
+        }
+    }
+
+    @Test
+    fun postBottomPaddingAdaptsToVisibleActionsAndBalancesVerticalSpacing() {
+        var postActionStyle by mutableStateOf(PostActionStyle.LeftAligned)
+        var detailStatusKey by mutableStateOf<MicroBlogKey?>(null)
+        val user = createSampleUser().copy(nameInternal = "Reader".toUiPlainText(), avatar = null)
+        val post =
+            createSampleStatus(user).copy(
+                content = UiTranslatableText("Balanced spacing body".toUiPlainText()),
+            )
+        compose.setContent {
+            FluentTheme {
+                CompositionLocalProvider(
+                    LocalTimelineAppearance provides
+                        TimelineAppearance(
+                            fullWidthPost = true,
+                            postActionStyle = postActionStyle,
+                            showPlatformLogo = false,
+                            showTranslateButton = false,
+                        ),
+                    LocalDensity provides Density(1f),
+                ) {
+                    Box(Modifier.width(360.dp).testTag("post-row")) {
+                        StatusItem(item = post, detailStatusKey = detailStatusKey)
+                    }
+                }
+            }
+        }
+        val rowShown = compose.onNodeWithTag("post-row").fetchSemanticsNode().boundsInRoot
+        val bodyShown = compose.onNodeWithText("Balanced spacing body", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val replyShown = compose.onNodeWithContentDescription("Reply", substring = true).fetchSemanticsNode().boundsInRoot
+        assertEquals(8f, replyShown.top - bodyShown.bottom, 0.1f)
+        assertEquals(8f, rowShown.bottom - replyShown.bottom, 0.1f)
+
+        compose.runOnIdle { postActionStyle = PostActionStyle.Hidden }
+        val rowHidden = compose.onNodeWithTag("post-row").fetchSemanticsNode().boundsInRoot
+        val bodyHidden = compose.onNodeWithText("Balanced spacing body", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        assertEquals(12f, rowHidden.bottom - bodyHidden.bottom, 0.1f)
+
+        compose.runOnIdle { detailStatusKey = post.statusKey }
+        val rowDetail = compose.onNodeWithTag("post-row").fetchSemanticsNode().boundsInRoot
+        val replyDetail = compose.onNodeWithContentDescription("Reply", substring = true).fetchSemanticsNode().boundsInRoot
+        assertEquals(8f, rowDetail.bottom - replyDetail.bottom, 0.1f)
     }
 
     @Test

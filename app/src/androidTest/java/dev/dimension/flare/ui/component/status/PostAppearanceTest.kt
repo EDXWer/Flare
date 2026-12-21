@@ -239,19 +239,20 @@ class PostAppearanceTest {
         assertEquals(8f * density.density, quoteFrame.top - media.bottom, 1.1f)
         assertEquals(12f * density.density, quoteText.boundsInRoot.left - quoteFrame.left, 1.1f)
         assertEquals(12f * density.density, quoteFrame.bottom - quoteText.boundsInRoot.bottom, 1.1f)
-        assertEquals(2f * density.density, actions.top - quoteFrame.bottom, 1.1f)
+        assertEquals(8f * density.density, actions.top - quoteFrame.bottom, 1.1f)
         assertEquals(bodyBounds.left - 4f * density.density, actions.left, 1.1f)
         val count = compose.onNodeWithText("10", useUnmergedTree = true)
         val countLayouts = mutableListOf<TextLayoutResult>()
         count.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(countLayouts) }
         val countStyle = countLayouts.single().layoutInput.style
         assertEquals(bodyStyle.fontSize.value - 3, countStyle.fontSize.value, 0.01f)
-        assertEquals(bodyStyle.lineHeight, countStyle.lineHeight)
+        assertEquals(16f, countStyle.lineHeight.value, 0.01f)
         assertEquals(bodyStyle.letterSpacing, countStyle.letterSpacing)
         val countInset = with(density) { (4.dp.roundToPx() + 20.dp.roundToPx() + 2.dp.roundToPx()).toFloat() }
         assertEquals(countInset, count.fetchSemanticsNode().boundsInRoot.left - actions.left, 1.1f)
         val reply = compose.onNodeWithContentDescription("Reply, 10").fetchSemanticsNode().boundsInRoot
         val more = compose.onNodeWithContentDescription("More").fetchSemanticsNode().boundsInRoot
+        assertEquals(reply.height, more.height, 1.1f)
         assertEquals(reply.center.y, more.center.y, 1.1f)
         for ((label, aspectRatio) in listOf("Reply" to 1f, "Repost" to 1.125f)) {
             val icon = compose.onNodeWithContentDescription(label, useUnmergedTree = true).captureToImage().asAndroidBitmap()
@@ -259,7 +260,9 @@ class PostAppearanceTest {
             val glyphWidth = glyphColumns.last() - glyphColumns.first() + 1
             assertEquals(label, with(density) { (15.dp * aspectRatio).toPx() }, glyphWidth.toFloat(), 1.1f)
         }
-        val expectedTopEndFontSize = (bodyStyle.fontSize.value - 2).sp
+        val expectedTopEndIconHeight =
+            (bodyStyle.fontSize.value - 2).sp * StatusComponentDefaults.topEndIconCapHeightRatio
+        val expectedTopEndIconPx = with(density) { expectedTopEndIconHeight.toPx() }
         for ((state, label) in listOf(
             TranslationDisplayState.Translating to "Translating…",
             TranslationDisplayState.Failed to "Translation failed",
@@ -269,7 +272,14 @@ class PostAppearanceTest {
             for (description in listOf("Platform: X", label)) {
                 val icons = compose.onAllNodesWithContentDescription(description, useUnmergedTree = true).fetchSemanticsNodes()
                 check(icons.isNotEmpty())
-                icons.forEach { assertEquals(with(density) { expectedTopEndFontSize.toPx() }, it.boundsInRoot.height, 1.1f) }
+                icons.forEach { node ->
+                    assertEquals(expectedTopEndIconPx, node.boundsInRoot.height, 1.1f)
+                    if (description == "Platform: X") {
+                        assertTrue(node.boundsInRoot.width > expectedTopEndIconPx * 1.05f)
+                    } else if (state == TranslationDisplayState.Translated) {
+                        assertTrue(node.boundsInRoot.width > expectedTopEndIconPx * 1.5f)
+                    }
+                }
             }
         }
         if (InstrumentationRegistry.getArguments().getString("capturePostAppearance") == "1") {

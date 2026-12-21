@@ -33,9 +33,9 @@ struct TimelineContent {
         }
         var renderHash: Int32 {
             switch self {
-            case .post(let item): item.renderHash
+            case .post(let item): item.liveRenderHash
             case .user(let item): Int32(truncatingIfNeeded: item.hash)
-            case .media(let item): item.status.renderHash
+            case .media(let item): item.status.liveRenderHash
             }
         }
         var post: UiTimelineV2? {

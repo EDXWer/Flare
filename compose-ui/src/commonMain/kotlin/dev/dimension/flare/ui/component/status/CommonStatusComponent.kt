@@ -152,6 +152,7 @@ import dev.dimension.flare.ui.component.LocalTimelineAppearance
 import dev.dimension.flare.ui.component.RichText
 import dev.dimension.flare.ui.component.TabIcon
 import dev.dimension.flare.ui.component.allowLinkAnnotation
+import dev.dimension.flare.ui.component.opticalMetrics
 import dev.dimension.flare.ui.component.placeholder
 import dev.dimension.flare.ui.component.platform.PlatformCard
 import dev.dimension.flare.ui.component.platform.PlatformCheckbox
@@ -192,6 +193,7 @@ import kotlinx.collections.immutable.toImmutableList
 import moe.tlaster.precompose.molecule.producePresenter
 import org.jetbrains.compose.resources.stringResource
 import kotlin.math.ceil
+import kotlin.time.Clock
 
 @Composable
 public fun CommonStatusComponent(
@@ -251,7 +253,7 @@ public fun CommonStatusComponent(
         val headerSpacing =
             when {
                 hasFullWidthHeader -> 8.dp
-                isQuote && !isGalleryFallback && hasTextContent -> 4.dp
+                !isGalleryFallback -> 4.dp
                 else -> 2.dp
             }
         val hasBodyAfterReply = hasBodyContent || showsDetailTranslation
@@ -269,7 +271,12 @@ public fun CommonStatusComponent(
             showsImages || showsCard || showsQuotes || visibleReplyPreview != null || communityNote != null || showsPluginWidgets
         val hasVisibleEmojiReactions = appearanceSettings.showEmojiReactions && item.emojiReactions.isNotEmpty()
         val showsReactions = !isQuote && (hasVisibleEmojiReactions || item.sourceChannel != null)
-        val showsActions = (appearanceSettings.postActionStyle != PostActionStyle.Hidden || isDetail) && !forceHideActions
+        val showsActions =
+            item.hasVisiblePostActions(
+                appearance = appearanceSettings,
+                isDetail = isDetail,
+                forceHideActions = forceHideActions,
+            )
         val replyBeforeAttachments = replyToHandle != null && !isGalleryFallback && !hasBodyAfterReply
         val replyBeforeFooter = replyBeforeAttachments && !showsAttachments
         val replyBeforeTimestampOrActions = replyBeforeFooter && !showsReactions
@@ -355,7 +362,10 @@ public fun CommonStatusComponent(
                             val density = LocalDensity.current
                             val postBody = PlatformTheme.typography.postBody
                             val topEndStyle = postBody.copy(fontSize = (postBody.fontSize.value - 2).sp)
-                            val iconSize = with(density) { topEndStyle.fontSize.toDp() }
+                            val iconHeight =
+                                with(density) {
+                                    (topEndStyle.fontSize * StatusComponentDefaults.topEndIconCapHeightRatio).toDp()
+                                }
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -363,9 +373,7 @@ public fun CommonStatusComponent(
                                 item.visibility?.let {
                                     StatusVisibilityComponent(
                                         visibility = it,
-                                        modifier =
-                                            Modifier
-                                                .size(iconSize),
+                                        iconHeight = iconHeight,
                                         tint = StatusComponentDefaults.secondaryColor,
                                     )
                                 }
@@ -374,7 +382,7 @@ public fun CommonStatusComponent(
                                 ) {
                                     TranslationDisplayBadge(
                                         state = item.translationDisplayState,
-                                        iconSize = iconSize,
+                                        iconSize = iconHeight,
                                     )
                                 }
                                 if (appearanceSettings.showPlatformLogo) {
@@ -385,7 +393,8 @@ public fun CommonStatusComponent(
                                                 Res.string.status_platform,
                                                 item.platformId,
                                             ),
-                                        size = iconSize,
+                                        size = iconHeight,
+                                        fitHeight = true,
                                         color = StatusComponentDefaults.secondaryColor,
                                     )
                                 }
@@ -397,22 +406,25 @@ public fun CommonStatusComponent(
                                     )
                                 }
                                 if (appearanceSettings.aiConfig.agent) {
-                                    val insightHitSize = maxOf(24.dp, iconSize + 4.dp)
+                                    val robotIcon = FontAwesomeIcons.Solid.Robot
+                                    val robotWidth = iconHeight * robotIcon.opticalMetrics().aspectRatio
+                                    val insightHitWidth = maxOf(24.dp, robotWidth + 4.dp)
+                                    val insightHitHeight = maxOf(24.dp, iconHeight + 4.dp)
                                     Box(
-                                        modifier = Modifier.size(iconSize),
+                                        modifier = Modifier.size(width = robotWidth, height = iconHeight),
                                         contentAlignment = Alignment.Center,
                                     ) {
                                         Box(
                                             modifier =
                                                 Modifier
-                                                    .requiredSize(insightHitSize)
+                                                    .requiredSize(width = insightHitWidth, height = insightHitHeight)
                                                     .pointerHoverIcon(PointerIcon.Hand)
                                                     .clickable(
                                                         interactionSource = remember { MutableInteractionSource() },
                                                         indication =
                                                             rippleIndication(
                                                                 bounded = false,
-                                                                radius = insightHitSize / 2,
+                                                                radius = maxOf(insightHitWidth, insightHitHeight) / 2,
                                                                 color = Color.Unspecified,
                                                             ),
                                                         role = Role.Button,
@@ -429,9 +441,9 @@ public fun CommonStatusComponent(
                                             contentAlignment = Alignment.Center,
                                         ) {
                                             FAIcon(
-                                                imageVector = FontAwesomeIcons.Solid.Robot,
+                                                imageVector = robotIcon,
                                                 contentDescription = stringResource(Res.string.status_view_insight),
-                                                modifier = Modifier.size(iconSize),
+                                                height = iconHeight,
                                                 tint = StatusComponentDefaults.secondaryColor,
                                             )
                                         }
@@ -648,10 +660,10 @@ public fun CommonStatusComponent(
                 }
                 if (showsActions) {
                     val actionsTopSpacing =
-                        when {
-                            replyBeforeTimestampOrActions && !isDetail -> 0.dp
-                            hasFullWidthHeader && !isDetail && !hasPreMediaBody && !showsAttachments && !showsReactions -> 8.dp
-                            else -> StatusComponentDefaults.actionsSpacing
+                        if (replyBeforeTimestampOrActions && !isDetail) {
+                            (StatusComponentDefaults.actionsSpacing - 4.dp).coerceAtLeast(0.dp)
+                        } else {
+                            StatusComponentDefaults.actionsSpacing
                         }
                     StatusActions(
                         item.actions,
@@ -977,12 +989,21 @@ internal fun TranslationDisplayBadge(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        FAIcon(
-            FontAwesomeIcons.Solid.Language,
-            contentDescription = null,
-            modifier = Modifier.size(iconSize ?: 20.dp),
-            tint = color,
-        )
+        if (iconSize != null) {
+            FAIcon(
+                FontAwesomeIcons.Solid.Language,
+                contentDescription = null,
+                height = iconSize,
+                tint = color,
+            )
+        } else {
+            FAIcon(
+                FontAwesomeIcons.Solid.Language,
+                contentDescription = null,
+                modifier = Modifier.size(20.dp),
+                tint = color,
+            )
+        }
         AnimatedContent(state) { state ->
             when (state) {
                 TranslationDisplayState.Translating -> {
@@ -995,12 +1016,21 @@ internal fun TranslationDisplayBadge(
                 TranslationDisplayState.Translated -> {}
 
                 TranslationDisplayState.Failed -> {
-                    FAIcon(
-                        FontAwesomeIcons.Solid.TriangleExclamation,
-                        contentDescription = null,
-                        tint = color,
-                        modifier = Modifier.size(iconSize ?: 12.dp),
-                    )
+                    if (iconSize != null) {
+                        FAIcon(
+                            FontAwesomeIcons.Solid.TriangleExclamation,
+                            contentDescription = null,
+                            height = iconSize,
+                            tint = color,
+                        )
+                    } else {
+                        FAIcon(
+                            FontAwesomeIcons.Solid.TriangleExclamation,
+                            contentDescription = null,
+                            tint = color,
+                            modifier = Modifier.size(12.dp),
+                        )
+                    }
                 }
 
                 TranslationDisplayState.Hidden -> {}
@@ -1132,70 +1162,53 @@ public fun StatusVisibilityComponent(
     visibility: UiTimelineV2.Post.Visibility,
     tint: Color = PlatformContentColor.current,
     modifier: Modifier = Modifier,
+    iconHeight: Dp? = null,
 ) {
-    when (visibility) {
-        UiTimelineV2.Post.Visibility.Public -> {
-            FAIcon(
-                imageVector = FontAwesomeIcons.Solid.Globe,
-                contentDescription = stringResource(resource = Res.string.mastodon_visibility_public),
-                modifier = modifier,
-                tint = tint,
-            )
-        }
+    val (imageVector, contentDescription) =
+        when (visibility) {
+            UiTimelineV2.Post.Visibility.Public -> {
+                FontAwesomeIcons.Solid.Globe to stringResource(resource = Res.string.mastodon_visibility_public)
+            }
 
-        UiTimelineV2.Post.Visibility.Home -> {
-            FAIcon(
-                imageVector = FontAwesomeIcons.Solid.LockOpen,
-                contentDescription = stringResource(resource = Res.string.mastodon_visibility_unlisted),
-                modifier = modifier,
-                tint = tint,
-            )
-        }
+            UiTimelineV2.Post.Visibility.Home -> {
+                FontAwesomeIcons.Solid.LockOpen to stringResource(resource = Res.string.mastodon_visibility_unlisted)
+            }
 
-        UiTimelineV2.Post.Visibility.Followers -> {
-            FAIcon(
-                imageVector = FontAwesomeIcons.Solid.Lock,
-                contentDescription = stringResource(resource = Res.string.mastodon_visibility_private),
-                modifier = modifier,
-                tint = tint,
-            )
-        }
+            UiTimelineV2.Post.Visibility.Followers -> {
+                FontAwesomeIcons.Solid.Lock to stringResource(resource = Res.string.mastodon_visibility_private)
+            }
 
-        UiTimelineV2.Post.Visibility.Specified -> {
-            FAIcon(
-                imageVector = FontAwesomeIcons.Solid.At,
-                contentDescription = stringResource(resource = Res.string.mastodon_visibility_direct),
-                modifier = modifier,
-                tint = tint,
-            )
-        }
+            UiTimelineV2.Post.Visibility.Specified -> {
+                FontAwesomeIcons.Solid.At to stringResource(resource = Res.string.mastodon_visibility_direct)
+            }
 
-        UiTimelineV2.Post.Visibility.Channel -> {
-            FAIcon(
-                imageVector = FontAwesomeIcons.Solid.Tv,
-                contentDescription = stringResource(resource = Res.string.channel_title),
-                modifier = modifier,
-                tint = tint,
-            )
-        }
+            UiTimelineV2.Post.Visibility.Channel -> {
+                FontAwesomeIcons.Solid.Tv to stringResource(resource = Res.string.channel_title)
+            }
 
-        UiTimelineV2.Post.Visibility.Friends -> {
-            FAIcon(
-                imageVector = FontAwesomeIcons.Solid.Heart,
-                contentDescription = stringResource(Res.string.visibility_friends),
-                modifier = modifier,
-                tint = tint,
-            )
-        }
+            UiTimelineV2.Post.Visibility.Friends -> {
+                FontAwesomeIcons.Solid.Heart to stringResource(Res.string.visibility_friends)
+            }
 
-        UiTimelineV2.Post.Visibility.SelfOnly -> {
-            FAIcon(
-                imageVector = FontAwesomeIcons.Solid.Lock,
-                contentDescription = stringResource(Res.string.visibility_self),
-                modifier = modifier,
-                tint = tint,
-            )
+            UiTimelineV2.Post.Visibility.SelfOnly -> {
+                FontAwesomeIcons.Solid.Lock to stringResource(Res.string.visibility_self)
+            }
         }
+    if (iconHeight != null) {
+        FAIcon(
+            imageVector = imageVector,
+            contentDescription = contentDescription,
+            height = iconHeight,
+            modifier = modifier,
+            tint = tint,
+        )
+    } else {
+        FAIcon(
+            imageVector = imageVector,
+            contentDescription = contentDescription,
+            modifier = modifier,
+            tint = tint,
+        )
     }
 }
 
@@ -1208,7 +1221,9 @@ internal fun StatusActions(
     PlatformTextStyle provides
         PlatformTheme.typography.postBody.let {
             val reduction = if (isPost) StatusComponentDefaults.postActionTextSizeReduction else 2
-            it.copy(fontSize = (it.fontSize.value - reduction).sp)
+            val fontSize = (it.fontSize.value - reduction).coerceAtLeast(1f)
+            val lineHeight = maxOf(StatusComponentDefaults.actionIconSize.value, ceil(fontSize * 1.2f)).sp
+            it.copy(fontSize = fontSize.sp, lineHeight = lineHeight)
         },
     PlatformContentColor provides if (isPost) StatusComponentDefaults.secondaryColor else PlatformContentColor.current,
 ) {
@@ -1771,8 +1786,11 @@ private fun StatusPollComponent(
     poll: UiPoll,
     modifier: Modifier = Modifier,
 ) {
+    val now = Clock.System.now()
+    val isExpired = poll.isExpiredAt(now)
+    val canVote = poll.canVoteAt(now)
     val selectedOptions =
-        remember {
+        remember(poll) {
             mutableStateListOf(*poll.ownVotes.toTypedArray())
         }
     Column(
@@ -1783,7 +1801,7 @@ private fun StatusPollComponent(
             PollOption(
                 option = option,
                 modifier = Modifier.fillMaxWidth(),
-                canVote = poll.canVote,
+                canVote = canVote,
                 multiple = poll.multiple,
                 selected = selectedOptions.contains(index),
                 onClick = {
@@ -1800,7 +1818,7 @@ private fun StatusPollComponent(
                 },
             )
         }
-        if (poll.expired) {
+        if (isExpired) {
             PlatformText(
                 text = stringResource(resource = Res.string.poll_expired),
                 modifier =
@@ -1825,10 +1843,11 @@ private fun StatusPollComponent(
                 )
             }
         }
-        if (poll.canVote) {
+        if (canVote) {
             val uriHandler = LocalUriHandler.current
             PlatformFilledTonalButton(
                 modifier = Modifier.fillMaxWidth(),
+                enabled = selectedOptions.isNotEmpty(),
                 onClick = {
                     poll.onVote.invoke(
                         ClickContext(launcher = uriHandler::openUri),

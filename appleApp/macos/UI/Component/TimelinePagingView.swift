@@ -274,12 +274,29 @@ private struct MacTimelineMasonryView: View {
 }
 
 private struct MacTimelineMasonryRowView: View {
+    @Environment(\.timelineAppearance.postActionStyle) private var postActionStyle
+    @Environment(\.timelineAppearance.postActionLayout) private var postActionLayout
     let row: MacTimelineMasonryRow
     let totalCount: Int
     let detailStatusKey: MicroBlogKey?
     let onDisplay: (Int) -> Void
 
     var body: some View {
+        let post = row.item?.timelineContentPost
+        let bottomPadding: CGFloat = if row.item == nil {
+            StatusPostLayoutMetrics.bottomPaddingWithoutActions
+        } else if let post {
+            StatusPostLayoutMetrics.bottomPadding(
+                showsActions: StatusPostLayoutMetrics.hasVisiblePostActions(
+                    actions: Array(post.actions),
+                    postActionStyle: postActionStyle,
+                    postActionLayout: postActionLayout,
+                    isDetail: detailStatusKey == post.statusKey
+                )
+            )
+        } else {
+            8
+        }
         ListCardView(index: row.index, totalCount: totalCount) {
             Group {
                 if let item = row.item {
@@ -289,8 +306,8 @@ private struct MacTimelineMasonryRowView: View {
                 }
             }
             .padding(.horizontal, TimelineHorizontalInsets.content)
-            .padding(.top, row.item == nil || row.item?.timelineContentPost != nil ? 12 : 8)
-            .padding(.bottom, 8)
+            .padding(.top, row.item == nil || post != nil ? StatusPostLayoutMetrics.topPadding : 8)
+            .padding(.bottom, bottomPadding)
         }
         .padding(.horizontal, TimelineHorizontalInsets.multiColumnCard)
         .padding(.vertical, 6)

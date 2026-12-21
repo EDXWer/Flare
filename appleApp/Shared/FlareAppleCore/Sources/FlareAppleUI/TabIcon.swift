@@ -20,33 +20,34 @@ public struct TabIcon: View {
     private let icon: IconType
     private let size: CGFloat
     private let iconOnly: Bool
+    private let preserveAspectWidth: Bool
 
     public init(
         icon: IconType,
         size: CGFloat = 20,
-        iconOnly: Bool = false
+        iconOnly: Bool = false,
+        preserveAspectWidth: Bool = false
     ) {
         self.icon = icon
         self.size = size
         self.iconOnly = iconOnly
+        self.preserveAspectWidth = preserveAspectWidth
     }
 
     public var body: some View {
         switch onEnum(of: icon) {
         case .material(let material):
-            MaterialTabIcon(icon: material.icon)
-                .frame(width: size, height: size)
+            sizedMaterialTabIcon(material.icon, size: size, preserveAspectWidth: preserveAspectWidth)
         case .avatar(let avatar):
             AvatarTabIcon(userKey: avatar.accountKey, accountType: AccountType.Specific(accountKey: avatar.accountKey))
                 .frame(width: size, height: size)
                 .id("\(avatar.accountKey.id)@\(avatar.accountKey.host)")
         case .url(let url):
-            UrlTabIcon(icon: url, size: size)
+            UrlTabIcon(icon: url, size: size, preserveAspectWidth: preserveAspectWidth)
                 .id(url)
         case .mixed(let mixed):
             if iconOnly {
-                MaterialTabIcon(icon: mixed.icon)
-                    .frame(width: size, height: size)
+                sizedMaterialTabIcon(mixed.icon, size: size, preserveAspectWidth: preserveAspectWidth)
             } else {
                 ZStack(
                     alignment: .bottomTrailing
@@ -76,15 +77,17 @@ public extension TabIcon {
     init(
         tabItem: UiTimelineTabItem,
         size: CGFloat = 20,
-        iconOnly: Bool = false
+        iconOnly: Bool = false,
+        preserveAspectWidth: Bool = false
     ) {
-        self.init(icon: tabItem.icon, size: size, iconOnly: iconOnly)
+        self.init(icon: tabItem.icon, size: size, iconOnly: iconOnly, preserveAspectWidth: preserveAspectWidth)
     }
 }
 
 private struct UrlTabIcon: View {
     let icon: IconType.Url
     let size: CGFloat
+    let preserveAspectWidth: Bool
     @State private var pluginImage: UiMediaImage?
     @State private var failedRevision: UInt64?
 
@@ -108,8 +111,7 @@ private struct UrlTabIcon: View {
     private func content(_ image: UiMediaImage?) -> some View {
         let revision = ProxyMediaImages.shared.revision
         if let fallback = icon.fallback, image == nil || failedRevision == revision {
-            MaterialTabIcon(icon: fallback)
-                .frame(width: size, height: size)
+            sizedMaterialTabIcon(fallback, size: size, preserveAspectWidth: preserveAspectWidth)
         } else {
             NetworkImage(
                 data: image,
@@ -133,6 +135,21 @@ public struct MaterialTabIcon: View {
         Image(fontAwesome: icon.fontAwesomeIcon)
             .resizable()
             .scaledToFit()
+    }
+}
+
+@ViewBuilder
+private func sizedMaterialTabIcon(
+    _ icon: UiIcon,
+    size: CGFloat,
+    preserveAspectWidth: Bool
+) -> some View {
+    if preserveAspectWidth {
+        MaterialTabIcon(icon: icon)
+            .frame(height: size)
+    } else {
+        MaterialTabIcon(icon: icon)
+            .frame(width: size, height: size)
     }
 }
 

@@ -30,6 +30,7 @@ import dev.dimension.flare.ui.component.AvatarComponent
 import dev.dimension.flare.ui.component.AvatarScaleRole
 import dev.dimension.flare.ui.component.DateTimeText
 import dev.dimension.flare.ui.component.FAIcon
+import dev.dimension.flare.ui.component.LocalTimelineAppearance
 import dev.dimension.flare.ui.component.RichText
 import dev.dimension.flare.ui.component.placeholder
 import dev.dimension.flare.ui.component.platform.PlatformIconButton
@@ -38,6 +39,8 @@ import dev.dimension.flare.ui.component.scaledAvatarSize
 import dev.dimension.flare.ui.component.status.CommonStatusComponent
 import dev.dimension.flare.ui.component.status.LocalStatusBackgroundColor
 import dev.dimension.flare.ui.component.status.MediaItem
+import dev.dimension.flare.ui.component.status.StatusComponentDefaults
+import dev.dimension.flare.ui.component.status.hasVisiblePostActions
 import dev.dimension.flare.ui.model.UiDMItem
 import dev.dimension.flare.ui.model.UiMedia
 import dev.dimension.flare.ui.model.UiProfile
@@ -166,6 +169,7 @@ public fun DMItem(
                                     )
                                 },
                         ) {
+                            val showsActions = message.status.hasVisiblePostActions(appearance = LocalTimelineAppearance.current)
                             CommonStatusComponent(
                                 message.status,
                                 modifier =
@@ -174,7 +178,12 @@ public fun DMItem(
                                         .background(
                                             color = backgroundColor,
                                             shape = PlatformTheme.shapes.large,
-                                        ).padding(horizontal = 10.dp, vertical = 8.dp),
+                                        ).padding(
+                                            start = StatusComponentDefaults.horizontalPadding,
+                                            top = StatusComponentDefaults.topPadding,
+                                            end = StatusComponentDefaults.horizontalPadding,
+                                            bottom = StatusComponentDefaults.postBottomPadding(showsActions),
+                                        ),
                             )
                         }
                     }

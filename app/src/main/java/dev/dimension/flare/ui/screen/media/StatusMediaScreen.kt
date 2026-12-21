@@ -130,7 +130,6 @@ import compose.icons.fontawesomeicons.solid.Copy
 import compose.icons.fontawesomeicons.solid.Download
 import compose.icons.fontawesomeicons.solid.Expand
 import compose.icons.fontawesomeicons.solid.Forward
-import compose.icons.fontawesomeicons.solid.GaugeHigh
 import compose.icons.fontawesomeicons.solid.Images
 import compose.icons.fontawesomeicons.solid.Language
 import compose.icons.fontawesomeicons.solid.Pause
@@ -163,6 +162,7 @@ import dev.dimension.flare.ui.component.status.CommonStatusComponent
 import dev.dimension.flare.ui.component.status.ListEmptyView
 import dev.dimension.flare.ui.component.status.LocalStatusBackgroundColor
 import dev.dimension.flare.ui.component.status.StatusComponentDefaults
+import dev.dimension.flare.ui.component.status.hasVisiblePostActions
 import dev.dimension.flare.ui.humanizer.humanize
 import dev.dimension.flare.ui.model.UiMedia
 import dev.dimension.flare.ui.model.UiState
@@ -738,7 +738,7 @@ internal fun MediaViewerScreen(
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                 ) {
-                                    if (!state.isLandscapeViewing && pagerState.pageCount > 1) {
+                                    if (state.showUi && !state.isLandscapeViewing && pagerState.pageCount > 1) {
                                         if (status == null && pagerState.pageCount > 10) {
                                             MediaPageSlider(
                                                 pageCount = pagerState.pageCount,
@@ -828,6 +828,13 @@ internal fun MediaViewerScreen(
                                     LocalUriHandler provides uriHandler,
                                     LocalStatusBackgroundColor provides MaterialTheme.colorScheme.surface,
                                 ) {
+                                    val appearance = LocalTimelineAppearance.current
+                                    val showsActions =
+                                        status.hasVisiblePostActions(
+                                            appearance = appearance,
+                                            isDetail = true,
+                                            forceHideActions = appearance.postActionStyle == PostActionStyle.Hidden,
+                                        )
                                     CommonStatusComponent(
                                         item = status,
                                         quotes = quotes,
@@ -835,8 +842,10 @@ internal fun MediaViewerScreen(
                                         modifier =
                                             Modifier
                                                 .padding(
-                                                    horizontal = StatusComponentDefaults.horizontalPadding,
-                                                    vertical = 8.dp,
+                                                    start = StatusComponentDefaults.horizontalPadding,
+                                                    top = StatusComponentDefaults.topPadding,
+                                                    end = StatusComponentDefaults.horizontalPadding,
+                                                    bottom = StatusComponentDefaults.postBottomPadding(showsActions),
                                                 ).windowInsetsPadding(
                                                     WindowInsets.systemBars.only(
                                                         WindowInsetsSides.End + WindowInsetsSides.Vertical,
@@ -846,7 +855,7 @@ internal fun MediaViewerScreen(
                                         showExpandButton = false,
                                         isQuote = false,
                                         isDetail = true,
-                                        forceHideActions = LocalTimelineAppearance.current.postActionStyle == PostActionStyle.Hidden,
+                                        forceHideActions = appearance.postActionStyle == PostActionStyle.Hidden,
                                     )
                                 }
                             }
@@ -1108,123 +1117,131 @@ private fun PlayerControl(
             awaitFrame()
         }
     }
-    Column(
+    Row(
         modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        AnimatedVisibility(
-            visible = isFastPlayback,
-            enter = fadeIn(),
-            exit = fadeOut(),
-        ) {
-            Row(
+        if (!isLoaded) {
+            LinearWavyProgressIndicator(
                 modifier =
                     Modifier
-                        .padding(top = 8.dp)
-                        .background(Color.Black.copy(alpha = 0.65f), CircleShape)
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                FAIcon(
-                    FontAwesomeIcons.Solid.GaugeHigh,
-                    contentDescription = null,
-                    modifier = Modifier.size(14.dp),
-                    tint = Color.White,
-                )
-                Text(
-                    VideoPlaybackSpeed.DOUBLE.label,
-                    color = Color.White,
-                    style = MaterialTheme.typography.labelMedium,
-                )
-            }
-        }
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            if (!isLoaded) {
-                LinearWavyProgressIndicator(
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                )
-            } else {
-                var time by remember { mutableStateOf("") }
-                var isSliderChanging by remember {
-                    mutableStateOf(false)
-                }
-                val sliderState = rememberSliderState()
-                if (!isSliderChanging) {
-                    LaunchedEffect(player, playPauseButtonState.showPlay) {
-                        while (true) {
-                            val duration = player.duration.coerceAtLeast(0)
-                            val position = player.currentPosition.coerceIn(0, duration)
-                            sliderState.value = if (duration > 0) position.toFloat() / duration else 0f
-                            time =
-                                buildString {
-                                    append(position.milliseconds.humanize())
-                                    append(" / ")
-                                    append(duration.milliseconds.humanize())
-                                }
-                            if (playPauseButtonState.showPlay) break
-                            awaitFrame()
-                        }
-                    }
-                }
-                IconButton(
-                    onClick = {
-                        playPauseButtonState.onClick()
-                    },
-                    enabled = playPauseButtonState.isEnabled,
-                ) {
-                    Icon(
-                        if (playPauseButtonState.showPlay) {
-                            FontAwesomeIcons.Solid.Play
-                        } else {
-                            FontAwesomeIcons.Solid.Pause
-                        },
-                        contentDescription =
-                            stringResource(
-                                if (playPauseButtonState.showPlay) {
-                                    R.string.media_play
-                                } else {
-                                    R.string.media_pause
-                                },
-                            ),
-                        modifier = Modifier.size(16.dp),
-                    )
-                }
-                Slider(
-                    state = sliderState,
-                    onValueChange = {
-                        isSliderChanging = true
-                        sliderState.value = it
-                        time =
-                            buildString {
-                                append((player.duration * it).toLong().milliseconds.humanize())
-                                append(" / ")
-                                append(player.duration.milliseconds.humanize())
-                            }
-                    },
-                    onValueChangeFinished = {
-                        player.seekTo((player.duration * sliderState.value).toLong())
-                        isSliderChanging = false
-                    },
-                    modifier =
-                        Modifier
-                            .weight(1f)
-                            .semantics {
-                                contentDescription = playbackPositionLabel
-                            },
-                )
-                Text(time)
-                if (onSpeedSelected != null) PlaybackSpeedMenu(selectedSpeed, onSpeedSelected)
+                        .weight(1f)
+                        .padding(16.dp),
+            )
+            if (isFastPlayback) {
+                FastPlaybackBadge(label = VideoPlaybackSpeed.DOUBLE.label)
                 Spacer(Modifier.width(screenHorizontalPadding))
             }
+        } else {
+            var time by remember { mutableStateOf("") }
+            var isSliderChanging by remember {
+                mutableStateOf(false)
+            }
+            val sliderState = rememberSliderState()
+            if (!isSliderChanging) {
+                LaunchedEffect(player, playPauseButtonState.showPlay) {
+                    while (true) {
+                        val duration = player.duration.coerceAtLeast(0)
+                        val position = player.currentPosition.coerceIn(0, duration)
+                        sliderState.value = if (duration > 0) position.toFloat() / duration else 0f
+                        time =
+                            buildString {
+                                append(position.milliseconds.humanize())
+                                append(" / ")
+                                append(duration.milliseconds.humanize())
+                            }
+                        if (playPauseButtonState.showPlay) break
+                        awaitFrame()
+                    }
+                }
+            }
+            IconButton(
+                onClick = {
+                    playPauseButtonState.onClick()
+                },
+                enabled = playPauseButtonState.isEnabled,
+            ) {
+                Icon(
+                    if (playPauseButtonState.showPlay) {
+                        FontAwesomeIcons.Solid.Play
+                    } else {
+                        FontAwesomeIcons.Solid.Pause
+                    },
+                    contentDescription =
+                        stringResource(
+                            if (playPauseButtonState.showPlay) {
+                                R.string.media_play
+                            } else {
+                                R.string.media_pause
+                            },
+                        ),
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+            Slider(
+                state = sliderState,
+                onValueChange = {
+                    isSliderChanging = true
+                    sliderState.value = it
+                    time =
+                        buildString {
+                            append((player.duration * it).toLong().milliseconds.humanize())
+                            append(" / ")
+                            append(player.duration.milliseconds.humanize())
+                        }
+                },
+                onValueChangeFinished = {
+                    player.seekTo((player.duration * sliderState.value).toLong())
+                    isSliderChanging = false
+                },
+                modifier =
+                    Modifier
+                        .weight(1f)
+                        .semantics {
+                            contentDescription = playbackPositionLabel
+                        },
+            )
+            Text(time)
+            if (isFastPlayback) {
+                FastPlaybackBadge(label = VideoPlaybackSpeed.DOUBLE.label)
+            } else if (onSpeedSelected != null) {
+                PlaybackSpeedMenu(selectedSpeed, onSpeedSelected)
+            }
+            Spacer(Modifier.width(screenHorizontalPadding))
         }
+    }
+}
+
+@Composable
+private fun FastPlaybackBadge(
+    label: String,
+    modifier: Modifier = Modifier,
+) {
+    val speedLabel = stringResource(R.string.media_playback_speed)
+    Row(
+        modifier =
+            modifier
+                .semantics(mergeDescendants = true) {
+                    contentDescription = speedLabel
+                    stateDescription = label
+                }.background(MaterialTheme.colorScheme.primaryContainer, CircleShape)
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        FAIcon(
+            FontAwesomeIcons.Solid.Forward,
+            contentDescription = null,
+            modifier = Modifier.size(12.dp),
+            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+        )
+        Text(
+            label,
+            color = MaterialTheme.colorScheme.onPrimaryContainer,
+            style = MaterialTheme.typography.labelLarge,
+            maxLines = 1,
+        )
     }
 }
 

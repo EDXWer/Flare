@@ -470,6 +470,8 @@ internal data class User(
     val badge: Map<String, Long>? = null,
     @SerialName("special_follow")
     val specialFollow: Boolean? = null,
+    val name: String? = null,
+    val type: JsonPrimitive? = null,
 ) {
     val following: Boolean
         get() = following_?.booleanOrNull ?: following_?.longOrNull?.let { it != 0L } ?: false

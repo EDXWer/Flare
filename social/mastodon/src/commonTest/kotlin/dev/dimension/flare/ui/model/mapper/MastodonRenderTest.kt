@@ -7,6 +7,8 @@ import dev.dimension.flare.data.network.mastodon.api.model.Attachment
 import dev.dimension.flare.data.network.mastodon.api.model.MastodonQuote
 import dev.dimension.flare.data.network.mastodon.api.model.MediaType
 import dev.dimension.flare.data.network.mastodon.api.model.Meta
+import dev.dimension.flare.data.network.mastodon.api.model.Option
+import dev.dimension.flare.data.network.mastodon.api.model.Poll
 import dev.dimension.flare.data.network.mastodon.api.model.Status
 import dev.dimension.flare.model.MicroBlogKey
 import dev.dimension.flare.model.ReferenceType
@@ -429,6 +431,34 @@ class MastodonRenderTest {
         )
     }
 
+    @Test
+    fun multipleChoicePollPreservesVotersCountDenominatorOnOptimisticVote() {
+        val status =
+            createStatus(
+                id = "poll-multi",
+                account = createAccount("poll-author"),
+                content = "<p>Pick any</p>",
+                poll =
+                    Poll(
+                        id = "poll-1",
+                        multiple = true,
+                        votesCount = 0L,
+                        votersCount = 0L,
+                        options =
+                            listOf(
+                                Option(title = "A", votesCount = 0L),
+                                Option(title = "B", votesCount = 0L),
+                            ),
+                    ),
+            )
+
+        val renderedPoll = assertNotNull(rootPostOf(status.render(host = accountKey.host, accountKey = accountKey)).poll)
+        val optimisticPoll = assertNotNull(renderedPoll.withVotesApplied(listOf(0, 1)))
+        assertEquals(listOf(0, 1), optimisticPoll.ownVotes)
+        assertEquals(listOf(1L, 1L), optimisticPoll.options.map { it.votesCount })
+        assertEquals(listOf(1f, 1f), optimisticPoll.options.map { it.percentage })
+    }
+
     private fun createStatus(
         id: String,
         account: Account,
@@ -437,6 +467,7 @@ class MastodonRenderTest {
         reblog: Status? = null,
         quote: Status? = null,
         mediaAttachments: List<Attachment>? = null,
+        poll: Poll? = null,
     ): Status =
         Status(
             id = id,
@@ -446,6 +477,7 @@ class MastodonRenderTest {
             inReplyToID = inReplyToID,
             reblog = reblog,
             mediaAttachments = mediaAttachments,
+            poll = poll,
             json_quote =
                 quote?.let {
                     JSON

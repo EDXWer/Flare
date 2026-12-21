@@ -118,7 +118,15 @@ public fun LazyListScope.dmList(
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        if (item.hasUser) {
+                        val roomTitle = item.title?.takeIf { it.raw.isNotBlank() }
+                        if (roomTitle != null) {
+                            RichText(
+                                text = roomTitle,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                        } else if (item.hasUser) {
                             Row(
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -156,7 +164,10 @@ public fun LazyListScope.dmList(
                 },
                 leadingContent = {
                     val avatarSize = scaledAvatarSize(AvatarScaleRole.Standard)
-                    if (!item.hasUser) {
+                    val roomAvatar = item.avatar
+                    if (roomAvatar != null) {
+                        AvatarComponent(roomAvatar, size = avatarSize)
+                    } else if (!item.hasUser) {
                         FAIcon(
                             FontAwesomeIcons.Solid.CircleUser,
                             contentDescription = null,

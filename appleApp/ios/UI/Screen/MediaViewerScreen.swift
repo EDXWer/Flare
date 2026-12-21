@@ -15,6 +15,7 @@ struct MediaViewerShareContext {
 struct MediaViewerScreen: View {
     @Environment(\.globalAppearance.showPostInMediaViewer) private var showPostInMediaViewer
     @Environment(\.timelineAppearance.postActionStyle) private var postActionStyle
+    @Environment(\.timelineAppearance.postActionLayout) private var postActionLayout
     @Environment(\.openURL) private var openURL
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -34,7 +35,7 @@ struct MediaViewerScreen: View {
     @State private var selectedIndex: Int
     @State private var isPlaying: Bool = true
     @State private var videoState: VideoState = .idle
-    @State private var playbackTimes: [String: CMTime] = [:]
+    @State private var playbackTimeStore = VideoPlaybackTimeStore()
     @State private var opacity: CGFloat = 1
     @State private var dismissTransform = MediaViewerDismissTransform()
     @State private var isDismissing = false
@@ -45,6 +46,7 @@ struct MediaViewerScreen: View {
     @State private var didApplyInitialSelection = false
     @State private var isPreparingShare = false
     @State private var playbackRate: Float = 1
+    @State private var isFastPlayback = false
     @State private var isLandscapeViewing = false
     @State private var postSheetPresented = false
     @State private var postSummary = MediaViewerPostSummaryState()
@@ -165,7 +167,8 @@ struct MediaViewerScreen: View {
                             config.preloadAmount = 99
                         }
 
-                        if shouldShowBottomOverlay, !postSheetPresented, !reservesPostSheet, !isDismissing {
+                        if (shouldShowBottomOverlay && !postSheetPresented && !reservesPostSheet && !isDismissing)
+                            || shouldShowFloatingFastPlaybackOverlay {
                             bottomOverlay
                                 .offset(
                                     y: MediaViewerDismissGesturePolicy.verticalOffset(
@@ -207,12 +210,7 @@ struct MediaViewerScreen: View {
             }
             .zIndex(3)
             if postExpanded {
-                Color.black.opacity(0.32)
-                    .ignoresSafeArea()
-                    .onTapGesture { collapsePost() }
-                    .accessibilityAddTraits(.isButton)
-                    .accessibilityLabel(Text("media_post_collapse"))
-                    .zIndex(4)
+                expandedPostScrim
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -229,6 +227,7 @@ struct MediaViewerScreen: View {
             isPlaying = true
             videoState = .idle
             playbackRate = selectedPlaybackSpeed?.rate ?? 1
+            isFastPlayback = false
         }
         .onChange(of: isLandscapeViewing) { _, newValue in
             MediaOrientationController.setLandscape(newValue)
@@ -312,9 +311,10 @@ struct MediaViewerScreen: View {
                     data: video,
                     play: $isPlaying,
                     videoState: $videoState,
-                    time: timeBinding(for: video.url),
+                    timeStore: playbackTimeStore,
                     playbackRate: $playbackRate,
-                    normalPlaybackRate: selectedSpeed.rate
+                    normalPlaybackRate: selectedSpeed.rate,
+                    onFastPlaybackChanged: { isFastPlayback = $0 }
                 )
             } else {
                 NetworkImage(data: video.preview)
@@ -448,10 +448,12 @@ struct MediaViewerScreen: View {
             if let selectedMedia, case .video(let video) = onEnum(of: selectedMedia), let selectedSpeed = selectedPlaybackSpeed {
                 VideoControlView(
                     isPlaying: $isPlaying,
-                    currentTime: timeBinding(for: selectedMedia.url),
+                    timeStore: playbackTimeStore,
+                    mediaURL: selectedMedia.url,
                     videoState: videoState,
                     playbackRate: playbackRate,
                     selectedSpeed: selectedSpeed,
+                    isFastPlayback: isFastPlayback,
                     onSpeedSelected: video.kind == .video ? { playbackSettings.state.selectSpeed(speed: $0) } : nil
                 )
                 .id(selectedMedia.url)
@@ -514,9 +516,29 @@ struct MediaViewerScreen: View {
         postSummaryMeasureGeneration += 1
     }
 
+    private var expandedPostScrim: some View {
+        Color.black.opacity(0.32)
+            .ignoresSafeArea()
+            .onTapGesture { collapsePost() }
+            .accessibilityAddTraits(.isButton)
+            .accessibilityLabel(Text("media_post_collapse"))
+            .zIndex(4)
+    }
+
+    private func showsPostActions(for post: UiTimelineV2.Post) -> Bool {
+        StatusPostLayoutMetrics.hasVisiblePostActions(
+            actions: Array(post.actions),
+            postActionStyle: postActionStyle,
+            postActionLayout: postActionLayout,
+            isDetail: true,
+            forceHideActions: postActionStyle == .hidden
+        )
+    }
+
     @ViewBuilder
     private var mediaPostSheet: some View {
         if let post {
+            let showsActions = showsPostActions(for: post)
             let content = VStack(spacing: 0) {
                 if postDetent == .large {
                     ScrollView {
@@ -530,7 +552,7 @@ struct MediaViewerScreen: View {
                             quotes: quotes
                         )
                         .padding(.horizontal)
-                        .padding(.bottom)
+                        .padding(.bottom, StatusPostLayoutMetrics.bottomPadding(showsActions: showsActions))
                     }
                     .padding(.top, 24)
                 } else {
@@ -567,20 +589,31 @@ struct MediaViewerScreen: View {
     }
 
     private func postSummary(for post: UiTimelineV2.Post) -> some View {
-        VStack(spacing: 8) {
+        let showsActions = showsPostActions(for: post)
+        return VStack(spacing: 8) {
             bottomOverlayContent
-            if let user = post.user {
-                UserCompatView(data: user, subtitle: post.authorSubtitle, trailing: { EmptyView() }) {
-                    user.onClicked(ClickContext(launcher: AppleUriLauncher(openUrl: openURL)))
+            VStack(spacing: 0) {
+                if let user = post.user {
+                    UserCompatView(data: user, subtitle: post.authorSubtitle, trailing: { EmptyView() }) {
+                        user.onClicked(ClickContext(launcher: AppleUriLauncher(openUrl: openURL)))
+                    }
+                    .environment(\.isPostContent, true)
                 }
-            }
-            if postActionStyle != .hidden {
-                StatusActionsView(data: Array(post.actions), useText: false, isDetail: true, postKey: String(describing: post.statusKey))
+                if showsActions {
+                    StatusActionsView(
+                        data: Array(post.actions),
+                        useText: false,
+                        topPadding: post.user != nil ? StatusPostLayoutMetrics.actionsSpacing : 0,
+                        isDetail: true,
+                        postKey: String(describing: post.statusKey)
+                    )
+                    .padding(.horizontal, -4)
+                }
             }
         }
         .padding(.horizontal)
         .padding(.top, 24)
-        .padding(.bottom, 8)
+        .padding(.bottom, StatusPostLayoutMetrics.bottomPadding(showsActions: showsActions))
         .fixedSize(horizontal: false, vertical: true)
     }
 
@@ -602,17 +635,6 @@ struct MediaViewerScreen: View {
         )
     }
 
-    private func timeBinding(for url: String?) -> Binding<CMTime> {
-        guard let url else { return .constant(.zero) }
-        return Binding(
-            get: { playbackTimes[url] ?? CMTime(seconds: MediaPlaybackMemory.shared.position(for: url), preferredTimescale: 600) },
-            set: {
-                playbackTimes[url] = $0
-                VideoPlaybackSession.setPosition(for: url, seconds: $0.seconds)
-            }
-        )
-    }
-
     private var selectedMedia: (any UiMedia)? {
         guard medias.indices.contains(selectedIndex) else {
             return nil
@@ -629,6 +651,10 @@ struct MediaViewerScreen: View {
             return chromeVisible
         }
         return chromeVisible && !isLandscapeViewing && (medias.count > 1)
+    }
+
+    private var shouldShowFloatingFastPlaybackOverlay: Bool {
+        selectedMediaIsVideo && isFastPlayback && !postSheetPresented && !shouldShowPostSheet && !isDismissing
     }
 
     private var mediaSignature: String {

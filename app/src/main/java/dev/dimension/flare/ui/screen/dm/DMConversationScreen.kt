@@ -117,11 +117,12 @@ internal fun DMConversationScreen(
         topBar = {
             FlareTopAppBar(
                 title = {
-                    state.users
-                        .onSuccess {
-                            if (it.size == 1) {
+                    state.room
+                        .onSuccess { room ->
+                            val roomTitle = room.displayTitle
+                            if (roomTitle != null) {
                                 RichText(
-                                    text = it.first().name,
+                                    text = roomTitle,
                                     maxLines = 1,
                                 )
                             } else {
@@ -137,24 +138,25 @@ internal fun DMConversationScreen(
                     BackButton(onBack = onBack)
                 },
                 actions = {
-                    IconButton(
-                        onClick = {
-                            state.setShowDropdown(!state.showDropdown)
-                        },
-                    ) {
-                        FAIcon(
-                            imageVector = FontAwesomeIcons.Solid.EllipsisVertical,
-                            contentDescription = stringResource(R.string.more),
-                        )
-                    }
-                    FlareDropdownMenu(
-                        expanded = state.showDropdown,
-                        onDismissRequest = {
-                            state.setShowDropdown(false)
-                        },
-                    ) {
-                        state.users.onSuccess {
-                            if (it.size == 1) {
+                    val profileUser = state.profileUser
+                    if (profileUser != null || state.canLeave) {
+                        IconButton(
+                            onClick = {
+                                state.setShowDropdown(!state.showDropdown)
+                            },
+                        ) {
+                            FAIcon(
+                                imageVector = FontAwesomeIcons.Solid.EllipsisVertical,
+                                contentDescription = stringResource(R.string.more),
+                            )
+                        }
+                        FlareDropdownMenu(
+                            expanded = state.showDropdown,
+                            onDismissRequest = {
+                                state.setShowDropdown(false)
+                            },
+                        ) {
+                            if (profileUser != null) {
                                 DropdownMenuItem(
                                     text = {
                                         Text(
@@ -169,34 +171,36 @@ internal fun DMConversationScreen(
                                     },
                                     onClick = {
                                         state.setShowDropdown(false)
-                                        toProfile.invoke(it.first().key)
+                                        toProfile.invoke(profileUser.key)
                                     },
                                 )
                             }
-                        }
 
-                        if (state.canLeave) {
-                            HorizontalDivider()
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        text = stringResource(R.string.dm_leave),
-                                        color = MaterialTheme.colorScheme.error,
-                                    )
-                                },
-                                leadingIcon = {
-                                    FAIcon(
-                                        imageVector = FontAwesomeIcons.Solid.ArrowRightFromBracket,
-                                        contentDescription = stringResource(R.string.dm_leave),
-                                        tint = MaterialTheme.colorScheme.error,
-                                    )
-                                },
-                                onClick = {
-                                    state.setShowDropdown(false)
-                                    state.leave()
-                                    onBack()
-                                },
-                            )
+                            if (state.canLeave) {
+                                if (profileUser != null) {
+                                    HorizontalDivider()
+                                }
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            text = stringResource(R.string.dm_leave),
+                                            color = MaterialTheme.colorScheme.error,
+                                        )
+                                    },
+                                    leadingIcon = {
+                                        FAIcon(
+                                            imageVector = FontAwesomeIcons.Solid.ArrowRightFromBracket,
+                                            contentDescription = stringResource(R.string.dm_leave),
+                                            tint = MaterialTheme.colorScheme.error,
+                                        )
+                                    },
+                                    onClick = {
+                                        state.setShowDropdown(false)
+                                        state.leave()
+                                        onBack()
+                                    },
+                                )
+                            }
                         }
                     }
                 },

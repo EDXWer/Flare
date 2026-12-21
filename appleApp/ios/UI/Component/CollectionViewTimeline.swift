@@ -707,7 +707,12 @@ final class UITimelineCollectionViewController: UIViewController, UICollectionVi
         card.setContent(
             UIView.padding(
                 sizingPlaceholderView,
-                insets: UIEdgeInsets(top: 12, left: 10, bottom: 6, right: 10)
+                insets: UIEdgeInsets(
+                    top: StatusPostLayoutMetrics.topPadding,
+                    left: TimelineHorizontalInsets.content,
+                    bottom: StatusPostLayoutMetrics.bottomPaddingWithoutActions,
+                    right: TimelineHorizontalInsets.content
+                )
             )
         )
         card.isMultipleColumn = true
@@ -786,7 +791,7 @@ final class UITimelineCollectionViewController: UIViewController, UICollectionVi
         let width = layout.itemWidthInSection(at: path.section)
         guard width > 1,
               itemHeightCache.measuredHeight(for: id, geometry: heightGeometry(itemID: id, width: width),
-                                             renderHash: row.data.renderHash) == nil else { return true }
+                                             renderHash: row.data.liveRenderHash) == nil else { return true }
         let cell = heightPrefetchCell ?? TimelineUIKitCollectionViewCell()
         heightPrefetchCell = cell
         // The existing layout uses media metadata and text metrics, without waiting for decoded images.
@@ -1136,17 +1141,18 @@ final class UITimelineCollectionViewController: UIViewController, UICollectionVi
     private func configureTimelineCell(_ cell: TimelineUIKitCollectionViewCell, itemID: String) {
         if let row = timelineItem(for: itemID) {
             let item = row.data
+            let renderHash = item.liveRenderHash
             cell.accessibilityIdentifier = "timeline-item:\(item.stableItemKey)"
             cell.cachedPreferredHeight = { [weak self, weak cell] width in
                 guard let self else { return nil }
                 return self.itemHeightCache.measuredHeight(for: itemID,
-                    geometry: self.heightGeometry(itemID: itemID, width: width), renderHash: item.renderHash,
+                    geometry: self.heightGeometry(itemID: itemID, width: width), renderHash: renderHash,
                     reusableOnly: cell?.hasMeasuredHeight(for: width) != true)
             }
             cell.onPreferredHeightChanged = { [weak self, weak cell] width, height in
                 self?.applyMeasuredHeightCorrection(
                     itemID: itemID,
-                    renderHash: item.renderHash,
+                    renderHash: renderHash,
                     width: width,
                     height: height,
                     isReusable: cell?.hasLocalHeightChanges == false && Self.canReuseMeasuredHeight(for: item)
@@ -1812,7 +1818,7 @@ final class UITimelineCollectionViewController: UIViewController, UICollectionVi
             switch onEnum(of: resolvedHeaderState) {
             case .success(let success):
                 headerIDs = [Self.headerTimelineID]
-                renderHashMap[Self.headerTimelineID] = success.data.renderHash
+                renderHashMap[Self.headerTimelineID] = success.data.liveRenderHash
                 if !success.data.isPaginationGap { readingIDs.append(Self.headerTimelineID) }
             case .loading: headerIDs = [Self.headerPlaceholderID]
             case .error(let error):

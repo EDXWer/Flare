@@ -1185,6 +1185,7 @@ private final class DMBubbleView: UIView {
     private var content: Content = .none
     private var isOutgoing = false
     private var usesBubbleBackground = true
+    private var statusShowsActions = false
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -1287,6 +1288,12 @@ private final class DMBubbleView: UIView {
 
         case .status(let message):
             usesBubbleBackground = true
+            statusShowsActions = StatusPostLayoutMetrics.hasVisiblePostActions(
+                actions: Array(message.status.actions),
+                postActionStyle: appearance.postActionStyle,
+                postActionLayout: appearance.postActionLayout,
+                isDetail: false
+            )
             let statusView: StatusUIKitView
             if case .status(let existing) = content {
                 statusView = existing
@@ -1364,7 +1371,16 @@ private final class DMBubbleView: UIView {
     }
 
     private var contentInsets: UIEdgeInsets {
-        usesBubbleBackground ? UIEdgeInsets(top: 8, left: 14, bottom: 8, right: 14) : .zero
+        guard usesBubbleBackground else { return .zero }
+        if case .status = content {
+            return UIEdgeInsets(
+                top: StatusPostLayoutMetrics.topPadding,
+                left: 14,
+                bottom: StatusPostLayoutMetrics.bottomPadding(showsActions: statusShowsActions),
+                right: 14
+            )
+        }
+        return UIEdgeInsets(top: 8, left: 14, bottom: 8, right: 14)
     }
 
     private func updateBackground() {
