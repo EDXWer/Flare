@@ -32,7 +32,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
+import java.nio.file.FileSystemException
 import java.nio.file.Files
+import java.nio.file.Path
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -76,7 +78,7 @@ class TimelineStartupTest {
                     kotlin.test.assertEquals(0L, driver.anchorLookups.get(), "Cold starts must not locate a refresh anchor")
                 } finally {
                     db.close()
-                    listOf("", "-wal", "-shm").forEach { Files.deleteIfExists(path.resolveSibling(path.fileName.toString() + it)) }
+                    deleteDatabaseFiles(path)
                 }
             }
         }
@@ -123,7 +125,7 @@ class TimelineStartupTest {
                 } finally {
                     release.complete(Unit)
                     db.close()
-                    listOf("", "-wal", "-shm").forEach { Files.deleteIfExists(path.resolveSibling(path.fileName.toString() + it)) }
+                    deleteDatabaseFiles(path)
                 }
             }
             assertTrue(outcomes.all { it }, "Both settings must display an existing cache without waiting for unrelated writes")
@@ -214,7 +216,7 @@ class TimelineStartupTest {
                 }
             } finally {
                 db.close()
-                listOf("", "-wal", "-shm").forEach { Files.deleteIfExists(path.resolveSibling(path.fileName.toString() + it)) }
+                deleteDatabaseFiles(path)
             }
         }
 
@@ -273,7 +275,7 @@ class TimelineStartupTest {
                 releaseWriter.complete(Unit)
                 allowNetworkFinish.complete(Unit)
                 db.close()
-                listOf("", "-wal", "-shm").forEach { Files.deleteIfExists(path.resolveSibling(path.fileName.toString() + it)) }
+                deleteDatabaseFiles(path)
             }
         }
 
@@ -350,7 +352,7 @@ class TimelineStartupTest {
                 }
                 assertEquals(0L, verifyDriver.triggerDdls.get(), "Repaired DB must skip trigger DDLs on subsequent open")
             } finally {
-                listOf("", "-wal", "-shm").forEach { Files.deleteIfExists(path.resolveSibling(path.fileName.toString() + it)) }
+                deleteDatabaseFiles(path)
             }
         }
 
@@ -380,7 +382,7 @@ class TimelineStartupTest {
                 }
             } finally {
                 db.close()
-                listOf("", "-wal", "-shm").forEach { Files.deleteIfExists(path.resolveSibling(path.fileName.toString() + it)) }
+                deleteDatabaseFiles(path)
             }
         }
 
@@ -452,7 +454,7 @@ class TimelineStartupTest {
             assertEquals((cachedSize + 20).toString(), (tail.first().baseItem as UiTimelineV2.TimelinePostItem).post.statusKey.id)
         } finally {
             db.close()
-            listOf("", "-wal", "-shm").forEach { Files.deleteIfExists(path.resolveSibling(path.fileName.toString() + it)) }
+            deleteDatabaseFiles(path)
         }
     }
 
@@ -494,9 +496,29 @@ class TimelineStartupTest {
                 )
             } finally {
                 db.close()
-                listOf("", "-wal", "-shm").forEach { Files.deleteIfExists(path.resolveSibling(path.fileName.toString() + it)) }
+                deleteDatabaseFiles(path)
             }
         }
+
+    private suspend fun deleteDatabaseFiles(path: Path) {
+        val files = listOf("", "-wal", "-shm").map { path.resolveSibling(path.fileName.toString() + it) }
+        repeat(10) { attempt ->
+            var locked = false
+            for (file in files) {
+                try {
+                    Files.deleteIfExists(file)
+                } catch (_: FileSystemException) {
+                    locked = true
+                }
+            }
+            if (!locked) return
+            delay((attempt + 1) * 20L)
+        }
+        files.forEach { file ->
+            runCatching { Files.deleteIfExists(file) }
+                .onFailure { file.toFile().deleteOnExit() }
+        }
+    }
 
     private fun mediator(
         db: CacheDatabase,

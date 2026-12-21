@@ -2,6 +2,7 @@ package dev.dimension.flare.data.datasource.microblog
 
 import androidx.paging.PagingSource
 import androidx.room3.Room
+import androidx.room3.RoomRawQuery
 import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.SQLiteDriver
 import androidx.sqlite.SQLiteStatement
@@ -14,6 +15,7 @@ import dev.dimension.flare.common.OnDeviceAI
 import dev.dimension.flare.common.TestFormatter
 import dev.dimension.flare.createTestFileSystem
 import dev.dimension.flare.createTestRootPath
+import dev.dimension.flare.data.database.ReaderFirstPagingSourceDaoReturnTypeConverter
 import dev.dimension.flare.data.database.app.AppDatabase
 import dev.dimension.flare.data.database.cache.CacheDatabase
 import dev.dimension.flare.data.database.cache.TimelineRevisionCallback
@@ -85,6 +87,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
@@ -101,7 +104,9 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import org.koin.core.context.stopKoin
 import org.koin.dsl.module
+import java.nio.file.FileSystemException
 import java.nio.file.Files
+import java.nio.file.Path
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.Test
@@ -243,7 +248,7 @@ class ColdStartWriterIsolationTest {
                     releaseWriter.complete(Unit)
                     stopKoin()
                     db.close()
-                    listOf("", "-wal", "-shm").forEach { Files.deleteIfExists(dbPath.resolveSibling(dbPath.fileName.toString() + it)) }
+                    deleteDatabaseFiles(dbPath)
                     deleteTestRootPath(root)
                 }
             }
@@ -339,7 +344,7 @@ class ColdStartWriterIsolationTest {
                 scope1.cancel()
                 scope2.cancel()
                 db.close()
-                listOf("", "-wal", "-shm").forEach { Files.deleteIfExists(dbPath.resolveSibling(dbPath.fileName.toString() + it)) }
+                deleteDatabaseFiles(dbPath)
                 deleteTestRootPath(root)
             }
         }
@@ -553,7 +558,8 @@ class ColdStartWriterIsolationTest {
                             racingSource.load(PagingSource.LoadParams.Refresh(key = null, loadSize = 2, placeholdersEnabled = false))
                         }
                     val loaded = assertIs<PagingSource.LoadResult.Page<Int, DbUserHistoryWithUser>>(page)
-                    assertEquals("user-5", loaded.data.first().user.userKey.id)
+                    val firstHistoryUser = loaded.data.first().user
+                    assertEquals("user-5", firstHistoryUser.userKey.id)
 
                     commitWrite.complete(Unit)
                     mutatingWriter.join()
@@ -568,7 +574,99 @@ class ColdStartWriterIsolationTest {
                 }
             } finally {
                 db.close()
-                listOf("", "-wal", "-shm").forEach { Files.deleteIfExists(dbPath.resolveSibling(dbPath.fileName.toString() + it)) }
+                deleteDatabaseFiles(dbPath)
+            }
+        }
+
+    @Test
+    fun roomPagingSourcePreservesInvalidationReceivedDuringInitialReadWhenTriggersReady(): Unit =
+        runBlocking {
+            val dbPath = Files.createTempFile("flare-room-paging-initial-race", ".db")
+            val db =
+                Room
+                    .databaseBuilder<CacheDatabase>(name = dbPath.toString())
+                    .setDriver(BundledSQLiteDriver())
+                    .setQueryCoroutineContext(Dispatchers.IO)
+                    .build()
+            try {
+                db.connect {
+                    (1..3).forEach { i ->
+                        val profile = createProfile(id = "user-$i", host = "test.social", bio = "Bio $i")
+                        db.userDao().insert(profile.toDbUser())
+                        db.userDao().insertHistory(
+                            DbUserHistory(
+                                userKey = profile.key,
+                                accountType = AccountType.Guest,
+                                lastVisit = i.toLong() * 100L,
+                            ),
+                        )
+                    }
+                }
+                assertEquals(3, db.userDao().getUserHistory(10).size)
+
+                val attempt = AtomicInteger(0)
+                val enteredInitialRead = CompletableDeferred<Unit>()
+                val allowInitialReadFinish = CompletableDeferred<Unit>()
+                val invalidated = CompletableDeferred<Unit>()
+                val source =
+                    ReaderFirstPagingSourceDaoReturnTypeConverter().convert<String>(
+                        database = db,
+                        tableNames = arrayOf("DbUserHistory", "DbUser"),
+                        roomRawQuery = RoomRawQuery("SELECT userKey FROM DbUserHistory ORDER BY lastVisit DESC"),
+                        executeAndConvert = {
+                            if (attempt.incrementAndGet() == 1) {
+                                error("transient initial failure")
+                            }
+                            enteredInitialRead.complete(Unit)
+                            allowInitialReadFinish.await()
+                            listOf("snapshot-v1")
+                        },
+                    )
+                source.registerInvalidatedCallback { invalidated.complete(Unit) }
+                try {
+                    // Attempt 1 starts the observer and fails transiently before itemCount is initialized,
+                    // leaving trigger registration ready before Attempt 2 begins the initial read.
+                    val firstAttempt =
+                        source.load(PagingSource.LoadParams.Refresh(key = null, loadSize = 2, placeholdersEnabled = false))
+                    assertIs<PagingSource.LoadResult.Error<Int, String>>(firstAttempt)
+                    delay(200)
+
+                    val loadJob =
+                        async(Dispatchers.IO) {
+                            source.load(PagingSource.LoadParams.Refresh(key = null, loadSize = 2, placeholdersEnabled = false))
+                        }
+                    assertNotNull(withTimeoutOrNull(2_000) { enteredInitialRead.await() })
+
+                    // Commit a write while the initial read transaction still holds the older snapshot.
+                    db.connect {
+                        val newest = createProfile(id = "user-99", host = "test.social", bio = "Newest")
+                        db.userDao().insert(newest.toDbUser())
+                        db.userDao().insertHistory(
+                            DbUserHistory(
+                                userKey = newest.key,
+                                accountType = AccountType.Guest,
+                                lastVisit = 99_999L,
+                            ),
+                        )
+                    }
+                    // Give InvalidationTracker time to fire while the initial read is still in progress.
+                    delay(200)
+                    allowInitialReadFinish.complete(Unit)
+                    val secondAttempt = loadJob.await()
+
+                    assertNotNull(
+                        withTimeoutOrNull(2_000) { invalidated.await() },
+                        "Invalidation received during the initial read must not be dropped when triggers are already ready",
+                    )
+                    assertTrue(source.invalid)
+                    assertIs<PagingSource.LoadResult.Invalid<Int, String>>(secondAttempt)
+                } finally {
+                    allowInitialReadFinish.complete(Unit)
+                    source.invalidate()
+                }
+            } finally {
+                db.close()
+                deleteDatabaseFiles(dbPath)
             }
         }
 
@@ -643,7 +741,8 @@ class ColdStartWriterIsolationTest {
                             racingSource.load(PagingSource.LoadParams.Refresh(key = null, loadSize = 20, placeholdersEnabled = false))
                         }
                     val page = assertIs<PagingSource.LoadResult.Page<OffsetFromStartPagingKey, DbMessageItem>>(result)
-                    assertEquals("msg-2", page.data.first().messageKey.id)
+                    val firstMessage = page.data.first()
+                    assertEquals("msg-2", firstMessage.messageKey.id)
 
                     commitWrite.complete(Unit)
                     mutatingWriter.join()
@@ -658,7 +757,7 @@ class ColdStartWriterIsolationTest {
                 }
             } finally {
                 db.close()
-                listOf("", "-wal", "-shm").forEach { Files.deleteIfExists(dbPath.resolveSibling(dbPath.fileName.toString() + it)) }
+                deleteDatabaseFiles(dbPath)
             }
         }
 
@@ -730,7 +829,8 @@ class ColdStartWriterIsolationTest {
                     try {
                         val first = withTimeoutOrNull(1_000) { updates.receive() }
                         assertNotNull(first, "PostHandler must emit cached post on a reader while cache.db writer is held")
-                        assertEquals("Cached post text", (first as UiTimelineV2.TimelinePostItem).post.content.original.raw)
+                        val firstPost = assertIs<UiTimelineV2.TimelinePostItem>(first).post
+                        assertEquals("Cached post text", firstPost.content.original.raw)
 
                         releaseWriter.complete(Unit)
                         writerJob.join()
@@ -740,7 +840,8 @@ class ColdStartWriterIsolationTest {
                         val live =
                             withTimeoutOrNull(2_000) {
                                 updates.receiveAsFlow().first {
-                                    (it as UiTimelineV2.TimelinePostItem).post.content.original.raw == "Updated post text"
+                                    val post = (it as UiTimelineV2.TimelinePostItem).post
+                                    post.content.original.raw == "Updated post text"
                                 }
                             }
                         assertNotNull(live, "PostHandler must still observe live Room updates once writer is released")
@@ -756,7 +857,7 @@ class ColdStartWriterIsolationTest {
                 stopKoin()
                 scope.cancel()
                 db.close()
-                listOf("", "-wal", "-shm").forEach { Files.deleteIfExists(dbPath.resolveSibling(dbPath.fileName.toString() + it)) }
+                deleteDatabaseFiles(dbPath)
                 deleteTestRootPath(root)
             }
         }
@@ -887,10 +988,30 @@ class ColdStartWriterIsolationTest {
                 scope.cancel()
                 appDb.close()
                 cacheDb.close()
-                listOf("", "-wal", "-shm").forEach { Files.deleteIfExists(appPath.resolveSibling(appPath.fileName.toString() + it)) }
+                deleteDatabaseFiles(appPath)
                 deleteTestRootPath(root)
             }
         }
+
+    private suspend fun deleteDatabaseFiles(dbPath: Path) {
+        val files = listOf("", "-wal", "-shm").map { dbPath.resolveSibling(dbPath.fileName.toString() + it) }
+        repeat(10) { attempt ->
+            var locked = false
+            for (file in files) {
+                try {
+                    Files.deleteIfExists(file)
+                } catch (_: FileSystemException) {
+                    locked = true
+                }
+            }
+            if (!locked) return
+            delay((attempt + 1) * 20L)
+        }
+        files.forEach { file ->
+            runCatching { Files.deleteIfExists(file) }
+                .onFailure { file.toFile().deleteOnExit() }
+        }
+    }
 
     private fun createPost(
         statusKey: MicroBlogKey,

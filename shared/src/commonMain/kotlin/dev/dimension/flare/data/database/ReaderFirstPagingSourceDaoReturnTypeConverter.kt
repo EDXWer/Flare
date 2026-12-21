@@ -46,7 +46,6 @@ private class ReaderFirstLimitOffsetPagingSource<T : Any>(
 ) : PagingSource<Int, T>() {
     private val baseSql: String = sourceQuery.sql.trim().trimEnd(';')
     private val itemCount = AtomicInt(INITIAL_ITEM_COUNT)
-    private val refreshComplete = AtomicBoolean(false)
     private val observerStarted = AtomicBoolean(false)
     private val invalidationHandle = AtomicReference<ReaderFirstInvalidationHandle?>(null)
     private val unprotectedMutex = Mutex()
@@ -73,7 +72,6 @@ private class ReaderFirstLimitOffsetPagingSource<T : Any>(
                 database.observeReaderFirstInvalidations(
                     *tableNames,
                     hasChangedOnReconcile = ::hasUnprotectedWindowChanged,
-                    hasChangedOnInvalidation = { refreshComplete.load() },
                     invalidate = ::invalidate,
                 )
             invalidationHandle.store(handle)
@@ -92,6 +90,9 @@ private class ReaderFirstLimitOffsetPagingSource<T : Any>(
         }
         return try {
             val handle = ensureObserverStarted()
+            if (invalid) {
+                return LoadResult.Invalid()
+            }
             val triggersReadyBeforeLoad = handle?.ready?.isCompleted == true
             val isInitialLoad = itemCount.load() == INITIAL_ITEM_COUNT
             val loaded =
@@ -119,18 +120,21 @@ private class ReaderFirstLimitOffsetPagingSource<T : Any>(
                         data = data,
                     )
                 }
+            if (invalid) {
+                return LoadResult.Invalid()
+            }
             if (isInitialLoad) {
                 itemCount.store(loaded.count)
-                refreshComplete.store(true)
             }
-            if (!triggersReadyBeforeLoad && handle != null) {
+            val postLoadHandle = handle ?: invalidationHandle.load()
+            if (!triggersReadyBeforeLoad && postLoadHandle != null) {
                 unprotectedMutex.withLock {
                     unprotectedSnapshots += loaded
                 }
-                handle.notifyUnprotectedLoadCompleted()
-            }
-            if (invalid) {
-                return LoadResult.Invalid()
+                postLoadHandle.notifyUnprotectedLoadCompleted()
+                if (invalid) {
+                    return LoadResult.Invalid()
+                }
             }
             val nextPosToLoad = loaded.offset + loaded.data.size
             val nextKey =
