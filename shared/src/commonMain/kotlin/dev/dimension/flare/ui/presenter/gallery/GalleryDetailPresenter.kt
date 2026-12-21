@@ -32,7 +32,6 @@ import dev.dimension.flare.data.translation.TranslationBarPolicy
 import dev.dimension.flare.di.koinInject
 import dev.dimension.flare.model.AccountType
 import dev.dimension.flare.model.MicroBlogKey
-import dev.dimension.flare.ui.model.ClickEvent
 import dev.dimension.flare.ui.model.TranslationBarState
 import dev.dimension.flare.ui.model.TranslationDisplayState
 import dev.dimension.flare.ui.model.UiState
@@ -176,7 +175,6 @@ public class GalleryDetailPresenter(
                         val translation = loadedDetail.translation
                         val sampleText = loadedDetail.translationSampleText()
                         val hasTranslatableContent = sampleText.isNotBlank() && loadedDetail.hasTranslatableContent()
-                        val action = loadedDetail.translationAction
                         TranslationBarPolicy.resolve(
                             sourceLanguages = loadedDetail.sourceLanguages,
                             sampleText = sampleText,
@@ -186,9 +184,6 @@ public class GalleryDetailPresenter(
                             targetLanguage = targetLanguage,
                             canTriggerTranslation = translation.canTriggerTranslation,
                             suppressedAsUnchangedOrSameLanguage = translation.suppressedAsUnchangedOrSameLanguage,
-                            translateClickEvent = if (translation.state == TranslationDisplayState.Hidden) action else ClickEvent.Noop,
-                            showOriginalClickEvent = if (translation.state == TranslationDisplayState.Translated) action else ClickEvent.Noop,
-                            retryClickEvent = if (translation.state == TranslationDisplayState.Failed) action else ClickEvent.Noop,
                         )
                     }
                 }
@@ -220,15 +215,7 @@ public class GalleryDetailPresenter(
                 val bar = translationBar ?: return
                 when {
                     onDemandState != null -> {
-                        when (bar.status) {
-                            TranslationBarState.Status.Idle,
-                            TranslationBarState.Status.Translated,
-                            -> onDemandState.toggleTranslation()
-
-                            TranslationBarState.Status.Failed -> onDemandState.retry()
-
-                            TranslationBarState.Status.Translating -> Unit
-                        }
+                        onDemandState.onTranslationBarClick()
                     }
 
                     loadedDetail?.translation != null -> {
@@ -280,6 +267,8 @@ internal class GalleryOnDemandTranslatePresenter(
         fun toggleTranslation()
 
         fun retry()
+
+        fun onTranslationBarClick()
     }
 
     @Composable
@@ -366,6 +355,20 @@ internal class GalleryOnDemandTranslatePresenter(
             override fun retry() {
                 translationOverride = true
                 refreshKey++
+            }
+
+            override fun onTranslationBarClick() {
+                when (translationBar?.status) {
+                    TranslationBarState.Status.Idle,
+                    TranslationBarState.Status.Translated,
+                    -> toggleTranslation()
+
+                    TranslationBarState.Status.Failed -> retry()
+
+                    TranslationBarState.Status.Translating,
+                    null,
+                    -> Unit
+                }
             }
         }
     }

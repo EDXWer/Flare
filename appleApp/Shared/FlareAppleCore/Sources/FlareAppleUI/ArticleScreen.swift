@@ -158,14 +158,7 @@ private struct ArticleContentView: View {
 
                     if let translation, let bar = translation.translationBar {
                         TranslationBarView(state: bar) {
-                            switch bar.status {
-                            case .failed:
-                                translation.retry()
-                            case .idle, .translated:
-                                translation.toggleTranslation()
-                            case .translating:
-                                break
-                            }
+                            translation.onTranslationBarClick()
                         }
                     }
 

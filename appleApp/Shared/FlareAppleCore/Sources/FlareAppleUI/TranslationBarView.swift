@@ -74,9 +74,16 @@ public struct TranslationBarView: View {
             .font(.caption)
             .lineLimit(1)
             .foregroundStyle(.secondary)
-            .contentShape(Rectangle())
-            .onTapGesture {}
             .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isStaticText)
+            .accessibilityRemoveTraits(.isButton)
+            .disabled(true)
+            .overlay {
+                Color.clear
+                    .contentShape(Rectangle())
+                    .onTapGesture {}
+                    .accessibilityHidden(true)
+            }
         case .failed:
             Button(action: performTap) {
                 HStack(spacing: 4) {

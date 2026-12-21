@@ -1447,6 +1447,7 @@ class StatusHeaderSpacingTest {
                 }
             }
         }
+
         fun firstOptionTop(): Float {
             var coordinates =
                 compose

@@ -23,7 +23,6 @@ import dev.dimension.flare.ui.component.LocalTimelineAppearance
 import dev.dimension.flare.ui.component.ProfileHeader
 import dev.dimension.flare.ui.component.platform.PlatformTextStyle
 import dev.dimension.flare.ui.component.profile.ProfileShareContent
-import dev.dimension.flare.ui.theme.PlatformTheme
 import dev.dimension.flare.ui.humanizer.PlatformFormatter
 import dev.dimension.flare.ui.model.ClickEvent
 import dev.dimension.flare.ui.model.TranslationBarState
@@ -38,6 +37,7 @@ import dev.dimension.flare.ui.model.createSampleUser
 import dev.dimension.flare.ui.presenter.profile.FollowButtonState
 import dev.dimension.flare.ui.presenter.profile.ProfileState
 import dev.dimension.flare.ui.render.toUiPlainText
+import dev.dimension.flare.ui.theme.PlatformTheme
 import io.github.composefluent.FluentTheme
 import kotlinx.collections.immutable.persistentListOf
 import org.junit.AfterClass

@@ -60,7 +60,6 @@ import dev.dimension.flare.ui.component.RssRichText
 import dev.dimension.flare.ui.component.TranslationBar
 import dev.dimension.flare.ui.component.listCard
 import dev.dimension.flare.ui.component.placeholder
-import dev.dimension.flare.ui.model.TranslationBarState
 import dev.dimension.flare.ui.model.UiState
 import dev.dimension.flare.ui.model.collectAsUiState
 import dev.dimension.flare.ui.model.flatMap
@@ -318,15 +317,7 @@ internal fun RssDetailScreen(
                             translation.translationBar?.let { bar ->
                                 TranslationBar(
                                     state = bar,
-                                    onClick = {
-                                        when (bar.status) {
-                                            TranslationBarState.Status.Failed -> translation.retry()
-                                            TranslationBarState.Status.Idle,
-                                            TranslationBarState.Status.Translated,
-                                            -> translation.toggleTranslation()
-                                            TranslationBarState.Status.Translating -> Unit
-                                        }
-                                    },
+                                    onClick = translation::onTranslationBarClick,
                                     modifier = Modifier.align(Alignment.Start),
                                 )
                             }

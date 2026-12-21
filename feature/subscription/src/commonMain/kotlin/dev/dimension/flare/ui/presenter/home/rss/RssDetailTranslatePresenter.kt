@@ -83,6 +83,8 @@ public class RssDetailTranslatePresenter(
         public fun toggleTranslation()
 
         public fun retry()
+
+        public fun onTranslationBarClick()
     }
 
     @Composable
@@ -172,6 +174,20 @@ public class RssDetailTranslatePresenter(
             override fun retry() {
                 translationOverride = true
                 refreshKey++
+            }
+
+            override fun onTranslationBarClick() {
+                when (translationBar?.status) {
+                    TranslationBarState.Status.Idle,
+                    TranslationBarState.Status.Translated,
+                    -> toggleTranslation()
+
+                    TranslationBarState.Status.Failed -> retry()
+
+                    TranslationBarState.Status.Translating,
+                    null,
+                    -> Unit
+                }
             }
         }
     }

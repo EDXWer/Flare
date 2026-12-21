@@ -33,8 +33,8 @@ public fun hasTranslatableText(richText: UiRichText): Boolean =
         !PreTranslationContentRules.isNonTranslatableOnly(TranslationPayload(content = richText))
 
 internal object PreTranslationContentRules {
-    private val protectedTranslationPattern =
-        Regex("""https?://\S+|@[A-Za-z0-9._-]+(?:@[A-Za-z0-9.-]+)?|#[\p{L}\p{N}_]+""")
+    internal val protectedTranslationPattern =
+        Regex("""https?://\S+|@[A-Za-z0-9._-]+(?:@[A-Za-z0-9.-]+)?|#[\p{L}\p{N}_]+""", RegexOption.IGNORE_CASE)
 
     fun sourceLanguages(timeline: UiTimelineV2): List<String> =
         when (timeline) {

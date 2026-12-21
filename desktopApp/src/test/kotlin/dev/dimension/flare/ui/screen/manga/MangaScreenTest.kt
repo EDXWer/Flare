@@ -803,8 +803,7 @@ class MangaScreenTest {
                 actions = persistentListOf(),
                 sourceLanguages = persistentListOf("ja"),
             )
-        var toggleCount = 0
-        var retryCount = 0
+        var barClickCount = 0
         var currentBar by mutableStateOf<TranslationBarState?>(TranslationBarState(status = TranslationBarState.Status.Idle))
         var currentDetail by mutableStateOf(baseDetail)
         var viewportWidth by mutableStateOf(1100.dp)
@@ -813,15 +812,21 @@ class MangaScreenTest {
                 override val detail: UiMangaDetail get() = currentDetail
                 override val showTranslation: Boolean get() = currentBar?.status == TranslationBarState.Status.Translated
                 override val isTranslating: Boolean get() = currentBar?.status == TranslationBarState.Status.Translating
-                override val error: Throwable? get() = if (currentBar?.status == TranslationBarState.Status.Failed) IllegalStateException("boom") else null
+                override val error: Throwable?
+                    get() =
+                        if (currentBar?.status == TranslationBarState.Status.Failed) {
+                            IllegalStateException("boom")
+                        } else {
+                            null
+                        }
                 override val translationBar: TranslationBarState? get() = currentBar
 
-                override fun toggleTranslation() {
-                    toggleCount++
-                }
+                override fun toggleTranslation() = Unit
 
-                override fun retry() {
-                    retryCount++
+                override fun retry() = Unit
+
+                override fun onTranslationBarClick() {
+                    barClickCount++
                 }
             }
         val fakeState = FakeMangaDetailState(detailProvider = { currentDetail }, translation = fakeTranslation)
@@ -856,11 +861,10 @@ class MangaScreenTest {
             barBounds.bottom <= synopsisBounds.top + 0.5f,
         )
 
-        // Idle -> toggleTranslation()
+        // Idle -> onTranslationBarClick()
         barNode.performClick()
         compose.runOnIdle {
-            assertEquals(1, toggleCount)
-            assertEquals(0, retryCount)
+            assertEquals(1, barClickCount)
             currentBar =
                 TranslationBarState(
                     status = TranslationBarState.Status.Translated,
@@ -869,27 +873,24 @@ class MangaScreenTest {
                 )
         }
 
-        // Translated -> toggleTranslation()
+        // Translated -> onTranslationBarClick()
         compose.onNodeWithText("Translated from Japanese").performClick()
         compose.runOnIdle {
-            assertEquals(2, toggleCount)
-            assertEquals(0, retryCount)
+            assertEquals(2, barClickCount)
             currentBar = TranslationBarState(status = TranslationBarState.Status.Translating)
         }
 
-        // Translating -> neither
+        // Translating -> disabled / no-op
         compose.onNodeWithText("Translating…").performClick()
         compose.runOnIdle {
-            assertEquals(2, toggleCount)
-            assertEquals(0, retryCount)
+            assertEquals(2, barClickCount)
             currentBar = TranslationBarState(status = TranslationBarState.Status.Failed)
         }
 
-        // Failed -> retry()
+        // Failed -> onTranslationBarClick()
         compose.onNodeWithText("Translation failed, tap to retry").performClick()
         compose.runOnIdle {
-            assertEquals(2, toggleCount)
-            assertEquals(1, retryCount)
+            assertEquals(3, barClickCount)
             // Title-only manga (no synopsis, no tags) still shows card when translationBar != null
             currentDetail = baseDetail.copy(content = null, tagGroups = persistentListOf())
             currentBar = TranslationBarState(status = TranslationBarState.Status.Idle)

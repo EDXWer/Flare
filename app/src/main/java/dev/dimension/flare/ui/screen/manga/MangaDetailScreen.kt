@@ -233,19 +233,6 @@ internal fun shouldShowAndroidMangaSynopsisAndTagsCard(
     translationBar: TranslationBarState?,
 ): Boolean = detail.hasRenderableSynopsis() || detail.tagGroups.any { it.tags.isNotEmpty() } || translationBar != null
 
-internal fun dispatchMangaTranslationBarClick(
-    bar: TranslationBarState,
-    translation: MangaTranslatePresenter.State,
-) {
-    when (bar.status) {
-        TranslationBarState.Status.Failed -> translation.retry()
-        TranslationBarState.Status.Idle,
-        TranslationBarState.Status.Translated,
-        -> translation.toggleTranslation()
-        TranslationBarState.Status.Translating -> Unit
-    }
-}
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun MangaDetailScreen(
@@ -1243,7 +1230,7 @@ private fun MangaAndroidSynopsisAndTagsCard(
             translation?.translationBar?.let { bar ->
                 TranslationBar(
                     state = bar,
-                    onClick = { dispatchMangaTranslationBarClick(bar, translation) },
+                    onClick = translation::onTranslationBarClick,
                 )
             }
             detail.content?.takeIf { detail.hasRenderableSynopsis() }?.let { content ->

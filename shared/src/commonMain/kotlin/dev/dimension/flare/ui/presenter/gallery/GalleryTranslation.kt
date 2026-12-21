@@ -14,10 +14,9 @@ import dev.dimension.flare.ui.model.TranslationDisplayState
 import dev.dimension.flare.ui.model.withProxy
 import dev.dimension.flare.ui.render.RenderContent
 import dev.dimension.flare.ui.render.RenderRun
-import dev.dimension.flare.ui.render.TranslationDocument
-import dev.dimension.flare.ui.render.TranslationFormatException
 import dev.dimension.flare.ui.render.UiRichText
 import dev.dimension.flare.ui.render.applyTranslationDocument
+import dev.dimension.flare.ui.render.decodeTranslationDocument
 import dev.dimension.flare.ui.render.plainText
 import dev.dimension.flare.ui.render.toTranslationDocument
 import dev.dimension.flare.ui.render.toTranslationJson
@@ -25,19 +24,11 @@ import dev.dimension.flare.ui.render.toUiPlainText
 import dev.dimension.flare.ui.render.uiRichTextOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.flow.first
-import kotlinx.serialization.json.Json
 
 internal data class TranslatedGalleryResult(
     val detail: GalleryDetail,
     val detectedSourceLanguage: String?,
 )
-
-private val galleryTranslationJson =
-    Json {
-        encodeDefaults = true
-        ignoreUnknownKeys = true
-        explicitNulls = false
-    }
 
 internal suspend fun translateGalleryDetail(
     detail: GalleryDetail,
@@ -67,12 +58,7 @@ internal suspend fun translateGalleryDetail(
             prompt = TranslationPromptFormatter.buildTranslatePrompt(settings, targetLanguage, promptTemplate),
         )
     val cleaned = TranslationResponseSanitizer.clean(requireNotNull(response) { "Translation returned empty response" })
-    val translatedDocument =
-        runCatching {
-            galleryTranslationJson.decodeFromString(TranslationDocument.serializer(), cleaned)
-        }.getOrElse { throwable ->
-            throw TranslationFormatException(throwable.message ?: "Failed to parse translation json")
-        }
+    val translatedDocument = decodeTranslationDocument(cleaned)
     val translatedRuns = combined.applyTranslationDocument(translatedDocument).renderRuns
     val translatedTitle = (translatedRuns.first() as RenderContent.Text).plainText()
     val proxy = ProxyRef.forAccountType(detail.accountType)

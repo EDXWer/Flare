@@ -7,9 +7,8 @@ import dev.dimension.flare.ui.model.UiArticleBlock
 import dev.dimension.flare.ui.model.uiArticleContentOf
 import dev.dimension.flare.ui.render.RenderContent
 import dev.dimension.flare.ui.render.RenderRun
-import dev.dimension.flare.ui.render.TranslationDocument
-import dev.dimension.flare.ui.render.TranslationFormatException
 import dev.dimension.flare.ui.render.applyTranslationDocument
+import dev.dimension.flare.ui.render.decodeTranslationDocument
 import dev.dimension.flare.ui.render.plainText
 import dev.dimension.flare.ui.render.toTranslationDocument
 import dev.dimension.flare.ui.render.toTranslationJson
@@ -17,7 +16,6 @@ import dev.dimension.flare.ui.render.toUiPlainText
 import dev.dimension.flare.ui.render.uiRichTextOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.flow.first
-import kotlinx.serialization.json.Json
 import org.koin.core.annotation.Single
 
 internal data class TranslatedArticleResult(
@@ -74,12 +72,7 @@ internal class ArticleTranslationService(
                 prompt = TranslationPromptFormatter.buildTranslatePrompt(settings, targetLanguage, promptTemplate),
             )
         val cleaned = TranslationResponseSanitizer.clean(requireNotNull(response) { "Translation returned empty response" })
-        val translatedDocument =
-            runCatching {
-                articleTranslationJson.decodeFromString(TranslationDocument.serializer(), cleaned)
-            }.getOrElse { throwable ->
-                throw TranslationFormatException(throwable.message ?: "Failed to parse translation json")
-            }
+        val translatedDocument = decodeTranslationDocument(cleaned)
         val translated =
             source
                 .applyTranslationDocument(translatedDocument)
@@ -111,15 +104,6 @@ internal class ArticleTranslationService(
             article = article.copy(title = title, content = uiArticleContentOf(blocks)),
             detectedSourceLanguage = translatedDocument.detectedSourceLanguage,
         )
-    }
-
-    private companion object {
-        val articleTranslationJson =
-            Json {
-                encodeDefaults = true
-                ignoreUnknownKeys = true
-                explicitNulls = false
-            }
     }
 }
 

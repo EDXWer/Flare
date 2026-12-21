@@ -270,7 +270,7 @@ class GalleryTranslationTest : RobolectricTest() {
                     TranslationBarState(
                         status = TranslationBarState.Status.Idle,
                         sourceLanguageCode = "ja",
-                        clickEvent = detailFlow.value.translationAction,
+                        clickEvent = ClickEvent.Noop,
                     ),
                     latest?.translationBar,
                 )

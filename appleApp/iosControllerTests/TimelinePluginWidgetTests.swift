@@ -976,7 +976,9 @@ final class TimelinePluginWidgetTests: XCTestCase {
             communityNote: nil,
             pluginWidgets: pluginWidgets,
             translationBar: nil,
-            detectedSourceLanguage: nil
+            detectedSourceLanguage: nil,
+            translationSuppressed: false,
+            canTriggerTranslation: true
         )
     }
 

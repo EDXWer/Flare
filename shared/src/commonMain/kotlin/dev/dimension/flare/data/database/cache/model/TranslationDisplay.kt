@@ -222,6 +222,8 @@ internal fun UiTimelineV2.applyTranslation(
                     displayState == translationDisplayState &&
                     translationBarState == translationBar &&
                     resolvedDetectedSourceLanguage == detectedSourceLanguage &&
+                    resolved.suppressedAsUnchangedOrSameLanguage == translationSuppressed &&
+                    resolved.canTriggerTranslation == canTriggerTranslation &&
                     translatedActions === actions
                 ) {
                     this
@@ -233,6 +235,8 @@ internal fun UiTimelineV2.applyTranslation(
                         actions = translatedActions,
                         translationBar = translationBarState,
                         detectedSourceLanguage = resolvedDetectedSourceLanguage,
+                        translationSuppressed = resolved.suppressedAsUnchangedOrSameLanguage,
+                        canTriggerTranslation = resolved.canTriggerTranslation,
                     )
                 }
             }

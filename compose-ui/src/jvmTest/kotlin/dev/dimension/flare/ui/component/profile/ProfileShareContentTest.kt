@@ -110,10 +110,13 @@ class ProfileShareContentTest {
                     add(
                         Interceptor { chain ->
                             when (chain.request.data.toString()) {
-                                bannerUrl, avatarUrl ->
+                                bannerUrl, avatarUrl -> {
                                     SuccessResult(ColorImage(0xFF336699.toInt(), 20, 20), chain.request, DataSource.MEMORY)
+                                }
 
-                                else -> chain.proceed()
+                                else -> {
+                                    chain.proceed()
+                                }
                             }
                         },
                     )

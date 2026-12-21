@@ -568,6 +568,8 @@ class TranslationDisplayTest {
                     ),
                 ) as UiTimelineV2.Post
             assertNull(suppressed.translationBar)
+            assertTrue(suppressed.translationSuppressed)
+            assertFalse(suppressed.canTriggerTranslation)
         }
 
         val excludedSkipped =

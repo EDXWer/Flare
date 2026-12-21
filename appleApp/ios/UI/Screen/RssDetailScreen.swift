@@ -165,14 +165,7 @@ private struct RssArticleContentView: View {
                     
                     if let bar = translation.translationBar {
                         TranslationBarView(state: bar) {
-                            switch bar.status {
-                            case .failed:
-                                translation.retry()
-                            case .idle, .translated:
-                                translation.toggleTranslation()
-                            case .translating:
-                                break
-                            }
+                            translation.onTranslationBarClick()
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }

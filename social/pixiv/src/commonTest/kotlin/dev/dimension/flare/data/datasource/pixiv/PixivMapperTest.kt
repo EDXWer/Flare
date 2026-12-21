@@ -134,6 +134,15 @@ class PixivMapperTest {
     fun untranslatedGalleryStillExposesManualTranslation() {
         val account = MicroBlogKey("viewer", "pixiv.net")
         val base = pixivIllust(PixivImageUrls(medium = "poster.jpg")).toUiTimeline(account)
+
+        // Fresh/unapplied post with translationBar == null must NOT be misclassified as suppressed.
+        val unapplied = base.toGalleryDetail(account)
+        assertEquals(TranslationDisplayState.Hidden, unapplied.translation?.state)
+        assertEquals(null, unapplied.translation?.content)
+        assertEquals(base.contentWarning?.original?.raw, unapplied.title)
+        assertFalse(unapplied.translation!!.suppressedAsUnchangedOrSameLanguage)
+        assertTrue(unapplied.translation!!.canTriggerTranslation)
+
         val idle =
             base
                 .copy(
@@ -143,14 +152,20 @@ class PixivMapperTest {
                             sourceLanguageCode = "en",
                             clickEvent = ClickEvent.Noop,
                         ),
+                    translationSuppressed = false,
+                    canTriggerTranslation = true,
                 ).toGalleryDetail(account)
         assertEquals(TranslationDisplayState.Hidden, idle.translation?.state)
-        assertEquals(null, idle.translation?.content)
-        assertEquals(base.contentWarning?.original?.raw, idle.title)
         assertFalse(idle.translation!!.suppressedAsUnchangedOrSameLanguage)
         assertTrue(idle.translation!!.canTriggerTranslation)
 
-        val suppressed = base.copy(translationBar = null).toGalleryDetail(account)
+        val suppressed =
+            base
+                .copy(
+                    translationBar = null,
+                    translationSuppressed = true,
+                    canTriggerTranslation = false,
+                ).toGalleryDetail(account)
         assertEquals(TranslationDisplayState.Hidden, suppressed.translation?.state)
         assertTrue(suppressed.translation!!.suppressedAsUnchangedOrSameLanguage)
         assertFalse(suppressed.translation!!.canTriggerTranslation)

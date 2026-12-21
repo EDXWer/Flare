@@ -137,7 +137,7 @@ private struct PostAppearanceTimeline: UIViewControllerRepresentable {
             emojiReactions: [], sourceChannel: nil, visibility: nil, replyToHandle: replyTo,
             references: [], clickEvent: ClickEventNoop.shared, mediaClickPolicy: .openStatusMedia,
             accountType: AccountType.Guest.shared, itemKey: id, pluginId: nil, authorSubtitleInternal: nil, communityNote: nil,
-            pluginWidgets: [], translationBar: nil, detectedSourceLanguage: nil)
+            pluginWidgets: [], translationBar: nil, detectedSourceLanguage: nil, translationSuppressed: false, canTriggerTranslation: true)
     }
 
     private func action(_ id: String, icon: UiIcon, count: Int64?, family: PostActionFamily?) -> ActionMenu.Item {

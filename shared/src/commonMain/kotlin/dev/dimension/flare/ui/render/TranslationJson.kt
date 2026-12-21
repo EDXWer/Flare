@@ -76,14 +76,15 @@ internal fun UiRichText.toTranslationDocument(targetLanguage: String? = null): T
 internal fun UiRichText.toTranslationJson(targetLanguage: String? = null): String =
     translationJson.encodeToString(toTranslationDocument(targetLanguage))
 
+internal fun decodeTranslationDocument(json: String): TranslationDocument =
+    runCatching {
+        translationJson.decodeFromString(TranslationDocument.serializer(), json)
+    }.getOrElse { throwable ->
+        throw TranslationFormatException(throwable.message ?: "Failed to parse translation json")
+    }
+
 internal fun UiRichText.applyTranslationJson(json: String): UiRichText =
-    applyTranslationDocument(
-        runCatching {
-            translationJson.decodeFromString(TranslationDocument.serializer(), json)
-        }.getOrElse { throwable ->
-            throw TranslationFormatException(throwable.message ?: "Failed to parse translation json")
-        },
-    )
+    applyTranslationDocument(decodeTranslationDocument(json))
 
 internal fun UiRichText.applyTranslationDocument(document: TranslationDocument): UiRichText {
     val projection = toProjectionBlocks()

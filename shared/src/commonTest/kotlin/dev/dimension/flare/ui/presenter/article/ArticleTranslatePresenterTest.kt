@@ -346,6 +346,54 @@ class ArticleTranslatePresenterTest : RobolectricTest() {
             assertEquals(null, observed.state.translationBar)
         }
 
+    @Test
+    fun onTranslationBarClickDispatchesByStatus() =
+        runTest {
+            val config = MutableStateFlow(AppSettings.TranslateConfig(preTranslate = false))
+            var requests = 0
+            val observed =
+                observeWithMetadata(config = config) { _, _ ->
+                    delay(1_000)
+                    if (++requests == 1) {
+                        error("Unavailable")
+                    } else {
+                        TranslatedArticleResult(article = translated, detectedSourceLanguage = "en")
+                    }
+                }
+            assertEquals(TranslationBarState.Status.Idle, observed.state.translationBar?.status)
+
+            // Idle -> starts translation
+            observed.state.onTranslationBarClick()
+            runCurrent()
+            assertEquals(TranslationBarState.Status.Translating, observed.state.translationBar?.status)
+
+            // Translating -> no-op (keeps translating)
+            observed.state.onTranslationBarClick()
+            runCurrent()
+            assertEquals(TranslationBarState.Status.Translating, observed.state.translationBar?.status)
+
+            // Failure -> Failed
+            advanceTimeBy(1_001)
+            runCurrent()
+            assertEquals(TranslationBarState.Status.Failed, observed.state.translationBar?.status)
+
+            // Failed -> retries
+            observed.state.onTranslationBarClick()
+            runCurrent()
+            assertEquals(TranslationBarState.Status.Translating, observed.state.translationBar?.status)
+
+            advanceTimeBy(1_001)
+            runCurrent()
+            assertEquals(TranslationBarState.Status.Translated, observed.state.translationBar?.status)
+            assertEquals(2, requests)
+
+            // Translated -> switches back to original (Idle)
+            observed.state.onTranslationBarClick()
+            runCurrent()
+            assertEquals(TranslationBarState.Status.Idle, observed.state.translationBar?.status)
+            assertEquals(source, observed.state.article)
+        }
+
     private fun TestScope.observe(
         config: MutableStateFlow<AppSettings.TranslateConfig> = MutableStateFlow(AppSettings.TranslateConfig(preTranslate = true)),
         article: UiArticle = source,

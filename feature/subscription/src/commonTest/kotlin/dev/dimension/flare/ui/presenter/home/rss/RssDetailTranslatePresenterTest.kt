@@ -384,6 +384,56 @@ class RssDetailTranslatePresenterTest {
             }
         }
 
+    @Test
+    fun onTranslationBarClickDispatchesByStatus() =
+        runTest {
+            val config = MutableStateFlow(AppSettings.TranslateConfig(preTranslate = false))
+            var requests = 0
+            val observed =
+                observeWithMetadata(config = config) { _, _, _ ->
+                    delay(1_000)
+                    if (++requests == 1) {
+                        HtmlArticleTranslationService.TranslatedHtmlResult(
+                            html = UiState.Error(IllegalStateException("Unavailable")),
+                            title = UiState.Error(IllegalStateException("Unavailable")),
+                        )
+                    } else {
+                        HtmlArticleTranslationService.TranslatedHtmlResult(
+                            html = UiState.Success("<p>文章译文</p>"),
+                            title = UiState.Success("标题译文"),
+                            detectedSourceLanguage = "en",
+                        )
+                    }
+                }
+            assertEquals(TranslationBarState.Status.Idle, observed.state.translationBar?.status)
+
+            observed.state.onTranslationBarClick()
+            runCurrent()
+            assertEquals(TranslationBarState.Status.Translating, observed.state.translationBar?.status)
+
+            observed.state.onTranslationBarClick()
+            runCurrent()
+            assertEquals(TranslationBarState.Status.Translating, observed.state.translationBar?.status)
+
+            advanceTimeBy(1_001)
+            runCurrent()
+            assertEquals(TranslationBarState.Status.Failed, observed.state.translationBar?.status)
+
+            observed.state.onTranslationBarClick()
+            runCurrent()
+            assertEquals(TranslationBarState.Status.Translating, observed.state.translationBar?.status)
+
+            advanceTimeBy(1_001)
+            runCurrent()
+            assertEquals(TranslationBarState.Status.Translated, observed.state.translationBar?.status)
+            assertEquals(2, requests)
+
+            observed.state.onTranslationBarClick()
+            runCurrent()
+            assertEquals(TranslationBarState.Status.Idle, observed.state.translationBar?.status)
+            assertEquals("<p>Original article</p>", observed.state.displayHtml)
+        }
+
     private fun translated(): Pair<UiState<String>, UiState<String>> = UiState.Success("<p>文章译文</p>") to UiState.Success("标题译文")
 
     private fun TestScope.observe(

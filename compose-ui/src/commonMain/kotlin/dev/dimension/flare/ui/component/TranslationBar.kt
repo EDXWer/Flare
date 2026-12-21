@@ -14,6 +14,8 @@ import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import compose.icons.FontAwesomeIcons
@@ -85,9 +87,11 @@ public fun TranslationBar(
                 .pointerHoverIcon(PointerIcon.Hand)
                 .clickable(role = Role.Button, onClick = onClick)
         } else {
-            modifier.pointerInput(Unit) {
-                detectTapGestures {}
-            }
+            modifier
+                .semantics(mergeDescendants = true) { disabled() }
+                .pointerInput(Unit) {
+                    detectTapGestures {}
+                }
         }
 
     Row(

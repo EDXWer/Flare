@@ -121,14 +121,19 @@ internal expect fun detectPlatformLanguage(
     script: TextScript,
 ): String?
 
-private val protectedTokenPattern =
-    Regex("""(?i)https?://\S+|@[A-Za-z0-9._-]+(?:@[A-Za-z0-9.-]+)?|#[\p{L}\p{N}_]+""")
+private val fencedCodeBlockPattern = Regex("```[\\s\\S]*?```")
+private val inlineCodeSpanPattern = Regex("`[^`\\r\\n]+`")
 
 internal fun preprocessForLanguageDetection(text: String): String {
     if (text.isBlank()) {
         return ""
     }
-    val withoutProtectedTokens = protectedTokenPattern.replace(text, " ")
+    val withoutCodeBlocks =
+        inlineCodeSpanPattern.replace(
+            fencedCodeBlockPattern.replace(text, " "),
+            " ",
+        )
+    val withoutProtectedTokens = PreTranslationContentRules.protectedTranslationPattern.replace(withoutCodeBlocks, " ")
     val builder = StringBuilder(withoutProtectedTokens.length)
     var previousWasSpace = true
     var index = 0

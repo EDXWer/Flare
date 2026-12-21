@@ -532,7 +532,7 @@ final class StatusShareTests: XCTestCase {
                                 emojiReactions: [], sourceChannel: nil, visibility: nil, replyToHandle: nil,
                                 references: [], clickEvent: ClickEventNoop.shared, mediaClickPolicy: .openStatusMedia,
                                 accountType: AccountType.Guest.shared, itemKey: id, pluginId: nil, authorSubtitleInternal: nil, communityNote: nil,
-                                pluginWidgets: [], translationBar: nil, detectedSourceLanguage: nil)
+                                pluginWidgets: [], translationBar: nil, detectedSourceLanguage: nil, translationSuppressed: false, canTriggerTranslation: true)
     }
 
     private final class ReplyPickerState: NSObject, StatusSharePresenterState {

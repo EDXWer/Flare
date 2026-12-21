@@ -503,14 +503,7 @@ public struct MangaSynopsisAndTagsCardView: View {
                 VStack(alignment: .leading, spacing: 12) {
                     if let translation, let bar = translationBar {
                         TranslationBarView(state: bar) {
-                            switch bar.status {
-                            case .failed:
-                                translation.retry()
-                            case .idle, .translated:
-                                translation.toggleTranslation()
-                            case .translating:
-                                break
-                            }
+                            translation.onTranslationBarClick()
                         }
                     }
 

@@ -406,6 +406,10 @@ public sealed class UiTimelineV2 {
         public val translationBar: TranslationBarState? = null,
         @Transient
         public val detectedSourceLanguage: String? = null,
+        @Transient
+        public val translationSuppressed: Boolean = false,
+        @Transient
+        public val canTriggerTranslation: Boolean = true,
     ) : UiTimelineV2() {
         public constructor(
             platformId: String,
@@ -464,6 +468,8 @@ public sealed class UiTimelineV2 {
             pluginWidgets = persistentListOf(),
             translationBar = null,
             detectedSourceLanguage = null,
+            translationSuppressed = false,
+            canTriggerTranslation = true,
         )
 
         @WebExport
@@ -509,6 +515,8 @@ public sealed class UiTimelineV2 {
                 .add(translationDisplayState)
                 .add(translationBar)
                 .add(detectedSourceLanguage)
+                .add(translationSuppressed)
+                .add(canTriggerTranslation)
                 .add(content.original.renderSummaryHash())
                 .add(content.translation?.renderSummaryHash())
                 .add(communityNote)

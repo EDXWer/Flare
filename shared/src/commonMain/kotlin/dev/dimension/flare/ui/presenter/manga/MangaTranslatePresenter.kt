@@ -32,9 +32,8 @@ import dev.dimension.flare.ui.model.UiState
 import dev.dimension.flare.ui.model.withProxy
 import dev.dimension.flare.ui.presenter.PresenterBase
 import dev.dimension.flare.ui.render.RenderContent
-import dev.dimension.flare.ui.render.TranslationDocument
-import dev.dimension.flare.ui.render.TranslationFormatException
 import dev.dimension.flare.ui.render.applyTranslationDocument
+import dev.dimension.flare.ui.render.decodeTranslationDocument
 import dev.dimension.flare.ui.render.plainText
 import dev.dimension.flare.ui.render.toTranslationDocument
 import dev.dimension.flare.ui.render.toTranslationJson
@@ -46,7 +45,6 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
-import kotlinx.serialization.json.Json
 
 internal data class TranslatedMangaResult(
     val detail: UiMangaDetail,
@@ -93,6 +91,8 @@ public class MangaTranslatePresenter(
         public fun toggleTranslation()
 
         public fun retry()
+
+        public fun onTranslationBarClick()
     }
 
     @Composable
@@ -172,16 +172,23 @@ public class MangaTranslatePresenter(
                 translationOverride = true
                 refreshKey++
             }
+
+            override fun onTranslationBarClick() {
+                when (translationBar?.status) {
+                    TranslationBarState.Status.Idle,
+                    TranslationBarState.Status.Translated,
+                    -> toggleTranslation()
+
+                    TranslationBarState.Status.Failed -> retry()
+
+                    TranslationBarState.Status.Translating,
+                    null,
+                    -> Unit
+                }
+            }
         }
     }
 }
-
-private val mangaTranslationJson =
-    Json {
-        encodeDefaults = true
-        ignoreUnknownKeys = true
-        explicitNulls = false
-    }
 
 internal suspend fun translateMangaDetail(
     detail: UiMangaDetail,
@@ -224,12 +231,7 @@ internal suspend fun translateMangaDetailWithMetadata(
             prompt = TranslationPromptFormatter.buildTranslatePrompt(settings, targetLanguage, promptTemplate),
         )
     val cleaned = TranslationResponseSanitizer.clean(requireNotNull(response) { "Translation returned empty response" })
-    val translatedDocument =
-        runCatching {
-            mangaTranslationJson.decodeFromString(TranslationDocument.serializer(), cleaned)
-        }.getOrElse { throwable ->
-            throw TranslationFormatException(throwable.message ?: "Failed to parse translation json")
-        }
+    val translatedDocument = decodeTranslationDocument(cleaned)
     val translatedRuns = combined.applyTranslationDocument(translatedDocument).renderRuns
     val translatedTitle = (translatedRuns.first() as RenderContent.Text).plainText()
     val proxy = ProxyRef.forAccountType(detail.accountType)

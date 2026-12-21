@@ -59,6 +59,19 @@ class LanguageDetectorTest {
     }
 
     @Test
+    fun stripsFencedAndInlineCodeBlocksBeforeDetection() {
+        val fencedChinese = "```kotlin\nfun main() { println(\"Hello world from Kotlin\") }\n```\n今天我们讨论这个项目的发展计划"
+        assertEquals("zh-hans", LanguageDetector.detect(fencedChinese).languageCode)
+
+        val inlineChinese = "请运行 `npm run build --configuration=production` 来检查当前状态"
+        assertEquals("zh-hans", LanguageDetector.detect(inlineChinese).languageCode)
+
+        val codeOnly = "```kotlin\nfun main() { println(\"Hello world\") }\n```"
+        assertEquals(TextScript.Unknown, LanguageDetector.detect(codeOnly).dominantScript)
+        assertNull(LanguageDetector.detect(codeOnly).languageCode)
+    }
+
+    @Test
     fun mapsPrimaryScriptForLanguageTags() {
         assertEquals(TextScript.Han, LanguageDetector.primaryScriptForLanguage("zh-Hans"))
         assertEquals(TextScript.Han, LanguageDetector.primaryScriptForLanguage("zh_TW"))

@@ -91,7 +91,6 @@ import dev.dimension.flare.ui.component.status.AdaptiveCard
 import dev.dimension.flare.ui.component.status.CommonStatusHeaderComponent
 import dev.dimension.flare.ui.component.status.StatusItem
 import dev.dimension.flare.ui.model.ClickContext
-import dev.dimension.flare.ui.model.TranslationBarState
 import dev.dimension.flare.ui.model.UiArticle
 import dev.dimension.flare.ui.model.UiArticleAuthor
 import dev.dimension.flare.ui.model.UiArticleBlock
@@ -431,15 +430,7 @@ private fun ArticleSuccessContent(
                     ArticleBodyContainer {
                         TranslationBar(
                             state = bar,
-                            onClick = {
-                                when (bar.status) {
-                                    TranslationBarState.Status.Failed -> translation.retry()
-                                    TranslationBarState.Status.Idle,
-                                    TranslationBarState.Status.Translated,
-                                    -> translation.toggleTranslation()
-                                    TranslationBarState.Status.Translating -> Unit
-                                }
-                            },
+                            onClick = translation::onTranslationBarClick,
                         )
                     }
                 }

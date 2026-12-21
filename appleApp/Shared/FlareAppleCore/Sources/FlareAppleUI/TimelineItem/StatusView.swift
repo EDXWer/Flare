@@ -262,6 +262,7 @@ public struct StatusView: View {
                         StatusView(
                             data: parent.displayPost,
                             withLeadingPadding: true,
+                            showTranslate: showTranslate,
                             quotes: Array(parent.presentation.quotes),
                             allowsMediaCarousel: allowsMediaCarousel,
                             carouselOuterHorizontalPadding: carouselOuterHorizontalPadding
@@ -521,6 +522,7 @@ public struct StatusView: View {
                                         data: quote,
                                         isQuote: true,
                                         forceHideActions: true,
+                                        showTranslate: showTranslate,
                                         allowsMediaCarousel: allowsMediaCarousel
                                     )
                                     if index < quoteItems.count - 1 {

@@ -476,7 +476,9 @@ final class TranslationBarUIViewTests: XCTestCase {
             communityNote: nil,
             pluginWidgets: [],
             translationBar: translationBar,
-            detectedSourceLanguage: nil
+            detectedSourceLanguage: nil,
+            translationSuppressed: false,
+            canTriggerTranslation: true
         )
     }
 

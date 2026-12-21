@@ -558,7 +558,7 @@ final class MacStatusActionAnimationTests: XCTestCase {
                 card: nil, createdAt: source.createdAt, emojiReactions: [], sourceChannel: nil, visibility: nil,
                 replyToHandle: nil, references: [], clickEvent: ClickEventNoop.shared, mediaClickPolicy: .openStatusMedia,
                 accountType: source.accountType, itemKey: id, pluginId: nil, authorSubtitleInternal: nil, communityNote: nil,
-                pluginWidgets: cards, translationBar: nil, detectedSourceLanguage: nil
+                pluginWidgets: cards, translationBar: nil, detectedSourceLanguage: nil, translationSuppressed: false, canTriggerTranslation: true
             )
             return StatusView(data: post, isClickable: false, maxLine: 1, forceHideActions: true).frame(width: 320, alignment: .leading)
         }

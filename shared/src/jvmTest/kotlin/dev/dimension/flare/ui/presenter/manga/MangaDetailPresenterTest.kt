@@ -590,7 +590,13 @@ class MangaDetailPresenterTest {
                 idle.translationBar,
             )
 
-            idle.toggleTranslation()
+            idle.onTranslationBarClick()
+            runCurrent()
+            val translating = assertNotNull(latest)
+            assertEquals(TranslationBarState.Status.Translating, translating.translationBar?.status)
+
+            // Clicking while Translating is a no-op.
+            translating.onTranslationBarClick()
             runCurrent()
             assertEquals(TranslationBarState.Status.Translating, assertNotNull(latest).translationBar?.status)
 
@@ -600,7 +606,7 @@ class MangaDetailPresenterTest {
             assertEquals(TranslationBarState.Status.Failed, failed.translationBar?.status)
             assertEquals("異世界の勇者の物語です", failed.detail.title)
 
-            failed.retry()
+            failed.onTranslationBarClick()
             runCurrent()
             assertEquals(TranslationBarState.Status.Translating, assertNotNull(latest).translationBar?.status)
 
@@ -618,7 +624,7 @@ class MangaDetailPresenterTest {
             assertEquals("Otherworld Hero Story", done.detail.title)
             assertNull(done.detail.content)
 
-            done.toggleTranslation()
+            done.onTranslationBarClick()
             runCurrent()
             assertEquals(
                 TranslationBarState(

@@ -137,7 +137,6 @@ import dev.dimension.flare.ui.component.status.status
 import dev.dimension.flare.ui.component.toImageVector
 import dev.dimension.flare.ui.model.ClickContext
 import dev.dimension.flare.ui.model.ClickEvent
-import dev.dimension.flare.ui.model.TranslationBarState
 import dev.dimension.flare.ui.model.UiIcon
 import dev.dimension.flare.ui.model.UiMangaChapter
 import dev.dimension.flare.ui.model.UiMangaDetail
@@ -1147,15 +1146,7 @@ private fun MangaSynopsisAndTagsCard(
             translation?.translationBar?.let { bar ->
                 TranslationBar(
                     state = bar,
-                    onClick = {
-                        when (bar.status) {
-                            TranslationBarState.Status.Failed -> translation.retry()
-                            TranslationBarState.Status.Idle,
-                            TranslationBarState.Status.Translated,
-                            -> translation.toggleTranslation()
-                            TranslationBarState.Status.Translating -> Unit
-                        }
-                    },
+                    onClick = translation::onTranslationBarClick,
                 )
             }
             detail.content?.takeIf { detail.hasRenderableSynopsis() }?.let { content ->
