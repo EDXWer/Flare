@@ -10,6 +10,7 @@ internal data class TranslationDocument(
     val version: Int? = 1,
     val targetLanguage: String? = null,
     val blocks: List<TranslationBlock>,
+    val detectedSourceLanguage: String? = null,
 )
 
 @Serializable
