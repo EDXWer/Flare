@@ -582,38 +582,36 @@ internal class OnlinePreTranslationService(
         val sourceDocument = PreTranslationPayloadSupport.toBatchPayload(payload, targetLanguage)
         val sampleText = payload.sampleText()
         val skipReason =
-            when {
-                PreTranslationContentRules.isNonTranslatableOnly(payload) -> {
-                    PreTranslationStoreSupport.SKIPPED_NON_TRANSLATABLE_ONLY_REASON
-                }
-
-                !isManualRequest &&
-                    TranslationBarPolicy.shouldSkipAutoTranslation(
-                        sourceLanguages = sourceLanguages,
-                        sampleText = sampleText,
-                        targetLanguage = targetLanguage,
-                        excludedLanguages = autoTranslateExcludedLanguages,
-                    ) -> {
-                    if (
-                        TranslationBarPolicy.shouldSkipAutoTranslation(
+            if (PreTranslationContentRules.isNonTranslatableOnly(payload)) {
+                PreTranslationStoreSupport.SKIPPED_NON_TRANSLATABLE_ONLY_REASON
+            } else {
+                val autoSkipReason =
+                    if (isManualRequest) {
+                        null
+                    } else {
+                        TranslationBarPolicy.autoTranslationSkipReason(
                             sourceLanguages = sourceLanguages,
                             sampleText = sampleText,
                             targetLanguage = targetLanguage,
-                            excludedLanguages = emptyList(),
+                            excludedLanguages = autoTranslateExcludedLanguages,
                         )
-                    ) {
+                    }
+                when {
+                    autoSkipReason == TranslationBarPolicy.AutoTranslationSkipReason.SameLanguage -> {
                         PreTranslationStoreSupport.SKIPPED_SAME_LANGUAGE_REASON
-                    } else {
+                    }
+
+                    autoSkipReason == TranslationBarPolicy.AutoTranslationSkipReason.ExcludedLanguage -> {
                         PreTranslationStoreSupport.SKIPPED_EXCLUDED_LANGUAGE_REASON
                     }
-                }
 
-                PreTranslationPayloadSupport.isEmpty(sourceDocument) -> {
-                    PreTranslationStoreSupport.SKIPPED_EMPTY_REASON
-                }
+                    PreTranslationPayloadSupport.isEmpty(sourceDocument) -> {
+                        PreTranslationStoreSupport.SKIPPED_EMPTY_REASON
+                    }
 
-                else -> {
-                    null
+                    else -> {
+                        null
+                    }
                 }
             }
         if (skipReason != null) {

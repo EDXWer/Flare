@@ -459,6 +459,7 @@ private fun AgentPostCard(
                     showMedia = false,
                     expandMediaSize = false,
                     showLinkPreview = false,
+                    showTranslateButton = false,
                     postActionStyle = PostActionStyle.Hidden,
                 ),
         ) {

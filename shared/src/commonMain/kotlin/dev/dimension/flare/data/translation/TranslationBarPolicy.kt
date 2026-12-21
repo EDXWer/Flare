@@ -75,12 +75,30 @@ public object TranslationBarPolicy {
         }
     }
 
+    internal enum class AutoTranslationSkipReason {
+        SameLanguage,
+        ExcludedLanguage,
+    }
+
     public fun shouldSkipAutoTranslation(
         sourceLanguages: List<String>,
         sampleText: String,
         targetLanguage: String,
         excludedLanguages: List<String>,
-    ): Boolean {
+    ): Boolean =
+        autoTranslationSkipReason(
+            sourceLanguages = sourceLanguages,
+            sampleText = sampleText,
+            targetLanguage = targetLanguage,
+            excludedLanguages = excludedLanguages,
+        ) != null
+
+    internal fun autoTranslationSkipReason(
+        sourceLanguages: List<String>,
+        sampleText: String,
+        targetLanguage: String,
+        excludedLanguages: List<String>,
+    ): AutoTranslationSkipReason? {
         val canonicalTarget = LanguageDetector.sanitizeLanguageTag(targetLanguage)
         val canonicalExcluded = excludedLanguages.mapNotNull(LanguageDetector::sanitizeLanguageTag)
         val validPlatformLanguages = sourceLanguages.mapNotNull(LanguageDetector::sanitizeLanguageTag)
@@ -91,11 +109,20 @@ public object TranslationBarPolicy {
                 listOfNotNull(LanguageDetector.detect(sampleText).languageCode)
             }
         if (candidateLanguages.isEmpty()) {
-            return false
+            return null
         }
-        return candidateLanguages.any { source ->
-            (canonicalTarget != null && languagesMatch(source, canonicalTarget)) ||
-                canonicalExcluded.any { excluded -> languagesMatch(source, excluded) }
+        return when {
+            canonicalTarget != null && candidateLanguages.any { source -> languagesMatch(source, canonicalTarget) } -> {
+                AutoTranslationSkipReason.SameLanguage
+            }
+
+            candidateLanguages.any { source -> canonicalExcluded.any { excluded -> languagesMatch(source, excluded) } } -> {
+                AutoTranslationSkipReason.ExcludedLanguage
+            }
+
+            else -> {
+                null
+            }
         }
     }
 

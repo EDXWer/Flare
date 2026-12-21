@@ -83,6 +83,8 @@ public data class GalleryDetail(
         val content: UiRichText?,
         val state: TranslationDisplayState,
         val detectedSourceLanguage: String? = null,
+        val suppressedAsUnchangedOrSameLanguage: Boolean = false,
+        val canTriggerTranslation: Boolean = true,
     )
 
     @Serializable

@@ -358,6 +358,32 @@ class RssDetailTranslatePresenterTest {
             assertEquals(null, observed.state.translationBar)
         }
 
+    @Test
+    fun nonTranslatableOnlyHtmlSkipsAutoTranslationAndHidesBar() =
+        runTest {
+            for (html in listOf(
+                "<p>https://example.com @alice #art 😂🔥</p>",
+                "<pre><code>val x = 1</code></pre>",
+            )) {
+                var requests = 0
+                val observed =
+                    observeWithMetadata(
+                        htmlContent = html,
+                        title = "",
+                        sourceLanguage = null,
+                    ) { _, _, _ ->
+                        requests++
+                        HtmlArticleTranslationService.TranslatedHtmlResult(
+                            html = UiState.Success("<p>文章译文</p>"),
+                            title = UiState.Success("标题译文"),
+                        )
+                    }
+                assertEquals(0, requests, html)
+                assertFalse(observed.state.showTranslation, html)
+                assertEquals(null, observed.state.translationBar, html)
+            }
+        }
+
     private fun translated(): Pair<UiState<String>, UiState<String>> = UiState.Success("<p>文章译文</p>") to UiState.Success("标题译文")
 
     private fun TestScope.observe(

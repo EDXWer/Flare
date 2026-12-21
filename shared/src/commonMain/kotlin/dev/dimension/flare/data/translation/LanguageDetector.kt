@@ -175,6 +175,7 @@ internal fun analyzeDominantScript(cleanedText: String): TextScript {
     var latinCount = 0
     var hanCount = 0
     var kanaCount = 0
+    var singleKana: Char? = null
     var hangulCount = 0
     var cyrillicCount = 0
     var arabicCount = 0
@@ -202,7 +203,10 @@ internal fun analyzeDominantScript(cleanedText: String): TextScript {
             when (classifyBmpLetter(current)) {
                 TextScript.Latin -> latinCount += 1
                 TextScript.Han -> hanCount += 1
-                TextScript.JapaneseKana -> kanaCount += 1
+                TextScript.JapaneseKana -> {
+                    kanaCount += 1
+                    if (kanaCount == 1) singleKana = current
+                }
                 TextScript.Hangul -> hangulCount += 1
                 TextScript.Cyrillic -> cyrillicCount += 1
                 TextScript.Arabic -> arabicCount += 1
@@ -217,8 +221,11 @@ internal fun analyzeDominantScript(cleanedText: String): TextScript {
     }
 
     // Japanese frequently contains more Kanji than Kana; fold Han into JapaneseKana
-    // once Kana accounts for a meaningful share of CJK characters.
-    if (kanaCount > 0 && kanaCount * 4 >= kanaCount + hanCount) {
+    // for 2+ Kana, any non-'の' Kana, or when a single 'の' is a meaningful share.
+    val shouldFoldHanIntoJapanese =
+        kanaCount >= 2 ||
+            (kanaCount == 1 && (singleKana != 'の' || kanaCount * 6 >= kanaCount + hanCount))
+    if (shouldFoldHanIntoJapanese) {
         kanaCount += hanCount
         hanCount = 0
     }

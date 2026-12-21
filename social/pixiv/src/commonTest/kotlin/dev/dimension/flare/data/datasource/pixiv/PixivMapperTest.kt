@@ -9,6 +9,8 @@ import dev.dimension.flare.data.network.pixiv.model.PixivUser
 import dev.dimension.flare.data.network.pixiv.model.PixivUserDetailResponse
 import dev.dimension.flare.data.platform.PixivCredential
 import dev.dimension.flare.model.MicroBlogKey
+import dev.dimension.flare.ui.model.ClickEvent
+import dev.dimension.flare.ui.model.TranslationBarState
 import dev.dimension.flare.ui.model.TranslationDisplayState
 import dev.dimension.flare.ui.model.UiIcon
 import dev.dimension.flare.ui.model.UiMedia
@@ -17,8 +19,10 @@ import dev.dimension.flare.ui.render.toUiPlainText
 import kotlinx.collections.immutable.persistentListOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertSame
+import kotlin.test.assertTrue
 
 class PixivMapperTest {
     @Test
@@ -129,11 +133,27 @@ class PixivMapperTest {
     @Test
     fun untranslatedGalleryStillExposesManualTranslation() {
         val account = MicroBlogKey("viewer", "pixiv.net")
-        val post = pixivIllust(PixivImageUrls(medium = "poster.jpg")).toUiTimeline(account)
-        val detail = post.toGalleryDetail(account)
-        assertEquals(TranslationDisplayState.Hidden, detail.translation?.state)
-        assertEquals(null, detail.translation?.content)
-        assertEquals(post.contentWarning?.original?.raw, detail.title)
+        val base = pixivIllust(PixivImageUrls(medium = "poster.jpg")).toUiTimeline(account)
+        val idle =
+            base
+                .copy(
+                    translationBar =
+                        TranslationBarState(
+                            status = TranslationBarState.Status.Idle,
+                            sourceLanguageCode = "en",
+                            clickEvent = ClickEvent.Noop,
+                        ),
+                ).toGalleryDetail(account)
+        assertEquals(TranslationDisplayState.Hidden, idle.translation?.state)
+        assertEquals(null, idle.translation?.content)
+        assertEquals(base.contentWarning?.original?.raw, idle.title)
+        assertFalse(idle.translation!!.suppressedAsUnchangedOrSameLanguage)
+        assertTrue(idle.translation!!.canTriggerTranslation)
+
+        val suppressed = base.copy(translationBar = null).toGalleryDetail(account)
+        assertEquals(TranslationDisplayState.Hidden, suppressed.translation?.state)
+        assertTrue(suppressed.translation!!.suppressedAsUnchangedOrSameLanguage)
+        assertFalse(suppressed.translation!!.canTriggerTranslation)
     }
 
     @Test

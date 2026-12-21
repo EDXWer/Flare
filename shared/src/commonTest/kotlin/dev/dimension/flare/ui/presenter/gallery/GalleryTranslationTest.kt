@@ -335,6 +335,52 @@ class GalleryTranslationTest : RobolectricTest() {
         }
 
     @Test
+    fun pixivGalleryDetailPresenterHidesTranslationBarWhenSuppressed() =
+        runTest {
+            val detailFlow =
+                MutableStateFlow(
+                    detail().copy(
+                        title = "WIP",
+                        content = null,
+                        sourceLanguages = persistentListOf(),
+                        translation =
+                            GalleryDetail.Translation(
+                                title = null,
+                                content = null,
+                                state = TranslationDisplayState.Hidden,
+                                suppressedAsUnchangedOrSameLanguage = true,
+                                canTriggerTranslation = false,
+                            ),
+                    ),
+                )
+            withGalleryKoin(detailFlow, NoopPreTranslationService) { presenterScope ->
+                val presenter =
+                    GalleryDetailPresenter(
+                        accountType = detailFlow.value.accountType,
+                        statusKey = detailFlow.value.statusKey,
+                        targetLanguage = "zh-Hans",
+                    )
+                var latest: GalleryDetailPresenter.State? = null
+                presenterScope.launch {
+                    moleculeFlow(RecompositionMode.Immediate) { presenter.body() }.collect { latest = it }
+                }
+                runCurrent()
+                assertEquals(null, latest?.translationBar)
+
+                detailFlow.value =
+                    detailFlow.value.copy(
+                        translation =
+                            detailFlow.value.translation!!.copy(
+                                suppressedAsUnchangedOrSameLanguage = false,
+                                canTriggerTranslation = true,
+                            ),
+                    )
+                runCurrent()
+                assertEquals(TranslationBarState.Status.Idle, latest?.translationBar?.status)
+            }
+        }
+
+    @Test
     fun pluginGalleryDetailPresenterTranslatesOnDemandSupportsBilingualAndRetry() =
         runTest {
             val basePluginDetail =

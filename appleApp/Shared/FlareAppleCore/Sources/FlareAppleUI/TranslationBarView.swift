@@ -68,6 +68,7 @@ public struct TranslationBarView: View {
             HStack(spacing: 4) {
                 ProgressView()
                     .controlSize(.mini)
+                    .accessibilityHidden(true)
                 Text(verbatim: label)
             }
             .font(.caption)

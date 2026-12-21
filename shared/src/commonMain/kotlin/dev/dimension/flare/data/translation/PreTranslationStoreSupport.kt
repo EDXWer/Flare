@@ -148,7 +148,10 @@ internal object PreTranslationStoreSupport {
 
     fun canRetrySkippedManually(existing: DbTranslation?): Boolean =
         existing?.status == TranslationStatus.Skipped &&
-            existing.statusReason == SKIPPED_EXCLUDED_LANGUAGE_REASON
+            (
+                existing.statusReason == SKIPPED_EXCLUDED_LANGUAGE_REASON ||
+                    existing.statusReason == SKIPPED_SAME_LANGUAGE_REASON
+            )
 
     private fun matchesSkipped(
         existing: DbTranslation?,

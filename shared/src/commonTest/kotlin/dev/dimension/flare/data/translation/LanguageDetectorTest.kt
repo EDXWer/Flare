@@ -8,9 +8,13 @@ class LanguageDetectorTest {
     @Test
     fun detectsScriptsAndCjkVariants() {
         assertEquals("ja", LanguageDetector.detect("これはテストです").languageCode)
+        assertEquals("ja", LanguageDetector.detect("進撃の巨人").languageCode)
+        assertEquals("ja", LanguageDetector.detect("東京電力福島第一原発が稼働").languageCode)
+        assertEquals("ja", LanguageDetector.detect("今日は東京電力福島第一原発の会議").languageCode)
         assertEquals("ko", LanguageDetector.detect("안녕하세요 반갑습니다").languageCode)
         assertEquals("zh-hans", LanguageDetector.detect("今天我们讨论这个项目的发展计划").languageCode)
         assertEquals("zh-hant", LanguageDetector.detect("今天我們討論這個專案的發展計劃").languageCode)
+        assertEquals("zh-hant", LanguageDetector.detect("今天我們討論這個專案の發展計劃").languageCode)
         assertEquals("zh", LanguageDetector.detect("今日大吉").languageCode)
         assertEquals("ru", LanguageDetector.detect("Привет, как твои дела сегодня?").languageCode)
         assertEquals("ar", LanguageDetector.detect("مرحبا كيف حالك اليوم").languageCode)

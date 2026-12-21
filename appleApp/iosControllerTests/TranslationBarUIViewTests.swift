@@ -330,12 +330,15 @@ final class TranslationBarUIViewTests: XCTestCase {
         XCTAssertTrue(barView.accessibilityActivate())
         XCTAssertEqual(openedURLs, [URL(string: "flare://show-original")!])
 
-        // Verify VoiceOver exposes both the feed article (with full label including media description)
-        // and the interactive TranslationBarUIView.
+        // Verify VoiceOver exposes the interactive TranslationBarUIView and the feed article
+        // with disjoint frames so Explore-by-Touch over the bar hits the bar directly.
         let elements = try XCTUnwrap(view.accessibilityElements as? [AnyObject])
         XCTAssertEqual(elements.count, 2)
-        let articleElement = try XCTUnwrap(elements.first as? UIAccessibilityElement)
-        XCTAssertTrue(elements.last === barView)
+        XCTAssertTrue(elements.first === barView)
+        let articleElement = try XCTUnwrap(elements.last as? UIAccessibilityElement)
+        XCTAssertFalse(articleElement.accessibilityFrameInContainerSpace.intersects(barView.frame))
+        XCTAssertGreaterThan(articleElement.accessibilityFrameInContainerSpace.height, 0)
+        XCTAssertGreaterThanOrEqual(articleElement.accessibilityFrameInContainerSpace.minY, barView.frame.maxY)
         XCTAssertTrue(articleElement.accessibilityTraits.contains(.button))
         let articleLabel = try XCTUnwrap(articleElement.accessibilityLabel)
         XCTAssertTrue(articleLabel.contains("Blog"))

@@ -253,7 +253,13 @@ final class FeedUIView: UIView, UIGestureRecognizerDelegate, ManualLayoutMeasura
         }
 
         if assignFrames && !translationBar.isHidden {
-            articleAccessibilityElement.accessibilityFrameInContainerSpace = CGRect(x: 0, y: 0, width: width, height: ceil(y))
+            let bodyTop = translationBar.frame.maxY
+            articleAccessibilityElement.accessibilityFrameInContainerSpace = CGRect(
+                x: 0,
+                y: bodyTop,
+                width: width,
+                height: max(0, ceil(y) - bodyTop)
+            )
         }
 
         return ceil(y)
@@ -417,8 +423,8 @@ final class FeedUIView: UIView, UIGestureRecognizerDelegate, ManualLayoutMeasura
             accessibilityLabel = nil
             accessibilityTraits = []
             articleAccessibilityElement.accessibilityLabel = feedAccessibilityLabel
-            articleAccessibilityElement.accessibilityFrameInContainerSpace = bounds
-            accessibilityElements = [articleAccessibilityElement, translationBar]
+            articleAccessibilityElement.accessibilityFrameInContainerSpace = .zero
+            accessibilityElements = [translationBar, articleAccessibilityElement]
         }
 
         invalidateIntrinsicContentSize()

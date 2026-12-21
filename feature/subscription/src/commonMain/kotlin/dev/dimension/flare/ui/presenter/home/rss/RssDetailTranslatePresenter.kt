@@ -17,12 +17,16 @@ import dev.dimension.flare.data.datastore.model.AppSettings
 import dev.dimension.flare.data.repository.SettingsRepository
 import dev.dimension.flare.data.translation.HtmlArticleTranslationService
 import dev.dimension.flare.data.translation.TranslationBarPolicy
+import dev.dimension.flare.data.translation.hasTranslatableText
 import dev.dimension.flare.di.koinInject
 import dev.dimension.flare.ui.model.TranslationBarState
 import dev.dimension.flare.ui.model.TranslationDisplayState
 import dev.dimension.flare.ui.model.UiState
 import dev.dimension.flare.ui.presenter.PresenterBase
 import dev.dimension.flare.ui.render.parseHtml
+import dev.dimension.flare.ui.render.toUi
+import dev.dimension.flare.ui.render.toUiPlainText
+import dev.dimension.flare.ui.render.uiRichTextOf
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
@@ -88,15 +92,27 @@ public class RssDetailTranslatePresenter(
         var translationOverride by remember { mutableStateOf<Boolean?>(null) }
         var refreshKey by remember { mutableIntStateOf(0) }
         val sourceLanguages = remember(sourceLanguage) { listOfNotNull(sourceLanguage) }
+        val parsedHtml = remember(htmlContent) { parseHtml(htmlContent) }
         val sampleText =
-            remember(title, htmlContent) {
+            remember(title, parsedHtml) {
                 buildList {
                     if (title.isNotBlank()) add(title)
-                    val htmlText = parseHtml(htmlContent).text()
+                    val htmlText = parsedHtml.text()
                     if (htmlText.isNotBlank()) add(htmlText)
                 }.joinToString(separator = "\n")
             }
-        val hasTranslatableContent = sampleText.isNotBlank()
+        val hasTranslatableContent =
+            remember(title, parsedHtml, sampleText) {
+                sampleText.isNotBlank() &&
+                    hasTranslatableText(
+                        uiRichTextOf(
+                            buildList {
+                                if (title.isNotBlank()) addAll(title.toUiPlainText().renderRuns)
+                                addAll(parsedHtml.toUi().renderRuns)
+                            },
+                        ),
+                    )
+            }
         val autoTranslate =
             settings.preTranslate &&
                 hasTranslatableContent &&

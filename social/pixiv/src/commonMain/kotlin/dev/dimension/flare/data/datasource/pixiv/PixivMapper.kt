@@ -19,6 +19,7 @@ import dev.dimension.flare.data.platform.PixivCredential
 import dev.dimension.flare.model.AccountType
 import dev.dimension.flare.model.MicroBlogKey
 import dev.dimension.flare.ui.model.ClickEvent
+import dev.dimension.flare.ui.model.TranslationDisplayState
 import dev.dimension.flare.ui.model.UiHandle
 import dev.dimension.flare.ui.model.UiHashtag
 import dev.dimension.flare.ui.model.UiIcon
@@ -392,12 +393,17 @@ internal fun UiTimelineV2.Post.toGalleryDetail(accountKey: MicroBlogKey): Galler
                     ),
             ),
         translation =
-            GalleryDetail.Translation(
-                title = contentWarning?.translation?.raw,
-                content = content.translation,
-                state = translationDisplayState,
-                detectedSourceLanguage = detectedSourceLanguage,
-            ),
+            run {
+                val barSuppressed = translationDisplayState == TranslationDisplayState.Hidden && translationBar == null
+                GalleryDetail.Translation(
+                    title = contentWarning?.translation?.raw,
+                    content = content.translation,
+                    state = translationDisplayState,
+                    detectedSourceLanguage = detectedSourceLanguage,
+                    suppressedAsUnchangedOrSameLanguage = barSuppressed,
+                    canTriggerTranslation = !barSuppressed,
+                )
+            },
         sourceLanguages = sourceLanguages,
         matrix =
             actionItems

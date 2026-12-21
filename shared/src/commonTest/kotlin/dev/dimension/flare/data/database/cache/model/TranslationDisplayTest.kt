@@ -586,6 +586,65 @@ class TranslationDisplayTest {
                 ),
             ) as UiTimelineV2.Post
         assertEquals(TranslationBarState.Status.Idle, excludedSkipped.translationBar?.status)
+
+        val untaggedSameLangPost =
+            createSampleStatus(user).copy(
+                accountType = accountType,
+                sourceLanguages = persistentListOf(),
+                content = UiTranslatableText("This is an English post that might be misdetected".toUiPlainText()),
+                actions = persistentListOf(moreMenu),
+            )
+        val untaggedSameLangHash = requireNotNull(untaggedSameLangPost.translationPayload()).sourceHash("ai")
+        val taggedSameLangPost = sameLanguagePost.copy(actions = persistentListOf(moreMenu))
+        val taggedSameLangHash = requireNotNull(taggedSameLangPost.translationPayload()).sourceHash("ai")
+        for ((post, hash) in listOf(taggedSameLangPost to taggedSameLangHash, untaggedSameLangPost to untaggedSameLangHash)) {
+            val sameLangSkipped =
+                post.applyTranslation(
+                    options,
+                    listOf(
+                        DbTranslation(
+                            entityType = TranslationEntityType.Status,
+                            entityKey = "post",
+                            targetLanguage = targetLanguage,
+                            sourceHash = hash,
+                            status = TranslationStatus.Skipped,
+                            statusReason = PreTranslationStoreSupport.SKIPPED_SAME_LANGUAGE_REASON,
+                            updatedAt = 6,
+                        ),
+                    ),
+                ) as UiTimelineV2.Post
+            assertNull(sameLangSkipped.translationBar)
+            val moreGroup = assertIs<ActionMenu.Group>(sameLangSkipped.actions.single())
+            val menuAction = assertIs<ActionMenu.Item>(moreGroup.actions.first())
+            assertEquals(PostActionFamily.Translate, menuAction.actionFamily)
+            assertEquals(
+                DeeplinkEvent.TranslationEvent.TranslateStatus(accountType, post.statusKey),
+                parseTranslationEvent(menuAction.clickEvent),
+            )
+        }
+
+        for (reason in listOf(
+            PreTranslationStoreSupport.SKIPPED_UNCHANGED_REASON,
+            PreTranslationStoreSupport.SKIPPED_NON_TRANSLATABLE_ONLY_REASON,
+        )) {
+            val nonRetryableSkipped =
+                foreignPost.applyTranslation(
+                    options,
+                    listOf(
+                        DbTranslation(
+                            entityType = TranslationEntityType.Status,
+                            entityKey = "post",
+                            targetLanguage = targetLanguage,
+                            sourceHash = payloadHash,
+                            status = TranslationStatus.Skipped,
+                            statusReason = reason,
+                            updatedAt = 7,
+                        ),
+                    ),
+                ) as UiTimelineV2.Post
+            assertNull(nonRetryableSkipped.translationBar)
+            assertEquals(foreignPost.actions, nonRetryableSkipped.actions)
+        }
     }
 
     @Test
