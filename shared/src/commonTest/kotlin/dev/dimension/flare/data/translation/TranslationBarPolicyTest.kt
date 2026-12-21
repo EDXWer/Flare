@@ -496,4 +496,103 @@ class TranslationBarPolicyTest {
         assertNotNull(ambiguousForEnglish)
         assertEquals(TranslationBarState.Status.Idle, ambiguousForEnglish.status)
     }
+
+    @Test
+    fun marathiAndAmbiguousDevanagariOrArabicAreNotSuppressedAsHindiOrArabic() {
+        val marathi = "नमस्कार, तुम्ही आज कसे आहात?"
+        assertFalse(
+            TranslationBarPolicy.shouldSkipAutoTranslation(
+                sourceLanguages = emptyList(),
+                sampleText = marathi,
+                targetLanguage = "hi",
+                excludedLanguages = emptyList(),
+            ),
+        )
+        assertFalse(
+            TranslationBarPolicy.shouldSkipAutoTranslation(
+                sourceLanguages = emptyList(),
+                sampleText = marathi,
+                targetLanguage = "en",
+                excludedLanguages = listOf("hi"),
+            ),
+        )
+        val marathiForHindi =
+            TranslationBarPolicy.resolve(
+                sourceLanguages = emptyList(),
+                sampleText = marathi,
+                hasTranslatableContent = true,
+                displayState = TranslationDisplayState.Hidden,
+                detectedSourceLanguage = null,
+                targetLanguage = "hi",
+                canTriggerTranslation = true,
+                translateClickEvent = translateClick,
+                displayLanguageName = fakeDisplayLanguageNames,
+            )
+        assertNotNull(marathiForHindi)
+        assertEquals(TranslationBarState.Status.Idle, marathiForHindi.status)
+
+        val ambiguousDevanagari = "प्रोजेक्ट"
+        assertFalse(
+            TranslationBarPolicy.shouldSkipAutoTranslation(
+                sourceLanguages = emptyList(),
+                sampleText = ambiguousDevanagari,
+                targetLanguage = "hi",
+                excludedLanguages = emptyList(),
+            ),
+        )
+        assertFalse(
+            TranslationBarPolicy.shouldSkipAutoTranslation(
+                sourceLanguages = emptyList(),
+                sampleText = ambiguousDevanagari,
+                targetLanguage = "en",
+                excludedLanguages = listOf("hi"),
+            ),
+        )
+        val devanagariForEnglish =
+            TranslationBarPolicy.resolve(
+                sourceLanguages = emptyList(),
+                sampleText = ambiguousDevanagari,
+                hasTranslatableContent = true,
+                displayState = TranslationDisplayState.Hidden,
+                detectedSourceLanguage = null,
+                targetLanguage = "en",
+                canTriggerTranslation = true,
+                translateClickEvent = translateClick,
+                displayLanguageName = fakeDisplayLanguageNames,
+            )
+        assertNotNull(devanagariForEnglish)
+        assertEquals(TranslationBarState.Status.Idle, devanagariForEnglish.status)
+
+        val ambiguousArabic = "سلام دوست من"
+        assertFalse(
+            TranslationBarPolicy.shouldSkipAutoTranslation(
+                sourceLanguages = emptyList(),
+                sampleText = ambiguousArabic,
+                targetLanguage = "ar",
+                excludedLanguages = emptyList(),
+            ),
+        )
+        assertFalse(
+            TranslationBarPolicy.shouldSkipAutoTranslation(
+                sourceLanguages = emptyList(),
+                sampleText = ambiguousArabic,
+                targetLanguage = "en",
+                excludedLanguages = listOf("ar"),
+            ),
+        )
+        val arabicForEnglish =
+            TranslationBarPolicy.resolve(
+                sourceLanguages = emptyList(),
+                sampleText = ambiguousArabic,
+                hasTranslatableContent = true,
+                displayState = TranslationDisplayState.Hidden,
+                detectedSourceLanguage = null,
+                targetLanguage = "en",
+                canTriggerTranslation = true,
+                translateClickEvent = translateClick,
+                displayLanguageName = fakeDisplayLanguageNames,
+            )
+        assertNotNull(arabicForEnglish)
+        assertEquals(TranslationBarState.Status.Idle, arabicForEnglish.status)
+    }
 }

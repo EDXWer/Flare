@@ -21,6 +21,9 @@ class LanguageDetectorTest {
         assertEquals("bg", LanguageDetector.detect("Това е нова публикация за проекта").languageCode)
         assertEquals("uk", LanguageDetector.detect("Привіт, як твої справи сьогодні?").languageCode)
         assertEquals("ar", LanguageDetector.detect("مرحبا كيف حالك اليوم").languageCode)
+        assertEquals("ur", LanguageDetector.detect("آپ کا دن کیسا گزر رہا ہے").languageCode)
+        assertEquals("hi", LanguageDetector.detect("नमस्ते, आप आज कैसे हैं?").languageCode)
+        assertEquals("mr", LanguageDetector.detect("नमस्कार, तुम्ही आज कसे आहात?").languageCode)
         assertEquals("th", LanguageDetector.detect("สวัสดีครับ วันนี้เป็นอย่างไรบ้าง").languageCode)
     }
 
@@ -62,6 +65,19 @@ class LanguageDetectorTest {
         val serbian = LanguageDetector.detect("Здраво, ово је нови пројекат")
         assertEquals(TextScript.Cyrillic, serbian.dominantScript)
         assertNotEquals("ru", serbian.languageCode)
+    }
+
+    @Test
+    fun ambiguousDevanagariAndArabicPreserveScriptWithoutDefaultFallback() {
+        val ambiguousDevanagari = LanguageDetector.detect("प्रोजेक्ट")
+        assertNull(ambiguousDevanagari.languageCode)
+        assertEquals(TextScript.Devanagari, ambiguousDevanagari.dominantScript)
+
+        for (sample in listOf("سلام", "سلام دوست من")) {
+            val ambiguousArabic = LanguageDetector.detect(sample)
+            assertNull(ambiguousArabic.languageCode, "Expected null for ambiguous Arabic-script sample '$sample'")
+            assertEquals(TextScript.Arabic, ambiguousArabic.dominantScript)
+        }
     }
 
     @Test

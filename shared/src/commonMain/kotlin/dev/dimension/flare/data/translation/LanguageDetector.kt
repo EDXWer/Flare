@@ -115,7 +115,7 @@ internal object LanguageDetector {
 }
 
 internal const val MIN_LATIN_LETTERS: Int = 6
-internal const val MIN_CYRILLIC_LETTERS: Int = 6
+internal const val MIN_MULTI_LANGUAGE_LETTERS: Int = 6
 
 internal expect fun detectPlatformLanguage(
     cleanedText: String,
@@ -278,7 +278,7 @@ internal fun detectByScript(
         TextScript.Arabic -> detectArabicLanguage(cleanedText)
         TextScript.Hebrew -> "he"
         TextScript.Thai -> "th"
-        TextScript.Devanagari -> "hi"
+        TextScript.Devanagari -> null
         TextScript.Greek -> "el"
         TextScript.Latin, TextScript.Unknown, TextScript.Other -> null
     }
@@ -340,14 +340,44 @@ private val UK_FORBIDDEN_CYRILLIC_CHARS = setOf('ы', 'э', 'ё', 'ъ', 'ў', '�
 private val SR_FORBIDDEN_CYRILLIC_CHARS = setOf('ы', 'э', 'ё', 'ъ', 'ь', 'й', 'щ', 'ю', 'я', 'і', 'ї', 'є', 'ґ', 'ў', 'ѓ', 'ќ', 'ѕ')
 private val BE_FORBIDDEN_CYRILLIC_CHARS = setOf('ъ', 'щ', 'ї', 'є', 'ґ', 'ђ', 'ћ', 'ј', 'љ', 'њ', 'џ', 'ѓ', 'ќ', 'ѕ')
 
-private fun detectArabicLanguage(text: String): String {
+private fun detectArabicLanguage(text: String): String? {
     for (ch in text) {
-        if (ch in PERSIAN_DISCRIMINATING_CHARS) {
-            return "fa"
+        if (ch in URDU_EXCLUSIVE_CHARS) {
+            return "ur"
         }
     }
-    return "ar"
+    return null
 }
+
+internal fun hasIncompatibleArabicChars(
+    text: String,
+    languageCode: String,
+): Boolean {
+    val forbidden =
+        when (languageCode) {
+            "ar" -> AR_FORBIDDEN_CHARS
+            "fa" -> FA_FORBIDDEN_CHARS
+            "ur" -> UR_FORBIDDEN_CHARS
+            else -> return false
+        }
+    return text.any { it in forbidden }
+}
+
+internal fun hasIncompatibleDevanagariChars(
+    text: String,
+    languageCode: String,
+): Boolean =
+    when (languageCode) {
+        "hi", "ne" -> text.any { it == '\u0933' }
+        else -> false
+    }
+
+private val URDU_EXCLUSIVE_CHARS = setOf('ٹ', 'ڈ', 'ڑ', 'ں', 'ے', 'ھ', 'ہ')
+private val PERSIAN_URDU_SHARED_CHARS = setOf('پ', 'چ', 'ژ', 'گ', '\u06CC', '\u06A9')
+private val ARABIC_EXCLUSIVE_CHARS = setOf('ة', '\u064A', '\u0643')
+private val AR_FORBIDDEN_CHARS = PERSIAN_URDU_SHARED_CHARS + URDU_EXCLUSIVE_CHARS
+private val FA_FORBIDDEN_CHARS = URDU_EXCLUSIVE_CHARS + ARABIC_EXCLUSIVE_CHARS
+private val UR_FORBIDDEN_CHARS = ARABIC_EXCLUSIVE_CHARS
 
 private fun classifyBmpLetter(ch: Char): TextScript =
     when {
@@ -399,8 +429,6 @@ private fun toCodePoint(
 ): Int = ((high.code - 0xD800) shl 10) + (low.code - 0xDC00) + 0x10000
 
 private val CJK_EXTENSION_RANGE = 0x20000..0x2FA1F
-
-private val PERSIAN_DISCRIMINATING_CHARS = setOf('پ', 'چ', 'ژ', 'گ', '\u06CC', '\u06A9')
 
 // High-frequency characters unique to Simplified vs Traditional Chinese (disjoint sets).
 private val SIMPLIFIED_ONLY_HAN: Set<Char> =

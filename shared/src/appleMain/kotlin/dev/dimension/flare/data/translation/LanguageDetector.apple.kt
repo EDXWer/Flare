@@ -5,7 +5,7 @@ import kotlinx.cinterop.autoreleasepool
 import platform.Foundation.NSNumber
 import platform.NaturalLanguage.NLLanguageRecognizer
 
-private const val MIN_CYRILLIC_APPLE_CONFIDENCE = 0.75
+private const val MIN_MULTI_LANGUAGE_APPLE_CONFIDENCE = 0.75
 
 @OptIn(BetaInteropApi::class)
 internal actual fun detectPlatformLanguage(
@@ -15,8 +15,8 @@ internal actual fun detectPlatformLanguage(
     if (script == TextScript.Latin && cleanedText.count(Char::isLetter) < MIN_LATIN_LETTERS) {
         return null
     }
-    if (script == TextScript.Cyrillic) {
-        return detectCyrillicAppleLanguage(cleanedText)
+    if (script == TextScript.Cyrillic || script == TextScript.Arabic || script == TextScript.Devanagari) {
+        return detectMultiLanguageAppleScript(cleanedText, script)
     }
     val recognized =
         autoreleasepool {
@@ -37,9 +37,12 @@ internal actual fun detectPlatformLanguage(
 }
 
 @OptIn(BetaInteropApi::class)
-private fun detectCyrillicAppleLanguage(cleanedText: String): String? {
-    detectByScript(cleanedText, TextScript.Cyrillic)?.let { return it }
-    if (cleanedText.count(Char::isLetter) < MIN_CYRILLIC_LETTERS) {
+private fun detectMultiLanguageAppleScript(
+    cleanedText: String,
+    script: TextScript,
+): String? {
+    detectByScript(cleanedText, script)?.let { return it }
+    if (cleanedText.count(Char::isLetter) < MIN_MULTI_LANGUAGE_LETTERS) {
         return null
     }
     val topHypothesis =
@@ -57,11 +60,15 @@ private fun detectCyrillicAppleLanguage(cleanedText: String): String? {
                     bestTag = rawTag
                 }
             }
-            if (bestConfidence >= MIN_CYRILLIC_APPLE_CONFIDENCE) bestTag else null
+            if (bestConfidence >= MIN_MULTI_LANGUAGE_APPLE_CONFIDENCE) bestTag else null
         }
     val sanitized = LanguageDetector.sanitizeLanguageTag(topHypothesis) ?: return null
-    if (hasIncompatibleCyrillicChars(cleanedText, sanitized)) {
-        return null
-    }
-    return sanitized
+    val incompatible =
+        when (script) {
+            TextScript.Cyrillic -> hasIncompatibleCyrillicChars(cleanedText, sanitized)
+            TextScript.Arabic -> hasIncompatibleArabicChars(cleanedText, sanitized)
+            TextScript.Devanagari -> hasIncompatibleDevanagariChars(cleanedText, sanitized)
+            else -> false
+        }
+    return if (incompatible) null else sanitized
 }

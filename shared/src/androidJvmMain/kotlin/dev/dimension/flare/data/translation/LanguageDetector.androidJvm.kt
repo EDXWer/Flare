@@ -9,6 +9,8 @@ internal actual fun detectPlatformLanguage(
     when (script) {
         TextScript.Latin -> detectLatinLanguage(cleanedText)
         TextScript.Cyrillic -> detectCyrillicPlatformLanguage(cleanedText)
+        TextScript.Arabic -> detectArabicPlatformLanguage(cleanedText)
+        TextScript.Devanagari -> detectDevanagariPlatformLanguage(cleanedText)
         else -> detectByScript(cleanedText, script)
     }
 
@@ -514,6 +516,140 @@ private val CYRILLIC_CHAR_WEIGHTS: Map<Char, Map<String, Double>> =
         'ъ' to mapOf("bg" to 0.4),
     )
 
+private val ARABIC_PROFILES: List<LanguageProfile> =
+    listOf(
+        LanguageProfile(
+            code = "ar",
+            stopwords =
+                setOf(
+                    "في", "من", "على", "إلى", "عن", "مع", "هذا", "هذه", "ذلك", "تلك", "التي", "الذي",
+                    "الذين", "ما", "لا", "نعم", "هو", "هي", "هم", "نحن", "أنت", "أنا", "كان", "كانت",
+                    "يكون", "ليس", "كل", "بعد", "قبل", "بين", "حتى", "إذا", "لكن", "أو", "ثم", "قد",
+                    "كيف", "مرحبا", "حالك", "اليوم", "شكرا", "جديد", "جديدة", "المشروع", "تحديث", "جدا",
+                ),
+            trigrams =
+                setOf(
+                    " ال", "ال", " في", "في ", " من", "من ", " عل", "على", " إلى", "هذا", "هذه", "الت",
+                    "لتي", "لذي", "ية ", "ات ", "ون ", "ين ", "كم ", "هم ", "ها ", "كيف", "مرح", "الي",
+                ),
+        ),
+        LanguageProfile(
+            code = "fa",
+            stopwords =
+                setOf(
+                    "در", "به", "از", "که", "را", "با", "این", "آن", "است", "هست", "بود", "شد", "می",
+                    "شود", "برای", "تا", "بر", "یا", "اما", "اگر", "هم", "نیز", "ما", "شما", "من", "او",
+                    "آنها", "خود", "یک", "دو", "همه", "بسیار", "خیلی", "فقط", "دیگر", "چطور", "امروز",
+                    "حال", "ممنون", "سپاس", "جدید", "پروژه", "نیست", "باید", "دارد", "دارم",
+                ),
+            trigrams =
+                setOf(
+                    " در", "در ", " به", "به ", " از", "از ", " که", "که ", " را", "را ", " با", "با ",
+                    " این", "این", " است", "است", " می", "شود", "برای", "شما", "چطو", "طور", "امرو", "روز",
+                ),
+        ),
+        LanguageProfile(
+            code = "ur",
+            stopwords =
+                setOf(
+                    "کا", "کی", "کے", "میں", "سے", "کو", "پر", "نے", "ہے", "ہیں", "تھا", "تھی", "تھے",
+                    "ہو", "ہوا", "ہوئی", "اور", "یا", "لیکن", "اگر", "تو", "بھی", "یہ", "وہ", "جو", "اس",
+                    "ان", "ہم", "آپ", "تم", "میں", "مجھے", "آج", "کل", "کیسا", "کیسے", "رہا", "رہی",
+                    "رہے", "نہیں", "جی", "شکریہ", "نیا", "نئی", "دن", "بہت", "صرف", "اب", "پھر", "گزر",
+                ),
+            trigrams =
+                setOf(
+                    " کا", "کا ", " کی", "کی ", " کے", "کے ", " می", "میں", " سے", "سے ", " کو", "کو ",
+                    " پر", "پر ", " ہے", "ہے ", " ہی", "ہیں", " اور", "اور", " رہ", "رہا", " نہیں", "آپ ",
+                ),
+        ),
+    )
+
+private val ARABIC_STOPWORD_WEIGHTS: Map<String, Double> =
+    buildWeightedIndex(ARABIC_PROFILES, baseWeight = 2.5) { it.stopwords }
+
+private val ARABIC_TRIGRAM_WEIGHTS: Map<String, Double> =
+    buildWeightedIndex(ARABIC_PROFILES, baseWeight = 0.45) { it.trigrams }
+
+private val ARABIC_CHAR_WEIGHTS: Map<Char, Map<String, Double>> =
+    mapOf(
+        'ة' to mapOf("ar" to 1.4),
+        '\u064A' to mapOf("ar" to 1.0),
+        '\u0643' to mapOf("ar" to 1.0),
+        'پ' to mapOf("fa" to 0.9, "ur" to 0.9),
+        'چ' to mapOf("fa" to 0.9, "ur" to 0.9),
+        'ژ' to mapOf("fa" to 1.2, "ur" to 0.6),
+        'گ' to mapOf("fa" to 0.9, "ur" to 0.9),
+        '\u06CC' to mapOf("fa" to 0.8, "ur" to 0.8),
+        '\u06A9' to mapOf("fa" to 0.8, "ur" to 0.8),
+    )
+
+private val DEVANAGARI_PROFILES: List<LanguageProfile> =
+    listOf(
+        LanguageProfile(
+            code = "hi",
+            stopwords =
+                setOf(
+                    "है", "हैं", "था", "थी", "थे", "हो", "हुआ", "हुई", "और", "या", "लेकिन", "पर",
+                    "में", "से", "को", "का", "की", "के", "ने", "यह", "वह", "जो", "इस", "उस", "हम",
+                    "आप", "तुम", "मैं", "मेरा", "मेरी", "उनका", "नहीं", "भी", "ही", "तो", "अगर",
+                    "जब", "कैसे", "क्या", "क्यों", "कहाँ", "आज", "कल", "बहुत", "नया", "नई", "करना",
+                    "करते", "सकता", "सकते", "लिए", "साथ", "बाद", "पहले", "धन्यवाद", "कृपया",
+                ),
+            trigrams =
+                setOf(
+                    " है", "है ", " हैं", "हैं", " में", "में", " के", "के ", " की", "की ", " का", "का ",
+                    " से", "से ", " को", "को ", " और", "और ", " यह", "यह ", " आप", "आप ", "नही", "हीं",
+                    "कैसे", "बहुत", "लिए", "साथ", "करत", "सकत", "प्र", "नमस",
+                ),
+        ),
+        LanguageProfile(
+            code = "mr",
+            stopwords =
+                setOf(
+                    "आहे", "आहेत", "होते", "होता", "होती", "आणि", "किंवा", "पण", "परंतु", "मध्ये",
+                    "पासून", "साठी", "कडे", "वर", "खाली", "हे", "हा", "ही", "ते", "तो", "ती", "या",
+                    "त्या", "आम्ही", "तुम्ही", "मी", "तुझा", "माझा", "त्यांचा", "नाही", "नाहीत",
+                    "सुद्धा", "देखील", "जर", "जेव्हा", "कसे", "कसा", "कशी", "काय", "का", "कुठे",
+                    "आहात", "नमस्कार", "मराठी", "खूप", "नवीन", "करणे", "करून", "झाले", "आले", "सुंदर",
+                ),
+            trigrams =
+                setOf(
+                    " आह", "आहे", "हे ", "हेत", " आणी", "आणि", " पण", "पण ", " हे", "हे ", " या", "या ",
+                    " त्य", "त्या", "तुम", "म्ही", "नाह", "ाही", "साठ", "ाठी", "मध्", "ध्ये", "कसे",
+                    "आहा", "हात", "नमस", "स्का", "मरा", "राठ", "ाठी", "करू",
+                ),
+        ),
+        LanguageProfile(
+            code = "ne",
+            stopwords =
+                setOf(
+                    "छ", "छन्", "छु", "छौ", "थियो", "थिए", "थिएन", "र", "वा", "तर", "पनि", "मा",
+                    "बाट", "को", "का", "की", "ले", "लाई", "यो", "त्यो", "यी", "ती", "हामी", "तपाईं",
+                    "तिमी", "म", "मेरो", "हाम्रो", "उनी", "उनको", "हो", "होइन", "छैन", "यदि", "जब",
+                    "कस्तो", "के", "किन", "कहाँ", "हुनुहुन्छ", "हुन्छ", "गर्न", "गरेको", "लागि",
+                    "नेपाली", "राम्रो", "धेरै", "नयाँ", "भने", "अनि", "संग", "पछि", "पहिले", "गर्नु",
+                ),
+            trigrams =
+                setOf(
+                    " छ ", "छन्", "थिय", "ियो", " तर", "तर ", " पनि", "पनि", " बा", "बाट", " लाई",
+                    "लाई", " यो", "यो ", " त्यो", "त्यो", "तपा", "पाई", "कस्", "स्तो", "हुन", "नुह",
+                    "न्छ", "छैन", "होइ", "नेप", "पाली", "राम", "म्रो", "लाग", "ागि", "नया",
+                ),
+        ),
+    )
+
+private val DEVANAGARI_STOPWORD_WEIGHTS: Map<String, Double> =
+    buildWeightedIndex(DEVANAGARI_PROFILES, baseWeight = 2.5) { it.stopwords }
+
+private val DEVANAGARI_TRIGRAM_WEIGHTS: Map<String, Double> =
+    buildWeightedIndex(DEVANAGARI_PROFILES, baseWeight = 0.45) { it.trigrams }
+
+private val DEVANAGARI_CHAR_WEIGHTS: Map<Char, Map<String, Double>> =
+    mapOf(
+        '\u0933' to mapOf("mr" to 2.2),
+    )
+
 private val DIACRITIC_WEIGHTS: Map<Char, Map<String, Double>> =
     mapOf(
         'ß' to mapOf("de" to 2.2),
@@ -620,7 +756,7 @@ private fun detectCyrillicPlatformLanguage(cleanedText: String): String? {
     detectByScript(cleanedText, TextScript.Cyrillic)?.let { return it }
     return scoreLanguageProfiles(
         cleanedText = cleanedText,
-        minLetters = MIN_CYRILLIC_LETTERS,
+        minLetters = MIN_MULTI_LANGUAGE_LETTERS,
         profiles = CYRILLIC_PROFILES,
         stopwordWeights = CYRILLIC_STOPWORD_WEIGHTS,
         trigramWeights = CYRILLIC_TRIGRAM_WEIGHTS,
@@ -628,6 +764,30 @@ private fun detectCyrillicPlatformLanguage(cleanedText: String): String? {
         isEligible = { lower, code -> !hasIncompatibleCyrillicChars(lower, code) },
     )
 }
+
+private fun detectArabicPlatformLanguage(cleanedText: String): String? {
+    detectByScript(cleanedText, TextScript.Arabic)?.let { return it }
+    return scoreLanguageProfiles(
+        cleanedText = cleanedText,
+        minLetters = MIN_MULTI_LANGUAGE_LETTERS,
+        profiles = ARABIC_PROFILES,
+        stopwordWeights = ARABIC_STOPWORD_WEIGHTS,
+        trigramWeights = ARABIC_TRIGRAM_WEIGHTS,
+        charWeights = ARABIC_CHAR_WEIGHTS,
+        isEligible = { lower, code -> !hasIncompatibleArabicChars(lower, code) },
+    )
+}
+
+private fun detectDevanagariPlatformLanguage(cleanedText: String): String? =
+    scoreLanguageProfiles(
+        cleanedText = cleanedText,
+        minLetters = MIN_MULTI_LANGUAGE_LETTERS,
+        profiles = DEVANAGARI_PROFILES,
+        stopwordWeights = DEVANAGARI_STOPWORD_WEIGHTS,
+        trigramWeights = DEVANAGARI_TRIGRAM_WEIGHTS,
+        charWeights = DEVANAGARI_CHAR_WEIGHTS,
+        isEligible = { lower, code -> !hasIncompatibleDevanagariChars(lower, code) },
+    )
 
 private fun scoreLanguageProfiles(
     cleanedText: String,
