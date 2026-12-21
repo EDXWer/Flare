@@ -1,0 +1,72 @@
+package dev.dimension.flare.data.translation
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+
+class LanguageDetectorTest {
+    @Test
+    fun detectsScriptsAndCjkVariants() {
+        assertEquals("ja", LanguageDetector.detect("これはテストです").languageCode)
+        assertEquals("ko", LanguageDetector.detect("안녕하세요 반갑습니다").languageCode)
+        assertEquals("zh-hans", LanguageDetector.detect("今天我们讨论这个项目的发展计划").languageCode)
+        assertEquals("zh-hant", LanguageDetector.detect("今天我們討論這個專案的發展計劃").languageCode)
+        assertEquals("zh", LanguageDetector.detect("今日大吉").languageCode)
+        assertEquals("ru", LanguageDetector.detect("Привет, как твои дела сегодня?").languageCode)
+        assertEquals("ar", LanguageDetector.detect("مرحبا كيف حالك اليوم").languageCode)
+        assertEquals("th", LanguageDetector.detect("สวัสดีครับ วันนี้เป็นอย่างไรบ้าง").languageCode)
+    }
+
+    @Test
+    fun detectsMajorLatinLanguagesAndStripsProtectedTokens() {
+        assertEquals(
+            "en",
+            LanguageDetector.detect("https://example.com @user #tag This is a quick update about the project").languageCode,
+        )
+        assertEquals(
+            "fr",
+            LanguageDetector.detect("Bonjour tout le monde, voici une nouvelle mise à jour pour le projet").languageCode,
+        )
+        assertEquals(
+            "es",
+            LanguageDetector.detect("Hola amigos, esta es una nueva actualización para el proyecto").languageCode,
+        )
+        assertEquals(
+            "de",
+            LanguageDetector.detect("Hallo zusammen, das ist ein neues Update für das Projekt").languageCode,
+        )
+    }
+
+    @Test
+    fun shortAmbiguousLatinPreservesScriptWithNullLanguageCode() {
+        val result = LanguageDetector.detect("WIP")
+        assertNull(result.languageCode)
+        assertEquals(TextScript.Latin, result.dominantScript)
+    }
+
+    @Test
+    fun stripsUrlsMentionsHashtagsAndPlaceholders() {
+        assertEquals(TextScript.Unknown, LanguageDetector.detect("https://t.co/abc @alice #art 😂🔥").dominantScript)
+        for (tag in listOf("", " ", "und", "zxx", "mul", "qme", "qht", "qam", "art", "UND")) {
+            assertNull(LanguageDetector.sanitizeLanguageTag(tag))
+        }
+        assertEquals("ja", LanguageDetector.sanitizeLanguageTag("JA"))
+        assertEquals("zh-hans", LanguageDetector.sanitizeLanguageTag("zh_CN"))
+    }
+
+    @Test
+    fun mapsPrimaryScriptForLanguageTags() {
+        assertEquals(TextScript.Han, LanguageDetector.primaryScriptForLanguage("zh-Hans"))
+        assertEquals(TextScript.Han, LanguageDetector.primaryScriptForLanguage("zh_TW"))
+        assertEquals(TextScript.JapaneseKana, LanguageDetector.primaryScriptForLanguage("ja"))
+        assertEquals(TextScript.Hangul, LanguageDetector.primaryScriptForLanguage("ko"))
+        assertEquals(TextScript.Cyrillic, LanguageDetector.primaryScriptForLanguage("uk"))
+        assertEquals(TextScript.Arabic, LanguageDetector.primaryScriptForLanguage("fa"))
+        assertEquals(TextScript.Hebrew, LanguageDetector.primaryScriptForLanguage("iw"))
+        assertEquals(TextScript.Thai, LanguageDetector.primaryScriptForLanguage("th"))
+        assertEquals(TextScript.Devanagari, LanguageDetector.primaryScriptForLanguage("hi"))
+        assertEquals(TextScript.Greek, LanguageDetector.primaryScriptForLanguage("el"))
+        assertEquals(TextScript.Latin, LanguageDetector.primaryScriptForLanguage("en-US"))
+        assertEquals(TextScript.Unknown, LanguageDetector.primaryScriptForLanguage("und"))
+    }
+}
