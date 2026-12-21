@@ -1,6 +1,7 @@
 import AVFoundation
 import Combine
 import FlareAppleUI
+import ObjectiveC
 import SwiftUI
 import UIKit
 import XCTest
@@ -63,16 +64,177 @@ final class VideoControlViewTests: XCTestCase {
         XCTAssertEqual(try fixture.slider().value, 0.5, accuracy: 0.001)
     }
 
+    func testPlaybackProgressUpdatesDoNotRebuildOpenSpeedMenu() async throws {
+        let fixture = try await Fixture(videoState: .playing(90))
+        defer { fixture.close() }
+        fixture.state.isPlaying = true
+        try await fixture.settle()
+
+        let speedButton = try fixture.speedButton()
+        let interaction = try XCTUnwrap(speedButton.contextMenuInteraction)
+        fixture.presentMenu(interaction, from: speedButton)
+        defer { interaction.dismissMenu() }
+        // Wait for the initial open animation to settle to the steady 10 menu rows.
+        for _ in 0..<20 {
+            try await Task.sleep(for: .milliseconds(50))
+            if fixture.menuCellPointers().count == VideoPlaybackSpeed.allCases.count { break }
+        }
+
+        let initialSliderValue = try fixture.slider().value
+        let baseSeconds = max(fixture.state.time.seconds, Double(initialSliderValue) * 90)
+        let observer = VisibleMenuUpdateObserver()
+        observer.start()
+        defer { observer.stop() }
+
+        let initialCells = fixture.menuCellPointers()
+        XCTAssertEqual(initialCells.count, VideoPlaybackSpeed.allCases.count)
+
+        var cellSnapshots: [Set<UInt>] = [initialCells]
+        for tick in 1...4 {
+            try await Task.sleep(for: .milliseconds(250))
+            fixture.state.videoState = .playing(90)
+            fixture.state.time = CMTime(seconds: baseSeconds + Double(tick) * 0.5, preferredTimescale: 600)
+            try await fixture.settle()
+            cellSnapshots.append(fixture.menuCellPointers())
+        }
+
+        XCTAssertEqual(observer.updateCount, 0, "Playing progress ticks must not rebuild an open speed menu")
+        for snapshot in cellSnapshots {
+            XCTAssertEqual(snapshot, initialCells, "Menu cells must not be torn down and recreated while playing")
+        }
+        XCTAssertGreaterThan(try fixture.slider().value, initialSliderValue, "Playback scrubber must keep advancing")
+    }
+
+    func testSpeedMenuUpdatesWhenSelectedSpeedChangesAndUsesLatestHandler() async throws {
+        let fixture = try await Fixture(videoState: .playing(90))
+        defer { fixture.close() }
+        fixture.state.isPlaying = true
+        try await fixture.settle()
+
+        let speedButton = try fixture.speedButton()
+        let interaction = try XCTUnwrap(speedButton.contextMenuInteraction)
+
+        var handledGenerations: [Int] = []
+        fixture.state.selectionGeneration = 1
+        fixture.state.onSelection = { generation, speed in
+            handledGenerations.append(generation)
+            fixture.state.selectedSpeed = speed
+        }
+        fixture.state.time = CMTime(seconds: 12, preferredTimescale: 600)
+        try await fixture.settle()
+
+        // Re-render with a newer handler closure while selectedSpeed stays .normal.
+        fixture.state.selectionGeneration = 2
+        fixture.state.time = CMTime(seconds: 13, preferredTimescale: 600)
+        try await fixture.settle()
+
+        fixture.presentMenu(interaction, from: speedButton)
+        defer { interaction.dismissMenu() }
+        for _ in 0..<20 {
+            try await Task.sleep(for: .milliseconds(50))
+            if fixture.menuCellPointers().count == VideoPlaybackSpeed.allCases.count { break }
+        }
+
+        let liveMenu = try XCTUnwrap(fixture.livePresentedMenu(from: interaction))
+        XCTAssertEqual(fixture.menuAction(titled: "1×", in: liveMenu)?.state, .on)
+        XCTAssertEqual(fixture.menuAction(titled: "2×", in: liveMenu)?.state, .off)
+
+        let doubleAction = try XCTUnwrap(fixture.menuAction(titled: "2×", in: liveMenu))
+        doubleAction.performWithSender(nil, target: nil)
+        try await fixture.settle()
+
+        XCTAssertEqual(handledGenerations, [2], "Speed menu must invoke the latest selection closure without rebuilding on playback ticks")
+        XCTAssertEqual(fixture.state.selectedSpeed, .double)
+
+        let updatedMenu = try XCTUnwrap(fixture.livePresentedMenu(from: interaction))
+        XCTAssertEqual(fixture.menuAction(titled: "2×", in: updatedMenu)?.state, .on)
+        XCTAssertEqual(fixture.menuAction(titled: "1×", in: updatedMenu)?.state, .off)
+    }
+
+    func testPlaybackTimeStoreUpdatesScrubberWithoutReevaluatingParentView() async throws {
+        let store = VideoPlaybackTimeStore()
+        let url = "https://example.invalid/playback-store-test-\(UUID()).mp4"
+        store.setTime(CMTime(seconds: 10, preferredTimescale: 600), for: url)
+        let counter = BodyEvaluationCounter()
+        let hosted = try await HostedWindow(rootView: PlaybackStoreParentPage(store: store, url: url, counter: counter))
+        defer { hosted.close() }
+
+        let baselineBodyCount = counter.count
+        store.setTime(CMTime(seconds: 45, preferredTimescale: 600), for: url)
+        try await hosted.settle()
+        store.setTime(CMTime(seconds: 60, preferredTimescale: 600), for: url)
+        try await hosted.settle()
+
+        XCTAssertEqual(counter.count, baselineBodyCount, "Updating VideoPlaybackTimeStore must not re-evaluate the parent viewer body")
+        let slider = try XCTUnwrap(Self.findSlider(in: hosted.host.view))
+        XCTAssertEqual(Double(slider.value), 60.0 / 90.0, accuracy: 0.02)
+    }
+
+    func testFastPlaybackIndicatorReplacesSpeedMenuInlineWithoutChangingControlHeight() async throws {
+        let fixture = try await Fixture(videoState: .playing(90))
+        defer { fixture.close() }
+        fixture.state.isPlaying = true
+        fixture.state.selectedSpeed = .double
+        try await fixture.settle()
+
+        let sliderBefore = try fixture.slider()
+        let speedButtonBefore = try fixture.speedButton()
+        let width = fixture.window.bounds.width
+        let normalHeight = fixture.host.sizeThatFits(in: CGSize(width: width, height: 400)).height
+        let speedFrameBefore = speedButtonBefore.convert(speedButtonBefore.bounds, to: fixture.window)
+        let sliderFrameBefore = sliderBefore.convert(sliderBefore.bounds, to: fixture.window)
+        XCTAssertGreaterThanOrEqual(speedFrameBefore.minX, sliderFrameBefore.maxX)
+
+        // Baseline slider right edge when nothing occupies the trailing speed slot (animated video, not long-pressing).
+        fixture.state.allowsSpeedSelection = false
+        try await fixture.settle()
+        XCTAssertNil(fixture.optionalSpeedButton())
+        let animatedNormalHeight = fixture.host.sizeThatFits(in: CGSize(width: width, height: 400)).height
+        let noTrailingControlSliderMaxX = try fixture.slider().convert(try fixture.slider().bounds, to: fixture.window).maxX
+        XCTAssertGreaterThan(noTrailingControlSliderMaxX, sliderFrameBefore.maxX + 40)
+
+        // Animated video long-press: inline 2× badge occupies the trailing slot without growing height.
+        fixture.state.isFastPlayback = true
+        fixture.state.playbackRateOverride = 2
+        try await fixture.settle()
+        let animatedFastHeight = fixture.host.sizeThatFits(in: CGSize(width: width, height: 400)).height
+        let animatedFastSliderMaxX = try fixture.slider().convert(try fixture.slider().bounds, to: fixture.window).maxX
+        XCTAssertEqual(animatedFastHeight, animatedNormalHeight, accuracy: 2)
+        XCTAssertNil(fixture.optionalSpeedButton())
+        XCTAssertLessThan(
+            animatedFastSliderMaxX,
+            noTrailingControlSliderMaxX - 40,
+            "Animated videos must reserve the trailing slot for the inline fast playback badge during long press"
+        )
+
+        // Normal video (even when 2× is already selected): speed menu button is replaced inline by the fast playback badge.
+        fixture.state.allowsSpeedSelection = true
+        try await fixture.settle()
+        let fastHeight = fixture.host.sizeThatFits(in: CGSize(width: width, height: 400)).height
+        let fastSliderMaxX = try fixture.slider().convert(try fixture.slider().bounds, to: fixture.window).maxX
+        XCTAssertEqual(fastHeight, normalHeight, accuracy: 2, "Fast playback indicator must stay inline without growing control bar height")
+        XCTAssertNil(fixture.optionalSpeedButton(), "Speed menu button should be replaced by the inline fast playback badge during long press")
+        XCTAssertLessThan(
+            fastSliderMaxX,
+            noTrailingControlSliderMaxX - 40,
+            "Inline fast playback badge must occupy the trailing speed slot during long press"
+        )
+
+        fixture.state.isFastPlayback = false
+        fixture.state.playbackRateOverride = nil
+        try await fixture.settle()
+
+        XCTAssertNotNil(fixture.optionalSpeedButton(), "Speed menu button must return when long press ends")
+    }
+
     @MainActor
-    private final class Fixture {
-        let state: ControlState
-        let host: UIHostingController<ControlPage>
+    private final class HostedWindow<Content: View> {
+        let host: UIHostingController<Content>
         let window: UIWindow
         private let previousKeyWindow: UIWindow?
 
-        init(videoState: VideoState = .paused(90)) async throws {
-            state = ControlState(videoState: videoState)
-            host = UIHostingController(rootView: ControlPage(state: state))
+        init(rootView: Content) async throws {
+            host = UIHostingController(rootView: rootView)
             let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
             previousKeyWindow = scene.windows.first(where: \.isKeyWindow)
             window = UIWindow(windowScene: scene)
@@ -92,13 +254,123 @@ final class VideoControlViewTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(50))
             window.layoutIfNeeded()
         }
+    }
+
+    @MainActor
+    private final class Fixture {
+        let state: ControlState
+        private let hosted: HostedWindow<ControlPage>
+        var host: UIHostingController<ControlPage> { hosted.host }
+        var window: UIWindow { hosted.window }
+
+        init(videoState: VideoState = .paused(90)) async throws {
+            state = ControlState(videoState: videoState)
+            hosted = try await HostedWindow(rootView: ControlPage(state: state))
+        }
+
+        func close() {
+            hosted.close()
+        }
+
+        func settle() async throws {
+            try await hosted.settle()
+        }
 
         func slider() throws -> UISlider {
-            func find(in view: UIView) -> UISlider? {
-                if let slider = view as? UISlider { return slider }
+            try XCTUnwrap(VideoControlViewTests.findSlider(in: host.view))
+        }
+
+        func speedButton() throws -> UIButton {
+            try XCTUnwrap(optionalSpeedButton())
+        }
+
+        func optionalSpeedButton() -> UIButton? {
+            func find(in view: UIView) -> UIButton? {
+                if let button = view as? UIButton,
+                   button.accessibilityIdentifier == "video-playback-speed" || button.contextMenuInteraction != nil {
+                    return button
+                }
                 return view.subviews.lazy.compactMap { find(in: $0) }.first
             }
-            return try XCTUnwrap(find(in: host.view))
+            return find(in: host.view)
+        }
+
+        func presentMenu(_ interaction: UIContextMenuInteraction, from button: UIButton) {
+            let selector = NSSelectorFromString("_presentMenuAtLocation:")
+            XCTAssertTrue(interaction.responds(to: selector))
+            typealias PresentFn = @convention(c) (AnyObject, Selector, CGPoint) -> Void
+            let imp = interaction.method(for: selector)
+            unsafeBitCast(imp, to: PresentFn.self)(interaction, selector, CGPoint(x: button.bounds.midX, y: button.bounds.midY))
+        }
+
+        func menuCellPointers() -> Set<UInt> {
+            var pointers: Set<UInt> = []
+            func walk(_ view: UIView) {
+                if let cell = view as? UICollectionViewCell,
+                   String(describing: type(of: cell)).contains("Menu") {
+                    pointers.insert(UInt(bitPattern: ObjectIdentifier(cell)))
+                }
+                for subview in view.subviews {
+                    walk(subview)
+                }
+            }
+            if let scene = window.windowScene {
+                for candidate in scene.windows where !candidate.isHidden {
+                    walk(candidate)
+                }
+            }
+            return pointers
+        }
+
+        func livePresentedMenu(from interaction: UIContextMenuInteraction) -> UIMenu? {
+            var captured: UIMenu?
+            interaction.updateVisibleMenu { menu in
+                captured = menu
+                return menu
+            }
+            return captured
+        }
+
+        func menuAction(titled title: String, in menu: UIMenu) -> UIAction? {
+            for element in menu.children {
+                if let action = element as? UIAction, action.title == title {
+                    return action
+                }
+                if let submenu = element as? UIMenu, let found = menuAction(titled: title, in: submenu) {
+                    return found
+                }
+            }
+            return nil
+        }
+    }
+
+    private static func findSlider(in view: UIView) -> UISlider? {
+        if let slider = view as? UISlider { return slider }
+        return view.subviews.lazy.compactMap { findSlider(in: $0) }.first
+    }
+
+    @MainActor
+    private final class BodyEvaluationCounter {
+        var count = 0
+    }
+
+    private struct PlaybackStoreParentPage: View {
+        let store: VideoPlaybackTimeStore
+        let url: String
+        let counter: BodyEvaluationCounter
+
+        var body: some View {
+            counter.count += 1
+            return VideoControlView(
+                isPlaying: .constant(false),
+                timeStore: store,
+                mediaURL: url,
+                videoState: .paused(90),
+                playbackRate: 1,
+                selectedSpeed: .normal,
+                onSpeedSelected: { _ in }
+            )
+            .padding()
         }
     }
 
@@ -107,7 +379,13 @@ final class VideoControlViewTests: XCTestCase {
         @Published var isPlaying = false
         @Published var time = CMTime(seconds: 10, preferredTimescale: 600)
         @Published var videoState: VideoState
+        @Published var selectedSpeed: VideoPlaybackSpeed = .normal
+        @Published var isFastPlayback = false
+        @Published var playbackRateOverride: Float?
+        @Published var allowsSpeedSelection = true
         @Published var mediaID = 0
+        var selectionGeneration = 0
+        var onSelection: ((Int, VideoPlaybackSpeed) -> Void)?
 
         init(videoState: VideoState) { self.videoState = videoState }
     }
@@ -116,11 +394,67 @@ final class VideoControlViewTests: XCTestCase {
         @ObservedObject var state: ControlState
 
         var body: some View {
+            let generation = state.selectionGeneration
             VideoControlView(isPlaying: $state.isPlaying, currentTime: $state.time,
-                             videoState: state.videoState, playbackRate: 1,
-                             selectedSpeed: .normal, onSpeedSelected: { _ in })
+                             videoState: state.videoState,
+                             playbackRate: state.playbackRateOverride ?? state.selectedSpeed.rate,
+                             selectedSpeed: state.selectedSpeed,
+                             isFastPlayback: state.isFastPlayback,
+                             onSpeedSelected: state.allowsSpeedSelection ? { speed in
+                                 if let onSelection = state.onSelection {
+                                     onSelection(generation, speed)
+                                 } else {
+                                     state.selectedSpeed = speed
+                                 }
+                             } : nil)
                 .id(state.mediaID)
                 .padding()
         }
+    }
+}
+
+@MainActor
+private final class VisibleMenuUpdateObserver {
+    static var active: VisibleMenuUpdateObserver?
+    private static var swizzled = false
+    private(set) var updateCount = 0
+
+    func start() {
+        Self.installIfNeeded()
+        updateCount = 0
+        Self.active = self
+    }
+
+    func stop() {
+        if Self.active === self {
+            Self.active = nil
+        }
+    }
+
+    fileprivate func recordUpdate() {
+        updateCount += 1
+    }
+
+    private static func installIfNeeded() {
+        guard !swizzled,
+              let original = class_getInstanceMethod(
+                  UIContextMenuInteraction.self,
+                  #selector(UIContextMenuInteraction.updateVisibleMenu(_:))
+              ),
+              let replacement = class_getInstanceMethod(
+                  UIContextMenuInteraction.self,
+                  #selector(UIContextMenuInteraction.flareTest_updateVisibleMenu(_:))
+              ) else { return }
+        method_exchangeImplementations(original, replacement)
+        swizzled = true
+    }
+}
+
+private extension UIContextMenuInteraction {
+    @objc func flareTest_updateVisibleMenu(_ block: (UIMenu) -> UIMenu) {
+        MainActor.assumeIsolated {
+            VisibleMenuUpdateObserver.active?.recordUpdate()
+        }
+        flareTest_updateVisibleMenu(block)
     }
 }

@@ -1,5 +1,6 @@
 import AVFoundation
 import Combine
+import os
 import XCTest
 import KotlinSharedUI
 #if os(iOS)
@@ -387,6 +388,57 @@ final class VideoPlaybackSessionTests: XCTestCase {
         video.end()
         XCTAssertNil(session.player)
         XCTAssertEqual(player?.rate, 0)
+    }
+
+    @MainActor
+    func testRefreshDoesNotNotifyStateObserversWhenPlayingStateIsUnchanged() async throws {
+        let url = try await makeVideo(frameDuration: 2)
+        let session = VideoPlaybackSession()
+        defer {
+            session.detach()
+            try? FileManager.default.removeItem(at: url)
+        }
+        session.play(media: testVideo(url.absoluteString), muted: false, rate: 1, playing: true)
+        let player = try XCTUnwrap(session.player)
+        try await waitUntilReady(player)
+        for _ in 0..<200 {
+            if case .playing = session.state { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        guard case .playing = session.state else {
+            return XCTFail("Expected session to enter .playing state")
+        }
+
+        let stateChanged = OSAllocatedUnfairLock(initialState: false)
+        withObservationTracking {
+            _ = session.state
+        } onChange: {
+            stateChanged.withLock { $0 = true }
+        }
+
+        session.refresh()
+        XCTAssertFalse(
+            stateChanged.withLock { $0 },
+            "Refreshing while still playing with the same duration must not emit a redundant state mutation"
+        )
+        XCTAssertEqual(VideoState.idle, VideoState.idle)
+        XCTAssertEqual(VideoState.playing(12), VideoState.playing(12))
+        XCTAssertEqual(VideoState.playing(.nan), VideoState.playing(.nan))
+        XCTAssertNotEqual(VideoState.playing(12), VideoState.playing(15))
+        XCTAssertNotEqual(VideoState.playing(12), VideoState.paused(12))
+        XCTAssertEqual(
+            VideoState.error(NSError(domain: "Flare.Test", code: 7, userInfo: [NSLocalizedDescriptionKey: "boom"])),
+            VideoState.error(NSError(domain: "Flare.Test", code: 7, userInfo: [NSLocalizedDescriptionKey: "boom"]))
+        )
+        XCTAssertNotEqual(
+            VideoState.error(NSError(domain: "Flare.Test", code: 7)),
+            VideoState.error(NSError(domain: "Flare.Test", code: 8))
+        )
+        XCTAssertTrue(Self.videoStatesEqual(.playing(12), .playing(12)))
+    }
+
+    nonisolated private static func videoStatesEqual(_ lhs: VideoState, _ rhs: VideoState) -> Bool {
+        lhs == rhs
     }
 }
 

@@ -1,4 +1,5 @@
 import SwiftUI
+import Observation
 import KotlinSharedUI
 import AVFoundation
 import Combine
@@ -9,13 +10,267 @@ import FlareAppleCore
 import UIKit
 #endif
 
+@Observable
+@MainActor
+public final class VideoPlaybackTimeStore {
+    private var times: [String: CMTime] = [:]
+
+    public init() {}
+
+    public func time(for url: String) -> CMTime {
+        times[url] ?? CMTime(seconds: MediaPlaybackMemory.shared.position(for: url), preferredTimescale: 600)
+    }
+
+    public func setTime(_ time: CMTime, for url: String) {
+        if times[url] != time {
+            times[url] = time
+        }
+        VideoPlaybackSession.setPosition(for: url, seconds: time.seconds)
+    }
+}
+
+private struct VideoTimeSource: DynamicProperty {
+    @Binding private var binding: CMTime
+    private let store: VideoPlaybackTimeStore?
+    private let url: String?
+
+    init(binding: Binding<CMTime>) {
+        self._binding = binding
+        self.store = nil
+        self.url = nil
+    }
+
+    init(store: VideoPlaybackTimeStore, url: String) {
+        self._binding = .constant(.zero)
+        self.store = store
+        self.url = url
+    }
+
+    @MainActor
+    var currentTime: CMTime {
+        if let store, let url {
+            return store.time(for: url)
+        }
+        return binding
+    }
+
+    @MainActor
+    func setTime(_ time: CMTime) {
+        if let store, let url {
+            store.setTime(time, for: url)
+        } else {
+            binding = time
+        }
+    }
+}
+
 public struct VideoControlView: View {
     @Binding private var isPlaying: Bool
-    @Binding private var currentTime: CMTime
+    private let timeSource: VideoTimeSource
     private let videoState: VideoState
     private let playbackRate: Float
     private let selectedSpeed: VideoPlaybackSpeed
+    private let isFastPlayback: Bool
     private let onSpeedSelected: ((VideoPlaybackSpeed) -> Void)?
+    @State private var speedSelectionHandler = VideoSpeedSelectionHandler()
+
+    private init(
+        isPlaying: Binding<Bool>,
+        timeSource: VideoTimeSource,
+        videoState: VideoState,
+        playbackRate: Float,
+        selectedSpeed: VideoPlaybackSpeed,
+        isFastPlayback: Bool,
+        onSpeedSelected: ((VideoPlaybackSpeed) -> Void)?
+    ) {
+        self._isPlaying = isPlaying
+        self.timeSource = timeSource
+        self.videoState = videoState
+        self.playbackRate = playbackRate
+        self.selectedSpeed = selectedSpeed
+        self.isFastPlayback = isFastPlayback
+        self.onSpeedSelected = onSpeedSelected
+    }
+
+    public init(
+        isPlaying: Binding<Bool>,
+        currentTime: Binding<CMTime>,
+        videoState: VideoState,
+        playbackRate: Float,
+        selectedSpeed: VideoPlaybackSpeed,
+        isFastPlayback: Bool = false,
+        onSpeedSelected: ((VideoPlaybackSpeed) -> Void)?
+    ) {
+        self.init(
+            isPlaying: isPlaying,
+            timeSource: VideoTimeSource(binding: currentTime),
+            videoState: videoState,
+            playbackRate: playbackRate,
+            selectedSpeed: selectedSpeed,
+            isFastPlayback: isFastPlayback,
+            onSpeedSelected: onSpeedSelected
+        )
+    }
+
+    public init(
+        isPlaying: Binding<Bool>,
+        timeStore: VideoPlaybackTimeStore,
+        mediaURL: String,
+        videoState: VideoState,
+        playbackRate: Float,
+        selectedSpeed: VideoPlaybackSpeed,
+        isFastPlayback: Bool = false,
+        onSpeedSelected: ((VideoPlaybackSpeed) -> Void)?
+    ) {
+        self.init(
+            isPlaying: isPlaying,
+            timeSource: VideoTimeSource(store: timeStore, url: mediaURL),
+            videoState: videoState,
+            playbackRate: playbackRate,
+            selectedSpeed: selectedSpeed,
+            isFastPlayback: isFastPlayback,
+            onSpeedSelected: onSpeedSelected
+        )
+    }
+
+    public var body: some View {
+        #if os(iOS)
+        controlContent
+        #else
+        EmptyView()
+        #endif
+    }
+
+    @ViewBuilder
+    private var controlContent: some View {
+        HStack {
+            Button {
+                isPlaying.toggle()
+            } label: {
+                Image(fontAwesome: isPlaying ? .pause : .play)
+                    .font(.title2)
+                    .frame(height: 24)
+                    .contentTransition(.symbolEffect(.replace))
+            }
+            .contentShape(Rectangle())
+            .accessibilityLabel(
+                Text(
+                    isPlaying ? "media_pause" : "media_play",
+                    bundle: FlareAppleUILocalization.bundle
+                )
+            )
+            .backport
+            .glassButtonStyle(fallbackStyle: .plain)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+
+            VideoProgressScrubber(
+                isPlaying: $isPlaying,
+                timeSource: timeSource,
+                videoState: videoState,
+                playbackRate: playbackRate
+            )
+
+            if isFastPlayback {
+                VideoFastPlaybackBadge(
+                    label: VideoPlaybackSpeed.companion.fromRate(rate: playbackRate).label
+                )
+                .equatable()
+            } else if let onSpeedSelected {
+                speedMenu(onSpeedSelected: onSpeedSelected)
+            }
+        }
+    }
+
+    private func speedMenu(onSpeedSelected: @escaping (VideoPlaybackSpeed) -> Void) -> some View {
+        speedSelectionHandler.action = onSpeedSelected
+        return VideoPlaybackSpeedMenu(
+            selectedSpeed: selectedSpeed,
+            selectionHandler: speedSelectionHandler
+        )
+        .equatable()
+    }
+}
+
+private struct VideoFastPlaybackBadge: View, Equatable {
+    let label: String
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Image(systemName: "forward.fill")
+            Text(verbatim: label)
+                .lineLimit(1)
+        }
+        .font(.caption.weight(.semibold))
+        .monospacedDigit()
+        .foregroundStyle(.white)
+        .fixedSize(horizontal: true, vertical: false)
+        .padding(.horizontal, 10)
+        .frame(minWidth: 44)
+        .frame(height: 24)
+        .padding(.vertical, 6)
+        .backport
+        .glassEffect(.tinted(.accentColor), in: .capsule, fallbackBackground: Color.accentColor)
+        .frame(minHeight: 44)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text("media_playback_speed", bundle: FlareAppleUILocalization.bundle))
+        .accessibilityValue(Text(verbatim: label))
+        .accessibilityIdentifier("video-fast-playback-speed")
+    }
+}
+
+@MainActor
+private final class VideoSpeedSelectionHandler {
+    var action: (VideoPlaybackSpeed) -> Void = { _ in }
+}
+
+private struct VideoPlaybackSpeedMenu: View, Equatable {
+    let selectedSpeed: VideoPlaybackSpeed
+    let selectionHandler: VideoSpeedSelectionHandler
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.selectedSpeed == rhs.selectedSpeed && lhs.selectionHandler === rhs.selectionHandler
+    }
+
+    var body: some View {
+        Menu {
+            Picker(
+                selection: Binding(
+                    get: { selectedSpeed },
+                    set: { selectionHandler.action($0) }
+                )
+            ) {
+                ForEach(VideoPlaybackSpeed.allCases, id: \.self) { speed in
+                    Text(verbatim: speed.label).tag(speed)
+                }
+            } label: {
+                Text("media_playback_speed", bundle: FlareAppleUILocalization.bundle)
+            }
+        } label: {
+            Text(verbatim: selectedSpeed.label)
+                .font(.caption.weight(.semibold))
+                .monospacedDigit()
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+                .frame(minWidth: 44)
+                .frame(height: 24)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel(Text("media_playback_speed", bundle: FlareAppleUILocalization.bundle))
+        .accessibilityValue(Text(verbatim: selectedSpeed.label))
+        .accessibilityIdentifier("video-playback-speed")
+        .backport
+        .glassButtonStyle(fallbackStyle: .plain)
+        .frame(minHeight: 44)
+        .contentShape(Rectangle())
+    }
+}
+
+private struct VideoProgressScrubber: View {
+    @Binding var isPlaying: Bool
+    let timeSource: VideoTimeSource
+    let videoState: VideoState
+    let playbackRate: Float
     @State private var sliderValue: Double = 0
     @State private var lastKnownDuration: Double = 0
     @State private var isSeeking = false
@@ -29,132 +284,45 @@ public struct VideoControlView: View {
         let playbackRate: Float
     }
 
-    public init(
-        isPlaying: Binding<Bool>,
-        currentTime: Binding<CMTime>,
-        videoState: VideoState,
-        playbackRate: Float,
-        selectedSpeed: VideoPlaybackSpeed,
-        onSpeedSelected: ((VideoPlaybackSpeed) -> Void)?
-    ) {
-        self._isPlaying = isPlaying
-        self._currentTime = currentTime
-        self.videoState = videoState
-        self.playbackRate = playbackRate
-        self.selectedSpeed = selectedSpeed
-        self.onSpeedSelected = onSpeedSelected
-    }
-
-    public var body: some View {
-        #if os(iOS)
-        controlContent
-        #else
-        EmptyView()
-        #endif
-    }
-
-    @ViewBuilder
-    private var controlContent: some View {
-        VStack(spacing: 8) {
-            if playbackRate != selectedSpeed.rate {
-                HStack(spacing: 6) {
-                    Image(systemName: "forward.fill")
-                    Text(verbatim: VideoPlaybackSpeed.companion.fromRate(rate: playbackRate).label)
-                }
-                .font(.caption.weight(.semibold))
+    var body: some View {
+        HStack {
+            Text(formatTime(sliderValue))
+                .font(.caption)
                 .monospacedDigit()
-                .foregroundStyle(.white)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .background(.black.opacity(0.65), in: .capsule)
-                .transition(.opacity.combined(with: .scale(scale: 0.96)))
-            }
 
-            HStack {
-                Button {
-                    isPlaying.toggle()
-                } label: {
-                    Image(fontAwesome: isPlaying ? .pause : .play)
-                        .font(.title2)
-                        .frame(height: 24)
-                        .contentTransition(.symbolEffect(.replace))
-                }
-                .contentShape(Rectangle())
-                .accessibilityLabel(
-                    Text(
-                        isPlaying ? "media_pause" : "media_play",
-                        bundle: FlareAppleUILocalization.bundle
-                    )
-                )
-                .backport
-                .glassButtonStyle(fallbackStyle: .plain)
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
-
-                Text(formatTime(sliderValue))
-                    .font(.caption)
-                    .monospacedDigit()
-
-                Slider(value: $sliderValue, in: 0...max(duration, 0.1)) { editing in
-                    isSeeking = editing
-                    if editing {
-                        wasPlayingBeforeSeek = isPlaying
-                        isPlaying = false
-                    } else {
-                        currentTime = CMTime(seconds: sliderValue, preferredTimescale: 600)
-                        baselineSeconds = sliderValue
-                        baselineDate = Date()
-                        if wasPlayingBeforeSeek {
-                            isPlaying = true
-                        }
+            Slider(value: $sliderValue, in: 0...max(duration, 0.1)) { editing in
+                isSeeking = editing
+                if editing {
+                    wasPlayingBeforeSeek = isPlaying
+                    isPlaying = false
+                } else {
+                    timeSource.setTime(CMTime(seconds: sliderValue, preferredTimescale: 600))
+                    baselineSeconds = sliderValue
+                    baselineDate = Date()
+                    if wasPlayingBeforeSeek {
+                        isPlaying = true
                     }
                 }
-                .accessibilityLabel(
-                    Text("media_playback_position", bundle: FlareAppleUILocalization.bundle)
-                )
-
-                Text(formatTime(duration))
-                    .font(.caption)
-                    .monospacedDigit()
-
-                if let onSpeedSelected {
-                    Menu {
-                        Picker(selection: Binding(get: { selectedSpeed }, set: onSpeedSelected)) {
-                            ForEach(VideoPlaybackSpeed.allCases, id: \.self) { speed in
-                                Text(verbatim: speed.label).tag(speed)
-                            }
-                        } label: {
-                            Text("media_playback_speed", bundle: FlareAppleUILocalization.bundle)
-                        }
-                    } label: {
-                        Text(verbatim: selectedSpeed.label)
-                            .font(.caption.weight(.semibold))
-                            .monospacedDigit()
-                            .frame(minWidth: 44)
-                            .frame(height: 24)
-                            .contentShape(Rectangle())
-                    }
-                    .accessibilityLabel(Text("media_playback_speed", bundle: FlareAppleUILocalization.bundle))
-                    .accessibilityValue(Text(verbatim: selectedSpeed.label))
-                    .accessibilityIdentifier("video-playback-speed")
-                    .backport
-                    .glassButtonStyle(fallbackStyle: .plain)
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
-                }
             }
+            .accessibilityLabel(
+                Text("media_playback_position", bundle: FlareAppleUILocalization.bundle)
+            )
+
+            Text(formatTime(duration))
+                .font(.caption)
+                .monospacedDigit()
         }
         .onAppear {
             lastKnownDuration = duration
-            let seconds = currentTime.seconds.isFinite ? currentTime.seconds : 0
+            let seconds = timeSource.currentTime.seconds.isFinite ? timeSource.currentTime.seconds : 0
             sliderValue = seconds
             baselineSeconds = seconds
             baselineDate = Date()
         }
         .onDisappear {
-            if isSeeking { currentTime = CMTime(seconds: sliderValue, preferredTimescale: 600) }
+            if isSeeking { timeSource.setTime(CMTime(seconds: sliderValue, preferredTimescale: 600)) }
         }
-        .onChange(of: currentTime.seconds) { _, newValue in
+        .onChange(of: timeSource.currentTime.seconds) { _, newValue in
             guard !isSeeking, newValue.isFinite else { return }
             baselineSeconds = newValue
             baselineDate = Date()
@@ -231,7 +399,7 @@ public struct StatusMediaVideoView: View {
     @State private var fallbackPresentation = VideoPlaybackPresentation()
     @Binding private var play: Bool
     @Binding private var videoState: VideoState
-    @Binding private var time: CMTime
+    private let timeSource: VideoTimeSource
     @Binding private var playbackRate: Float
     @State private var playbackResumeTask: Task<Void, Never>?
     @State private var fastPlaybackWasPlaying = false
@@ -244,6 +412,25 @@ public struct StatusMediaVideoView: View {
     private let seekInterval: Double = 5
     private let normalPlaybackRate: Float
     private let fastPlaybackRate: Float = 2
+    private let onFastPlaybackChanged: ((Bool) -> Void)?
+
+    private init(
+        data: UiMediaVideo,
+        play: Binding<Bool>,
+        videoState: Binding<VideoState>,
+        timeSource: VideoTimeSource,
+        playbackRate: Binding<Float>,
+        normalPlaybackRate: Float,
+        onFastPlaybackChanged: ((Bool) -> Void)?
+    ) {
+        self.data = data
+        self._play = play
+        self._videoState = videoState
+        self.timeSource = timeSource
+        self._playbackRate = playbackRate
+        self.normalPlaybackRate = normalPlaybackRate
+        self.onFastPlaybackChanged = onFastPlaybackChanged
+    }
 
     public init(
         data: UiMediaVideo,
@@ -251,14 +438,38 @@ public struct StatusMediaVideoView: View {
         videoState: Binding<VideoState>,
         time: Binding<CMTime>,
         playbackRate: Binding<Float>,
-        normalPlaybackRate: Float = 1
+        normalPlaybackRate: Float = 1,
+        onFastPlaybackChanged: ((Bool) -> Void)? = nil
     ) {
-        self.data = data
-        self._play = play
-        self._videoState = videoState
-        self._time = time
-        self._playbackRate = playbackRate
-        self.normalPlaybackRate = normalPlaybackRate
+        self.init(
+            data: data,
+            play: play,
+            videoState: videoState,
+            timeSource: VideoTimeSource(binding: time),
+            playbackRate: playbackRate,
+            normalPlaybackRate: normalPlaybackRate,
+            onFastPlaybackChanged: onFastPlaybackChanged
+        )
+    }
+
+    public init(
+        data: UiMediaVideo,
+        play: Binding<Bool>,
+        videoState: Binding<VideoState>,
+        timeStore: VideoPlaybackTimeStore,
+        playbackRate: Binding<Float>,
+        normalPlaybackRate: Float = 1,
+        onFastPlaybackChanged: ((Bool) -> Void)? = nil
+    ) {
+        self.init(
+            data: data,
+            play: play,
+            videoState: videoState,
+            timeSource: VideoTimeSource(store: timeStore, url: data.url),
+            playbackRate: playbackRate,
+            normalPlaybackRate: normalPlaybackRate,
+            onFastPlaybackChanged: onFastPlaybackChanged
+        )
     }
 
     public var body: some View {
@@ -308,14 +519,16 @@ public struct StatusMediaVideoView: View {
             session.detach()
             updatePlayback()
         }
-        .onChange(of: time) { _, target in
-            if target == time, session.mediaURL == data.url,
+        .onChange(of: timeSource.currentTime) { _, target in
+            if target == timeSource.currentTime, session.mediaURL == data.url,
                target.seconds.isFinite, abs(session.position - target.seconds) > 0.5 {
                 session.seek(to: target.seconds)
             }
         }
         .onReceive(session.updates) { _ in
-            videoState = session.state
+            if videoState != session.state {
+                videoState = session.state
+            }
             #if os(macOS)
             if session.player != nil {
                 switch session.state {
@@ -325,15 +538,17 @@ public struct StatusMediaVideoView: View {
                 }
             }
             #endif
-            if abs((time.seconds.isFinite ? time.seconds : 0) - session.position) > 0.05 {
-                time = CMTime(seconds: session.position, preferredTimescale: 600)
+            let currentSeconds = timeSource.currentTime.seconds
+            if abs((currentSeconds.isFinite ? currentSeconds : 0) - session.position) > 0.05 {
+                timeSource.setTime(CMTime(seconds: session.position, preferredTimescale: 600))
             }
         }
         .onDisappear {
             endFastPlayback()
-            if session.mediaURL == data.url, time.seconds.isFinite,
-               abs(session.position - time.seconds) > 0.5 {
-                session.seek(to: time.seconds)
+            let currentTime = timeSource.currentTime
+            if session.mediaURL == data.url, currentTime.seconds.isFinite,
+               abs(session.position - currentTime.seconds) > 0.5 {
+                session.seek(to: currentTime.seconds)
             }
             (presentation ?? fallbackPresentation).release(session)
             if presentation == nil { fallbackPresentation.end() }
@@ -428,14 +643,15 @@ public struct StatusMediaVideoView: View {
     }
 
     private func seek(by offset: Double) {
-        let currentSeconds = time.seconds.isFinite ? time.seconds : 0
+        let current = timeSource.currentTime.seconds
+        let currentSeconds = current.isFinite ? current : 0
         let target: Double
         if let duration {
             target = min(max(currentSeconds + offset, 0), duration)
         } else {
             target = max(currentSeconds + offset, 0)
         }
-        time = CMTime(seconds: target, preferredTimescale: 600)
+        timeSource.setTime(CMTime(seconds: target, preferredTimescale: 600))
     }
 
     private func showSeekFeedback(_ feedback: SeekFeedback) {
@@ -473,6 +689,7 @@ public struct StatusMediaVideoView: View {
         play = false
         playbackRate = fastPlaybackRate
         isFastPlaybackActive = true
+        onFastPlaybackChanged?(true)
         playbackResumeTask = Task { @MainActor in
             try? await Task.sleep(nanoseconds: 16_000_000)
             guard !Task.isCancelled else { return }
@@ -495,6 +712,7 @@ public struct StatusMediaVideoView: View {
             }
         }
         isFastPlaybackActive = false
+        onFastPlaybackChanged?(false)
     }
 }
 
