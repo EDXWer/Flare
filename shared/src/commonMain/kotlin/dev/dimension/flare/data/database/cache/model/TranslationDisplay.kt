@@ -282,7 +282,7 @@ internal fun UiProfile.applyTranslation(
     options: TranslationDisplayOptions,
     translation: DbTranslation?,
 ): UiProfile {
-    if (!options.autoDisplayEnabled) {
+    if (!options.translationEnabled) {
         return this
     }
     val payload = translationPayload()
@@ -291,9 +291,28 @@ internal fun UiProfile.applyTranslation(
             it.targetLanguage == Locale.language &&
                 it.sourceHash == payload.sourceHash(options.providerCacheKey)
         }
-    val displayState = matchedTranslation.toDisplayState()
+    val displayMode = matchedTranslation?.displayMode ?: TranslationDisplayMode.Auto
+    val translatedPayload = matchedTranslation?.takeIf { it.status == TranslationStatus.Completed }?.payload
+    val shouldShowTranslated =
+        translatedPayload != null &&
+            when (displayMode) {
+                TranslationDisplayMode.Translated -> true
+                TranslationDisplayMode.Original -> false
+                TranslationDisplayMode.Auto -> options.autoDisplayEnabled
+            }
+    val displayState =
+        when {
+            displayMode == TranslationDisplayMode.Original -> TranslationDisplayState.Hidden
+            matchedTranslation?.status == TranslationStatus.Completed && shouldShowTranslated -> TranslationDisplayState.Translated
+            matchedTranslation?.status == TranslationStatus.Completed -> TranslationDisplayState.Hidden
+            else -> matchedTranslation.toDisplayState()
+        }
     val translatedDescription =
-        matchedTranslation.takeIf { it?.status == TranslationStatus.Completed }?.payload?.description ?: description
+        if (shouldShowTranslated) {
+            translatedPayload.description ?: description
+        } else {
+            description
+        }
     return if (translatedDescription == description && displayState == translationDisplayState) {
         this
     } else {
@@ -479,18 +498,23 @@ private fun ActionMenu.prependTranslationAction(
                                             translationEvent =
                                                 when (translationAction) {
                                                     TranslationMenuAction.Retry -> {
-                                                        DeeplinkEvent.TranslationEvent.RetryTranslation(
-                                                            statusKey,
+                                                        DeeplinkEvent.TranslationEvent.RetryStatus(
+                                                            accountType = AccountType.Specific(accountKey),
+                                                            statusKey = statusKey,
                                                         )
                                                     }
 
                                                     TranslationMenuAction.Translate -> {
-                                                        DeeplinkEvent.TranslationEvent.Translate(statusKey)
+                                                        DeeplinkEvent.TranslationEvent.TranslateStatus(
+                                                            accountType = AccountType.Specific(accountKey),
+                                                            statusKey = statusKey,
+                                                        )
                                                     }
 
                                                     TranslationMenuAction.ShowOriginal -> {
-                                                        DeeplinkEvent.TranslationEvent.ShowOriginal(
-                                                            statusKey,
+                                                        DeeplinkEvent.TranslationEvent.ShowOriginalStatus(
+                                                            accountType = AccountType.Specific(accountKey),
+                                                            statusKey = statusKey,
                                                         )
                                                     }
 

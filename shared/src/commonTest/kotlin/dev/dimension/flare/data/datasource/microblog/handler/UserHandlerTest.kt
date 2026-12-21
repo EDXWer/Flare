@@ -18,6 +18,7 @@ import dev.dimension.flare.data.database.cache.mapper.toDbUser
 import dev.dimension.flare.data.database.cache.mapper.upsertUser
 import dev.dimension.flare.data.database.cache.model.DbTranslation
 import dev.dimension.flare.data.database.cache.model.DbUser
+import dev.dimension.flare.data.database.cache.model.TranslationDisplayMode
 import dev.dimension.flare.data.database.cache.model.TranslationEntityType
 import dev.dimension.flare.data.database.cache.model.TranslationPayload
 import dev.dimension.flare.data.database.cache.model.TranslationStatus
@@ -48,6 +49,7 @@ import dev.dimension.flare.model.MicroBlogKey
 import dev.dimension.flare.ui.humanizer.PlatformFormatter
 import dev.dimension.flare.ui.model.ClickEvent
 import dev.dimension.flare.ui.model.PluginMediaPermissions
+import dev.dimension.flare.ui.model.TranslationDisplayState
 import dev.dimension.flare.ui.model.UiHandle
 import dev.dimension.flare.ui.model.UiProfile
 import dev.dimension.flare.ui.model.UiState
@@ -95,6 +97,7 @@ class UserHandlerTest : RobolectricTest() {
     private lateinit var loader: FakeUserLoader
     private lateinit var handler: UserHandler
     private lateinit var onDeviceAI: FakeOnDeviceAI
+    private lateinit var preTranslationService: PreTranslationService
 
     private val accountKey = MicroBlogKey(id = "account-1", host = "test.social")
     private val aiTranslationProviderCacheKey =
@@ -117,6 +120,7 @@ class UserHandlerTest : RobolectricTest() {
         val scope = CoroutineScope(Dispatchers.Unconfined)
         val openAIService = OpenAIService()
         val aiCompletionService = AiCompletionService(openAIService, onDeviceAI)
+        preTranslationService = OnlinePreTranslationService(db, appDataStore, aiCompletionService, scope)
         startKoin {
             modules(
                 module {
@@ -126,9 +130,7 @@ class UserHandlerTest : RobolectricTest() {
                     testSingle<OnDeviceAI> { onDeviceAI }
                     testSingle { openAIService }
                     testSingle { aiCompletionService }
-                    testSingle<PreTranslationService> {
-                        OnlinePreTranslationService(db, appDataStore, aiCompletionService, scope)
-                    }
+                    testSingle<PreTranslationService> { preTranslationService }
                     testSingle<PlatformFormatter> { TestFormatter() }
                 },
             )
@@ -641,6 +643,53 @@ class UserHandlerTest : RobolectricTest() {
             assertEquals(1, completed.attemptCount)
             assertEquals(2, onDeviceAI.translationCallCount)
             assertEquals("Auto retry profile bio (${Locale.language})", completed.payload?.description?.raw)
+        }
+
+    @Test
+    fun manualProfileTranslationWorksWhenPreTranslateDisabledAndTogglesOriginal() =
+        runTest {
+            val expected =
+                createProfile(id = "manual-profile", host = "test.social", handle = "@manual-profile@test.social").copy(
+                    description = "Original manual bio".toUiPlainText(),
+                )
+            db.upsertUser(expected.toDbUser())
+            appDataStore.appSettingsStore.updateData {
+                it.copy(
+                    language = Locale.language,
+                    translateConfig = aiPreTranslateConfig().copy(preTranslate = false),
+                    aiConfig =
+                        AppSettings.AiConfig(
+                            type = AppSettings.AiConfig.Type.OnDevice,
+                        ),
+                )
+            }
+
+            val states = Channel<UiProfile>(Channel.UNLIMITED)
+            val job =
+                backgroundScope.launch {
+                    handler
+                        .userById("manual-profile")
+                        .data
+                        .filterIsInstance<CacheState.Success<UiProfile>>()
+                        .collect { states.send(it.data) }
+                }
+
+            val initial = states.receiveAsFlow().first()
+            assertEquals("Original manual bio", initial.description?.raw)
+            assertEquals(TranslationDisplayState.Hidden, initial.translationDisplayState)
+
+            preTranslationService.retryProfile(expected.key)
+
+            val translated =
+                states.receiveAsFlow().first { it.translationDisplayState == TranslationDisplayState.Translated }
+            assertEquals("Original manual bio (${Locale.language})", translated.description?.raw)
+
+            preTranslationService.setProfileDisplayMode(expected.key, TranslationDisplayMode.Original)
+
+            val original =
+                states.receiveAsFlow().first { it.translationDisplayState == TranslationDisplayState.Hidden }
+            assertEquals("Original manual bio", original.description?.raw)
+            job.cancelAndJoin()
         }
 
     private fun createProfile(

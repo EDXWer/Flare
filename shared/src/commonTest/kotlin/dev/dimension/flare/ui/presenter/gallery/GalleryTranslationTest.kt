@@ -33,7 +33,7 @@ class GalleryTranslationTest {
         assertSame(source.images.first(), displayed.images.first())
         assertSame(source.bookmarkAction, displayed.bookmarkAction)
         assertSame(source.matrix, displayed.matrix)
-        assertIs<DeeplinkEvent.TranslationEvent.ShowOriginal>(displayed.translationEvent())
+        assertIs<DeeplinkEvent.TranslationEvent.ShowOriginalStatus>(displayed.translationEvent())
     }
 
     @Test
@@ -43,7 +43,7 @@ class GalleryTranslationTest {
         assertSame(original, original.withTranslation(false))
         assertEquals("原文标题", original.title)
         assertEquals("翻译标题", original.translation?.title)
-        assertIs<DeeplinkEvent.TranslationEvent.Translate>(original.translationEvent())
+        assertIs<DeeplinkEvent.TranslationEvent.TranslateStatus>(original.translationEvent())
         assertEquals("翻译标题", original.copy(translation = source.translation).withTranslation(false).title)
     }
 
@@ -106,9 +106,9 @@ class GalleryTranslationTest {
         val loading = source.copy(translation = source.translation!!.copy(state = TranslationDisplayState.Translating))
         val failed = source.copy(translation = source.translation.copy(state = TranslationDisplayState.Failed))
         assertSame(loading, loading.withTranslation(false))
-        assertIs<DeeplinkEvent.TranslationEvent.ShowOriginal>(loading.translationEvent())
+        assertIs<DeeplinkEvent.TranslationEvent.ShowOriginalStatus>(loading.translationEvent())
         assertSame(failed, failed.withTranslation(false))
-        assertIs<DeeplinkEvent.TranslationEvent.RetryTranslation>(failed.translationEvent())
+        assertIs<DeeplinkEvent.TranslationEvent.RetryStatus>(failed.translationEvent())
     }
 
     @Test

@@ -65,11 +65,11 @@ public data class GalleryDetail(
                 when (state) {
                     TranslationDisplayState.Translating,
                     TranslationDisplayState.Translated,
-                    -> DeeplinkEvent.TranslationEvent.ShowOriginal(statusKey)
+                    -> DeeplinkEvent.TranslationEvent.ShowOriginalStatus(accountType, statusKey)
 
-                    TranslationDisplayState.Failed -> DeeplinkEvent.TranslationEvent.RetryTranslation(statusKey)
+                    TranslationDisplayState.Failed -> DeeplinkEvent.TranslationEvent.RetryStatus(accountType, statusKey)
 
-                    TranslationDisplayState.Hidden -> DeeplinkEvent.TranslationEvent.Translate(statusKey)
+                    TranslationDisplayState.Hidden -> DeeplinkEvent.TranslationEvent.TranslateStatus(accountType, statusKey)
                 }
             return ClickEvent.Deeplink(DeeplinkEvent(accountKey = accountKey, translationEvent = event))
         }
