@@ -29,6 +29,7 @@ public struct CommonProfileHeader: View {
     @Environment(\.timelineAppearance.timelineDisplayMode) private var timelineDisplayMode
     @Environment(\.profileUsesPlainStyle) private var profileUsesPlainStyle
     @Environment(\.profileHeaderCardBelowBanner) private var cardBelowBanner
+    @Environment(\.translateConfig) private var translateConfig
     @Environment(\.openURL) private var openURL
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -40,6 +41,7 @@ public struct CommonProfileHeader: View {
     private let isMe: UiState<KotlinBoolean>
     private let bannerTopInset: CGFloat
     private let showsFollowButton: Bool
+    private let showTranslate: Bool
     private let onFollowClick: (FollowButtonState) -> Void
     private let onFollowingClick: () -> Void
     private let onFansClick: () -> Void
@@ -51,6 +53,7 @@ public struct CommonProfileHeader: View {
         isMe: UiState<KotlinBoolean>,
         bannerTopInset: CGFloat = 0,
         showsFollowButton: Bool = true,
+        showTranslate: Bool = true,
         onFollowClick: @escaping (FollowButtonState) -> Void,
         onFollowingClick: @escaping () -> Void,
         onFansClick: @escaping () -> Void
@@ -61,6 +64,7 @@ public struct CommonProfileHeader: View {
         self.isMe = isMe
         self.bannerTopInset = bannerTopInset
         self.showsFollowButton = showsFollowButton
+        self.showTranslate = showTranslate
         self.onFollowClick = onFollowClick
         self.onFollowingClick = onFollowingClick
         self.onFansClick = onFansClick
@@ -257,16 +261,19 @@ public struct CommonProfileHeader: View {
                             .accessibilityLabel(Text("profile_mark_bot", bundle: FlareAppleUILocalization.bundle))
                     }
                 }
-                if user.translationDisplayState != .hidden {
-                    TranslateStatusComponent(data: user.translationDisplayState)
-                        .font(.caption)
-                        .flareSecondaryText()
-                }
             }
-            if let desc = user.description_ {
-                RichText(text: desc)
-                    .lineSpacing(1)
-                    .textSelection(.enabled)
+            if showTranslate, let bar = user.translationBar {
+                TranslationBarView(state: bar)
+            }
+            let descriptions = user.visibleDescriptions(showOriginal: translateConfig.showOriginalWithTranslation)
+            if !descriptions.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(Array(descriptions.enumerated()), id: \.offset) { _, desc in
+                        RichText(text: desc)
+                            .lineSpacing(1)
+                            .textSelection(.enabled)
+                    }
+                }
             }
 
             if let bottomContent = user.bottomContent {
@@ -325,6 +332,7 @@ public struct ProfileHeader: View {
     private let followButtonState: UiState<FollowButtonState>
     private let isMe: UiState<KotlinBoolean>
     private let bannerTopInset: CGFloat
+    private let showTranslate: Bool
     private let onFollowClick: (UiProfile, FollowButtonState) -> Void
     private let onFollowingClick: (MicroBlogKey) -> Void
     private let onFansClick: (MicroBlogKey) -> Void
@@ -335,6 +343,7 @@ public struct ProfileHeader: View {
         followButtonState: UiState<FollowButtonState>,
         isMe: UiState<KotlinBoolean>,
         bannerTopInset: CGFloat = 0,
+        showTranslate: Bool = true,
         onFollowClick: @escaping (UiProfile, FollowButtonState) -> Void,
         onFollowingClick: @escaping (MicroBlogKey) -> Void,
         onFansClick: @escaping (MicroBlogKey) -> Void
@@ -344,6 +353,7 @@ public struct ProfileHeader: View {
         self.followButtonState = followButtonState
         self.isMe = isMe
         self.bannerTopInset = bannerTopInset
+        self.showTranslate = showTranslate
         self.onFollowClick = onFollowClick
         self.onFollowingClick = onFollowingClick
         self.onFansClick = onFansClick
@@ -360,6 +370,7 @@ public struct ProfileHeader: View {
                 followButtonState: followButtonState,
                 isMe: isMe,
                 bannerTopInset: bannerTopInset,
+                showTranslate: showTranslate,
                 onFollowClick: { _ in },
                 onFollowingClick: {},
                 onFansClick: {}
@@ -372,6 +383,7 @@ public struct ProfileHeader: View {
                 followButtonState: followButtonState,
                 isMe: isMe,
                 bannerTopInset: bannerTopInset,
+                showTranslate: showTranslate,
                 onFollowClick: { followButtonState in onFollowClick(data.data, followButtonState) },
                 onFollowingClick: onFollowingClick,
                 onFansClick: onFansClick
@@ -386,6 +398,7 @@ public struct ProfileHeaderSuccess: View {
     private let followButtonState: UiState<FollowButtonState>
     private let isMe: UiState<KotlinBoolean>
     private let bannerTopInset: CGFloat
+    private let showTranslate: Bool
     private let onFollowClick: (FollowButtonState) -> Void
     private let onFollowingClick: (MicroBlogKey) -> Void
     private let onFansClick: (MicroBlogKey) -> Void
@@ -396,6 +409,7 @@ public struct ProfileHeaderSuccess: View {
         followButtonState: UiState<FollowButtonState>,
         isMe: UiState<KotlinBoolean>,
         bannerTopInset: CGFloat = 0,
+        showTranslate: Bool = true,
         onFollowClick: @escaping (FollowButtonState) -> Void,
         onFollowingClick: @escaping (MicroBlogKey) -> Void,
         onFansClick: @escaping (MicroBlogKey) -> Void
@@ -405,6 +419,7 @@ public struct ProfileHeaderSuccess: View {
         self.followButtonState = followButtonState
         self.isMe = isMe
         self.bannerTopInset = bannerTopInset
+        self.showTranslate = showTranslate
         self.onFollowClick = onFollowClick
         self.onFollowingClick = onFollowingClick
         self.onFansClick = onFansClick
@@ -417,6 +432,7 @@ public struct ProfileHeaderSuccess: View {
             followButtonState: followButtonState,
             isMe: isMe,
             bannerTopInset: bannerTopInset,
+            showTranslate: showTranslate,
             onFollowClick: onFollowClick,
             onFollowingClick: {
                 onFollowingClick(user.key)

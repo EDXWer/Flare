@@ -21,7 +21,7 @@ public struct TimelineView: View {
         case .gap(let gap):
             TimelineGapView(gap: gap)
         case .feed(let feed):
-            FeedView(data: feed)
+            FeedView(data: feed, showTranslate: showTranslate)
         case .post(let post):
             VStack(spacing: 8) {
                 StatusView(

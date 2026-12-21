@@ -69,6 +69,7 @@ public struct StatusView: View {
     @Environment(\.timelineAppearance.showMedia) private var appearanceShowsMedia
     @Environment(\.timelineAppearance.showSensitiveContent) private var showSensitiveContent
     @Environment(\.timelineAppearance.aiConfig.agent) private var agentEnabled
+    @Environment(\.aiConfig) private var aiConfig
     @Environment(\.timelineGalleryFallback) private var isGalleryFallback
     @Environment(\.timelineQuoteAttachmentShape) private var quoteAttachmentShape
     @Environment(\.translateConfig) private var translateConfig
@@ -189,7 +190,7 @@ public struct StatusView: View {
         let hasEmojiReactions = showEmojiReactions && !emojiReactions.isEmpty
         let showsReactions = showMedia && !isQuote && (sourceChannelName != nil || hasEmojiReactions)
         let visibility = data.visibility
-        let translationDisplayState = data.translationDisplayState
+        let translationBar = showTranslate && !isGalleryFallback ? data.translationBar : nil
         let createdAt = data.createdAt
         let actions = Array(data.actions)
         let accountType = data.accountType
@@ -198,12 +199,12 @@ public struct StatusView: View {
         let contentLineLimit: Int? = isDetail || textExpanded || effectiveLineLimit == Int(Int32.max) ? nil : effectiveLineLimit
         let collapseThreshold = maxLine == nil ? max(15, effectiveLineLimit) : effectiveLineLimit
         let canExpandLineLimitedContent = contentLineLimit != nil && !isDetail && !textExpanded && showExpandTextButton
-        let showsDetailTranslation = isDetail && showTranslate && !data.content.original.isEmpty
+        let showsDetailTldr = isDetail && showTranslate && aiConfig.tldr && data.content.original.isLongText
         let hasBodyText = contents.contains { !$0.isEmpty }
         let showsPoll = poll != nil && showMedia
-        let hasPreMediaText = !contentWarningIsEmpty || hasBodyText ||
-            (showsDetailTranslation && !showsPoll)
-        let hasBodyAfterReply = !contentWarningIsEmpty || hasBodyText || showsDetailTranslation || showsPoll
+        let hasPreMediaText = translationBar != nil || !contentWarningIsEmpty || hasBodyText ||
+            (showsDetailTldr && !showsPoll)
+        let hasBodyAfterReply = translationBar != nil || !contentWarningIsEmpty || hasBodyText || showsDetailTldr || showsPoll
         let hasPreMediaBody = replyToHandle != nil || hasBodyAfterReply
         let replyBeforeAttachments = replyToHandle != nil && !isGalleryFallback && !hasBodyAfterReply
         let replyBeforeFooter = replyBeforeAttachments && !showsAttachments
@@ -308,7 +309,6 @@ public struct StatusView: View {
                                     UserOnelineView(data: user, showAvatar: false, subtitle: data.authorSubtitle) {
                                         topEndContent(
                                             visibility: visibility,
-                                            translationDisplayState: translationDisplayState,
                                             platformIcon: data.platformIcon,
                                             platformId: data.platformId,
                                             createdAt: createdAt,
@@ -322,7 +322,6 @@ public struct StatusView: View {
                                     UserOnelineView(data: user, showAvatar: true, subtitle: data.authorSubtitle) {
                                         topEndContent(
                                             visibility: visibility,
-                                            translationDisplayState: translationDisplayState,
                                             platformIcon: data.platformIcon,
                                             platformId: data.platformId,
                                             createdAt: createdAt,
@@ -336,7 +335,6 @@ public struct StatusView: View {
                                     UserCompatView(data: user, subtitle: data.authorSubtitle) {
                                         topEndContent(
                                             visibility: visibility,
-                                            translationDisplayState: translationDisplayState,
                                             platformIcon: data.platformIcon,
                                             platformId: data.platformId,
                                             createdAt: createdAt,
@@ -362,6 +360,9 @@ public struct StatusView: View {
                                     alignment: .leading,
                                     spacing: 8,
                                 ) {
+                                    if let translationBar {
+                                        TranslationBarView(state: translationBar)
+                                    }
                                     if !contentWarningIsEmpty {
                                         VStack(alignment: .leading, spacing: 8) {
                                             ForEach(Array(contentWarnings.enumerated()), id: \.offset) { _, contentWarning in
@@ -435,8 +436,8 @@ public struct StatusView: View {
                                         }
                                     }
 
-                                    if showsDetailTranslation {
-                                        StatusTranslateView(
+                                    if showsDetailTldr {
+                                        StatusTldrView(
                                             content: data.content.original,
                                             contentWarning: data.contentWarning?.original
                                         )
@@ -543,7 +544,8 @@ public struct StatusView: View {
                                 showMedia: showMedia && appearanceShowsMedia,
                                 showSensitiveContent: showSensitiveContent,
                                 expandContentWarning: expandContentWarning,
-                                showOriginalWithTranslation: showOriginal
+                                showOriginalWithTranslation: showOriginal,
+                                showTranslate: showTranslate
                             )
                             .id(data.stableItemKey)
                             .padding(.top, showsImages || showsCard || showsQuotes ? 8 : firstAttachmentSpacing)
@@ -685,7 +687,6 @@ public struct StatusView: View {
 
     private func topEndContent(
         visibility: UiTimelineV2.PostVisibility?,
-        translationDisplayState: TranslationDisplayState,
         platformIcon: IconType,
         platformId: String,
         createdAt: UiDateTime,
@@ -695,10 +696,6 @@ public struct StatusView: View {
         HStack(spacing: 4) {
             if let visibility {
                 StatusVisibilityView(data: visibility, iconSize: topEndIconHeight)
-                    .flareSecondaryText()
-            }
-            if translationDisplayState != .hidden {
-                TranslateStatusComponent(data: translationDisplayState, iconSize: topEndIconHeight)
                     .flareSecondaryText()
             }
             if showPlatformLogo {

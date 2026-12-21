@@ -17,6 +17,7 @@ public struct ProfileShareContent: View {
             isMe: UiStateSuccess(data: KotlinBoolean(bool: true)),
             bannerTopInset: 0,
             showsFollowButton: false,
+            showTranslate: false,
             onFollowClick: { _ in },
             onFollowingClick: {},
             onFansClick: {}

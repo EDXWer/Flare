@@ -70,25 +70,6 @@ final class MacStatusActionAnimationTests: XCTestCase {
         XCTAssertLessThanOrEqual(channelInk.width, channelFitting.width + 0.5)
         XCTAssertLessThanOrEqual(channelInk.height, ceil(iconSize) + 0.5)
         XCTAssertGreaterThan(channelInk.width, channelInk.height * 1.1)
-
-        let translating = TranslateStatusComponent(data: .translating, iconSize: iconSize)
-        let translatingHost = NSHostingView(rootView: translating)
-        XCTAssertEqual(translatingHost.fittingSize.height, ceil(iconSize), accuracy: 0.5)
-        let translatingInk = try renderedInkSize(translating)
-        XCTAssertGreaterThan(translatingInk.height, 0)
-        XCTAssertGreaterThan(translatingInk.width, iconSize * 2.3, "Translating badge must render natural-width language icon and progress indicator")
-        XCTAssertLessThanOrEqual(translatingInk.height, ceil(iconSize) + 0.5)
-
-        let footnoteSize = NSFont.preferredFont(forTextStyle: .footnote).pointSize
-        let feedTranslating = TranslateStatusComponent(data: .translating, iconSize: footnoteSize)
-        XCTAssertEqual(NSHostingView(rootView: feedTranslating).fittingSize.height, footnoteSize, accuracy: 0.1)
-        let feedInk = try renderedInkSize(feedTranslating)
-        XCTAssertGreaterThan(feedInk.width, footnoteSize * 2)
-        XCTAssertLessThanOrEqual(feedInk.height, footnoteSize + 0.5)
-
-        let profileTranslating = TranslateStatusComponent(data: .translating).font(.caption)
-        let profileInk = try renderedInkSize(profileTranslating)
-        XCTAssertEqual(profileInk.height, 16, accuracy: 1)
     }
 
     func testMacOSStatusViewInsightButtonExpandsHitTargetWithoutInflatingHeight() async throws {
@@ -577,7 +558,7 @@ final class MacStatusActionAnimationTests: XCTestCase {
                 card: nil, createdAt: source.createdAt, emojiReactions: [], sourceChannel: nil, visibility: nil,
                 replyToHandle: nil, references: [], clickEvent: ClickEventNoop.shared, mediaClickPolicy: .openStatusMedia,
                 accountType: source.accountType, itemKey: id, pluginId: nil, authorSubtitleInternal: nil, communityNote: nil,
-                pluginWidgets: cards
+                pluginWidgets: cards, translationBar: nil, detectedSourceLanguage: nil
             )
             return StatusView(data: post, isClickable: false, maxLine: 1, forceHideActions: true).frame(width: 320, alignment: .leading)
         }
@@ -652,7 +633,8 @@ final class MacStatusActionAnimationTests: XCTestCase {
             platformIcon: platformIcon, clickEvent: ClickEventNoop.shared,
             banner: nil, description: nil, sourceLanguages: [], translationDisplayState: .hidden,
             matrices: UiProfile.Matrices(fansCount: 0, followsCount: 0, statusesCount: 0, platformFansCount: nil),
-            mark: [], bottomContent: nil, pluginId: nil, clearedMarks: [], url: nil)
+            mark: [], bottomContent: nil, pluginId: nil, clearedMarks: [], url: nil,
+            descriptionTranslation: nil, translationBar: nil)
         let actionCounts: [(UiIcon, Int64?)] = isCalibration
             ? [(.reply, nil), (.retweet, nil), (.like, nil), (.more, nil)]
             : [(.reply, 3), (.retweet, 12), (.like, 128), (.bookmark, 0), (.more, nil)]
