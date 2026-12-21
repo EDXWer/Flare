@@ -55,9 +55,12 @@ import dev.dimension.flare.ui.model.UiProfile
 import dev.dimension.flare.ui.model.UiState
 import dev.dimension.flare.ui.model.toUi
 import dev.dimension.flare.ui.model.withProxy
+import dev.dimension.flare.ui.render.RenderContent
+import dev.dimension.flare.ui.render.RenderRun
 import dev.dimension.flare.ui.render.TranslationDocument
 import dev.dimension.flare.ui.render.TranslationTokenKind
 import dev.dimension.flare.ui.render.toUiPlainText
+import dev.dimension.flare.ui.render.uiRichTextOf
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -470,6 +473,86 @@ class UserHandlerTest : RobolectricTest() {
             val resolvedProfile = assertIs<UiState.Success<UiProfile>>(resolved).data
             assertEquals("Original bio", resolvedProfile.description?.raw)
             assertEquals("翻译后的简介", resolvedProfile.descriptionTranslation?.raw)
+        }
+
+    @Test
+    fun translatedProfileDescriptionBindsMediaProxyAndFiltersPluginMedia() =
+        runTest {
+            val emojiUrl = "https://cdn.test.social/emoji/wave.png"
+            val bioWithEmoji =
+                uiRichTextOf(
+                    listOf(
+                        RenderContent.Text(
+                            persistentListOf(
+                                RenderRun.Text("Hello "),
+                                RenderRun.Image(url = emojiUrl, alt = ":wave:"),
+                            ),
+                        ),
+                    ),
+                )
+            val translatedBioWithEmoji =
+                uiRichTextOf(
+                    listOf(
+                        RenderContent.Text(
+                            persistentListOf(
+                                RenderRun.Text("你好 "),
+                                RenderRun.Image(url = emojiUrl, alt = ":wave:"),
+                            ),
+                        ),
+                    ),
+                )
+            val profile =
+                createProfile(id = "emoji-bio", host = "test.social", handle = "@emoji-bio@test.social").copy(
+                    description = bioWithEmoji,
+                    sourceLanguages = persistentListOf(nonTargetLanguageTag()),
+                )
+            db.userDao().insert(
+                DbUser(
+                    userKey = profile.key,
+                    name = profile.name.raw,
+                    canonicalHandle = profile.handle.canonical,
+                    host = "test.social",
+                    content = profile,
+                ),
+            )
+            appDataStore.appSettingsStore.updateData {
+                it.copy(
+                    language = "zh-CN",
+                    translateConfig = aiPreTranslateConfig(),
+                    aiConfig = AppSettings.AiConfig(),
+                )
+            }
+            db.translationDao().insert(
+                DbTranslation(
+                    entityType = TranslationEntityType.Profile,
+                    entityKey = profile.translationEntityKey(),
+                    targetLanguage = Locale.language,
+                    sourceHash = profile.translationPayload().sourceHash(aiTranslationProviderCacheKey),
+                    status = TranslationStatus.Completed,
+                    payload = TranslationPayload(description = translatedBioWithEmoji),
+                    updatedAt = 1L,
+                ),
+            )
+
+            val accountProxy = ProxyRef.forAccount(accountKey)
+            val scopedHandler = UserHandler(host = "test.social", loader = loader, proxy = accountProxy)
+            val emitted =
+                scopedHandler
+                    .userById("emoji-bio")
+                    .data
+                    .filterIsInstance<CacheState.Success<UiProfile>>()
+                    .first()
+                    .data
+
+            val translatedImages = assertNotNull(emitted.descriptionTranslation).imageMedias
+            assertEquals(1, translatedImages.size)
+            assertEquals(accountProxy, translatedImages.single().proxy)
+
+            val pluginFiltered =
+                emitted
+                    .copy(pluginId = "plugin.blocked")
+                    .withProxy(accountProxy)
+            assertTrue(assertNotNull(pluginFiltered.descriptionTranslation).imageMedias.isEmpty())
         }
 
     @Test
