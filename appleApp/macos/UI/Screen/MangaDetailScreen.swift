@@ -197,7 +197,8 @@ struct MangaDetailContentView: View {
 
     private func hasSynopsisOrTags(_ detail: UiMangaDetail) -> Bool {
         detail.content?.innerText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false ||
-            detail.tagGroups.contains(where: { !$0.tags.isEmpty })
+            detail.tagGroups.contains(where: { !$0.tags.isEmpty }) ||
+            translation?.translationBar != nil
     }
 
     var body: some View {
@@ -230,25 +231,6 @@ struct MangaDetailContentView: View {
         }
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
-                if let translation {
-                    let translateLabel = FlareAppleUILocalization.string(
-                        translation.showTranslation ? "Show original" : "Translate",
-                        fallback: translation.showTranslation ? "Show original" : "Translate"
-                    )
-                    Button {
-                        translation.toggleTranslation()
-                    } label: {
-                        if translation.isTranslating {
-                            ProgressView().controlSize(.small)
-                        } else {
-                            Image(fontAwesome: .language)
-                        }
-                    }
-                    .accessibilityLabel(Text(verbatim: translateLabel))
-                    .accessibilityIdentifier("manga_translation_toggle")
-                    .help(translateLabel)
-                }
-
                 let refreshLabel = FlareAppleUILocalization.string("Refresh", fallback: "Refresh")
                 Button {
                     onRefresh()
@@ -443,7 +425,7 @@ struct MangaDetailContentView: View {
                 heroCard(detail: detail)
 
                 if hasSynopsisOrTags(detail) {
-                    MangaSynopsisAndTagsCardView(detail: detail)
+                    MangaSynopsisAndTagsCardView(detail: detail, translation: translation)
                 }
 
                 if availableTabs.count > 1 {
@@ -525,7 +507,6 @@ struct MangaDetailContentView: View {
     private func heroCard(detail: UiMangaDetail) -> some View {
         MangaHeroCardView(
             detail: detail,
-            translation: translation,
             primaryReadTarget: primaryReadTarget,
             onOpenCover: { cover in
                 onNavigate(.mediaRaw([cover], 0, cover.previewUrl))
@@ -659,27 +640,6 @@ private struct MacMangaInspectorPane: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
 
-                if let translation {
-                    if translation.isTranslating {
-                        ProgressView()
-                            .frame(maxWidth: .infinity)
-                    }
-                    if translation.error != nil {
-                        Button {
-                            translation.retry()
-                        } label: {
-                            Text(
-                                verbatim: FlareAppleUILocalization.string(
-                                    "Retry translation",
-                                    fallback: "Retry translation"
-                                )
-                            )
-                        }
-                        .buttonStyle(.bordered)
-                        .accessibilityIdentifier("manga_translation_retry")
-                    }
-                }
-
                 if primaryReadTarget != nil || showsBookmarkFallback {
                     HStack(spacing: 10) {
                         if let target = primaryReadTarget {
@@ -748,11 +708,25 @@ private struct MacMangaInspectorPane: View {
                 }
             }
 
-            if hasSynopsis || hasTags {
+            let translationBar = translation?.translationBar
+            if hasSynopsis || hasTags || translationBar != nil {
                 Divider()
                     .padding(.horizontal, 16)
 
                 VStack(alignment: .leading, spacing: 12) {
+                    if let translation, let bar = translationBar {
+                        TranslationBarView(state: bar) {
+                            switch bar.status {
+                            case .failed:
+                                translation.retry()
+                            case .idle, .translated:
+                                translation.toggleTranslation()
+                            case .translating:
+                                break
+                            }
+                        }
+                    }
+
                     if let content = detail.content, hasSynopsis {
                         MangaSynopsisContentView(content: content)
                     }

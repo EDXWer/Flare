@@ -229,7 +229,6 @@ public struct MangaHeroCardView: View {
     @Environment(\.openURL) private var openURL
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     public let detail: UiMangaDetail
-    public let translation: (any MangaTranslatePresenterState)?
     public let primaryReadTarget: PrimaryReadTarget?
     public let onOpenCover: (UiMediaImage) -> Void
     public let onOpenProfile: (AccountType, MicroBlogKey) -> Void
@@ -237,14 +236,12 @@ public struct MangaHeroCardView: View {
 
     public init(
         detail: UiMangaDetail,
-        translation: (any MangaTranslatePresenterState)?,
         primaryReadTarget: PrimaryReadTarget?,
         onOpenCover: @escaping (UiMediaImage) -> Void,
         onOpenProfile: @escaping (AccountType, MicroBlogKey) -> Void,
         onOpenReader: @escaping (String, Int) -> Void
     ) {
         self.detail = detail
-        self.translation = translation
         self.primaryReadTarget = primaryReadTarget
         self.onOpenCover = onOpenCover
         self.onOpenProfile = onOpenProfile
