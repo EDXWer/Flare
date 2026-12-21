@@ -17,6 +17,7 @@ import dev.dimension.flare.data.database.cache.model.DbDirectMessageTimeline
 import dev.dimension.flare.data.database.cache.model.DbMessageItem
 import dev.dimension.flare.data.database.cache.model.DbMessageRoom
 import dev.dimension.flare.data.database.cache.model.DbMessageRoomReference
+import dev.dimension.flare.data.database.observeReaderFirst
 import dev.dimension.flare.data.datasource.microblog.createSendingDirectMessage
 import dev.dimension.flare.data.datasource.microblog.loader.DirectMessageDelta
 import dev.dimension.flare.data.datasource.microblog.loader.DirectMessageLoader
@@ -43,9 +44,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlin.native.HiddenFromObjC
@@ -148,12 +147,12 @@ public class DirectMessageHandler(
             },
             cacheSource = {
                 database
-                    .messageDao()
-                    .getRoomInfo(
-                        roomKey = roomKey,
-                        accountType = accountType,
-                    ).distinctUntilChanged()
-                    .map { room -> room?.content?.copy(unreadCount = room.unreadCount)?.withProxy(ProxyRef.forAccount(accountKey)) }
+                    .observeReaderFirst("DbDirectMessageTimeline") {
+                        database.messageDao().getRoomInfoSync(
+                            roomKey = roomKey,
+                            accountType = accountType,
+                        )
+                    }.map { room -> room?.content?.copy(unreadCount = room.unreadCount)?.withProxy(ProxyRef.forAccount(accountKey)) }
                     .filterNotNull()
                     .combine(loader.runtimeTransformer) { room, transformer ->
                         transformer.room(room)
@@ -414,10 +413,10 @@ public class DirectMessageHandler(
         val current =
             database
                 .messageDao()
-                .getRoomInfo(
+                .getRoomInfoSync(
                     roomKey = roomKey,
                     accountType = accountType,
-                ).first()
+                )
                 ?: return
         val latest = database.messageDao().getLatestMessage(roomKey)
         val nextUnreadCount = unreadCount ?: current.unreadCount
@@ -449,8 +448,7 @@ public class DirectMessageHandler(
         val cachedUsers =
             database
                 .userDao()
-                .findByKeys(map { it.user.key })
-                .first()
+                .getByKeys(map { it.user.key })
                 .associateBy { it.userKey }
         return map { item ->
             cachedUsers[item.user.key]?.content?.let { cachedUser ->

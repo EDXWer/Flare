@@ -8,6 +8,7 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.room3.withReadTransaction
 import dev.dimension.flare.common.Locale
 import dev.dimension.flare.common.decodeJson
 import dev.dimension.flare.common.encodeJson
@@ -18,6 +19,7 @@ import dev.dimension.flare.data.database.cache.clearGuestPluginData
 import dev.dimension.flare.data.database.cache.clearHomeTimelinesForAccount
 import dev.dimension.flare.data.database.cache.connect
 import dev.dimension.flare.data.database.cache.invalidateGuestPluginCachedContent
+import dev.dimension.flare.data.database.observeReaderFirst
 import dev.dimension.flare.data.datasource.microblog.ComposeData
 import dev.dimension.flare.data.datasource.microblog.MicroblogDataSource
 import dev.dimension.flare.data.datasource.microblog.UnavailableMicroblogDataSource
@@ -61,7 +63,6 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -106,43 +107,47 @@ internal class AccountRepository internal constructor(
     @OptIn(ExperimentalCoroutinesApi::class)
     internal val activeAccount: Flow<UiState<UiAccount>> by lazy {
         platformRegistry.platforms.flatMapLatest { platforms ->
-            combine(
-                appDatabase.accountDao().activeAccount(platforms.map { it.platformId }),
-                appDatabase.accountDao().allAccounts(),
-            ) { active, accounts ->
-                when {
-                    active != null -> {
-                        UiState.Success(active.toUi(platformRegistry))
+            val platformIds = platforms.map { it.platformId }
+            appDatabase
+                .observeReaderFirst("DbAccount") {
+                    appDatabase.withReadTransaction {
+                        appDatabase.accountDao().getActiveAccount(platformIds) to appDatabase.accountDao().getAllAccounts()
                     }
+                }.map { (active, accounts) ->
+                    when {
+                        active != null -> {
+                            UiState.Success(active.toUi(platformRegistry))
+                        }
 
-                    accounts.isNotEmpty() -> {
-                        UiState.Error(
-                            NoAvailableAccountException(accounts.map { it.platformId }.distinct()),
-                        )
+                        accounts.isNotEmpty() -> {
+                            UiState.Error(
+                                NoAvailableAccountException(accounts.map { it.platformId }.distinct()),
+                            )
+                        }
+
+                        else -> {
+                            UiState.Error(NoActiveAccountException)
+                        }
                     }
-
-                    else -> {
-                        UiState.Error(NoActiveAccountException)
+                }.distinctUntilChangedBy { state ->
+                    when (state) {
+                        is UiState.Success -> state.data.accountKey
+                        is UiState.Error -> state.throwable
+                        is UiState.Loading -> state
                     }
                 }
-            }.distinctUntilChangedBy { state ->
-                when (state) {
-                    is UiState.Success -> state.data.accountKey
-                    is UiState.Error -> state.throwable
-                    is UiState.Loading -> state
-                }
-            }
         }
     }
     internal val allAccounts: Flow<ImmutableList<UiAccount>> by lazy {
         appDatabase
-            .accountDao()
-            .sortedAccounts()
+            .observeReaderFirst("DbAccount") { appDatabase.accountDao().getSortedAccounts() }
             .combine(platformRegistry.platforms) { accounts, _ ->
                 accounts.map { it.toUi(platformRegistry) }.toImmutableList()
             }.distinctUntilChanged()
     }
     private val dataSourceCacheMutex = Mutex()
+    private val credentialPreparationMapMutex = Mutex()
+    private val credentialPreparationMutexes = mutableMapOf<MicroBlogKey, Mutex>()
     private val replyPublications =
         MutableSharedFlow<Pair<MicroBlogKey, MicroBlogKey>>(extraBufferCapacity = 32, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     internal val publishedReplies = replyPublications.asSharedFlow()
@@ -408,8 +413,7 @@ internal class AccountRepository internal constructor(
             val platformAccounts =
                 appDatabase
                     .accountDao()
-                    .allAccounts()
-                    .first()
+                    .getAllAccounts()
                     .filter { it.platformId == platformId }
             val accounts = platformAccounts.filter { ownsCredential(it.credential_json) }
             beforeDelete()
@@ -419,8 +423,7 @@ internal class AccountRepository internal constructor(
                 val preservedHosts =
                     appDatabase
                         .accountDao()
-                        .allAccounts()
-                        .first()
+                        .getAllAccounts()
                         .mapTo(hashSetOf()) { it.account_key.host }
                 cacheDatabase.clearGuestPluginData(
                     platformId = platformId,
@@ -435,8 +438,7 @@ internal class AccountRepository internal constructor(
         val preservedHosts =
             appDatabase
                 .accountDao()
-                .allAccounts()
-                .first()
+                .getAllAccounts()
                 .mapTo(hashSetOf()) { it.account_key.host }
         cacheDatabase.clearGuestPluginData(
             platformId = platformId,
@@ -447,6 +449,7 @@ internal class AccountRepository internal constructor(
 
     private suspend fun deleteAccount(accountKey: MicroBlogKey) {
         val previous = dataSourceCacheMutex.withLock { removeDataSource(accountKey, CompletableDeferred(false)) }
+        credentialPreparationMapMutex.withLock { credentialPreparationMutexes.remove(accountKey) }
         (previous as? AutoCloseable)?.close()
         org.koin.mp.KoinPlatformTools
             .defaultContext()
@@ -524,19 +527,20 @@ internal class AccountRepository internal constructor(
     }
 
     internal fun getFlow(accountKey: MicroBlogKey): Flow<UiState<UiAccount>> =
-        appDatabase.accountDao().get(accountKey).combine(platformRegistry.platforms) { account, _ ->
-            if (account == null) {
-                UiState.Error(NoActiveAccountException)
-            } else {
-                UiState.Success(account.toUi(platformRegistry))
+        appDatabase
+            .observeReaderFirst("DbAccount") { appDatabase.accountDao().getAccount(accountKey) }
+            .combine(platformRegistry.platforms) { account, _ ->
+                if (account == null) {
+                    UiState.Error(NoActiveAccountException)
+                } else {
+                    UiState.Success(account.toUi(platformRegistry))
+                }
             }
-        }
 
     internal suspend fun find(accountKey: MicroBlogKey): UiAccount? =
         appDatabase
             .accountDao()
-            .get(accountKey)
-            .firstOrNull()
+            .getAccount(accountKey)
             ?.toUi(platformRegistry)
 
     internal inline fun <reified T : Any> credentialFlow(accountKey: MicroBlogKey): Flow<T> =
@@ -550,8 +554,7 @@ internal class AccountRepository internal constructor(
         serializer: KSerializer<T>,
     ): Flow<T> =
         appDatabase
-            .accountDao()
-            .get(accountKey)
+            .observeReaderFirst("DbAccount") { appDatabase.accountDao().getAccount(accountKey) }
             .mapNotNull { it }
             .map {
                 it.credential_json.decodeJson(serializer)
@@ -561,8 +564,7 @@ internal class AccountRepository internal constructor(
         val accounts =
             appDatabase
                 .accountDao()
-                .allAccounts()
-                .first()
+                .getAllAccounts()
                 .filter { it.platformId == platformId }
         accounts.forEach { account ->
             val previous = dataSourceCacheMutex.withLock { removeDataSource(account.account_key) }
@@ -604,13 +606,35 @@ internal class AccountRepository internal constructor(
             val (revision, existing) = dataSourceCacheMutex.withLock { dataSourceRevisions.value[key] to dataSourceCache.value[key] }
             if (revision?.await() == false) return null
             if (existing?.first === spec) return existing.second
+            val accountPreparationMutex =
+                credentialPreparationMapMutex.withLock {
+                    credentialPreparationMutexes.getOrPut(key) { Mutex() }
+                }
             val dbAccount =
-                appDatabase.connect {
+                accountPreparationMutex.withLock {
                     val stored =
-                        appDatabase.accountDao().getAccount(key)?.takeIf { it.platformId == spec.platformId } ?: return@connect null
+                        appDatabase.accountDao().getAccount(key)?.takeIf { it.platformId == spec.platformId }
+                            ?: return@withLock null
                     val prepared = spec.prepareCredential(stored.credential_json)
-                    if (prepared != stored.credential_json) appDatabase.accountDao().setCredential(key, prepared)
-                    stored.copy(credential_json = prepared)
+                    if (prepared == stored.credential_json) {
+                        stored
+                    } else {
+                        appDatabase.connect {
+                            val current =
+                                appDatabase.accountDao().getAccount(key)?.takeIf { it.platformId == spec.platformId }
+                                    ?: return@connect null
+                            val updated =
+                                if (current.credential_json == stored.credential_json) {
+                                    prepared
+                                } else {
+                                    spec.prepareCredential(current.credential_json)
+                                }
+                            if (updated != current.credential_json) {
+                                appDatabase.accountDao().setCredential(key, updated)
+                            }
+                            current.copy(credential_json = updated)
+                        }
+                    }
                 } ?: return null
             val source =
                 spec.createDataSource(

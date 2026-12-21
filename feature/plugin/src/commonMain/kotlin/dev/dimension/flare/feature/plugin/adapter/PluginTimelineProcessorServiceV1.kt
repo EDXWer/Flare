@@ -206,6 +206,7 @@ internal class PluginTimelineProcessorServiceV1(
     private val localeProvider: () -> String = { Locale.language },
     private val coalesceDelayMillis: Long = DEFAULT_COALESCE_DELAY_MILLIS,
     private val errorCooldownMillis: Long = DEFAULT_ERROR_COOLDOWN_MILLIS,
+    private val startupMaintenanceDelayMillis: Long = DEFAULT_STARTUP_MAINTENANCE_DELAY_MILLIS,
     private val runtimeInvoker: TimelineBatchRuntimeInvoker = { plugin, key, context, request, validate ->
         subsystem.runtimePool.invokeJson(
             plugin = plugin,
@@ -241,7 +242,7 @@ internal class PluginTimelineProcessorServiceV1(
     private val pluginQueues = LinkedHashMap<String, PluginQueueState>()
 
     private val dbMutex = Mutex()
-    private var lastMaintenanceMillis: Long = 0L
+    private var lastMaintenanceMillis: Long = if (startupMaintenanceDelayMillis > 0L) nowEpochMillis() else 0L
     private var writesSinceMaintenance: Int = 0
 
     private val unregisterCleaner: () -> Unit = subsystem.registerTimelineProcessorCleaner(::clearPlugin)
@@ -285,6 +286,9 @@ internal class PluginTimelineProcessorServiceV1(
         }.launchIn(serviceScope)
 
         taskScope.launch {
+            if (startupMaintenanceDelayMillis > 0L) {
+                delay(startupMaintenanceDelayMillis)
+            }
             dbMutex.withLock {
                 withContext(ioDispatcher) {
                     runMaintenanceLocked(nowEpochMillis())
@@ -1418,8 +1422,13 @@ internal class PluginTimelineProcessorServiceV1(
 
     private suspend fun runMaintenanceLocked(nowMillis: Long) {
         try {
-            dao.deleteExpiredBefore(nowMillis - EXPIRED_PRUNE_AGE_MILLIS)
-            dao.trimOldestKeeping(MAX_DB_ROWS)
+            val expiredCutoff = nowMillis - EXPIRED_PRUNE_AGE_MILLIS
+            if (dao.hasExpiredBefore(expiredCutoff)) {
+                dao.deleteExpiredBefore(expiredCutoff)
+            }
+            if (dao.count() > MAX_DB_ROWS) {
+                dao.trimOldestKeeping(MAX_DB_ROWS)
+            }
             lastMaintenanceMillis = nowMillis
             writesSinceMaintenance = 0
         } catch (error: Exception) {
@@ -1833,6 +1842,7 @@ internal class PluginTimelineProcessorServiceV1(
         const val MAX_INTAKE_COALESCE_MILLIS = 10L
         const val DEFAULT_COALESCE_DELAY_MILLIS = 50L
         const val DEFAULT_ERROR_COOLDOWN_MILLIS = 60_000L
+        const val DEFAULT_STARTUP_MAINTENANCE_DELAY_MILLIS = 3_000L
         const val EXPIRED_PRUNE_AGE_MILLIS = 7L * 24 * 60 * 60 * 1_000L
         const val MAX_DB_ROWS = 10_000
         const val MAINTENANCE_WRITE_THRESHOLD = 50

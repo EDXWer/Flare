@@ -40,6 +40,12 @@ internal interface StatusDao {
         accountType: DbAccountType,
     ): Flow<DbStatus?>
 
+    @Query("SELECT * FROM DbStatus WHERE statusKey = :statusKey AND accountType = :accountType")
+    suspend fun getSync(
+        statusKey: MicroBlogKey,
+        accountType: DbAccountType,
+    ): DbStatus?
+
     @Transaction
     @Query("SELECT * FROM DbStatus WHERE statusKey = :statusKey AND accountType = :accountType")
     fun getWithReferences(

@@ -20,6 +20,7 @@ import dev.dimension.flare.data.database.cache.model.TranslationDisplayOptions
 import dev.dimension.flare.data.database.cache.model.TranslationEntityType
 import dev.dimension.flare.data.database.cache.model.applyTranslation
 import dev.dimension.flare.data.database.cache.model.statusTranslationEntityKey
+import dev.dimension.flare.data.database.observeReaderFirst
 import dev.dimension.flare.data.datasource.microblog.paging.PagingRequest
 import dev.dimension.flare.data.datasource.microblog.paging.RemoteLoader
 import dev.dimension.flare.data.datasource.microblog.paging.TimelinePagingMapper
@@ -47,12 +48,10 @@ import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -403,7 +402,6 @@ private data class ShareReplyTranslationState(
     val translationsByEntityKey: Map<String, List<DbTranslation>>,
 )
 
-@OptIn(ExperimentalCoroutinesApi::class)
 @Composable
 private fun rememberShareReplyTranslations(
     replies: ImmutableList<UiTimelineV2>,
@@ -464,18 +462,15 @@ private fun rememberShareReplyTranslations(
         if (entityKeys.isEmpty()) {
             flowOf(emptyMap())
         } else {
-            database
-                .invalidationTracker
-                .createFlow("DbTranslation", emitInitialState = true)
-                .mapLatest {
-                    withContext(PlatformDispatchers.IO) {
-                        loadTranslationsByEntityKey(
-                            database = database,
-                            entityKeys = entityKeys,
-                            targetLanguage = targetLanguage,
-                        )
-                    }
-                }.distinctUntilChanged()
+            database.observeReaderFirst("DbTranslation") {
+                withContext(PlatformDispatchers.IO) {
+                    loadTranslationsByEntityKey(
+                        database = database,
+                        entityKeys = entityKeys,
+                        targetLanguage = targetLanguage,
+                    )
+                }
+            }
         }
     }.collectAsState(emptyMap())
 
