@@ -15,6 +15,9 @@ internal actual fun detectPlatformLanguage(
     if (script == TextScript.Latin && cleanedText.count(Char::isLetter) < MIN_LATIN_LETTERS) {
         return null
     }
+    if (script == TextScript.Hebrew) {
+        return detectHebrewScriptLanguage(cleanedText)
+    }
     if (script == TextScript.Cyrillic || script == TextScript.Arabic || script == TextScript.Devanagari) {
         return detectMultiLanguageAppleScript(cleanedText, script)
     }

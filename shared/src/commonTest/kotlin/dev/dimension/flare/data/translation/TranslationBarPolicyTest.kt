@@ -595,4 +595,71 @@ class TranslationBarPolicyTest {
         assertNotNull(arabicForEnglish)
         assertEquals(TranslationBarState.Status.Idle, arabicForEnglish.status)
     }
+
+    @Test
+    fun yiddishAndAmbiguousHebrewScriptAreNotSuppressedAsHebrew() {
+        val yiddish = "איך האב ליב צו לייענען ביכער"
+        assertFalse(
+            TranslationBarPolicy.shouldSkipAutoTranslation(
+                sourceLanguages = emptyList(),
+                sampleText = yiddish,
+                targetLanguage = "he",
+                excludedLanguages = emptyList(),
+            ),
+        )
+        assertFalse(
+            TranslationBarPolicy.shouldSkipAutoTranslation(
+                sourceLanguages = emptyList(),
+                sampleText = yiddish,
+                targetLanguage = "en",
+                excludedLanguages = listOf("he"),
+            ),
+        )
+        val yiddishForHebrew =
+            TranslationBarPolicy.resolve(
+                sourceLanguages = emptyList(),
+                sampleText = yiddish,
+                hasTranslatableContent = true,
+                displayState = TranslationDisplayState.Hidden,
+                detectedSourceLanguage = null,
+                targetLanguage = "he",
+                canTriggerTranslation = true,
+                translateClickEvent = translateClick,
+                displayLanguageName = fakeDisplayLanguageNames,
+            )
+        assertNotNull(yiddishForHebrew)
+        assertEquals(TranslationBarState.Status.Idle, yiddishForHebrew.status)
+
+        val ambiguousHebrew = "פרויקט"
+        assertFalse(
+            TranslationBarPolicy.shouldSkipAutoTranslation(
+                sourceLanguages = emptyList(),
+                sampleText = ambiguousHebrew,
+                targetLanguage = "he",
+                excludedLanguages = emptyList(),
+            ),
+        )
+        assertFalse(
+            TranslationBarPolicy.shouldSkipAutoTranslation(
+                sourceLanguages = emptyList(),
+                sampleText = ambiguousHebrew,
+                targetLanguage = "en",
+                excludedLanguages = listOf("he"),
+            ),
+        )
+        val hebrewScriptForEnglish =
+            TranslationBarPolicy.resolve(
+                sourceLanguages = emptyList(),
+                sampleText = ambiguousHebrew,
+                hasTranslatableContent = true,
+                displayState = TranslationDisplayState.Hidden,
+                detectedSourceLanguage = null,
+                targetLanguage = "en",
+                canTriggerTranslation = true,
+                translateClickEvent = translateClick,
+                displayLanguageName = fakeDisplayLanguageNames,
+            )
+        assertNotNull(hebrewScriptForEnglish)
+        assertEquals(TranslationBarState.Status.Idle, hebrewScriptForEnglish.status)
+    }
 }

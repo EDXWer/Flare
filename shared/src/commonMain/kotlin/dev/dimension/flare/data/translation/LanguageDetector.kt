@@ -110,7 +110,7 @@ internal object LanguageDetector {
 
     private val CYRILLIC_LANGUAGES = setOf("ru", "uk", "bg", "sr", "be", "mk")
     private val ARABIC_LANGUAGES = setOf("ar", "fa", "ur")
-    private val HEBREW_LANGUAGES = setOf("he", "iw")
+    private val HEBREW_LANGUAGES = setOf("he", "iw", "yi")
     private val DEVANAGARI_LANGUAGES = setOf("hi", "mr", "ne")
 }
 
@@ -276,7 +276,7 @@ internal fun detectByScript(
         TextScript.Han -> detectChineseVariant(cleanedText)
         TextScript.Cyrillic -> detectCyrillicLanguage(cleanedText)
         TextScript.Arabic -> detectArabicLanguage(cleanedText)
-        TextScript.Hebrew -> "he"
+        TextScript.Hebrew -> detectHebrewUniqueLanguage(cleanedText)
         TextScript.Thai -> "th"
         TextScript.Devanagari -> null
         TextScript.Greek -> "el"
@@ -371,6 +371,119 @@ internal fun hasIncompatibleDevanagariChars(
         "hi", "ne" -> text.any { it == '\u0933' }
         else -> false
     }
+
+private fun detectHebrewUniqueLanguage(text: String): String? =
+    if (text.any { it in YIDDISH_LIGATURE_CHARS }) "yi" else null
+
+internal fun detectHebrewScriptLanguage(cleanedText: String): String? {
+    detectHebrewUniqueLanguage(cleanedText)?.let { return it }
+    if (cleanedText.count(Char::isLetter) < MIN_MULTI_LANGUAGE_LETTERS) {
+        return null
+    }
+    val stripped =
+        buildString(cleanedText.length) {
+            for (ch in cleanedText) {
+                if (ch !in HEBREW_DIACRITIC_RANGE) {
+                    append(ch)
+                }
+            }
+        }
+    val wordCounts = mutableMapOf<String, Int>()
+    for (token in stripped.split(' ')) {
+        if (token.isNotEmpty()) {
+            wordCounts[token] = (wordCounts[token] ?: 0) + 1
+        }
+    }
+    var heScore = 0.0
+    var yiScore = 0.0
+    for ((word, rawCount) in wordCounts) {
+        val effectiveCount = rawCount.coerceAtMost(2)
+        val inHe = word in HEBREW_STOPWORDS
+        val inYi = word in YIDDISH_STOPWORDS
+        when {
+            inHe && inYi -> {
+                heScore += 1.77 * effectiveCount
+                yiScore += 1.77 * effectiveCount
+            }
+
+            inHe -> {
+                heScore += 2.5 * effectiveCount
+            }
+
+            inYi -> {
+                yiScore += 2.5 * effectiveCount
+            }
+        }
+    }
+    val padded = " $stripped "
+    val seenTrigrams = mutableMapOf<String, Int>()
+    for (i in 0..padded.length - 3) {
+        val trigram = padded.substring(i, i + 3)
+        if (trigram in HEBREW_TRIGRAMS || trigram in YIDDISH_TRIGRAMS) {
+            seenTrigrams[trigram] = (seenTrigrams[trigram] ?: 0) + 1
+        }
+    }
+    for ((trigram, rawCount) in seenTrigrams) {
+        val effectiveCount = rawCount.coerceAtMost(2)
+        val inHe = trigram in HEBREW_TRIGRAMS
+        val inYi = trigram in YIDDISH_TRIGRAMS
+        when {
+            inHe && inYi -> {
+                heScore += 0.32 * effectiveCount
+                yiScore += 0.32 * effectiveCount
+            }
+
+            inHe -> {
+                heScore += 0.45 * effectiveCount
+            }
+
+            inYi -> {
+                yiScore += 0.45 * effectiveCount
+            }
+        }
+    }
+    return when {
+        heScore >= 3.0 && heScore - yiScore >= 1.2 -> "he"
+        yiScore >= 3.0 && yiScore - heScore >= 1.2 -> "yi"
+        else -> null
+    }
+}
+
+private val YIDDISH_LIGATURE_CHARS = setOf('\u05F0', '\u05F1', '\u05F2')
+private val HEBREW_DIACRITIC_RANGE = '\u0591'..'\u05C7'
+
+private val HEBREW_STOPWORDS =
+    setOf(
+        "זה", "זאת", "זהו", "הוא", "היא", "הם", "הן", "אני", "אתה", "את", "אנחנו", "אתם",
+        "של", "שלי", "שלך", "שלנו", "שלהם", "על", "אל", "עם", "לא", "כן", "גם", "אבל", "או",
+        "כי", "אם", "מה", "מי", "איך", "למה", "איפה", "מתי", "שלומך", "היום", "מחר", "חדש",
+        "חדשה", "חדשים", "תודה", "בבקשה", "מאוד", "רק", "עוד", "כבר", "כאן", "שם", "היה",
+        "היתה", "היו", "יהיה", "יש", "אין", "אפשר", "צריך", "כל", "בין", "אחרי", "לפני",
+        "כדי", "אשר", "עדכון", "הפרויקט",
+    )
+
+private val YIDDISH_STOPWORDS =
+    setOf(
+        "איך", "האב", "האט", "האבן", "ליב", "צו", "לייענען", "ביכער", "און", "איז", "די",
+        "דער", "דאס", "נישט", "ניט", "וואס", "מיט", "אין", "אויף", "פאר", "פון", "וועגן",
+        "אבער", "אדער", "אויך", "זיין", "זענען", "וועט", "קען", "עס", "ער", "זי", "מיר",
+        "איר", "זיי", "גוטן", "טאג", "ווי", "גייט", "מענטשן", "נייע", "א", "דא", "דארט",
+        "וועלן", "געווען", "אלע", "זייער", "נאר", "נאך", "שוין", "ווען", "ווו",
+    )
+
+private val HEBREW_TRIGRAMS =
+    setOf(
+        " של", "של ", " על", "על ", " את", "את ", " לא", "לא ", " זה", "זה ", " הוא", "הוא",
+        " היא", "היא", " גם", "גם ", " מה", "מה ", "יום", "ים ", "ות ", "חדש", "שלו", "לומ",
+        "עדכ", "כון", "לנו", "אבל", "אפש", "צרי",
+    )
+
+private val YIDDISH_TRIGRAMS =
+    setOf(
+        " או", "און", "ון ", " אי", "איז", "יז ", " די", "די ", " דע", "דער", "ער ", " דא",
+        "דאס", "אס ", " ני", "ניש", "ישט", " וו", "ווא", "אס ", " מי", "מיט", " צו", "צו ",
+        " פו", "פון", "האב", "ייע", "נען", "ען ", "גוט", "גיי", "ייט", "ויף", "ויך",
+    )
 
 private val URDU_EXCLUSIVE_CHARS = setOf('ٹ', 'ڈ', 'ڑ', 'ں', 'ے', 'ھ', 'ہ')
 private val PERSIAN_URDU_SHARED_CHARS = setOf('پ', 'چ', 'ژ', 'گ', '\u06CC', '\u06A9')

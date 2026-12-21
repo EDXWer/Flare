@@ -24,6 +24,9 @@ class LanguageDetectorTest {
         assertEquals("ur", LanguageDetector.detect("آپ کا دن کیسا گزر رہا ہے").languageCode)
         assertEquals("hi", LanguageDetector.detect("नमस्ते, आप आज कैसे हैं?").languageCode)
         assertEquals("mr", LanguageDetector.detect("नमस्कार, तुम्ही आज कसे आहात?").languageCode)
+        assertEquals("he", LanguageDetector.detect("שלום, מה שלומך היום?").languageCode)
+        assertEquals("yi", LanguageDetector.detect("איך האב ליב צו לייענען ביכער").languageCode)
+        assertEquals("yi", LanguageDetector.detect("אַ גוטן טאָג, ווי גייט עס?").languageCode)
         assertEquals("th", LanguageDetector.detect("สวัสดีครับ วันนี้เป็นอย่างไรบ้าง").languageCode)
     }
 
@@ -78,6 +81,12 @@ class LanguageDetectorTest {
             assertNull(ambiguousArabic.languageCode, "Expected null for ambiguous Arabic-script sample '$sample'")
             assertEquals(TextScript.Arabic, ambiguousArabic.dominantScript)
         }
+
+        for (sample in listOf("שלום", "פרויקט")) {
+            val ambiguousHebrew = LanguageDetector.detect(sample)
+            assertNull(ambiguousHebrew.languageCode, "Expected null for ambiguous Hebrew-script sample '$sample'")
+            assertEquals(TextScript.Hebrew, ambiguousHebrew.dominantScript)
+        }
     }
 
     @Test
@@ -112,6 +121,7 @@ class LanguageDetectorTest {
         assertEquals(TextScript.Cyrillic, LanguageDetector.primaryScriptForLanguage("uk"))
         assertEquals(TextScript.Arabic, LanguageDetector.primaryScriptForLanguage("fa"))
         assertEquals(TextScript.Hebrew, LanguageDetector.primaryScriptForLanguage("iw"))
+        assertEquals(TextScript.Hebrew, LanguageDetector.primaryScriptForLanguage("yi"))
         assertEquals(TextScript.Thai, LanguageDetector.primaryScriptForLanguage("th"))
         assertEquals(TextScript.Devanagari, LanguageDetector.primaryScriptForLanguage("hi"))
         assertEquals(TextScript.Greek, LanguageDetector.primaryScriptForLanguage("el"))

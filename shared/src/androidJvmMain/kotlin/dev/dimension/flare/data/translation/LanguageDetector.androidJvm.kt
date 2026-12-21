@@ -11,6 +11,7 @@ internal actual fun detectPlatformLanguage(
         TextScript.Cyrillic -> detectCyrillicPlatformLanguage(cleanedText)
         TextScript.Arabic -> detectArabicPlatformLanguage(cleanedText)
         TextScript.Devanagari -> detectDevanagariPlatformLanguage(cleanedText)
+        TextScript.Hebrew -> detectHebrewScriptLanguage(cleanedText)
         else -> detectByScript(cleanedText, script)
     }
 
