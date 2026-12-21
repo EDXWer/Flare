@@ -262,6 +262,16 @@ final class TranslationBarUIViewTests: XCTestCase {
 
     func testFeedUIViewPlacesBarAboveTitleRendersVisibleTextAndInterceptsTaps() throws {
         let now = KotlinInstant.companion.fromEpochMilliseconds(epochMilliseconds: 1_700_000_000_000).toUi()
+        let media = UiMediaImage(
+            url: "https://example.invalid/thumb.png",
+            previewUrl: "https://example.invalid/thumb.png",
+            description: "Harbor sunset photo",
+            height: 200,
+            width: 300,
+            sensitive: false,
+            customHeaders: nil,
+            proxy: ProxyRef.Unbound.shared
+        )
         let feed = UiTimelineV2.Feed(
             title: "Original title",
             description: "Original description",
@@ -271,7 +281,7 @@ final class TranslationBarUIViewTests: XCTestCase {
             translationDisplayState: .translated,
             createdAt: now,
             source: UiTimelineV2.FeedSource(name: "Blog", icon: nil, proxy: ProxyRef.Unbound.shared),
-            media: nil,
+            media: media,
             clickEvent: ClickEventDeeplink(url: "https://example.invalid/article"),
             accountType: AccountType.Guest.shared,
             itemKey: "feed-1",
@@ -320,6 +330,22 @@ final class TranslationBarUIViewTests: XCTestCase {
         XCTAssertTrue(barView.accessibilityActivate())
         XCTAssertEqual(openedURLs, [URL(string: "flare://show-original")!])
 
+        // Verify VoiceOver exposes both the feed article (with full label including media description)
+        // and the interactive TranslationBarUIView.
+        let elements = try XCTUnwrap(view.accessibilityElements as? [AnyObject])
+        XCTAssertEqual(elements.count, 2)
+        let articleElement = try XCTUnwrap(elements.first as? UIAccessibilityElement)
+        XCTAssertTrue(elements.last === barView)
+        XCTAssertTrue(articleElement.accessibilityTraits.contains(.button))
+        let articleLabel = try XCTUnwrap(articleElement.accessibilityLabel)
+        XCTAssertTrue(articleLabel.contains("Blog"))
+        XCTAssertTrue(articleLabel.contains("Translated title"))
+        XCTAssertTrue(articleLabel.contains("Translated description"))
+        XCTAssertTrue(articleLabel.contains("Harbor sunset photo"))
+        openedURLs.removeAll()
+        XCTAssertTrue(articleElement.accessibilityActivate())
+        XCTAssertEqual(openedURLs, [URL(string: "https://example.invalid/article")!])
+
         // Bilingual mode shows original + translation.
         view.configure(data: feed, showTranslate: true, showOriginalWithTranslation: true)
         view.layoutIfNeeded()
@@ -332,6 +358,40 @@ final class TranslationBarUIViewTests: XCTestCase {
         XCTAssertLessThan(heightWithoutBar, heightWithBar)
         XCTAssertTrue(barView.isHidden)
         XCTAssertTrue(view.isAccessibilityElement)
+        XCTAssertNil(view.accessibilityElements)
+        XCTAssertTrue(view.accessibilityLabel?.contains("Harbor sunset photo") == true)
+    }
+
+    func testSpinnerRestartsWhenReattachedToWindowOnlyInTranslatingState() throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        let root = UIViewController()
+        window.rootViewController = root
+        window.isHidden = false
+        defer { window.isHidden = true }
+
+        let translatingBar = TranslationBarUIView()
+        translatingBar.configure(state: makeBarState(status: .translating), preferredContentSizeCategory: .large, onTap: {})
+        root.view.addSubview(translatingBar)
+        let translatingSpinner = try XCTUnwrap(translatingBar.subviews.compactMap { $0 as? UIActivityIndicatorView }.first)
+        XCTAssertTrue(translatingSpinner.isAnimating)
+
+        translatingBar.removeFromSuperview()
+        root.view.addSubview(translatingBar)
+        XCTAssertTrue(translatingSpinner.isAnimating, "Spinner must restart animating when reattached to a window in .translating state")
+        translatingBar.removeFromSuperview()
+
+        for status in [TranslationBarState.Status.idle, .translated, .failed] {
+            let bar = TranslationBarUIView()
+            bar.configure(state: makeBarState(status: status, sourceCode: "ja", sourceName: "Japanese"), preferredContentSizeCategory: .large, onTap: {})
+            root.view.addSubview(bar)
+            let spinner = try XCTUnwrap(bar.subviews.compactMap { $0 as? UIActivityIndicatorView }.first)
+            XCTAssertFalse(spinner.isAnimating, "\(status) must not animate")
+            bar.removeFromSuperview()
+            root.view.addSubview(bar)
+            XCTAssertFalse(spinner.isAnimating, "\(status) must remain stopped on reattach")
+            bar.removeFromSuperview()
+        }
     }
 
     private func makeBarState(

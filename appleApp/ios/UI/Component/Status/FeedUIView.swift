@@ -37,6 +37,12 @@ final class FeedUIView: UIView, UIGestureRecognizerDelegate, ManualLayoutMeasura
     }()
 
     private let translationBar = TranslationBarUIView()
+    private lazy var articleAccessibilityElement: FeedArticleAccessibilityElement = {
+        let element = FeedArticleAccessibilityElement(accessibilityContainer: self)
+        element.accessibilityTraits = .button
+        element.onActivate = { [weak self] in self?.onTap() }
+        return element
+    }()
 
     private let dateLabel: DateTimeUILabel = {
         let l = DateTimeUILabel()
@@ -246,6 +252,10 @@ final class FeedUIView: UIView, UIGestureRecognizerDelegate, ManualLayoutMeasura
             y += bodyHeight
         }
 
+        if assignFrames && !translationBar.isHidden {
+            articleAccessibilityElement.accessibilityFrameInContainerSpace = CGRect(x: 0, y: 0, width: width, height: ceil(y))
+        }
+
         return ceil(y)
     }
 
@@ -387,20 +397,28 @@ final class FeedUIView: UIView, UIGestureRecognizerDelegate, ManualLayoutMeasura
             mediaView.cancelImageLoad()
         }
 
+        let feedAccessibilityLabel = [
+            data.source.name,
+            visibleTitle,
+            visibleDescription,
+            data.media?.accessibleDescription,
+            dateLabel.isHidden ? nil : (dateLabel.accessibilityLabel ?? dateLabel.text),
+        ]
+        .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+        .filter { !$0.isEmpty }
+        .joined(separator: ", ")
+
         isAccessibilityElement = translationBar.isHidden
         if isAccessibilityElement {
-            accessibilityLabel = [
-                data.source.name,
-                visibleTitle,
-                visibleDescription,
-                data.media?.accessibleDescription,
-                dateLabel.isHidden ? nil : (dateLabel.accessibilityLabel ?? dateLabel.text),
-            ]
-            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
-            .joined(separator: ", ")
+            accessibilityLabel = feedAccessibilityLabel
+            accessibilityTraits = .button
+            accessibilityElements = nil
         } else {
             accessibilityLabel = nil
+            accessibilityTraits = []
+            articleAccessibilityElement.accessibilityLabel = feedAccessibilityLabel
+            articleAccessibilityElement.accessibilityFrameInContainerSpace = bounds
+            accessibilityElements = [articleAccessibilityElement, translationBar]
         }
 
         invalidateIntrinsicContentSize()
@@ -424,6 +442,16 @@ final class FeedUIView: UIView, UIGestureRecognizerDelegate, ManualLayoutMeasura
             self?.onOpenURL?(url)
             return .handled
         })))
+    }
+}
+
+private final class FeedArticleAccessibilityElement: UIAccessibilityElement {
+    var onActivate: (() -> Void)?
+
+    override func accessibilityActivate() -> Bool {
+        guard let onActivate else { return false }
+        onActivate()
+        return true
     }
 }
 

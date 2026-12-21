@@ -140,6 +140,12 @@ final class TranslationBarUIView: UIView, ManualLayoutMeasurable, TimelineHeight
         removeFromSuperview()
     }
 
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        guard window != nil, currentState?.status == .translating else { return }
+        spinner.startAnimating()
+    }
+
     override func layoutSubviews() {
         super.layoutSubviews()
         performLayout(width: bounds.width, assignFrames: true)
