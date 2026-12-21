@@ -458,7 +458,8 @@ class UserHandlerTest : RobolectricTest() {
                     .first()
                     .data
 
-            assertEquals("翻译后的简介", latest.description?.raw)
+            assertEquals("Original bio", latest.description?.raw)
+            assertEquals("翻译后的简介", latest.descriptionTranslation?.raw)
 
             loader.nextByHandleAndHost = profile
             val resolved =
@@ -466,7 +467,9 @@ class UserHandlerTest : RobolectricTest() {
                     .userByHandleAndHost(UiHandle("EVE", "test.social"))
                     .toUi()
                     .first { it !is UiState.Loading }
-            assertEquals("翻译后的简介", assertIs<UiState.Success<UiProfile>>(resolved).data.description?.raw)
+            val resolvedProfile = assertIs<UiState.Success<UiProfile>>(resolved).data
+            assertEquals("Original bio", resolvedProfile.description?.raw)
+            assertEquals("翻译后的简介", resolvedProfile.descriptionTranslation?.raw)
         }
 
     @Test
@@ -682,7 +685,8 @@ class UserHandlerTest : RobolectricTest() {
 
             val translated =
                 states.receiveAsFlow().first { it.translationDisplayState == TranslationDisplayState.Translated }
-            assertEquals("Original manual bio (${Locale.language})", translated.description?.raw)
+            assertEquals("Original manual bio", translated.description?.raw)
+            assertEquals("Original manual bio (${Locale.language})", translated.descriptionTranslation?.raw)
 
             preTranslationService.setProfileDisplayMode(expected.key, TranslationDisplayMode.Original)
 

@@ -1,5 +1,6 @@
 package dev.dimension.flare.data.translation
 
+import dev.dimension.flare.common.Locale
 import dev.dimension.flare.data.database.cache.model.TranslationDisplayOptions
 import dev.dimension.flare.data.datastore.AppDataStore
 import dev.dimension.flare.data.datastore.model.AiPromptDefaults
@@ -25,6 +26,8 @@ internal object TranslationSettingsSupport {
             providerCacheKey = settings.translationProviderCacheKey(),
             preferPlatformTranslation =
                 settings.translateConfig.preTranslate && settings.translateConfig.preferPlatformTranslation,
+            targetLanguage = Locale.language,
+            showOriginalWithTranslation = settings.translateConfig.showOriginalWithTranslation,
         )
 }
 

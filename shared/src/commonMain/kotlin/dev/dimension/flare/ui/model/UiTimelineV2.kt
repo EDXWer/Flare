@@ -204,7 +204,27 @@ public sealed class UiTimelineV2 {
         @Transient
         override val itemKey: String? = null,
         val pluginId: String? = null,
+        @Transient
+        public val translationBar: TranslationBarState? = null,
+        @Transient
+        public val translatedTitle: String? = null,
+        @Transient
+        public val translatedDescription: String? = null,
     ) : UiTimelineV2() {
+        public fun visibleTitle(showOriginal: Boolean): String? =
+            when {
+                translationDisplayState != TranslationDisplayState.Translated || translatedTitle == null -> title
+                showOriginal && !title.isNullOrBlank() && title != translatedTitle -> "$title\n$translatedTitle"
+                else -> translatedTitle
+            }
+
+        public fun visibleDescription(showOriginal: Boolean): String? =
+            when {
+                translationDisplayState != TranslationDisplayState.Translated || translatedDescription == null -> description
+                showOriginal && !description.isNullOrBlank() && description != translatedDescription -> "$description\n$translatedDescription"
+                else -> translatedDescription
+            }
+
         val actualCreatedAt: UiDateTime? by lazy {
             if (createdAt.value == Instant.fromEpochMilliseconds(0L)) {
                 null
@@ -239,6 +259,9 @@ public sealed class UiTimelineV2 {
                 .add(url)
                 .add(sourceLanguages)
                 .add(translationDisplayState)
+                .add(translationBar)
+                .add(translatedTitle)
+                .add(translatedDescription)
                 .add(createdAt.value.toEpochMilliseconds())
                 .add(source.name)
                 .add(source.icon)
@@ -379,6 +402,10 @@ public sealed class UiTimelineV2 {
         @WebExport val communityNote: UiCommunityNote? = null,
         @Transient
         public val pluginWidgets: SerializableImmutableList<UiPluginWidgetCard> = persistentListOf(),
+        @Transient
+        public val translationBar: TranslationBarState? = null,
+        @Transient
+        public val detectedSourceLanguage: String? = null,
     ) : UiTimelineV2() {
         public constructor(
             platformId: String,
@@ -435,6 +462,8 @@ public sealed class UiTimelineV2 {
             authorSubtitleInternal = authorSubtitleInternal,
             communityNote = communityNote,
             pluginWidgets = persistentListOf(),
+            translationBar = null,
+            detectedSourceLanguage = null,
         )
 
         @WebExport
@@ -478,6 +507,8 @@ public sealed class UiTimelineV2 {
                 .add(contentWarning?.translation?.renderSummaryHash())
                 .add(sourceLanguages)
                 .add(translationDisplayState)
+                .add(translationBar)
+                .add(detectedSourceLanguage)
                 .add(content.original.renderSummaryHash())
                 .add(content.translation?.renderSummaryHash())
                 .add(communityNote)
@@ -696,6 +727,8 @@ private fun UiTimelineV2.Post.renderSummaryHash(): Int =
         .add(sourceChannel?.name)
         .add(visibility)
         .add(translationDisplayState)
+        .add(translationBar)
+        .add(detectedSourceLanguage)
         .add(actions.renderSummaryHash { it.renderSummaryHash() })
         .add(clickEvent)
         .add(mediaClickPolicy)
@@ -725,7 +758,9 @@ private fun UiProfile.renderSummaryHash(): Int =
         .add(clickEvent)
         .add(banner?.renderSummaryHash())
         .add(description?.renderSummaryHash())
+        .add(descriptionTranslation?.renderSummaryHash())
         .add(translationDisplayState)
+        .add(translationBar)
         .add(matrices.fansCount)
         .add(matrices.followsCount)
         .add(matrices.statusesCount)
