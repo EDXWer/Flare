@@ -5,6 +5,7 @@ import androidx.room3.Room
 import app.cash.molecule.RecompositionMode
 import app.cash.molecule.moleculeFlow
 import dev.dimension.flare.common.Cacheable
+import dev.dimension.flare.common.Locale
 import dev.dimension.flare.common.OnDeviceAI
 import dev.dimension.flare.common.PagingState
 import dev.dimension.flare.common.PlatformDispatchers
@@ -38,6 +39,7 @@ import dev.dimension.flare.model.AccountType
 import dev.dimension.flare.model.MicroBlogKey
 import dev.dimension.flare.ui.model.ClickEvent
 import dev.dimension.flare.ui.model.MangaReadingDirection
+import dev.dimension.flare.ui.model.TranslationBarState
 import dev.dimension.flare.ui.model.UiAccount
 import dev.dimension.flare.ui.model.UiHashtag
 import dev.dimension.flare.ui.model.UiMangaChapter
@@ -71,6 +73,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filterNotNull
@@ -509,7 +512,7 @@ class MangaDetailPresenterTest {
                     config = config,
                     translate = { _, _ ->
                         requests++
-                        translated
+                        TranslatedMangaResult(detail = translated, detectedSourceLanguage = "ja")
                     },
                 )
             var latest: MangaTranslatePresenter.State? = null
@@ -539,6 +542,111 @@ class MangaDetailPresenterTest {
             state2.toggleTranslation()
             runCurrent()
             assertEquals(source, assertNotNull(latest).detail)
+        }
+
+    @Test
+    fun mangaTranslatePresenterExposesTranslationBarAcrossStatesAndTitleOnlyManga() =
+        runTest {
+            val titleOnly =
+                sampleDetail(chapterGroups = persistentListOf()).copy(
+                    title = "異世界の勇者の物語です",
+                    content = null,
+                    sourceLanguages = persistentListOf(),
+                )
+            val translatedTitleOnly = titleOnly.copy(title = "Otherworld Hero Story")
+            val config = MutableStateFlow(AppSettings.TranslateConfig(preTranslate = false))
+            var requests = 0
+            val presenter =
+                MangaTranslatePresenter(
+                    source = titleOnly,
+                    targetLanguage = "en",
+                    config = config,
+                    translate = { _, _ ->
+                        delay(1_000)
+                        if (++requests == 1) {
+                            error("Unavailable")
+                        } else {
+                            TranslatedMangaResult(detail = translatedTitleOnly, detectedSourceLanguage = "ja")
+                        }
+                    },
+                )
+            var latest: MangaTranslatePresenter.State? = null
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                moleculeFlow(RecompositionMode.Immediate) { presenter.body() }.collect { latest = it }
+            }
+            runCurrent()
+            val idle = assertNotNull(latest)
+            assertEquals(
+                TranslationBarState(
+                    status = TranslationBarState.Status.Idle,
+                    sourceLanguageCode = "ja",
+                ),
+                idle.translationBar,
+            )
+
+            idle.toggleTranslation()
+            runCurrent()
+            assertEquals(TranslationBarState.Status.Translating, assertNotNull(latest).translationBar?.status)
+
+            testScheduler.advanceTimeBy(1_001)
+            runCurrent()
+            val failed = assertNotNull(latest)
+            assertEquals(TranslationBarState.Status.Failed, failed.translationBar?.status)
+            assertEquals("異世界の勇者の物語です", failed.detail.title)
+
+            failed.retry()
+            runCurrent()
+            assertEquals(TranslationBarState.Status.Translating, assertNotNull(latest).translationBar?.status)
+
+            testScheduler.advanceTimeBy(1_001)
+            runCurrent()
+            val done = assertNotNull(latest)
+            assertEquals(
+                TranslationBarState(
+                    status = TranslationBarState.Status.Translated,
+                    sourceLanguageCode = "ja",
+                    sourceLanguageDisplayName = Locale.displayLanguageName("ja"),
+                ),
+                done.translationBar,
+            )
+            assertEquals("Otherworld Hero Story", done.detail.title)
+            assertNull(done.detail.content)
+
+            done.toggleTranslation()
+            runCurrent()
+            assertEquals(
+                TranslationBarState(
+                    status = TranslationBarState.Status.Idle,
+                    sourceLanguageCode = "ja",
+                ),
+                assertNotNull(latest).translationBar,
+            )
+
+            // Excluded language skips auto-translate while keeping Idle bar visible.
+            var excludedRequests = 0
+            val excludedPresenter =
+                MangaTranslatePresenter(
+                    source = titleOnly,
+                    targetLanguage = "en",
+                    config =
+                        MutableStateFlow(
+                            AppSettings.TranslateConfig(
+                                preTranslate = true,
+                                autoTranslateExcludedLanguages = listOf("ja"),
+                            ),
+                        ),
+                    translate = { _, _ ->
+                        excludedRequests++
+                        TranslatedMangaResult(detail = translatedTitleOnly, detectedSourceLanguage = "ja")
+                    },
+                )
+            var excludedState: MangaTranslatePresenter.State? = null
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                moleculeFlow(RecompositionMode.Immediate) { excludedPresenter.body() }.collect { excludedState = it }
+            }
+            runCurrent()
+            assertEquals(0, excludedRequests)
+            assertEquals(TranslationBarState.Status.Idle, assertNotNull(excludedState).translationBar?.status)
         }
 
     @Test

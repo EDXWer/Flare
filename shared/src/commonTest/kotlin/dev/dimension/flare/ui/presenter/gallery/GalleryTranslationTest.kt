@@ -1,28 +1,89 @@
 package dev.dimension.flare.ui.presenter.gallery
 
+import androidx.room3.Room
+import app.cash.molecule.RecompositionMode
+import app.cash.molecule.moleculeFlow
+import dev.dimension.flare.RobolectricTest
+import dev.dimension.flare.common.Cacheable
+import dev.dimension.flare.common.Locale
+import dev.dimension.flare.createTestFileSystem
+import dev.dimension.flare.createTestRootPath
+import dev.dimension.flare.data.database.cache.CacheDatabase
+import dev.dimension.flare.data.database.cache.model.TranslationDisplayMode
+import dev.dimension.flare.data.database.createDatabaseDriver
+import dev.dimension.flare.data.datasource.microblog.DataSourceCapabilityProvider
+import dev.dimension.flare.data.datasource.microblog.DataSourceCapabilitySet
+import dev.dimension.flare.data.datasource.microblog.MicroblogDataSource
+import dev.dimension.flare.data.datasource.microblog.ProfileTab
+import dev.dimension.flare.data.datasource.microblog.datasource.GalleryDataSource
 import dev.dimension.flare.data.datasource.microblog.datasource.GalleryDetail
 import dev.dimension.flare.data.datasource.microblog.datasource.GalleryOrientation
+import dev.dimension.flare.data.datasource.microblog.paging.PagingRequest
+import dev.dimension.flare.data.datasource.microblog.paging.PagingResult
+import dev.dimension.flare.data.datasource.microblog.paging.RemoteLoader
+import dev.dimension.flare.data.datastore.AppDataStore
+import dev.dimension.flare.data.datastore.model.AppSettings
+import dev.dimension.flare.data.io.OkioFileStorage
+import dev.dimension.flare.data.repository.AccountMicroblogDataSource
+import dev.dimension.flare.data.repository.AccountService
+import dev.dimension.flare.data.translation.NoopPreTranslationService
+import dev.dimension.flare.data.translation.PreTranslationService
+import dev.dimension.flare.deleteTestRootPath
+import dev.dimension.flare.di.startKoin
+import dev.dimension.flare.di.testSingle
+import dev.dimension.flare.media.UgoiraMetadata
+import dev.dimension.flare.memoryDatabaseBuilder
 import dev.dimension.flare.model.AccountType
 import dev.dimension.flare.model.MicroBlogKey
 import dev.dimension.flare.ui.model.ClickEvent
 import dev.dimension.flare.ui.model.DeeplinkEvent
+import dev.dimension.flare.ui.model.TranslationBarState
 import dev.dimension.flare.ui.model.TranslationDisplayState
+import dev.dimension.flare.ui.model.UiAccount
+import dev.dimension.flare.ui.model.UiHashtag
 import dev.dimension.flare.ui.model.UiMedia
+import dev.dimension.flare.ui.model.UiProfile
+import dev.dimension.flare.ui.model.UiState
+import dev.dimension.flare.ui.model.UiTimelineV2
 import dev.dimension.flare.ui.render.RenderContent
 import dev.dimension.flare.ui.render.RenderRun
 import dev.dimension.flare.ui.render.parseHtml
 import dev.dimension.flare.ui.render.toUi
 import dev.dimension.flare.ui.render.toUiPlainText
+import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import org.koin.core.context.stopKoin
+import org.koin.dsl.module
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.time.Instant
 
-class GalleryTranslationTest {
+@OptIn(ExperimentalCoroutinesApi::class)
+class GalleryTranslationTest : RobolectricTest() {
     @Test
     fun displaysCachedTitleAndCaptionWithoutReplacingMediaOrBookmark() {
         val source = detail()
@@ -132,8 +193,417 @@ class GalleryTranslationTest {
 
     @Test
     fun translationMetadataSurvivesSerialization() {
-        val source = detail()
+        val source =
+            detail().let {
+                it.copy(
+                    sourceLanguages = persistentListOf("ja"),
+                    translation = it.translation!!.copy(detectedSourceLanguage = "ja"),
+                )
+            }
         assertEquals(source, Json.decodeFromString<GalleryDetail>(Json.encodeToString(source)))
+    }
+
+    @Test
+    fun guestAccountStillProducesTranslationAction() {
+        val guest = AccountType.GuestPlugin("pixiv", "pixiv.net")
+        val source = detail().copy(accountType = guest)
+        assertIs<DeeplinkEvent.TranslationEvent.ShowOriginalStatus>(source.translationEvent())
+    }
+
+    @Test
+    fun pixivGalleryDetailPresenterExposesTranslationBarAndDispatchesToPreTranslationService() =
+        runTest {
+            val detailFlow =
+                MutableStateFlow(
+                    detail().copy(
+                        title = "日本語のタイトル",
+                        content = "日本語の説明文".toUiPlainText(),
+                        translation =
+                            GalleryDetail.Translation(
+                                title = null,
+                                content = null,
+                                state = TranslationDisplayState.Hidden,
+                            ),
+                    ),
+                )
+            val calls = mutableListOf<String>()
+            val fakePreTranslationService =
+                object : PreTranslationService by NoopPreTranslationService {
+                    override fun retryStatus(
+                        accountType: AccountType,
+                        statusKey: MicroBlogKey,
+                    ) {
+                        calls += "retry:$accountType:$statusKey"
+                    }
+
+                    override fun setStatusDisplayMode(
+                        accountType: AccountType,
+                        statusKey: MicroBlogKey,
+                        mode: TranslationDisplayMode,
+                    ) {
+                        calls += "mode:$accountType:$statusKey:$mode"
+                    }
+                }
+            withGalleryKoin(detailFlow, fakePreTranslationService) { presenterScope ->
+                val presenter =
+                    GalleryDetailPresenter(
+                        accountType = detailFlow.value.accountType,
+                        statusKey = detailFlow.value.statusKey,
+                        targetLanguage = "en",
+                    )
+                var latest: GalleryDetailPresenter.State? = null
+                presenterScope.launch {
+                    moleculeFlow(RecompositionMode.Immediate) { presenter.body() }.collect { latest = it }
+                }
+                runCurrent()
+
+                // Idle -> click triggers Translated mode + retryStatus
+                assertEquals(
+                    TranslationBarState(
+                        status = TranslationBarState.Status.Idle,
+                        sourceLanguageCode = "ja",
+                        clickEvent = detailFlow.value.translationAction,
+                    ),
+                    latest?.translationBar,
+                )
+                latest?.onTranslationBarClick()
+                assertEquals(
+                    listOf(
+                        "mode:${detailFlow.value.accountType}:${detailFlow.value.statusKey}:${TranslationDisplayMode.Translated}",
+                        "retry:${detailFlow.value.accountType}:${detailFlow.value.statusKey}",
+                    ),
+                    calls,
+                )
+                calls.clear()
+
+                // Translating -> click is a no-op
+                detailFlow.value =
+                    detailFlow.value.copy(
+                        translation = detailFlow.value.translation!!.copy(state = TranslationDisplayState.Translating),
+                    )
+                runCurrent()
+                assertEquals(TranslationBarState.Status.Translating, latest?.translationBar?.status)
+                latest?.onTranslationBarClick()
+                assertEquals(emptyList(), calls)
+
+                // Translated -> carries detectedSourceLanguage display name; click sets Original mode
+                detailFlow.value =
+                    detailFlow.value.copy(
+                        translation =
+                            GalleryDetail.Translation(
+                                title = "Japanese title",
+                                content = "Japanese caption".toUiPlainText(),
+                                state = TranslationDisplayState.Translated,
+                                detectedSourceLanguage = "ja",
+                            ),
+                    )
+                runCurrent()
+                assertEquals(TranslationBarState.Status.Translated, latest?.translationBar?.status)
+                assertEquals("ja", latest?.translationBar?.sourceLanguageCode)
+                assertEquals(Locale.displayLanguageName("ja"), latest?.translationBar?.sourceLanguageDisplayName)
+                latest?.onTranslationBarClick()
+                assertEquals(
+                    listOf("mode:${detailFlow.value.accountType}:${detailFlow.value.statusKey}:${TranslationDisplayMode.Original}"),
+                    calls,
+                )
+                calls.clear()
+
+                // Failed -> click triggers Translated mode + retryStatus
+                detailFlow.value =
+                    detailFlow.value.copy(
+                        translation = detailFlow.value.translation!!.copy(state = TranslationDisplayState.Failed),
+                    )
+                runCurrent()
+                assertEquals(TranslationBarState.Status.Failed, latest?.translationBar?.status)
+                latest?.onTranslationBarClick()
+                assertEquals(
+                    listOf(
+                        "mode:${detailFlow.value.accountType}:${detailFlow.value.statusKey}:${TranslationDisplayMode.Translated}",
+                        "retry:${detailFlow.value.accountType}:${detailFlow.value.statusKey}",
+                    ),
+                    calls,
+                )
+            }
+        }
+
+    @Test
+    fun pluginGalleryDetailPresenterTranslatesOnDemandSupportsBilingualAndRetry() =
+        runTest {
+            val basePluginDetail =
+                detail().copy(
+                    title = "日本語のタイトル",
+                    content = "日本語の説明文".toUiPlainText(),
+                    translation = null,
+                    sourceLanguages = persistentListOf(),
+                )
+            val detailFlow = MutableStateFlow(basePluginDetail)
+            val config = MutableStateFlow(AppSettings.TranslateConfig(preTranslate = false))
+            var requests = 0
+            withGalleryKoin(detailFlow, NoopPreTranslationService) { presenterScope ->
+                val presenter =
+                    GalleryDetailPresenter(
+                        accountType = basePluginDetail.accountType,
+                        statusKey = basePluginDetail.statusKey,
+                        targetLanguage = "zh-Hans",
+                        config = config,
+                        translate = { item, _ ->
+                            delay(1_000)
+                            if (++requests == 1) {
+                                error("Unavailable")
+                            } else {
+                                TranslatedGalleryResult(
+                                    detail =
+                                        item.copy(
+                                            translation =
+                                                GalleryDetail.Translation(
+                                                    title = "译文标题",
+                                                    content = "译文说明".toUiPlainText(),
+                                                    state = TranslationDisplayState.Translated,
+                                                    detectedSourceLanguage = "ja",
+                                                ),
+                                        ),
+                                    detectedSourceLanguage = "ja",
+                                )
+                            }
+                        },
+                    )
+                var latest: GalleryDetailPresenter.State? = null
+                presenterScope.launch {
+                    moleculeFlow(RecompositionMode.Immediate) { presenter.body() }.collect { latest = it }
+                }
+                runCurrent()
+
+                // Idle
+                assertEquals(
+                    TranslationBarState(
+                        status = TranslationBarState.Status.Idle,
+                        sourceLanguageCode = "ja",
+                    ),
+                    latest?.translationBar,
+                )
+
+                // Start translating -> Translating (clicking again is a no-op)
+                latest?.onTranslationBarClick()
+                runCurrent()
+                assertEquals(TranslationBarState.Status.Translating, latest?.translationBar?.status)
+                latest?.onTranslationBarClick()
+                runCurrent()
+                assertEquals(TranslationBarState.Status.Translating, latest?.translationBar?.status)
+
+                // First request fails -> Failed, original text preserved
+                advanceTimeBy(1_001)
+                runCurrent()
+                assertEquals(TranslationBarState.Status.Failed, latest?.translationBar?.status)
+                assertEquals("日本語のタイトル", (latest?.detail as? UiState.Success)?.data?.title)
+
+                // Click on Failed -> retries and succeeds
+                latest?.onTranslationBarClick()
+                runCurrent()
+                assertEquals(TranslationBarState.Status.Translating, latest?.translationBar?.status)
+                advanceTimeBy(1_001)
+                runCurrent()
+                assertEquals(TranslationBarState.Status.Translated, latest?.translationBar?.status)
+                assertEquals("ja", latest?.translationBar?.sourceLanguageCode)
+                assertEquals(Locale.displayLanguageName("ja"), latest?.translationBar?.sourceLanguageDisplayName)
+                assertEquals("译文标题", (latest?.detail as? UiState.Success)?.data?.title)
+                assertEquals("译文说明", (latest?.detail as? UiState.Success)?.data?.content?.innerText)
+                assertEquals(2, requests)
+
+                // Enable bilingual mode -> no extra request
+                config.value = config.value.copy(showOriginalWithTranslation = true)
+                runCurrent()
+                assertEquals("日本語のタイトル\n译文标题", (latest?.detail as? UiState.Success)?.data?.title)
+                assertEquals("日本語の説明文\n\n译文说明", (latest?.detail as? UiState.Success)?.data?.content?.innerText)
+                assertEquals(2, requests)
+
+                // Bookmark refresh keeps cached translation without extra request
+                detailFlow.value = basePluginDetail.copy(isBookmarked = true)
+                runCurrent()
+                assertEquals(true, (latest?.detail as? UiState.Success)?.data?.isBookmarked)
+                assertEquals("日本語のタイトル\n译文标题", (latest?.detail as? UiState.Success)?.data?.title)
+                assertEquals(2, requests)
+
+                // Click on Translated -> returns to original and Idle bar
+                latest?.onTranslationBarClick()
+                runCurrent()
+                assertEquals(TranslationBarState.Status.Idle, latest?.translationBar?.status)
+                assertEquals("日本語のタイトル", (latest?.detail as? UiState.Success)?.data?.title)
+                assertEquals("日本語の説明文", (latest?.detail as? UiState.Success)?.data?.content?.innerText)
+            }
+        }
+
+    @Test
+    fun pluginGalleryDetailPresenterSkipsAutoTranslateForMatchingAndExcludedLanguages() =
+        runTest {
+            val excludedDetail =
+                detail().copy(
+                    title = "Original Title",
+                    content = "Original caption".toUiPlainText(),
+                    translation = null,
+                    sourceLanguages = persistentListOf("en"),
+                )
+            val detailFlow = MutableStateFlow(excludedDetail)
+            val config =
+                MutableStateFlow(
+                    AppSettings.TranslateConfig(
+                        preTranslate = true,
+                        autoTranslateExcludedLanguages = listOf("en"),
+                    ),
+                )
+            var requests = 0
+            withGalleryKoin(detailFlow, NoopPreTranslationService) { presenterScope ->
+                val presenter =
+                    GalleryDetailPresenter(
+                        accountType = excludedDetail.accountType,
+                        statusKey = excludedDetail.statusKey,
+                        targetLanguage = "zh-Hans",
+                        config = config,
+                        translate = { item, _ ->
+                            requests++
+                            TranslatedGalleryResult(item, "en")
+                        },
+                    )
+                var latest: GalleryDetailPresenter.State? = null
+                presenterScope.launch {
+                    moleculeFlow(RecompositionMode.Immediate) { presenter.body() }.collect { latest = it }
+                }
+                runCurrent()
+                assertEquals(0, requests)
+                assertEquals(TranslationBarState.Status.Idle, latest?.translationBar?.status)
+
+                // Switching to a matching-language Chinese gallery skips auto-translate and hides bar
+                detailFlow.value =
+                    excludedDetail.copy(
+                        statusKey = MicroBlogKey("work-zh", "pixiv.net"),
+                        title = "中文作品标题",
+                        content = "这是一段简体中文作品简介".toUiPlainText(),
+                        sourceLanguages = persistentListOf(),
+                    )
+                runCurrent()
+                assertEquals(0, requests)
+                assertNull(latest?.translationBar)
+            }
+        }
+
+    private suspend fun TestScope.withGalleryKoin(
+        detailFlow: Flow<GalleryDetail>,
+        preTranslationService: PreTranslationService,
+        block: suspend TestScope.(CoroutineScope) -> Unit,
+    ) {
+        val root = createTestRootPath()
+        val dispatcher = UnconfinedTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        val presenterJob = SupervisorJob()
+        val presenterScope = CoroutineScope(dispatcher + presenterJob)
+        val appDataStore = AppDataStore(OkioFileStorage(createTestFileSystem(), root))
+        val cacheDatabase =
+            Room
+                .memoryDatabaseBuilder<CacheDatabase>()
+                .setDriver(createDatabaseDriver())
+                .setQueryCoroutineContext(Dispatchers.Unconfined)
+                .build()
+        val galleryDataSource =
+            object : GalleryDataSource {
+                override fun galleryDetail(statusKey: MicroBlogKey): Cacheable<GalleryDetail> =
+                    Cacheable(fetchSource = {}, cacheSource = { detailFlow })
+
+                override fun galleryComments(statusKey: MicroBlogKey): RemoteLoader<UiTimelineV2> = emptyLoader()
+
+                override fun galleryRecommendations(statusKey: MicroBlogKey): RemoteLoader<UiTimelineV2> = emptyLoader()
+
+                override suspend fun ugoiraMetadata(statusKey: MicroBlogKey): UgoiraMetadata = error("Unused")
+            }
+        val accountService = FakeGalleryAccountService(galleryDataSource)
+        startKoin {
+            modules(
+                module {
+                    testSingle<AccountService> { accountService }
+                    testSingle { appDataStore }
+                    testSingle { cacheDatabase }
+                    testSingle<PreTranslationService> { preTranslationService }
+                },
+            )
+        }
+        try {
+            block(presenterScope)
+        } finally {
+            presenterJob.cancelAndJoin()
+            stopKoin()
+            cacheDatabase.close()
+            deleteTestRootPath(root)
+            Dispatchers.resetMain()
+        }
+    }
+
+    private fun emptyLoader(): RemoteLoader<UiTimelineV2> =
+        object : RemoteLoader<UiTimelineV2> {
+            override suspend fun load(
+                pageSize: Int,
+                request: PagingRequest,
+            ): PagingResult<UiTimelineV2> = PagingResult(endOfPaginationReached = true)
+        }
+
+    private class FakeGalleryAccountService(
+        private val galleryDataSource: GalleryDataSource,
+    ) : AccountService {
+        override suspend fun deleteAccounts(
+            platformId: String,
+            ownsCredential: (String) -> Boolean,
+            beforeDelete: suspend () -> Unit,
+        ) = Unit
+
+        override fun accountServiceFlow(accountType: AccountType): Flow<MicroblogDataSource> =
+            flowOf(
+                object : MicroblogDataSource, DataSourceCapabilityProvider {
+                    override val authenticatedAccountKey: MicroBlogKey = MicroBlogKey("viewer", "pixiv.net")
+                    override val capabilitySet: DataSourceCapabilitySet = DataSourceCapabilitySet(gallery = galleryDataSource)
+
+                    override fun homeTimeline(): RemoteLoader<UiTimelineV2> = error("Unused")
+
+                    override fun userTimeline(
+                        userKey: MicroBlogKey,
+                        mediaOnly: Boolean,
+                    ): RemoteLoader<UiTimelineV2> = error("Unused")
+
+                    override fun context(statusKey: MicroBlogKey): RemoteLoader<UiTimelineV2> = error("Unused")
+
+                    override fun searchStatus(query: String): RemoteLoader<UiTimelineV2> = error("Unused")
+
+                    override fun searchUser(query: String): RemoteLoader<UiProfile> = error("Unused")
+
+                    override fun discoverUsers(): RemoteLoader<UiProfile> = error("Unused")
+
+                    override fun discoverStatuses(): RemoteLoader<UiTimelineV2> = error("Unused")
+
+                    override fun discoverHashtags(): RemoteLoader<UiHashtag> = error("Unused")
+
+                    override fun following(userKey: MicroBlogKey): RemoteLoader<UiProfile> = error("Unused")
+
+                    override fun fans(userKey: MicroBlogKey): RemoteLoader<UiProfile> = error("Unused")
+
+                    override suspend fun profileTabs(userKey: MicroBlogKey): ImmutableList<ProfileTab> = persistentListOf()
+                },
+            )
+
+        override fun allAccountServicesFlow(): Flow<List<AccountMicroblogDataSource>> = flowOf(emptyList())
+
+        override suspend fun <T : Any> addAccount(
+            account: UiAccount,
+            credential: T,
+            serializer: KSerializer<T>,
+            beforeCommit: () -> Unit,
+        ) = Unit
+
+        override fun <T : Any> credentialFlow(
+            accountKey: MicroBlogKey,
+            serializer: KSerializer<T>,
+        ): Flow<T> = error("Unused")
+
+        override fun <T : Any> updateCredential(
+            accountKey: MicroBlogKey,
+            credential: T,
+            serializer: KSerializer<T>,
+        ): Job = Job()
     }
 
     private fun GalleryDetail.translationEvent(): DeeplinkEvent.TranslationEvent? =

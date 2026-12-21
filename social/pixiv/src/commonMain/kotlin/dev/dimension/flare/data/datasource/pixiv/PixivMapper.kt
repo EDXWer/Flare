@@ -396,7 +396,9 @@ internal fun UiTimelineV2.Post.toGalleryDetail(accountKey: MicroBlogKey): Galler
                 title = contentWarning?.translation?.raw,
                 content = content.translation,
                 state = translationDisplayState,
+                detectedSourceLanguage = detectedSourceLanguage,
             ),
+        sourceLanguages = sourceLanguages,
         matrix =
             actionItems
                 .mapNotNull { action ->

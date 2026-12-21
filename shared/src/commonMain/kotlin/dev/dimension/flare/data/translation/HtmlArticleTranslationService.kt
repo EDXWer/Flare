@@ -24,29 +24,60 @@ public class HtmlArticleTranslationService internal constructor(
     private val appDataStore: AppDataStore,
     private val aiCompletionService: AiCompletionService,
 ) {
+    @HiddenFromObjC
+    public data class TranslatedHtmlResult(
+        public val html: UiState<String>,
+        public val title: UiState<String>,
+        public val detectedSourceLanguage: String? = null,
+    )
+
     public suspend fun translate(
         htmlContent: String,
         title: String,
         targetLanguage: String,
     ): Pair<UiState<String>, UiState<String>> {
+        val result = translateWithMetadata(htmlContent, title, targetLanguage)
+        return result.html to result.title
+    }
+
+    public suspend fun translateWithMetadata(
+        htmlContent: String,
+        title: String,
+        targetLanguage: String,
+    ): TranslatedHtmlResult {
         val settings =
             runCatching {
                 appDataStore.appSettingsStore.data.first()
             }.getOrElse {
                 if (it is CancellationException) throw it
-                return UiState.Error<String>(it) to UiState.Error<String>(it)
+                return TranslatedHtmlResult(
+                    html = UiState.Error(it),
+                    title = UiState.Error(it),
+                )
             }
 
         val translatedTitle = translatePlainText(settings, title, targetLanguage)
         val translatedHtml = translateHtmlContent(settings, htmlContent, targetLanguage)
-        return translatedHtml to translatedTitle
+        val detectedSourceLanguage =
+            LanguageDetector.sanitizeLanguageTag(translatedHtml.detectedSourceLanguage)
+                ?: LanguageDetector.sanitizeLanguageTag(translatedTitle.detectedSourceLanguage)
+        return TranslatedHtmlResult(
+            html = translatedHtml.state,
+            title = translatedTitle.state,
+            detectedSourceLanguage = detectedSourceLanguage,
+        )
     }
+
+    private data class DecodedTranslationPart(
+        val state: UiState<String>,
+        val detectedSourceLanguage: String? = null,
+    )
 
     private suspend fun translatePlainText(
         settings: AppSettings,
         text: String,
         targetLanguage: String,
-    ): UiState<String> =
+    ): DecodedTranslationPart =
         runCatching {
             val doc = buildSingleTextDocument(text)
             val sourceJson = translationJson.encodeToString(doc)
@@ -72,29 +103,31 @@ public class HtmlArticleTranslationService internal constructor(
                     runCatching {
                         translationJson.decodeFromString(TranslationDocument.serializer(), cleaned)
                     }.getOrNull()
-                translated
-                    ?.blocks
-                    ?.firstOrNull()
-                    ?.tokens
-                    ?.filter { it.kind == TranslationTokenKind.Translatable }
-                    ?.joinToString("") { it.text }
-                    ?: text
+                val translatedText =
+                    translated
+                        ?.blocks
+                        ?.firstOrNull()
+                        ?.tokens
+                        ?.filter { it.kind == TranslationTokenKind.Translatable }
+                        ?.joinToString("") { it.text }
+                        ?: text
+                DecodedTranslationPart(
+                    state = UiState.Success(translatedText),
+                    detectedSourceLanguage = translated?.detectedSourceLanguage,
+                )
             } else {
                 error("Translation returned empty response")
             }
-        }.fold(
-            onSuccess = { UiState.Success(it) },
-            onFailure = {
-                if (it is CancellationException) throw it
-                UiState.Error(it)
-            },
-        )
+        }.getOrElse {
+            if (it is CancellationException) throw it
+            DecodedTranslationPart(state = UiState.Error(it))
+        }
 
     private suspend fun translateHtmlContent(
         settings: AppSettings,
         htmlContent: String,
         targetLanguage: String,
-    ): UiState<String> =
+    ): DecodedTranslationPart =
         runCatching {
             val element = parseHtml(htmlContent)
             val textNodes = mutableListOf<TextNode>()
@@ -106,6 +139,7 @@ public class HtmlArticleTranslationService internal constructor(
                     .filter { it.isNotBlank() }
                     .distinct()
 
+            var detectedSourceLanguage: String? = null
             if (uniqueTexts.isNotEmpty()) {
                 val doc = buildTranslationDocument(uniqueTexts)
                 val sourceJson = translationJson.encodeToString(doc)
@@ -129,6 +163,7 @@ public class HtmlArticleTranslationService internal constructor(
 
                 val cleaned = TranslationResponseSanitizer.clean(requireNotNull(result) { "Translation returned empty response" })
                 val translatedDoc = translationJson.decodeFromString(TranslationDocument.serializer(), cleaned)
+                detectedSourceLanguage = translatedDoc.detectedSourceLanguage
                 val translationMap = buildTranslationMap(doc, translatedDoc)
                 require(translationMap.keys.containsAll(uniqueTexts)) { "Translation is missing article text" }
                 textNodes.forEach { node ->
@@ -139,14 +174,14 @@ public class HtmlArticleTranslationService internal constructor(
                 }
             }
 
-            element.html()
-        }.fold(
-            onSuccess = { UiState.Success(it) },
-            onFailure = {
-                if (it is CancellationException) throw it
-                UiState.Error(it)
-            },
-        )
+            DecodedTranslationPart(
+                state = UiState.Success(element.html()),
+                detectedSourceLanguage = detectedSourceLanguage,
+            )
+        }.getOrElse {
+            if (it is CancellationException) throw it
+            DecodedTranslationPart(state = UiState.Error(it))
+        }
 
     private companion object {
         private val translationJson =

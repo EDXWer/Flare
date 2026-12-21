@@ -16,10 +16,13 @@ import dev.dimension.flare.common.Locale
 import dev.dimension.flare.data.datastore.model.AppSettings
 import dev.dimension.flare.data.repository.SettingsRepository
 import dev.dimension.flare.data.translation.HtmlArticleTranslationService
-import dev.dimension.flare.data.translation.canonicalTranslationLanguage
+import dev.dimension.flare.data.translation.TranslationBarPolicy
 import dev.dimension.flare.di.koinInject
+import dev.dimension.flare.ui.model.TranslationBarState
+import dev.dimension.flare.ui.model.TranslationDisplayState
 import dev.dimension.flare.ui.model.UiState
 import dev.dimension.flare.ui.presenter.PresenterBase
+import dev.dimension.flare.ui.render.parseHtml
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
@@ -47,8 +50,8 @@ public class RssDetailTranslatePresenter(
     private val translationService: HtmlArticleTranslationService by koinInject()
     private val settingsRepository: SettingsRepository by koinInject()
     private var config: Flow<AppSettings.TranslateConfig>? = null
-    private var translate: suspend (String, String, String) -> Pair<UiState<String>, UiState<String>> =
-        { html, title, language -> translationService.translate(html, title, language) }
+    private var translate: suspend (String, String, String) -> HtmlArticleTranslationService.TranslatedHtmlResult =
+        { html, title, language -> translationService.translateWithMetadata(html, title, language) }
 
     internal constructor(
         htmlContent: String,
@@ -56,7 +59,7 @@ public class RssDetailTranslatePresenter(
         targetLanguage: String,
         sourceLanguage: String?,
         config: Flow<AppSettings.TranslateConfig>,
-        translate: suspend (String, String, String) -> Pair<UiState<String>, UiState<String>>,
+        translate: suspend (String, String, String) -> HtmlArticleTranslationService.TranslatedHtmlResult,
     ) : this(htmlContent, title, targetLanguage, sourceLanguage) {
         this.config = config
         this.translate = translate
@@ -71,6 +74,7 @@ public class RssDetailTranslatePresenter(
         public val showOriginalWithTranslation: Boolean
         public val isTranslating: Boolean
         public val error: Throwable?
+        public val translationBar: TranslationBarState?
 
         public fun toggleTranslation()
 
@@ -83,29 +87,57 @@ public class RssDetailTranslatePresenter(
             .collectAsState(AppSettings.TranslateConfig())
         var translationOverride by remember { mutableStateOf<Boolean?>(null) }
         var refreshKey by remember { mutableIntStateOf(0) }
-        val source = sourceLanguage?.let(::canonicalTranslationLanguage)
+        val sourceLanguages = remember(sourceLanguage) { listOfNotNull(sourceLanguage) }
+        val sampleText =
+            remember(title, htmlContent) {
+                buildList {
+                    if (title.isNotBlank()) add(title)
+                    val htmlText = parseHtml(htmlContent).text()
+                    if (htmlText.isNotBlank()) add(htmlText)
+                }.joinToString(separator = "\n")
+            }
+        val hasTranslatableContent = sampleText.isNotBlank()
         val autoTranslate =
             settings.preTranslate &&
-                (
-                    source == null ||
-                        (
-                            source != canonicalTranslationLanguage(targetLanguage) &&
-                                settings.autoTranslateExcludedLanguages.none { canonicalTranslationLanguage(it) == source }
-                        )
+                hasTranslatableContent &&
+                !TranslationBarPolicy.shouldSkipAutoTranslation(
+                    sourceLanguages = sourceLanguages,
+                    sampleText = sampleText,
+                    targetLanguage = targetLanguage,
+                    excludedLanguages = settings.autoTranslateExcludedLanguages,
                 )
         val showTranslation by rememberUpdatedState(translationOverride ?: autoTranslate)
         val result by key(htmlContent, title, targetLanguage, settings.provider, refreshKey) {
-            produceState<Pair<UiState<String>, UiState<String>>?>(null) {
+            produceState<HtmlArticleTranslationService.TranslatedHtmlResult?>(null) {
                 snapshotFlow { showTranslation }.first { it }
                 val translated = translate(htmlContent, title, targetLanguage)
                 currentCoroutineContext().ensureActive()
                 value = translated
             }
         }
-        val error = (result?.first as? UiState.Error)?.throwable ?: (result?.second as? UiState.Error)?.throwable
+        val error = (result?.html as? UiState.Error)?.throwable ?: (result?.title as? UiState.Error)?.throwable
+        val displayState =
+            when {
+                !showTranslation -> TranslationDisplayState.Hidden
+                error != null -> TranslationDisplayState.Failed
+                result == null -> TranslationDisplayState.Translating
+                else -> TranslationDisplayState.Translated
+            }
+        val translationBar =
+            remember(sourceLanguages, sampleText, hasTranslatableContent, displayState, result?.detectedSourceLanguage, targetLanguage) {
+                TranslationBarPolicy.resolve(
+                    sourceLanguages = sourceLanguages,
+                    sampleText = sampleText,
+                    hasTranslatableContent = hasTranslatableContent,
+                    displayState = displayState,
+                    detectedSourceLanguage = result?.detectedSourceLanguage,
+                    targetLanguage = targetLanguage,
+                    canTriggerTranslation = true,
+                )
+            }
         return object : State {
-            override val translatedHtml = (result?.first as? UiState.Success)?.data.takeIf { showTranslation }
-            override val translatedTitle = (result?.second as? UiState.Success)?.data.takeIf { showTranslation }
+            override val translatedHtml = (result?.html as? UiState.Success)?.data.takeIf { showTranslation }
+            override val translatedTitle = (result?.title as? UiState.Success)?.data.takeIf { showTranslation }
             override val showTranslation = showTranslation
             override val showOriginalWithTranslation = showTranslation && settings.showOriginalWithTranslation
             override val displayHtml =
@@ -114,6 +146,7 @@ public class RssDetailTranslatePresenter(
                 } ?: htmlContent
             override val isTranslating = showTranslation && result == null
             override val error = error.takeIf { showTranslation }
+            override val translationBar = translationBar
 
             override fun toggleTranslation() {
                 translationOverride = !showTranslation

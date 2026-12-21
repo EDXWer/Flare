@@ -13,15 +13,25 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import dev.dimension.flare.common.Locale
+import dev.dimension.flare.data.database.cache.model.TranslationPayload
 import dev.dimension.flare.data.datastore.AppDataStore
 import dev.dimension.flare.data.datastore.model.AppSettings
 import dev.dimension.flare.data.translation.ArticleTranslationService
 import dev.dimension.flare.data.translation.PreTranslationContentRules
+import dev.dimension.flare.data.translation.TranslatedArticleResult
+import dev.dimension.flare.data.translation.TranslationBarPolicy
 import dev.dimension.flare.data.translation.withOriginal
 import dev.dimension.flare.di.koinInject
+import dev.dimension.flare.ui.model.TranslationBarState
+import dev.dimension.flare.ui.model.TranslationDisplayState
 import dev.dimension.flare.ui.model.UiArticle
+import dev.dimension.flare.ui.model.UiArticleBlock
 import dev.dimension.flare.ui.model.UiState
 import dev.dimension.flare.ui.presenter.PresenterBase
+import dev.dimension.flare.ui.render.RenderContent
+import dev.dimension.flare.ui.render.plainText
+import dev.dimension.flare.ui.render.toUiPlainText
+import dev.dimension.flare.ui.render.uiRichTextOf
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -39,13 +49,13 @@ public class ArticleTranslatePresenter(
     private var translate: suspend (
         UiArticle,
         String,
-    ) -> UiArticle = { article, language -> translationService.translate(article, language) }
+    ) -> TranslatedArticleResult = { article, language -> translationService.translateWithMetadata(article, language) }
 
     internal constructor(
         source: UiArticle,
         targetLanguage: String,
         config: Flow<AppSettings.TranslateConfig>,
-        translate: suspend (UiArticle, String) -> UiArticle,
+        translate: suspend (UiArticle, String) -> TranslatedArticleResult,
     ) : this(source, targetLanguage) {
         this.config = config
         this.translate = translate
@@ -57,6 +67,7 @@ public class ArticleTranslatePresenter(
         public val showTranslation: Boolean
         public val isTranslating: Boolean
         public val error: Throwable?
+        public val translationBar: TranslationBarState?
 
         public fun toggleTranslation()
 
@@ -69,16 +80,20 @@ public class ArticleTranslatePresenter(
             .collectAsState(AppSettings.TranslateConfig())
         var translationOverride by remember { mutableStateOf<Boolean?>(null) }
         var refreshKey by remember { mutableIntStateOf(0) }
+        val sampleText = remember(source) { source.translationSampleText() }
+        val hasTranslatableContent = remember(source, sampleText) { sampleText.isNotBlank() && source.hasTranslatableContent() }
         val autoTranslate =
             settings.preTranslate &&
-                !PreTranslationContentRules.shouldSkipForMatchingSourceLanguage(source.sourceLanguages, targetLanguage) &&
-                !PreTranslationContentRules.shouldSkipForExcludedSourceLanguage(
-                    source.sourceLanguages,
-                    settings.autoTranslateExcludedLanguages,
+                hasTranslatableContent &&
+                !TranslationBarPolicy.shouldSkipAutoTranslation(
+                    sourceLanguages = source.sourceLanguages,
+                    sampleText = sampleText,
+                    targetLanguage = targetLanguage,
+                    excludedLanguages = settings.autoTranslateExcludedLanguages,
                 )
         val showTranslation by rememberUpdatedState(translationOverride ?: autoTranslate)
         val result by key(source, targetLanguage, settings.provider, refreshKey) {
-            produceState<UiState<UiArticle>?>(null) {
+            produceState<UiState<TranslatedArticleResult>?>(null) {
                 snapshotFlow { showTranslation }.first { it }
                 value =
                     try {
@@ -93,18 +108,39 @@ public class ArticleTranslatePresenter(
             }
         }
         val error = (result as? UiState.Error)?.throwable
-        val translated = (result as? UiState.Success)?.data.takeIf { showTranslation }
+        val translatedResult = (result as? UiState.Success)?.data.takeIf { showTranslation }
+        val translated = translatedResult?.article
         val displayArticle =
             remember(source, translated, settings.showOriginalWithTranslation) {
                 translated?.let {
                     if (settings.showOriginalWithTranslation) it.withOriginal(source) else it
                 } ?: source
             }
+        val displayState =
+            when {
+                !showTranslation -> TranslationDisplayState.Hidden
+                error != null -> TranslationDisplayState.Failed
+                result == null -> TranslationDisplayState.Translating
+                else -> TranslationDisplayState.Translated
+            }
+        val translationBar =
+            remember(source, sampleText, hasTranslatableContent, displayState, translatedResult?.detectedSourceLanguage, targetLanguage) {
+                TranslationBarPolicy.resolve(
+                    sourceLanguages = source.sourceLanguages,
+                    sampleText = sampleText,
+                    hasTranslatableContent = hasTranslatableContent,
+                    displayState = displayState,
+                    detectedSourceLanguage = translatedResult?.detectedSourceLanguage,
+                    targetLanguage = targetLanguage,
+                    canTriggerTranslation = true,
+                )
+            }
         return object : State {
             override val article = displayArticle
             override val showTranslation = showTranslation
             override val isTranslating = showTranslation && result == null
             override val error = error.takeIf { showTranslation }
+            override val translationBar = translationBar
 
             override fun toggleTranslation() {
                 translationOverride = !showTranslation
@@ -117,4 +153,48 @@ public class ArticleTranslatePresenter(
             }
         }
     }
+}
+
+private fun UiArticle.translationSampleText(): String =
+    buildList {
+        if (title.isNotBlank()) add(title)
+        content.blocks.forEach { block ->
+            when (block) {
+                is UiArticleBlock.Text -> {
+                    val text = block.content.plainText()
+                    if (text.isNotBlank()) add(text)
+                }
+
+                is UiArticleBlock.Embed -> {
+                    block.title?.takeIf { it.isNotBlank() }?.let(::add)
+                    block.description?.takeIf { it.isNotBlank() }?.let(::add)
+                }
+
+                else -> {}
+            }
+        }
+    }.joinToString(separator = "\n")
+
+private fun UiArticle.hasTranslatableContent(): Boolean {
+    val fields =
+        buildList {
+            if (title.isNotBlank()) add(title.toUiPlainText().renderRuns.single() as RenderContent.Text)
+            content.blocks.forEach { block ->
+                when (block) {
+                    is UiArticleBlock.Text -> {
+                        add(block.content)
+                    }
+
+                    is UiArticleBlock.Embed -> {
+                        block.title?.takeIf { it.isNotBlank() }?.let { add(it.toUiPlainText().renderRuns.single() as RenderContent.Text) }
+                        block.description
+                            ?.takeIf { it.isNotBlank() }
+                            ?.let { add(it.toUiPlainText().renderRuns.single() as RenderContent.Text) }
+                    }
+
+                    else -> {}
+                }
+            }
+        }
+    return fields.isNotEmpty() && !PreTranslationContentRules.isNonTranslatableOnly(TranslationPayload(content = uiRichTextOf(fields)))
 }

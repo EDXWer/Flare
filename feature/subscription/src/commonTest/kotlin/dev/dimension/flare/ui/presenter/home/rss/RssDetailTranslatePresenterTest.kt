@@ -2,7 +2,10 @@ package dev.dimension.flare.ui.presenter.home.rss
 
 import app.cash.molecule.RecompositionMode
 import app.cash.molecule.moleculeFlow
+import dev.dimension.flare.common.Locale
 import dev.dimension.flare.data.datastore.model.AppSettings
+import dev.dimension.flare.data.translation.HtmlArticleTranslationService
+import dev.dimension.flare.ui.model.TranslationBarState
 import dev.dimension.flare.ui.model.UiState
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
@@ -35,7 +38,11 @@ class RssDetailTranslatePresenterTest {
                     config = MutableStateFlow(AppSettings.TranslateConfig(preTranslate = true)),
                     translate = { _, _, _ ->
                         requests++
-                        UiState.Success("<p>文章译文</p>") to UiState.Success("标题译文")
+                        HtmlArticleTranslationService.TranslatedHtmlResult(
+                            html = UiState.Success("<p>文章译文</p>"),
+                            title = UiState.Success("标题译文"),
+                            detectedSourceLanguage = "en",
+                        )
                     },
                 )
             lateinit var state: RssDetailTranslatePresenter.State
@@ -213,15 +220,169 @@ class RssDetailTranslatePresenterTest {
             assertEquals(2, requests)
         }
 
+    @Test
+    fun translationBarTransitionsAcrossIdleTranslatingTranslatedAndIdle() =
+        runTest {
+            val config = MutableStateFlow(AppSettings.TranslateConfig(preTranslate = false))
+            val observed =
+                observeWithMetadata(
+                    config = config,
+                    htmlContent = "<p>これは日本語の記事本文です</p>",
+                    title = "日本語のタイトル",
+                    sourceLanguage = null,
+                ) { _, _, _ ->
+                    delay(1_000)
+                    HtmlArticleTranslationService.TranslatedHtmlResult(
+                        html = UiState.Success("<p>文章译文</p>"),
+                        title = UiState.Success("标题译文"),
+                        detectedSourceLanguage = "ja",
+                    )
+                }
+            assertEquals(
+                TranslationBarState(
+                    status = TranslationBarState.Status.Idle,
+                    sourceLanguageCode = "ja",
+                ),
+                observed.state.translationBar,
+            )
+
+            observed.state.toggleTranslation()
+            runCurrent()
+            assertEquals(TranslationBarState.Status.Translating, observed.state.translationBar?.status)
+
+            advanceTimeBy(1_001)
+            runCurrent()
+            assertEquals(
+                TranslationBarState(
+                    status = TranslationBarState.Status.Translated,
+                    sourceLanguageCode = "ja",
+                    sourceLanguageDisplayName = Locale.displayLanguageName("ja"),
+                ),
+                observed.state.translationBar,
+            )
+
+            observed.state.toggleTranslation()
+            runCurrent()
+            assertEquals(
+                TranslationBarState(
+                    status = TranslationBarState.Status.Idle,
+                    sourceLanguageCode = "ja",
+                ),
+                observed.state.translationBar,
+            )
+        }
+
+    @Test
+    fun translationBarPropagatesDetectedSourceLanguageAndShowsFailedOnError() =
+        runTest {
+            var requests = 0
+            val observed =
+                observeWithMetadata(sourceLanguage = null) { _, _, _ ->
+                    if (++requests == 1) {
+                        HtmlArticleTranslationService.TranslatedHtmlResult(
+                            html = UiState.Error(IllegalStateException("Unavailable")),
+                            title = UiState.Error(IllegalStateException("Unavailable")),
+                        )
+                    } else {
+                        HtmlArticleTranslationService.TranslatedHtmlResult(
+                            html = UiState.Success("<p>文章译文</p>"),
+                            title = UiState.Success("标题译文"),
+                            detectedSourceLanguage = "fr",
+                        )
+                    }
+                }
+            assertEquals(TranslationBarState.Status.Failed, observed.state.translationBar?.status)
+
+            observed.state.retry()
+            runCurrent()
+            assertEquals(
+                TranslationBarState(
+                    status = TranslationBarState.Status.Translated,
+                    sourceLanguageCode = "fr",
+                    sourceLanguageDisplayName = Locale.displayLanguageName("fr"),
+                ),
+                observed.state.translationBar,
+            )
+        }
+
+    @Test
+    fun excludedLanguageKeepsIdleTranslationBarWithoutAutoTranslating() =
+        runTest {
+            var requests = 0
+            val config =
+                MutableStateFlow(
+                    AppSettings.TranslateConfig(
+                        preTranslate = true,
+                        autoTranslateExcludedLanguages = listOf("en"),
+                    ),
+                )
+            val observed =
+                observeWithMetadata(config = config, sourceLanguage = "en") { _, _, _ ->
+                    requests++
+                    HtmlArticleTranslationService.TranslatedHtmlResult(
+                        html = UiState.Success("<p>文章译文</p>"),
+                        title = UiState.Success("标题译文"),
+                        detectedSourceLanguage = "en",
+                    )
+                }
+            assertEquals(0, requests)
+            assertFalse(observed.state.showTranslation)
+            assertEquals(
+                TranslationBarState(
+                    status = TranslationBarState.Status.Idle,
+                    sourceLanguageCode = "en",
+                ),
+                observed.state.translationBar,
+            )
+        }
+
+    @Test
+    fun emptySourceLanguageAutoSkipsWhenHtmlMatchesTarget() =
+        runTest {
+            var requests = 0
+            val observed =
+                observeWithMetadata(
+                    htmlContent = "<p>这是一段简体中文正文内容</p>",
+                    title = "中文标题",
+                    sourceLanguage = null,
+                ) { _, _, _ ->
+                    requests++
+                    HtmlArticleTranslationService.TranslatedHtmlResult(
+                        html = UiState.Success("<p>文章译文</p>"),
+                        title = UiState.Success("标题译文"),
+                        detectedSourceLanguage = "zh-hans",
+                    )
+                }
+            assertEquals(0, requests)
+            assertFalse(observed.state.showTranslation)
+            assertEquals(null, observed.state.translationBar)
+        }
+
     private fun translated(): Pair<UiState<String>, UiState<String>> = UiState.Success("<p>文章译文</p>") to UiState.Success("标题译文")
 
     private fun TestScope.observe(
         config: MutableStateFlow<AppSettings.TranslateConfig> = MutableStateFlow(AppSettings.TranslateConfig(preTranslate = true)),
         sourceLanguage: String = "en",
         translate: suspend (String, String, String) -> Pair<UiState<String>, UiState<String>>,
+    ): Observed =
+        observeWithMetadata(config = config, sourceLanguage = sourceLanguage) { html, title, language ->
+            val pair = translate(html, title, language)
+            HtmlArticleTranslationService.TranslatedHtmlResult(
+                html = pair.first,
+                title = pair.second,
+                detectedSourceLanguage = null,
+            )
+        }
+
+    private fun TestScope.observeWithMetadata(
+        config: MutableStateFlow<AppSettings.TranslateConfig> = MutableStateFlow(AppSettings.TranslateConfig(preTranslate = true)),
+        htmlContent: String = "<p>Original article</p>",
+        title: String = "Original title",
+        sourceLanguage: String? = "en",
+        translate: suspend (String, String, String) -> HtmlArticleTranslationService.TranslatedHtmlResult,
     ): Observed {
         val presenter =
-            RssDetailTranslatePresenter("<p>Original article</p>", "Original title", "zh-Hans", sourceLanguage, config, translate)
+            RssDetailTranslatePresenter(htmlContent, title, "zh-Hans", sourceLanguage, config, translate)
         val observed = Observed()
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
             moleculeFlow(RecompositionMode.Immediate) { presenter.body() }.collect {

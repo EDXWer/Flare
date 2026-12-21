@@ -14,6 +14,7 @@ import dev.dimension.flare.ui.model.UiIcon
 import dev.dimension.flare.ui.model.UiMedia
 import dev.dimension.flare.ui.model.UiTranslatableText
 import dev.dimension.flare.ui.render.toUiPlainText
+import kotlinx.collections.immutable.persistentListOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -108,6 +109,8 @@ class PixivMapperTest {
                 contentWarning = UiTranslatableText("Original title".toUiPlainText(), "Translated title".toUiPlainText()),
                 content = UiTranslatableText("Original caption".toUiPlainText(), "Translated caption".toUiPlainText()),
                 translationDisplayState = TranslationDisplayState.Translated,
+                sourceLanguages = persistentListOf("ja"),
+                detectedSourceLanguage = "ja",
             )
         val detail = post.toGalleryDetail(account)
         assertEquals("Original title", detail.title)
@@ -115,6 +118,8 @@ class PixivMapperTest {
         assertEquals("Translated title", detail.translation?.title)
         assertEquals("Translated caption", detail.translation?.content?.raw)
         assertEquals(TranslationDisplayState.Translated, detail.translation?.state)
+        assertEquals("ja", detail.translation?.detectedSourceLanguage)
+        assertEquals(persistentListOf("ja"), detail.sourceLanguages)
         assertSame(post.images, detail.images)
         val original = post.copy(translationDisplayState = TranslationDisplayState.Hidden).toGalleryDetail(account)
         assertEquals(TranslationDisplayState.Hidden, original.translation?.state)
