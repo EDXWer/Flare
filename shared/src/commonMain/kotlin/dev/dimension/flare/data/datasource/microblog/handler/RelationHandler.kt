@@ -6,6 +6,7 @@ import dev.dimension.flare.data.database.cache.connect
 import dev.dimension.flare.data.database.cache.model.DbPagingTimeline
 import dev.dimension.flare.data.database.cache.model.DbPagingTimelineWithStatus
 import dev.dimension.flare.data.database.cache.model.DbUserRelation
+import dev.dimension.flare.data.database.observeReaderFirst
 import dev.dimension.flare.data.datasource.microblog.loader.RelationLoader
 import dev.dimension.flare.data.repository.tryRun
 import dev.dimension.flare.di.koinInject
@@ -22,7 +23,6 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collect
-import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.launch
 import kotlin.native.HiddenFromObjC
@@ -52,11 +52,12 @@ public class RelationHandler(
             },
             cacheSource = {
                 database
-                    .userDao()
-                    .getUserRelation(
-                        accountType = accountType as DbAccountType,
-                        userKey = userKey,
-                    ).mapNotNull { it?.relation }
+                    .observeReaderFirst("DbUserRelation") {
+                        database.userDao().getUserRelationSync(
+                            accountType = accountType as DbAccountType,
+                            userKey = userKey,
+                        )
+                    }.mapNotNull { it?.relation }
             },
         )
 
@@ -251,14 +252,13 @@ public class RelationHandler(
         awaitInvalidation: Boolean = false,
         update: (UiRelation) -> UiRelation,
     ): UiRelation? {
-        val relationFlow =
+        val currentRelation =
             database
                 .userDao()
-                .getUserRelation(
+                .getUserRelationSync(
                     accountType = accountType as DbAccountType,
                     userKey = userKey,
-                )
-        val currentRelation = relationFlow.firstOrNull()?.relation ?: defaultRelation ?: return null
+                )?.relation ?: defaultRelation ?: return null
         val newRelation = update(currentRelation)
         val writeRelation: suspend () -> Unit = {
             setRelation(
@@ -267,10 +267,15 @@ public class RelationHandler(
             )
         }
         if (awaitInvalidation) {
-            relationFlow.writeAndAwaitInvalidation(
-                expectedRelation = newRelation,
-                write = writeRelation,
-            )
+            database
+                .userDao()
+                .getUserRelation(
+                    accountType = accountType as DbAccountType,
+                    userKey = userKey,
+                ).writeAndAwaitInvalidation(
+                    expectedRelation = newRelation,
+                    write = writeRelation,
+                )
         } else {
             writeRelation()
         }

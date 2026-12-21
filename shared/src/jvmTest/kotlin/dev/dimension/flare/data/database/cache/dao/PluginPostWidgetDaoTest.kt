@@ -299,6 +299,42 @@ class PluginPostWidgetDaoTest {
         assertNull(timelineProcessorServiceOrNull())
     }
 
+    @Test
+    fun hasExpiredBeforeAndCountReflectStoredRows() =
+        runTest {
+            withInMemoryCacheDatabase { db ->
+                val dao = db.pluginPostWidgetDao()
+                assertEquals(0, dao.count())
+                assertEquals(false, dao.hasExpiredBefore(1_000L))
+
+                dao.upsertAll(
+                    listOf(
+                        DbPluginPostWidget(
+                            postEntityKey = "post-1",
+                            pluginId = "p1",
+                            pluginCacheKey = "k1",
+                            sourceHash = "h1",
+                            cardsJson = "[]",
+                            createdAtMillis = 100L,
+                            expiresAtMillis = null,
+                        ),
+                        DbPluginPostWidget(
+                            postEntityKey = "post-2",
+                            pluginId = "p1",
+                            pluginCacheKey = "k1",
+                            sourceHash = "h2",
+                            cardsJson = "[]",
+                            createdAtMillis = 200L,
+                            expiresAtMillis = 2_000L,
+                        ),
+                    ),
+                )
+                assertEquals(2, dao.count())
+                assertEquals(false, dao.hasExpiredBefore(1_000L))
+                assertEquals(true, dao.hasExpiredBefore(2_500L))
+            }
+        }
+
     private suspend fun withInMemoryCacheDatabase(block: suspend (CacheDatabase) -> Unit) {
         val db =
             Room

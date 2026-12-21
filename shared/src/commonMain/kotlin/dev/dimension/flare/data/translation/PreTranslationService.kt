@@ -46,8 +46,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
-import org.koin.core.annotation.Single
 import kotlin.time.Clock
+import kotlin.time.Duration
 
 internal interface PreTranslationService {
     fun enqueueStatuses(
@@ -103,7 +103,6 @@ internal data object NoopPreTranslationService : PreTranslationService {
     ) = Unit
 }
 
-@Single(binds = [PreTranslationService::class])
 internal class OnlinePreTranslationService(
     private val database: CacheDatabase,
     private val appDataStore: AppDataStore,
@@ -117,6 +116,7 @@ internal class OnlinePreTranslationService(
         String,
         String,
     ) -> String? = TranslationProvider::translateBatchDocumentJson,
+    private val startupCleanupDelay: Duration = Duration.ZERO,
 ) : PreTranslationService {
     private val sessionMutex = Mutex()
     private val executionSession =
@@ -405,12 +405,23 @@ internal class OnlinePreTranslationService(
     private fun currentTargetLanguage(): String = Locale.language
 
     private suspend fun cleanupStaleInFlightTranslations() {
-        val updatedAt = Clock.System.now().toEpochMilliseconds()
-        database.translationDao().markStaleInFlightAsFailed(
-            staleBefore = updatedAt - PreTranslationStoreSupport.STALE_TRANSLATION_TIMEOUT.inWholeMilliseconds,
-            statusReason = PreTranslationStoreSupport.FAILED_STALE_IN_FLIGHT_REASON,
-            updatedAt = updatedAt,
-        )
+        try {
+            if (startupCleanupDelay > Duration.ZERO) {
+                delay(startupCleanupDelay)
+            }
+            val updatedAt = Clock.System.now().toEpochMilliseconds()
+            val staleBefore = updatedAt - PreTranslationStoreSupport.STALE_TRANSLATION_TIMEOUT.inWholeMilliseconds
+            if (!database.translationDao().hasStaleInFlight(staleBefore = staleBefore)) {
+                return
+            }
+            database.translationDao().markStaleInFlightAsFailed(
+                staleBefore = staleBefore,
+                statusReason = PreTranslationStoreSupport.FAILED_STALE_IN_FLIGHT_REASON,
+                updatedAt = updatedAt,
+            )
+        } catch (error: Exception) {
+            if (error is CancellationException) throw error
+        }
     }
 
     private suspend fun prepareRetryCandidates(

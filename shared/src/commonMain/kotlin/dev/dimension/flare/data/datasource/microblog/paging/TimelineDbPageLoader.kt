@@ -1,19 +1,14 @@
 package dev.dimension.flare.data.datasource.microblog.paging
 
 import androidx.room3.withReadTransaction
-import dev.dimension.flare.common.PlatformDispatchers
 import dev.dimension.flare.data.database.cache.CacheDatabase
 import dev.dimension.flare.data.database.cache.dao.DbTimelinePageIdentity
 import dev.dimension.flare.data.database.cache.dao.PagingTimelineDao
 import dev.dimension.flare.data.database.cache.dao.getTimelineItemsInCurrentTransaction
 import dev.dimension.flare.data.database.cache.dao.getTimelinePageInCurrentTransaction
+import dev.dimension.flare.data.database.observeReaderFirstInvalidations
 import dev.dimension.flare.model.MicroBlogKey
 import dev.dimension.flare.ui.model.UiProfile
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.flow.collect
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -240,37 +235,26 @@ internal class TimelineDbPageLoader(
         )
 
     override fun observeInvalidations(invalidate: () -> Unit): PageInvalidationSubscription {
-        val ready = CompletableDeferred<Unit>()
-        val job =
-            CoroutineScope(PlatformDispatchers.IO).launch(start = CoroutineStart.UNDISPATCHED) {
-                val dao = database.pagingTimelineDao()
-                database
-                    .invalidationTracker
-                    .createFlow(
-                        "DbPagingTimeline",
-                        "DbStatus",
-                        "status_reference",
-                        "timeline_item_presentation_reference",
-                        "DbTranslation",
-                        emitInitialState = true,
-                    ).collect {
-                        if (ready.complete(Unit)) {
-                            return@collect
-                        }
-                        val currentWindowChanged =
-                            pageCache.hasCurrentWindowChanged(
-                                dao = dao,
-                                pagingKey = pagingKey,
-                            )
-                        if (!currentWindowChanged) {
-                            return@collect
-                        }
-                        invalidate()
-                    }
-            }
+        val dao = database.pagingTimelineDao()
+        val hasChanged: suspend () -> Boolean = {
+            pageCache.hasCurrentWindowChanged(dao = dao, pagingKey = pagingKey)
+        }
+        val handle =
+            database.observeReaderFirstInvalidations(
+                "DbPagingTimeline",
+                "DbStatus",
+                "status_reference",
+                "timeline_item_presentation_reference",
+                "DbTranslation",
+                hasChangedOnReconcile = hasChanged,
+                hasChangedOnInvalidation = hasChanged,
+                invalidate = invalidate,
+            )
         return PageInvalidationSubscription(
-            job = job,
-            ready = ready,
+            job = handle.job,
+            ready = handle.ready,
+            awaitReadyBeforeLoad = false,
+            onUnprotectedLoadCompleted = handle::notifyUnprotectedLoadCompleted,
         )
     }
 }

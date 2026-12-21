@@ -10,6 +10,7 @@ import dev.dimension.flare.data.datastore.model.AppSettings
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 
 internal object PreTranslationStoreSupport {
     const val DEFAULT_PRE_TRANSLATION_MAX_ITEMS: Int = 8
@@ -28,6 +29,7 @@ internal object PreTranslationStoreSupport {
     const val SKIPPED_UNCHANGED_REASON: String = "unchanged"
     val PRE_TRANSLATION_BATCH_RETRY_DELAY: Duration = 500.milliseconds
     val STALE_TRANSLATION_TIMEOUT: Duration = 10.minutes
+    val STARTUP_CLEANUP_DELAY: Duration = 3.seconds
 
     fun toDbTranslation(
         candidate: PreparedTranslationCandidate,

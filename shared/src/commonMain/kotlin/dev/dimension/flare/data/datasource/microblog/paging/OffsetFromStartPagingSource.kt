@@ -9,6 +9,8 @@ import kotlinx.coroutines.Job
 internal data class PageInvalidationSubscription(
     val job: Job,
     val ready: Deferred<Unit>? = null,
+    val awaitReadyBeforeLoad: Boolean = true,
+    val onUnprotectedLoadCompleted: (() -> Unit)? = null,
 )
 
 internal sealed interface OffsetFromStartPagingKey {
@@ -50,7 +52,11 @@ internal class OffsetFromStartPagingSource<Item : Any>(
     }
 
     override suspend fun doLoad(params: LoadParams<OffsetFromStartPagingKey>): LoadResult<OffsetFromStartPagingKey, Item> {
-        invalidationSubscription?.ready?.await()
+        val subscription = invalidationSubscription
+        if (subscription?.awaitReadyBeforeLoad != false) {
+            subscription?.ready?.await()
+        }
+        val triggersReadyBeforeLoad = subscription?.ready?.isCompleted == true
         val offset: Int
         val limit: Int
         val key = params.key
@@ -77,6 +83,9 @@ internal class OffsetFromStartPagingSource<Item : Any>(
             } else {
                 loader.load(offset = offset, limit = limit)
             }
+        if (!triggersReadyBeforeLoad) {
+            subscription?.onUnprotectedLoadCompleted?.invoke()
+        }
         return LoadResult.Page(
             data = data,
             prevKey = null,

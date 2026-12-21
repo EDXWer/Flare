@@ -54,6 +54,17 @@ public interface PluginPostWidgetDao {
         deleteByPostKeyRange(prefix = prefix, upperBound = upperBound)
     }
 
+    @Query(
+        "SELECT EXISTS(" +
+            "SELECT 1 FROM DbPluginPostWidget " +
+            "WHERE expiresAtMillis IS NOT NULL AND expiresAtMillis < :cutoffMillis" +
+            ")",
+    )
+    public suspend fun hasExpiredBefore(cutoffMillis: Long): Boolean
+
+    @Query("SELECT COUNT(*) FROM DbPluginPostWidget")
+    public suspend fun count(): Int
+
     @Query("DELETE FROM DbPluginPostWidget WHERE expiresAtMillis IS NOT NULL AND expiresAtMillis < :cutoffMillis")
     public suspend fun deleteExpiredBefore(cutoffMillis: Long)
 
