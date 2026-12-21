@@ -121,6 +121,32 @@ class TranslationBarTest {
     }
 
     @Test
+    fun translatedWithBlankDisplayNameRendersFallbackAndInvokesOnClickOnTap() {
+        var clicks = 0
+        compose.setContent {
+            FluentTheme {
+                TranslationBar(
+                    state =
+                        TranslationBarState(
+                            status = TranslationBarState.Status.Translated,
+                            sourceLanguageDisplayName = "   ",
+                        ),
+                    onClick = { clicks++ },
+                )
+            }
+        }
+
+        compose
+            .onNodeWithText("Translated")
+            .assertIsDisplayed()
+            .assertHasClickAction()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+            .performClick()
+
+        compose.runOnIdle { assertEquals(1, clicks) }
+    }
+
+    @Test
     fun failedRendersRetryCopyAndInvokesOnClickOnTap() {
         var clicks = 0
         compose.setContent {

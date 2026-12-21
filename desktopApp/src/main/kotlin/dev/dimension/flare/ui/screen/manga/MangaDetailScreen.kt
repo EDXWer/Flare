@@ -123,8 +123,7 @@ import dev.dimension.flare.ui.component.FlareScrollBar
 import dev.dimension.flare.ui.component.LocalTimelineAppearance
 import dev.dimension.flare.ui.component.NetworkImage
 import dev.dimension.flare.ui.component.RichText
-import dev.dimension.flare.ui.component.TranslationButton
-import dev.dimension.flare.ui.component.TranslationRetryButton
+import dev.dimension.flare.ui.component.TranslationBar
 import dev.dimension.flare.ui.component.listCard
 import dev.dimension.flare.ui.component.manga.MangaActionsMenu
 import dev.dimension.flare.ui.component.manga.MangaTagGroupsSection
@@ -138,6 +137,7 @@ import dev.dimension.flare.ui.component.status.status
 import dev.dimension.flare.ui.component.toImageVector
 import dev.dimension.flare.ui.model.ClickContext
 import dev.dimension.flare.ui.model.ClickEvent
+import dev.dimension.flare.ui.model.TranslationBarState
 import dev.dimension.flare.ui.model.UiIcon
 import dev.dimension.flare.ui.model.UiMangaChapter
 import dev.dimension.flare.ui.model.UiMangaDetail
@@ -421,16 +421,22 @@ private fun WideMangaDetailContent(
                     item(key = "hero") {
                         MangaHeroCard(
                             detail = detail,
-                            translation = state.translation,
                             primaryReadTarget = state.primaryReadTarget,
                             isRefreshing = state.isRefreshing,
                             onRefresh = state::refresh,
                             navigate = navigate,
                         )
                     }
-                    if (detail.hasRenderableSynopsis() || detail.tagGroups.any { it.tags.isNotEmpty() }) {
+                    if (
+                        detail.hasRenderableSynopsis() ||
+                        detail.tagGroups.any { it.tags.isNotEmpty() } ||
+                        state.translation?.translationBar != null
+                    ) {
                         item(key = "synopsis_tags") {
-                            MangaSynopsisAndTagsCard(detail = detail)
+                            MangaSynopsisAndTagsCard(
+                                detail = detail,
+                                translation = state.translation,
+                            )
                         }
                     }
                 }
@@ -562,7 +568,6 @@ private fun CompactMangaDetailContent(
                 Box(modifier = Modifier.padding(bottom = sectionBottomPadding)) {
                     MangaHeroCard(
                         detail = detail,
-                        translation = state.translation,
                         primaryReadTarget = state.primaryReadTarget,
                         isRefreshing = state.isRefreshing,
                         onRefresh = state::refresh,
@@ -570,10 +575,17 @@ private fun CompactMangaDetailContent(
                     )
                 }
             }
-            if (detail.hasRenderableSynopsis() || detail.tagGroups.any { it.tags.isNotEmpty() }) {
+            if (
+                detail.hasRenderableSynopsis() ||
+                detail.tagGroups.any { it.tags.isNotEmpty() } ||
+                state.translation?.translationBar != null
+            ) {
                 item(span = StaggeredGridItemSpan.FullLine, key = "synopsis_tags") {
                     Box(modifier = Modifier.padding(bottom = sectionBottomPadding)) {
-                        MangaSynopsisAndTagsCard(detail = detail)
+                        MangaSynopsisAndTagsCard(
+                            detail = detail,
+                            translation = state.translation,
+                        )
                     }
                 }
             }
@@ -813,7 +825,6 @@ private fun onChapterItemClick(
 @Composable
 private fun MangaHeroCard(
     detail: UiMangaDetail,
-    translation: MangaTranslatePresenter.State?,
     primaryReadTarget: PrimaryReadTarget?,
     isRefreshing: Boolean,
     onRefresh: () -> Unit,
@@ -962,11 +973,8 @@ private fun MangaHeroCard(
                     }
                 }
 
-                if (translation?.isTranslating == true || isRefreshing) {
+                if (isRefreshing) {
                     ProgressBar(modifier = Modifier.fillMaxWidth())
-                }
-                if (translation?.error != null) {
-                    TranslationRetryButton(onClick = translation::retry)
                 }
 
                 primaryReadTarget?.let { target ->
@@ -1010,13 +1018,6 @@ private fun MangaHeroCard(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    translation?.let {
-                        TranslationButton(
-                            showTranslation = it.showTranslation,
-                            onClick = it::toggleTranslation,
-                        )
-                    }
-
                     SubtleButton(
                         onClick = onRefresh,
                         disabled = isRefreshing,
@@ -1126,7 +1127,10 @@ private fun MangaStatusBadge(status: UiMangaStatus) {
 }
 
 @Composable
-private fun MangaSynopsisAndTagsCard(detail: UiMangaDetail) {
+private fun MangaSynopsisAndTagsCard(
+    detail: UiMangaDetail,
+    translation: MangaTranslatePresenter.State?,
+) {
     Card(
         modifier =
             Modifier
@@ -1140,6 +1144,20 @@ private fun MangaSynopsisAndTagsCard(detail: UiMangaDetail) {
                     .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            translation?.translationBar?.let { bar ->
+                TranslationBar(
+                    state = bar,
+                    onClick = {
+                        when (bar.status) {
+                            TranslationBarState.Status.Failed -> translation.retry()
+                            TranslationBarState.Status.Idle,
+                            TranslationBarState.Status.Translated,
+                            -> translation.toggleTranslation()
+                            TranslationBarState.Status.Translating -> Unit
+                        }
+                    },
+                )
+            }
             detail.content?.takeIf { detail.hasRenderableSynopsis() }?.let { content ->
                 MangaDesktopCollapsibleSynopsis(content = content)
             }

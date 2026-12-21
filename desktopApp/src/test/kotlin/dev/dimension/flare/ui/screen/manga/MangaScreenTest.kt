@@ -19,6 +19,9 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.doubleClick
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -63,6 +66,7 @@ import dev.dimension.flare.ui.component.LocalSessionChallengeLauncher
 import dev.dimension.flare.ui.component.LocalTimelineAppearance
 import dev.dimension.flare.ui.model.ClickEvent
 import dev.dimension.flare.ui.model.MangaReadingDirection
+import dev.dimension.flare.ui.model.TranslationBarState
 import dev.dimension.flare.ui.model.UiIcon
 import dev.dimension.flare.ui.model.UiMangaChapter
 import dev.dimension.flare.ui.model.UiMangaChapterGroup
@@ -769,6 +773,139 @@ class MangaScreenTest {
         compose.onNodeWithText("Recommendations").assertIsDisplayed()
         compose.onNodeWithText("Chapters (2)").assertIsDisplayed()
         compose.onNodeWithTag("manga_chapter_row_ch-1").assertIsDisplayed()
+    }
+
+    @Test
+    fun translationBarReplacesActionRowButtonAndRendersAboveSynopsisAndForTitleOnlyManga() {
+        val mangaKey = MicroBlogKey("manga-translate-1", "manga.example")
+        val accountType = AccountType.GuestPlugin(platformId = "manga-plat", host = "manga.example")
+        val baseDetail =
+            UiMangaDetail(
+                pluginId = "plugin.manga",
+                platformId = "manga-plat",
+                mangaKey = mangaKey,
+                accountType = accountType,
+                title = "翻訳テスト漫画",
+                altTitles = persistentListOf(),
+                cover = null,
+                author = null,
+                authors = persistentListOf("Hana Sato"),
+                artists = persistentListOf(),
+                status = UiMangaStatus.Ongoing,
+                content = "Original synopsis text.".toUiPlainText(),
+                url = "https://manga.example/series/translate-1",
+                updatedAt = null,
+                readingDirection = MangaReadingDirection.Rtl,
+                tagGroups = persistentListOf(),
+                chapterGroups = persistentListOf(),
+                isBookmarked = false,
+                bookmarkAction = ClickEvent.Noop,
+                actions = persistentListOf(),
+                sourceLanguages = persistentListOf("ja"),
+            )
+        var toggleCount = 0
+        var retryCount = 0
+        var currentBar by mutableStateOf<TranslationBarState?>(TranslationBarState(status = TranslationBarState.Status.Idle))
+        var currentDetail by mutableStateOf(baseDetail)
+        var viewportWidth by mutableStateOf(1100.dp)
+        val fakeTranslation =
+            object : MangaTranslatePresenter.State {
+                override val detail: UiMangaDetail get() = currentDetail
+                override val showTranslation: Boolean get() = currentBar?.status == TranslationBarState.Status.Translated
+                override val isTranslating: Boolean get() = currentBar?.status == TranslationBarState.Status.Translating
+                override val error: Throwable? get() = if (currentBar?.status == TranslationBarState.Status.Failed) IllegalStateException("boom") else null
+                override val translationBar: TranslationBarState? get() = currentBar
+
+                override fun toggleTranslation() {
+                    toggleCount++
+                }
+
+                override fun retry() {
+                    retryCount++
+                }
+            }
+        val fakeState = FakeMangaDetailState(detailProvider = { currentDetail }, translation = fakeTranslation)
+
+        compose.setContent {
+            CompositionLocalProvider(
+                LocalTimelineAppearance provides TimelineAppearance(),
+                LocalGlobalAppearance provides GlobalAppearance(),
+            ) {
+                FlareTheme(isDarkTheme = false) {
+                    Box(Modifier.size(viewportWidth, 850.dp)) {
+                        MangaDetailContent(
+                            state = fakeState,
+                            navigate = {},
+                        )
+                    }
+                }
+            }
+        }
+
+        // Action row no longer shows icon-only TranslationButton
+        compose.onNodeWithContentDescription("Translate").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Show original").assertDoesNotExist()
+
+        // TranslationBar renders inside synopsis/tags card above the synopsis
+        val barNode = compose.onNode(hasText("Show translation") and hasAnyAncestor(hasTestTag("manga_synopsis_tags_card")))
+        val synopsisNode = compose.onNodeWithText("Original synopsis text.")
+        val barBounds = barNode.fetchSemanticsNode().boundsInRoot
+        val synopsisBounds = synopsisNode.fetchSemanticsNode().boundsInRoot
+        assertTrue(
+            "Expected TranslationBar (${barBounds.bottom}) above synopsis (${synopsisBounds.top})",
+            barBounds.bottom <= synopsisBounds.top + 0.5f,
+        )
+
+        // Idle -> toggleTranslation()
+        barNode.performClick()
+        compose.runOnIdle {
+            assertEquals(1, toggleCount)
+            assertEquals(0, retryCount)
+            currentBar =
+                TranslationBarState(
+                    status = TranslationBarState.Status.Translated,
+                    sourceLanguageCode = "ja",
+                    sourceLanguageDisplayName = "Japanese",
+                )
+        }
+
+        // Translated -> toggleTranslation()
+        compose.onNodeWithText("Translated from Japanese").performClick()
+        compose.runOnIdle {
+            assertEquals(2, toggleCount)
+            assertEquals(0, retryCount)
+            currentBar = TranslationBarState(status = TranslationBarState.Status.Translating)
+        }
+
+        // Translating -> neither
+        compose.onNodeWithText("Translating…").performClick()
+        compose.runOnIdle {
+            assertEquals(2, toggleCount)
+            assertEquals(0, retryCount)
+            currentBar = TranslationBarState(status = TranslationBarState.Status.Failed)
+        }
+
+        // Failed -> retry()
+        compose.onNodeWithText("Translation failed, tap to retry").performClick()
+        compose.runOnIdle {
+            assertEquals(2, toggleCount)
+            assertEquals(1, retryCount)
+            // Title-only manga (no synopsis, no tags) still shows card when translationBar != null
+            currentDetail = baseDetail.copy(content = null, tagGroups = persistentListOf())
+            currentBar = TranslationBarState(status = TranslationBarState.Status.Idle)
+        }
+
+        compose.onNodeWithTag("manga_synopsis_tags_card").assertIsDisplayed()
+        compose.onNode(hasText("Show translation") and hasAnyAncestor(hasTestTag("manga_synopsis_tags_card"))).assertIsDisplayed()
+
+        // Compact viewport title-only manga also shows TranslationBar card
+        compose.runOnIdle { viewportWidth = 520.dp }
+        compose.onNodeWithTag("manga_synopsis_tags_card").assertIsDisplayed()
+        compose.onNode(hasText("Show translation") and hasAnyAncestor(hasTestTag("manga_synopsis_tags_card"))).assertIsDisplayed()
+
+        // Without translationBar, title-only manga omits the hollow card
+        compose.runOnIdle { currentBar = null }
+        compose.onNodeWithTag("manga_synopsis_tags_card").assertDoesNotExist()
     }
 
     @Test
@@ -2140,17 +2277,21 @@ private class FakeDesktopChallengeHandle(
 }
 
 private class FakeMangaDetailState(
-    private val initialDetail: UiMangaDetail,
+    private val initialDetail: UiMangaDetail? = null,
+    private val detailProvider: (() -> UiMangaDetail)? = null,
+    override val translation: MangaTranslatePresenter.State? = null,
 ) : MangaDetailPresenter.State {
-    override val detail: UiState<UiMangaDetail> = UiState.Success(initialDetail)
-    override val translation: MangaTranslatePresenter.State? = null
-    override var selectedGroupId: String? by mutableStateOf(initialDetail.chapterGroups.firstOrNull()?.id)
+    private val currentDetail: UiMangaDetail
+        get() = detailProvider?.invoke() ?: requireNotNull(initialDetail)
+    override val detail: UiState<UiMangaDetail>
+        get() = UiState.Success(currentDetail)
+    override var selectedGroupId: String? by mutableStateOf(currentDetail.chapterGroups.firstOrNull()?.id)
     override var chapterSortDescending: Boolean by mutableStateOf(false)
     private var readChapterIds by mutableStateOf(emptySet<String>())
 
     override val chapters: ImmutableList<UiMangaChapterItem>
         get() {
-            val group = initialDetail.chapterGroups.firstOrNull { it.id == selectedGroupId } ?: return persistentListOf()
+            val group = currentDetail.chapterGroups.firstOrNull { it.id == selectedGroupId } ?: return persistentListOf()
             val list = if (chapterSortDescending) group.chapters.asReversed() else group.chapters
             return list
                 .map { ch ->

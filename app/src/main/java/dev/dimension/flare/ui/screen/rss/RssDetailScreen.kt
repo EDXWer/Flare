@@ -57,10 +57,10 @@ import dev.dimension.flare.ui.component.FavIcon
 import dev.dimension.flare.ui.component.FlareScaffold
 import dev.dimension.flare.ui.component.FlareTopAppBar
 import dev.dimension.flare.ui.component.RssRichText
-import dev.dimension.flare.ui.component.TranslationButton
-import dev.dimension.flare.ui.component.TranslationRetryButton
+import dev.dimension.flare.ui.component.TranslationBar
 import dev.dimension.flare.ui.component.listCard
 import dev.dimension.flare.ui.component.placeholder
+import dev.dimension.flare.ui.model.TranslationBarState
 import dev.dimension.flare.ui.model.UiState
 import dev.dimension.flare.ui.model.collectAsUiState
 import dev.dimension.flare.ui.model.flatMap
@@ -155,9 +155,6 @@ internal fun RssDetailScreen(
                             FontAwesomeIcons.Solid.ShareNodes,
                             contentDescription = stringResource(R.string.rss_detail_share),
                         )
-                    }
-                    state.translateState?.let { translation ->
-                        TranslationButton(translation.showTranslation, translation::toggleTranslation)
                     }
                     AnimatedVisibility(state.data.isSuccess && state.enableTldr.takeSuccessOr(false)) {
                         TextButton(
@@ -317,8 +314,22 @@ internal fun RssDetailScreen(
                                 }
                             }
                         }
-                        if (state.translateState?.isTranslating == true) {
-                            LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        state.translateState?.let { translation ->
+                            translation.translationBar?.let { bar ->
+                                TranslationBar(
+                                    state = bar,
+                                    onClick = {
+                                        when (bar.status) {
+                                            TranslationBarState.Status.Failed -> translation.retry()
+                                            TranslationBarState.Status.Idle,
+                                            TranslationBarState.Status.Translated,
+                                            -> translation.toggleTranslation()
+                                            TranslationBarState.Status.Translating -> Unit
+                                        }
+                                    },
+                                    modifier = Modifier.align(Alignment.Start),
+                                )
+                            }
                         }
                         SelectionContainer {
                             val html = state.translateState?.displayHtml ?: data.content
@@ -326,9 +337,6 @@ internal fun RssDetailScreen(
                                 element = remember(html, url) { parseHtml(html, baseUri = url) },
                                 imageHeader = state.headers,
                             )
-                        }
-                        state.translateState?.let { translation ->
-                            if (translation.error != null) TranslationRetryButton(translation::retry)
                         }
                     }.onLoading {
                         Text(

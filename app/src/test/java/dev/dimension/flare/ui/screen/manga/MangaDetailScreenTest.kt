@@ -4,7 +4,9 @@ import dev.dimension.flare.model.AccountType
 import dev.dimension.flare.model.MicroBlogKey
 import dev.dimension.flare.ui.model.ClickEvent
 import dev.dimension.flare.ui.model.MangaReadingDirection
+import dev.dimension.flare.ui.model.TranslationBarState
 import dev.dimension.flare.ui.model.UiMangaDetail
+import dev.dimension.flare.ui.presenter.manga.MangaTranslatePresenter
 import dev.dimension.flare.ui.render.RenderContent
 import dev.dimension.flare.ui.render.UiRichText
 import dev.dimension.flare.ui.render.toUiPlainText
@@ -199,5 +201,99 @@ class MangaDetailScreenTest {
                 ),
             ).hasRenderableSynopsis(),
         )
+    }
+
+    @Test
+    fun synopsisAndTagsCardShowsForTitleOnlyMangaWhenTranslationBarPresent() {
+        val titleOnlyDetail =
+            UiMangaDetail(
+                pluginId = "plugin.manga",
+                platformId = "manga-plat",
+                mangaKey = MicroBlogKey("m-title-only", "manga.example"),
+                accountType = AccountType.GuestPlugin(platformId = "manga-plat", host = "manga.example"),
+                title = "Title Only Manga",
+                altTitles = persistentListOf(),
+                cover = null,
+                author = null,
+                authors = persistentListOf(),
+                artists = persistentListOf(),
+                status = null,
+                content = null,
+                url = null,
+                updatedAt = null,
+                readingDirection = MangaReadingDirection.Rtl,
+                tagGroups = persistentListOf(),
+                chapterGroups = persistentListOf(),
+                isBookmarked = false,
+                bookmarkAction = ClickEvent.Noop,
+                actions = persistentListOf(),
+                sourceLanguages = persistentListOf("ja"),
+            )
+        val idleBar = TranslationBarState(status = TranslationBarState.Status.Idle)
+
+        assertFalse(shouldShowAndroidMangaSynopsisAndTagsCard(detail = titleOnlyDetail, translationBar = null))
+        assertTrue(shouldShowAndroidMangaSynopsisAndTagsCard(detail = titleOnlyDetail, translationBar = idleBar))
+    }
+
+    @Test
+    fun dispatchMangaTranslationBarClickRoutesByStatus() {
+        val titleOnlyDetail =
+            UiMangaDetail(
+                pluginId = "plugin.manga",
+                platformId = "manga-plat",
+                mangaKey = MicroBlogKey("m-dispatch", "manga.example"),
+                accountType = AccountType.GuestPlugin(platformId = "manga-plat", host = "manga.example"),
+                title = "Dispatch Test",
+                altTitles = persistentListOf(),
+                cover = null,
+                author = null,
+                authors = persistentListOf(),
+                artists = persistentListOf(),
+                status = null,
+                content = null,
+                url = null,
+                updatedAt = null,
+                readingDirection = MangaReadingDirection.Rtl,
+                tagGroups = persistentListOf(),
+                chapterGroups = persistentListOf(),
+                isBookmarked = false,
+                bookmarkAction = ClickEvent.Noop,
+                actions = persistentListOf(),
+                sourceLanguages = persistentListOf("ja"),
+            )
+        var toggleCount = 0
+        var retryCount = 0
+        val fakeTranslation =
+            object : MangaTranslatePresenter.State {
+                override val detail: UiMangaDetail = titleOnlyDetail
+                override val showTranslation: Boolean = false
+                override val isTranslating: Boolean = false
+                override val error: Throwable? = null
+                override val translationBar: TranslationBarState? = null
+
+                override fun toggleTranslation() {
+                    toggleCount++
+                }
+
+                override fun retry() {
+                    retryCount++
+                }
+            }
+
+        dispatchMangaTranslationBarClick(TranslationBarState(TranslationBarState.Status.Idle), fakeTranslation)
+        assertEquals(1, toggleCount)
+        assertEquals(0, retryCount)
+
+        dispatchMangaTranslationBarClick(TranslationBarState(TranslationBarState.Status.Translated), fakeTranslation)
+        assertEquals(2, toggleCount)
+        assertEquals(0, retryCount)
+
+        dispatchMangaTranslationBarClick(TranslationBarState(TranslationBarState.Status.Translating), fakeTranslation)
+        assertEquals(2, toggleCount)
+        assertEquals(0, retryCount)
+
+        dispatchMangaTranslationBarClick(TranslationBarState(TranslationBarState.Status.Failed), fakeTranslation)
+        assertEquals(2, toggleCount)
+        assertEquals(1, retryCount)
     }
 }

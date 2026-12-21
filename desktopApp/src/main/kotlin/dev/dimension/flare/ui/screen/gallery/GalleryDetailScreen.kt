@@ -64,10 +64,10 @@ import dev.dimension.flare.ui.component.ErrorContent
 import dev.dimension.flare.ui.component.FAIcon
 import dev.dimension.flare.ui.component.FlareScrollBar
 import dev.dimension.flare.ui.component.GalleryMedia
-import dev.dimension.flare.ui.component.GalleryTranslationButton
 import dev.dimension.flare.ui.component.LocalTimelineAppearance
 import dev.dimension.flare.ui.component.NetworkImage
 import dev.dimension.flare.ui.component.RichText
+import dev.dimension.flare.ui.component.TranslationBar
 import dev.dimension.flare.ui.component.ignoreHorizontalParentPadding
 import dev.dimension.flare.ui.component.placeholder
 import dev.dimension.flare.ui.component.status.AdaptiveCard
@@ -79,6 +79,7 @@ import dev.dimension.flare.ui.component.status.appendStateUI
 import dev.dimension.flare.ui.component.status.status
 import dev.dimension.flare.ui.component.toImageVector
 import dev.dimension.flare.ui.model.ClickContext
+import dev.dimension.flare.ui.model.TranslationBarState
 import dev.dimension.flare.ui.model.UiIcon
 import dev.dimension.flare.ui.model.UiMedia
 import dev.dimension.flare.ui.model.UiTimelineV2
@@ -124,6 +125,8 @@ internal fun GalleryDetailScreen(
                             detail = detail,
                             comments = state.comments,
                             recommendations = state.recommendations,
+                            translationBar = state.translationBar,
+                            onTranslationBarClick = state::onTranslationBarClick,
                             navigate = navigate,
                         )
                     } else {
@@ -131,6 +134,8 @@ internal fun GalleryDetailScreen(
                             detail = detail,
                             comments = state.comments,
                             recommendations = state.recommendations,
+                            translationBar = state.translationBar,
+                            onTranslationBarClick = state::onTranslationBarClick,
                             navigate = navigate,
                         )
                     }
@@ -199,6 +204,8 @@ private fun CompactGalleryContent(
     detail: GalleryDetail,
     comments: PagingState<UiTimelineV2>,
     recommendations: PagingState<UiTimelineV2>,
+    translationBar: TranslationBarState?,
+    onTranslationBarClick: () -> Unit,
     navigate: (Route) -> Unit,
 ) {
     val gridState = rememberLazyStaggeredGridState()
@@ -230,6 +237,8 @@ private fun CompactGalleryContent(
                 detail = detail,
                 comments = comments,
                 recommendations = recommendations,
+                translationBar = translationBar,
+                onTranslationBarClick = onTranslationBarClick,
                 navigate = navigate,
             )
         }
@@ -241,6 +250,8 @@ private fun BigScreenGalleryContent(
     detail: GalleryDetail,
     comments: PagingState<UiTimelineV2>,
     recommendations: PagingState<UiTimelineV2>,
+    translationBar: TranslationBarState?,
+    onTranslationBarClick: () -> Unit,
     navigate: (Route) -> Unit,
 ) {
     Row(Modifier.fillMaxSize()) {
@@ -258,6 +269,8 @@ private fun BigScreenGalleryContent(
             detail = detail,
             comments = comments,
             recommendations = recommendations,
+            translationBar = translationBar,
+            onTranslationBarClick = onTranslationBarClick,
             navigate = navigate,
             modifier =
                 Modifier
@@ -439,6 +452,8 @@ private fun GallerySideBar(
     detail: GalleryDetail,
     comments: PagingState<UiTimelineV2>,
     recommendations: PagingState<UiTimelineV2>,
+    translationBar: TranslationBarState?,
+    onTranslationBarClick: () -> Unit,
     navigate: (Route) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -478,6 +493,8 @@ private fun GallerySideBar(
             0 -> {
                 GalleryInfoTab(
                     detail = detail,
+                    translationBar = translationBar,
+                    onTranslationBarClick = onTranslationBarClick,
                     navigate = navigate,
                     modifier = Modifier.weight(1f),
                 )
@@ -539,6 +556,8 @@ private fun GallerySideBarTab(
 @Composable
 private fun GalleryInfoTab(
     detail: GalleryDetail,
+    translationBar: TranslationBarState?,
+    onTranslationBarClick: () -> Unit,
     navigate: (Route) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -561,6 +580,8 @@ private fun GalleryInfoTab(
             item {
                 GalleryDetailInfoCard(
                     detail = detail,
+                    translationBar = translationBar,
+                    onTranslationBarClick = onTranslationBarClick,
                     index = 1,
                     totalCount = 2,
                     modifier = Modifier.padding(horizontal = 16.dp),
@@ -622,7 +643,6 @@ private fun GalleryAuthorCard(
                     )
                 }
             }
-            GalleryTranslationButton(detail)
             StatusActionButton(
                 icon =
                     if (detail.isBookmarked) {
@@ -662,6 +682,8 @@ private fun GalleryAuthorCard(
 @Composable
 private fun GalleryDetailInfoCard(
     detail: GalleryDetail,
+    translationBar: TranslationBarState?,
+    onTranslationBarClick: () -> Unit,
     index: Int = 0,
     totalCount: Int = 0,
     modifier: Modifier = Modifier,
@@ -675,6 +697,12 @@ private fun GalleryDetailInfoCard(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
         ) {
             GalleryMetadata(detail = detail)
+            translationBar?.let { bar ->
+                TranslationBar(
+                    state = bar,
+                    onClick = onTranslationBarClick,
+                )
+            }
             GalleryBody(detail = detail)
         }
     }
@@ -763,6 +791,8 @@ private fun LazyStaggeredGridScope.galleryAfterImagesItems(
     detail: GalleryDetail,
     comments: PagingState<UiTimelineV2>,
     recommendations: PagingState<UiTimelineV2>,
+    translationBar: TranslationBarState?,
+    onTranslationBarClick: () -> Unit,
     navigate: (Route) -> Unit,
 ) {
     item(span = StaggeredGridItemSpan.FullLine) {
@@ -777,6 +807,8 @@ private fun LazyStaggeredGridScope.galleryAfterImagesItems(
     item(span = StaggeredGridItemSpan.FullLine) {
         GalleryDetailInfoCard(
             detail = detail,
+            translationBar = translationBar,
+            onTranslationBarClick = onTranslationBarClick,
             index = 1,
             totalCount = 2,
             modifier = Modifier.fillMaxWidth(),

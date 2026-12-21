@@ -1,6 +1,7 @@
 package dev.dimension.flare.ui.component
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
@@ -10,6 +11,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
@@ -83,7 +85,9 @@ public fun TranslationBar(
                 .pointerHoverIcon(PointerIcon.Hand)
                 .clickable(role = Role.Button, onClick = onClick)
         } else {
-            modifier
+            modifier.pointerInput(Unit) {
+                detectTapGestures {}
+            }
         }
 
     Row(
@@ -131,7 +135,7 @@ public fun TranslationBar(
 
 @Composable
 private fun translatedLabel(sourceLanguageDisplayName: String?): String =
-    if (sourceLanguageDisplayName != null) {
+    if (!sourceLanguageDisplayName.isNullOrBlank()) {
         stringResource(Res.string.translation_bar_translated_from, sourceLanguageDisplayName)
     } else {
         stringResource(Res.string.translation_bar_translated_fallback)

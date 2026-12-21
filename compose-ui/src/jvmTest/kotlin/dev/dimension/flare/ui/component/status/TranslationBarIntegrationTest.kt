@@ -37,7 +37,6 @@ import dev.dimension.flare.ui.model.createSampleStatus
 import dev.dimension.flare.ui.model.createSampleUser
 import dev.dimension.flare.ui.presenter.profile.FollowButtonState
 import dev.dimension.flare.ui.presenter.profile.ProfileState
-import dev.dimension.flare.ui.render.toUi
 import dev.dimension.flare.ui.render.toUiPlainText
 import io.github.composefluent.FluentTheme
 import kotlinx.collections.immutable.persistentListOf
@@ -307,6 +306,76 @@ class TranslationBarIntegrationTest {
         feedBarNode.performClick()
         compose.runOnIdle {
             assertEquals(listOf("flare://translate/feed/1"), opened)
+        }
+    }
+
+    @Test
+    fun tappingTranslatingBarInsideClickableContainersDoesNotFallThrough() {
+        val opened = mutableListOf<String>()
+        val uriHandler =
+            object : UriHandler {
+                override fun openUri(uri: String) {
+                    opened += uri
+                }
+            }
+        val user = createSampleUser().copy(nameInternal = "Alice".toUiPlainText(), avatar = null)
+        val translatingBar =
+            TranslationBarState(
+                status = TranslationBarState.Status.Translating,
+                clickEvent = ClickEvent.Deeplink("flare://translate/post/1"),
+            )
+        val post =
+            createSampleStatus(user).copy(
+                content = UiTranslatableText("Original post".toUiPlainText()),
+                clickEvent = ClickEvent.Deeplink("flare://post/1"),
+                translationBar = translatingBar,
+                actions = persistentListOf(),
+            )
+        val reply =
+            createSampleStatus(user).copy(
+                statusKey = MicroBlogKey("reply-1", "example.org"),
+                content = UiTranslatableText("Reply text".toUiPlainText()),
+                clickEvent = ClickEvent.Deeplink("flare://reply/1"),
+                translationBar = translatingBar,
+            )
+        val feed =
+            UiTimelineV2.Feed(
+                title = "Feed title",
+                description = "Feed description",
+                url = "https://example.org/feed/1",
+                translationDisplayState = TranslationDisplayState.Translating,
+                translationBar = translatingBar,
+                createdAt = post.createdAt,
+                source = UiTimelineV2.Feed.Source(name = "Example Feed", icon = null),
+                clickEvent = ClickEvent.Deeplink("flare://feed/1"),
+                accountType = post.accountType,
+            )
+
+        var section by mutableStateOf("post")
+        compose.setContent {
+            FluentTheme {
+                CompositionLocalProvider(
+                    LocalTimelineAppearance provides TimelineAppearance(showTranslateButton = true),
+                    LocalUriHandler provides uriHandler,
+                    LocalDensity provides Density(1f),
+                ) {
+                    Box(Modifier.width(400.dp)) {
+                        when (section) {
+                            "post" -> CommonStatusComponent(item = post, isClickable = true)
+                            "reply" -> ReplyPreviewComponent(UiTimelineV2.ReplyPreview(persistentListOf(reply)), showMedia = false)
+                            "feed" -> FeedComponent(data = feed)
+                        }
+                    }
+                }
+            }
+        }
+
+        for (target in listOf("post", "reply", "feed")) {
+            compose.runOnIdle { section = target }
+            compose.onNodeWithText("Translating…", useUnmergedTree = true).performClick()
+            compose.runOnIdle {
+                assertEquals(emptyList(), opened, "Tapping Translating… in $target must not fall through")
+            }
         }
     }
 

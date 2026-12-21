@@ -39,7 +39,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.SecondaryTabRow
@@ -113,8 +112,7 @@ import dev.dimension.flare.ui.component.LocalTimelineAppearance
 import dev.dimension.flare.ui.component.NetworkImage
 import dev.dimension.flare.ui.component.RefreshContainer
 import dev.dimension.flare.ui.component.RichText
-import dev.dimension.flare.ui.component.TranslationButton
-import dev.dimension.flare.ui.component.TranslationRetryButton
+import dev.dimension.flare.ui.component.TranslationBar
 import dev.dimension.flare.ui.component.manga.MangaActionsMenu
 import dev.dimension.flare.ui.component.manga.MangaTagGroupsSection
 import dev.dimension.flare.ui.component.placeholder
@@ -129,6 +127,7 @@ import dev.dimension.flare.ui.component.status.status
 import dev.dimension.flare.ui.component.toImageVector
 import dev.dimension.flare.ui.model.ClickContext
 import dev.dimension.flare.ui.model.ClickEvent
+import dev.dimension.flare.ui.model.TranslationBarState
 import dev.dimension.flare.ui.model.UiIcon
 import dev.dimension.flare.ui.model.UiMangaChapter
 import dev.dimension.flare.ui.model.UiMangaDetail
@@ -227,6 +226,24 @@ internal fun UiMangaDetail.hasRenderableSynopsis(): Boolean {
     val text = content ?: return false
     return !text.isEmpty &&
         (text.innerText.isNotBlank() || text.imageUrls.isNotEmpty() || text.imageMedias.isNotEmpty())
+}
+
+internal fun shouldShowAndroidMangaSynopsisAndTagsCard(
+    detail: UiMangaDetail,
+    translationBar: TranslationBarState?,
+): Boolean = detail.hasRenderableSynopsis() || detail.tagGroups.any { it.tags.isNotEmpty() } || translationBar != null
+
+internal fun dispatchMangaTranslationBarClick(
+    bar: TranslationBarState,
+    translation: MangaTranslatePresenter.State,
+) {
+    when (bar.status) {
+        TranslationBarState.Status.Failed -> translation.retry()
+        TranslationBarState.Status.Idle,
+        TranslationBarState.Status.Translated,
+        -> translation.toggleTranslation()
+        TranslationBarState.Status.Translating -> Unit
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -388,12 +405,6 @@ internal fun MangaDetailContent(
                                     )
                                 }
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    state.translation?.let { translation ->
-                                        TranslationButton(
-                                            showTranslation = translation.showTranslation,
-                                            onClick = translation::toggleTranslation,
-                                        )
-                                    }
                                     IconButton(
                                         enabled = shareUrl != null,
                                         onClick = {
@@ -567,16 +578,18 @@ private fun WideAndroidMangaDetailContent(
                 item(key = "hero") {
                     MangaAndroidHeroHeader(
                         detail = detail,
-                        translation = state.translation,
                         primaryReadTarget = state.primaryReadTarget,
                         topContentPadding = 16.dp,
                         navigate = navigate,
                     )
                 }
-                if (detail.hasRenderableSynopsis() || detail.tagGroups.any { it.tags.isNotEmpty() }) {
+                if (shouldShowAndroidMangaSynopsisAndTagsCard(detail = detail, translationBar = state.translation?.translationBar)) {
                     item(key = "synopsis_tags") {
                         Box(modifier = Modifier.padding(horizontal = screenHorizontalPadding)) {
-                            MangaAndroidSynopsisAndTagsCard(detail = detail)
+                            MangaAndroidSynopsisAndTagsCard(
+                                detail = detail,
+                                translation = state.translation,
+                            )
                         }
                     }
                 }
@@ -614,7 +627,11 @@ private fun CompactAndroidMangaDetailContent(
     navigate: (Route) -> Unit,
     onLockedChapterClick: (UiMangaChapter) -> Unit,
 ) {
-    val hasSynopsisOrTags = detail.hasRenderableSynopsis() || detail.tagGroups.any { it.tags.isNotEmpty() }
+    val hasSynopsisOrTags =
+        shouldShowAndroidMangaSynopsisAndTagsCard(
+            detail = detail,
+            translationBar = state.translation?.translationBar,
+        )
     VerticalNestedScrollView(
         state = nestedScrollState,
         contentTopPadding = contentPadding.calculateTopPadding(),
@@ -628,7 +645,6 @@ private fun CompactAndroidMangaDetailContent(
             ) {
                 MangaAndroidHeroHeader(
                     detail = detail,
-                    translation = state.translation,
                     primaryReadTarget = state.primaryReadTarget,
                     topContentPadding = contentPadding.calculateTopPadding() + 8.dp,
                     navigate = navigate,
@@ -642,7 +658,10 @@ private fun CompactAndroidMangaDetailContent(
                                 bottom = 8.dp,
                             ),
                     ) {
-                        MangaAndroidSynopsisAndTagsCard(detail = detail)
+                        MangaAndroidSynopsisAndTagsCard(
+                            detail = detail,
+                            translation = state.translation,
+                        )
                     }
                 }
             }
@@ -919,7 +938,6 @@ private fun MangaAndroidChaptersTab(
 @Composable
 private fun MangaAndroidHeroHeader(
     detail: UiMangaDetail,
-    translation: MangaTranslatePresenter.State?,
     primaryReadTarget: PrimaryReadTarget?,
     topContentPadding: Dp,
     navigate: (Route) -> Unit,
@@ -1090,13 +1108,6 @@ private fun MangaAndroidHeroHeader(
                 }
             }
 
-            if (translation?.isTranslating == true) {
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-            }
-            if (translation?.error != null) {
-                TranslationRetryButton(onClick = translation::retry)
-            }
-
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1210,7 +1221,10 @@ private fun MangaAndroidStatusBadge(status: UiMangaStatus) {
 }
 
 @Composable
-private fun MangaAndroidSynopsisAndTagsCard(detail: UiMangaDetail) {
+private fun MangaAndroidSynopsisAndTagsCard(
+    detail: UiMangaDetail,
+    translation: MangaTranslatePresenter.State?,
+) {
     AdaptiveCard(
         modifier =
             Modifier
@@ -1226,6 +1240,12 @@ private fun MangaAndroidSynopsisAndTagsCard(detail: UiMangaDetail) {
                     .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            translation?.translationBar?.let { bar ->
+                TranslationBar(
+                    state = bar,
+                    onClick = { dispatchMangaTranslationBarClick(bar, translation) },
+                )
+            }
             detail.content?.takeIf { detail.hasRenderableSynopsis() }?.let { content ->
                 MangaAndroidCollapsibleSynopsis(content = content)
             }
