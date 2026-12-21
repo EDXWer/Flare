@@ -204,7 +204,8 @@ struct MangaDetailContentView: View {
 
     private func hasSynopsisOrTags(_ detail: UiMangaDetail) -> Bool {
         detail.content?.innerText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false ||
-            detail.tagGroups.contains(where: { !$0.tags.isEmpty })
+            detail.tagGroups.contains(where: { !$0.tags.isEmpty }) ||
+            translation?.translationBar != nil
     }
 
     var body: some View {
@@ -268,27 +269,6 @@ struct MangaDetailContentView: View {
             }
 
             ToolbarItemGroup(placement: .primaryAction) {
-                if let translation {
-                    Button {
-                        translation.toggleTranslation()
-                    } label: {
-                        if translation.isTranslating {
-                            ProgressView().controlSize(.small)
-                        } else {
-                            Image(fontAwesome: .language)
-                        }
-                    }
-                    .accessibilityLabel(
-                        Text(
-                            verbatim: FlareAppleUILocalization.string(
-                                translation.showTranslation ? "Show original" : "Translate",
-                                fallback: translation.showTranslation ? "Show original" : "Translate"
-                            )
-                        )
-                    )
-                    .accessibilityIdentifier("manga_translation_toggle")
-                }
-
                 Button {
                     if let loadedDetail, let shareURL {
                         onNavigate(
@@ -451,7 +431,7 @@ struct MangaDetailContentView: View {
                     .listRowBackground(Color.clear)
 
                 if hasSynopsisOrTags(detail) {
-                    MangaSynopsisAndTagsCardView(detail: detail)
+                    MangaSynopsisAndTagsCardView(detail: detail, translation: translation)
                         .listRowSeparator(.hidden)
                         .listRowInsets(
                             EdgeInsets(
@@ -670,7 +650,7 @@ struct MangaDetailContentView: View {
                     LazyVStack(alignment: .leading, spacing: 12) {
                         heroHeader(detail: detail, usesCardSurface: true)
                         if hasSynopsisOrTags(detail) {
-                            MangaSynopsisAndTagsCardView(detail: detail)
+                            MangaSynopsisAndTagsCardView(detail: detail, translation: translation)
                         }
                     }
                     .padding(16)
@@ -737,7 +717,6 @@ struct MangaDetailContentView: View {
     private func heroHeader(detail: UiMangaDetail, usesCardSurface: Bool) -> some View {
         IOSMangaHeroHeaderView(
             detail: detail,
-            translation: translation,
             primaryReadTarget: primaryReadTarget,
             usesCardSurface: usesCardSurface,
             onOpenCover: { cover in
@@ -776,7 +755,6 @@ private struct IOSMangaHeroHeaderView: View {
     @Environment(\.openURL) private var openURL
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let detail: UiMangaDetail
-    let translation: (any MangaTranslatePresenterState)?
     let primaryReadTarget: PrimaryReadTarget?
     let usesCardSurface: Bool
     let onOpenCover: (UiMediaImage) -> Void
@@ -872,27 +850,6 @@ private struct IOSMangaHeroHeaderView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-            }
-
-            if let translation {
-                if translation.isTranslating {
-                    ProgressView()
-                        .frame(maxWidth: .infinity)
-                }
-                if translation.error != nil {
-                    Button {
-                        translation.retry()
-                    } label: {
-                        Text(
-                            verbatim: FlareAppleUILocalization.string(
-                                "Retry translation",
-                                fallback: "Retry translation"
-                            )
-                        )
-                    }
-                    .buttonStyle(.bordered)
-                    .accessibilityIdentifier("manga_translation_retry")
-                }
             }
 
             if primaryReadTarget != nil || showsBookmarkFallback {

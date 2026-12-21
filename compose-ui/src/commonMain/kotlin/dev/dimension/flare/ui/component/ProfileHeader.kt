@@ -1,7 +1,6 @@
 package dev.dimension.flare.ui.component
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -64,8 +63,6 @@ import dev.dimension.flare.ui.component.platform.PlatformFilledTonalButton
 import dev.dimension.flare.ui.component.platform.PlatformOutlinedButton
 import dev.dimension.flare.ui.component.platform.PlatformText
 import dev.dimension.flare.ui.component.platform.isBigScreen
-import dev.dimension.flare.ui.component.status.TranslationDisplayBadge
-import dev.dimension.flare.ui.model.TranslationDisplayState
 import dev.dimension.flare.ui.model.UiProfile
 import dev.dimension.flare.ui.model.UiRelation
 import dev.dimension.flare.ui.model.UiState
@@ -116,6 +113,7 @@ public fun ProfileHeader(
     isBigScreen: Boolean = false,
     useCard: Boolean = !isBigScreen(),
     cardBelowBanner: Boolean = false,
+    showTranslateButton: Boolean = true,
 ) {
     // Keep an open menu attached when the loaded header replaces its placeholder.
     val currentMenu by rememberUpdatedState(menu)
@@ -153,6 +151,7 @@ public fun ProfileHeader(
                 expandMatrices = isBigScreen,
                 useCard = useCard,
                 cardBelowBanner = cardBelowBanner,
+                showTranslateButton = showTranslateButton,
                 onAvatarClick = onAvatarClick,
                 onBannerClick = onBannerClick,
                 onFollowListClick = onFollowListClick,
@@ -180,6 +179,7 @@ private fun ProfileHeaderSuccess(
     cardBelowBanner: Boolean,
     modifier: Modifier = Modifier,
     expandMatrices: Boolean = false,
+    showTranslateButton: Boolean = true,
 ) {
     val uriLauncher = LocalUriHandler.current
     CommonProfileHeader(
@@ -326,11 +326,20 @@ private fun ProfileHeaderSuccess(
             ProfileMarksAndTranslation(user)
         },
         content = {
-            user.description?.let {
+            val showOriginal = LocalTimelineAppearance.current.aiConfig.showOriginalWithTranslation
+            val descriptions = user.visibleDescriptions(showOriginal)
+            user.translationBar?.takeIf { showTranslateButton }?.let { bar ->
+                TranslationBar(state = bar)
+            }
+            if (descriptions.isNotEmpty()) {
                 SelectionContainer {
-                    RichText(
-                        text = it,
-                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        descriptions.forEach { text ->
+                            RichText(
+                                text = text,
+                            )
+                        }
+                    }
                 }
             }
             ProfileBottomContent(user.bottomContent)
@@ -396,11 +405,6 @@ internal fun RowScope.ProfileMarksAndTranslation(user: UiProfile) {
                 )
             }
         }
-    }
-    AnimatedVisibility(user.translationDisplayState != TranslationDisplayState.Hidden) {
-        TranslationDisplayBadge(
-            state = user.translationDisplayState,
-        )
     }
 }
 

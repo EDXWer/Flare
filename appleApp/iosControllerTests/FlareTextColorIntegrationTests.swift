@@ -134,18 +134,15 @@ final class FlareTextColorIntegrationTests: XCTestCase {
         let date = DateTimeUILabel()
         let feedFont = UIFont.preferredFont(forTextStyle: .footnote)
         date.font = feedFont
-        let translation = TranslateStatusStateView()
 
         for isPost in [false, true, false, true] {
             let category: UIContentSizeCategory? = isPost ? .medium : nil
             user.configure(data: profile, trailing: nil, onClicked: nil, postTextContentSizeCategory: category)
             date.postTextContentSizeCategory = category
             date.set(data: row.post.createdAt)
-            translation.isPostContent = isPost
             XCTAssertEqual(user.name.baseTextColor, isPost ? .flarePostLabel : .flareLabel)
             XCTAssertEqual(user.handleLabel.textColor, isPost ? .flarePostSecondaryLabel : .secondaryLabel)
             XCTAssertEqual(date.textColor, isPost ? .flarePostSecondaryLabel : .secondaryLabel)
-            XCTAssertEqual(translation.tintColor, isPost ? .flarePostSecondaryLabel : .secondaryLabel)
             if !isPost {
                 XCTAssertEqual(date.font, feedFont, "Non-post timestamps retain the font selected by their caller")
                 let paragraph = date.attributedText?.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle

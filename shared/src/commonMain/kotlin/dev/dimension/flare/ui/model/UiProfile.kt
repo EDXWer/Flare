@@ -37,7 +37,21 @@ public data class UiProfile public constructor(
     public val pluginId: String? = null,
     internal val clearedMarks: SerializableImmutableList<Mark> = persistentListOf(),
     public val url: String? = null,
+    @Transient
+    public val descriptionTranslation: UiRichText? = null,
+    @Transient
+    public val translationBar: TranslationBarState? = null,
 ) {
+    public fun visibleDescriptions(showOriginal: Boolean): List<UiRichText> {
+        val original = description ?: return emptyList()
+        val translated = translationDisplayState == TranslationDisplayState.Translated
+        return when {
+            !translated || descriptionTranslation == null -> listOf(original)
+            showOriginal -> listOf(original, descriptionTranslation)
+            else -> listOf(descriptionTranslation)
+        }
+    }
+
     public constructor(
         key: MicroBlogKey,
         handle: UiHandle,

@@ -1334,7 +1334,6 @@ final class MangaReaderAndDetailTests: XCTestCase {
         let detailStack = VStack(alignment: .leading, spacing: 12) {
             MangaHeroCardView(
                 detail: detail,
-                translation: nil,
                 primaryReadTarget: primaryTarget,
                 onOpenCover: { _ in },
                 onOpenProfile: { _, _ in },
@@ -1373,7 +1372,6 @@ final class MangaReaderAndDetailTests: XCTestCase {
         let guestHeroHost = UIHostingController(
             rootView: MangaHeroCardView(
                 detail: detail,
-                translation: nil,
                 primaryReadTarget: nil,
                 onOpenCover: { _ in },
                 onOpenProfile: { _, _ in },
@@ -1388,7 +1386,6 @@ final class MangaReaderAndDetailTests: XCTestCase {
         let renderedEmptyGuestHero = try renderPDFText(
             MangaHeroCardView(
                 detail: detail,
-                translation: nil,
                 primaryReadTarget: primaryTarget,
                 onOpenCover: { _ in },
                 onOpenProfile: { _, _ in },

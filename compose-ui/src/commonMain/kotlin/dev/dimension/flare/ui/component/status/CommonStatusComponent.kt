@@ -1,6 +1,5 @@
 package dev.dimension.flare.ui.component.status
 
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
@@ -52,7 +51,6 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -72,12 +70,10 @@ import compose.icons.fontawesomeicons.solid.Ellipsis
 import compose.icons.fontawesomeicons.solid.Globe
 import compose.icons.fontawesomeicons.solid.Heart
 import compose.icons.fontawesomeicons.solid.Image
-import compose.icons.fontawesomeicons.solid.Language
 import compose.icons.fontawesomeicons.solid.Lock
 import compose.icons.fontawesomeicons.solid.LockOpen
 import compose.icons.fontawesomeicons.solid.Reply
 import compose.icons.fontawesomeicons.solid.Robot
-import compose.icons.fontawesomeicons.solid.TriangleExclamation
 import compose.icons.fontawesomeicons.solid.Tv
 import dev.dimension.flare.common.SystemUtils
 import dev.dimension.flare.compose.ui.Res
@@ -116,9 +112,6 @@ import dev.dimension.flare.compose.ui.status_detail_translate
 import dev.dimension.flare.compose.ui.status_open_post
 import dev.dimension.flare.compose.ui.status_platform
 import dev.dimension.flare.compose.ui.status_view_insight
-import dev.dimension.flare.compose.ui.translation_badge_failed
-import dev.dimension.flare.compose.ui.translation_badge_translated
-import dev.dimension.flare.compose.ui.translation_badge_translating
 import dev.dimension.flare.compose.ui.translation_retry
 import dev.dimension.flare.compose.ui.translation_show_original
 import dev.dimension.flare.compose.ui.unfavourite
@@ -151,12 +144,12 @@ import dev.dimension.flare.ui.component.LocalPostLineSpacing
 import dev.dimension.flare.ui.component.LocalTimelineAppearance
 import dev.dimension.flare.ui.component.RichText
 import dev.dimension.flare.ui.component.TabIcon
+import dev.dimension.flare.ui.component.TranslationBar
 import dev.dimension.flare.ui.component.allowLinkAnnotation
 import dev.dimension.flare.ui.component.opticalMetrics
 import dev.dimension.flare.ui.component.placeholder
 import dev.dimension.flare.ui.component.platform.PlatformCard
 import dev.dimension.flare.ui.component.platform.PlatformCheckbox
-import dev.dimension.flare.ui.component.platform.PlatformCircularProgressIndicator
 import dev.dimension.flare.ui.component.platform.PlatformDropdownMenu
 import dev.dimension.flare.ui.component.platform.PlatformDropdownMenuDivider
 import dev.dimension.flare.ui.component.platform.PlatformDropdownMenuItem
@@ -247,7 +240,8 @@ public fun CommonStatusComponent(
             rememberSaveable { mutableStateOf(false) }
         }
         val showsBody = expanded || appearanceSettings.expandContentWarning || visibleContentWarning.all { it.isEmpty }
-        val showsDetailTranslation = isDetail && !item.content.original.isEmpty && appearanceSettings.showTranslateButton
+        val translationBar = item.translationBar?.takeIf { appearanceSettings.showTranslateButton && !isGalleryFallback }
+        val showsDetailTldr = isDetail && appearanceSettings.aiConfig.tldr && item.content.original.isLongText
         val hasTextContent = visibleContent.any { !it.isEmpty } || visibleContentWarning.any { !it.isEmpty }
         val hasBodyContent = hasTextContent || item.poll != null
         val headerSpacing =
@@ -256,7 +250,7 @@ public fun CommonStatusComponent(
                 !isGalleryFallback -> 4.dp
                 else -> 2.dp
             }
-        val hasBodyAfterReply = hasBodyContent || showsDetailTranslation
+        val hasBodyAfterReply = hasBodyContent || translationBar != null || showsDetailTldr
         val hasPreMediaBody = replyToHandle != null || hasBodyAfterReply
         val showsImages = item.images.isNotEmpty() && showMedia
         val showsCard = item.card != null && appearanceSettings.showLinkPreview && item.images.isEmpty() && quotes.isEmpty()
@@ -375,14 +369,6 @@ public fun CommonStatusComponent(
                                         visibility = it,
                                         iconHeight = iconHeight,
                                         tint = StatusComponentDefaults.secondaryColor,
-                                    )
-                                }
-                                AnimatedVisibility(
-                                    visible = item.translationDisplayState != TranslationDisplayState.Hidden,
-                                ) {
-                                    TranslationDisplayBadge(
-                                        state = item.translationDisplayState,
-                                        iconSize = iconHeight,
                                     )
                                 }
                                 if (appearanceSettings.showPlatformLogo) {
@@ -517,6 +503,7 @@ public fun CommonStatusComponent(
                             }
                         val bottomSpacing =
                             when {
+                                !isGalleryFallback && translationBar != null -> 0.dp
                                 !isGalleryFallback -> 4.dp
                                 hasBodyContent -> 8.dp
                                 else -> 0.dp
@@ -524,6 +511,18 @@ public fun CommonStatusComponent(
                         StatusReplyComponent(
                             replyHandle = replyHandle,
                             modifier = Modifier.padding(top = topSpacing, bottom = bottomSpacing),
+                        )
+                    }
+                    translationBar?.let { bar ->
+                        val topPadding =
+                            if (replyToHandle == null && item.user != null) {
+                                (headerSpacing - 4.dp).coerceAtLeast(0.dp)
+                            } else {
+                                0.dp
+                            }
+                        TranslationBar(
+                            state = bar,
+                            modifier = if (topPadding > 0.dp) Modifier.padding(top = topPadding) else Modifier,
                         )
                     }
                     val body = @Composable {
@@ -536,7 +535,7 @@ public fun CommonStatusComponent(
                             poll = item.poll,
                             maxLines = if (isDetail) Int.MAX_VALUE else maxLines,
                             showExpandButton = showExpandButton,
-                            topSpacing = if (replyToHandle == null && item.user != null) headerSpacing else 0.dp,
+                            topSpacing = if (replyToHandle == null && translationBar == null && item.user != null) headerSpacing else 0.dp,
                         )
                     }
                     if (isDetail) {
@@ -545,12 +544,12 @@ public fun CommonStatusComponent(
                         body()
                     }
 
-                    if (showsDetailTranslation) {
+                    if (showsDetailTldr) {
                         Spacer(
                             modifier =
                                 Modifier.height(
                                     if (replyToHandle != null && !isGalleryFallback &&
-                                        !hasBodyContent
+                                        !hasBodyContent && translationBar == null
                                     ) {
                                         0.dp
                                     } else {
@@ -558,8 +557,7 @@ public fun CommonStatusComponent(
                                     },
                                 ),
                         )
-                        TranslationComponent(
-                            item = item,
+                        StatusTldrComponent(
                             statusKey = item.stableItemKey,
                             contentWarning = item.contentWarning?.original,
                             rawContent = item.content.original.innerText,
@@ -957,136 +955,29 @@ private fun StatusReactionComponent(
 }
 
 @Composable
-internal fun TranslationDisplayBadge(
-    state: TranslationDisplayState,
-    modifier: Modifier = Modifier,
-    iconSize: Dp? = null,
-    color: Color = if (iconSize == null) PlatformTheme.colorScheme.caption else StatusComponentDefaults.secondaryColor,
-) {
-    val description =
-        when (state) {
-            TranslationDisplayState.Translating -> {
-                stringResource(Res.string.translation_badge_translating)
-            }
-
-            TranslationDisplayState.Translated -> {
-                stringResource(Res.string.translation_badge_translated)
-            }
-
-            TranslationDisplayState.Failed -> {
-                stringResource(Res.string.translation_badge_failed)
-            }
-
-            TranslationDisplayState.Hidden -> {
-                null
-            }
-        }
-    Row(
-        modifier =
-            modifier.semantics {
-                description?.let { contentDescription = it }
-            },
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        if (iconSize != null) {
-            FAIcon(
-                FontAwesomeIcons.Solid.Language,
-                contentDescription = null,
-                height = iconSize,
-                tint = color,
-            )
-        } else {
-            FAIcon(
-                FontAwesomeIcons.Solid.Language,
-                contentDescription = null,
-                modifier = Modifier.size(20.dp),
-                tint = color,
-            )
-        }
-        AnimatedContent(state) { state ->
-            when (state) {
-                TranslationDisplayState.Translating -> {
-                    PlatformCircularProgressIndicator(
-                        modifier = Modifier.size(iconSize ?: 12.dp),
-                        color = color,
-                    )
-                }
-
-                TranslationDisplayState.Translated -> {}
-
-                TranslationDisplayState.Failed -> {
-                    if (iconSize != null) {
-                        FAIcon(
-                            FontAwesomeIcons.Solid.TriangleExclamation,
-                            contentDescription = null,
-                            height = iconSize,
-                            tint = color,
-                        )
-                    } else {
-                        FAIcon(
-                            FontAwesomeIcons.Solid.TriangleExclamation,
-                            contentDescription = null,
-                            tint = color,
-                            modifier = Modifier.size(12.dp),
-                        )
-                    }
-                }
-
-                TranslationDisplayState.Hidden -> {}
-            }
-        }
-    }
-}
-
-@Composable
-private fun TranslationComponent(
-    item: UiTimelineV2.Post,
+private fun StatusTldrComponent(
     statusKey: String,
     contentWarning: UiRichText?,
     rawContent: String,
     content: UiRichText,
 ) {
-    val timelineAppearance = LocalTimelineAppearance.current
-    var enabledTranslate by rememberSaveable("translate-$statusKey") {
-        mutableStateOf(false)
-    }
     var enabledTldr by rememberSaveable("tldr-$statusKey") {
         mutableStateOf(false)
     }
-    Row {
-        PlatformTextButton(
-            onClick = {
-                if (!enabledTranslate) {
-                    enabledTranslate = true
-                }
-            },
-        ) {
-            PlatformText(
-                style = PlatformTheme.typography.postBody,
-                text =
-                    stringResource(
-                        resource = Res.string.status_detail_translate,
-                    ),
-            )
-        }
-        if (timelineAppearance.aiConfig.tldr && content.isLongText) {
-            PlatformTextButton(
-                onClick = {
-                    if (!enabledTldr) {
-                        enabledTldr = true
-                    }
-                },
-            ) {
-                PlatformText(
-                    style = PlatformTheme.typography.postBody,
-                    text =
-                        stringResource(
-                            resource = Res.string.status_detail_tldr,
-                        ),
-                )
+    PlatformTextButton(
+        onClick = {
+            if (!enabledTldr) {
+                enabledTldr = true
             }
-        }
+        },
+    ) {
+        PlatformText(
+            style = PlatformTheme.typography.postBody,
+            text =
+                stringResource(
+                    resource = Res.string.status_detail_tldr,
+                ),
+        )
     }
     if (enabledTldr) {
         Spacer(modifier = Modifier.height(8.dp))
@@ -1103,49 +994,6 @@ private fun TranslationComponent(
         state
             .onSuccess {
                 PlatformText(text = it)
-            }.onLoading {
-                PlatformText(
-                    text = "Lores ipsum dolor sit amet",
-                    modifier = Modifier.placeholder(true),
-                )
-            }.onError {
-                PlatformText(text = it.message ?: "Error")
-            }
-    }
-    if (enabledTranslate) {
-        Spacer(modifier = Modifier.height(8.dp))
-        val targetLanguage = LocalLocale.current.language
-        val state by producePresenter(
-            "translate_${contentWarning}_${rawContent}_${targetLanguage}_${timelineAppearance.aiConfig.translation}",
-        ) {
-            statusTranslatePresenter(
-                item = item,
-                contentWarning = contentWarning,
-                content = content,
-                targetLanguage = targetLanguage,
-            )
-        }
-        state.contentWarning
-            ?.onSuccess {
-                RichText(
-                    text = it,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }?.onLoading {
-                PlatformText(
-                    text = "Lores ipsum dolor sit amet",
-                    modifier = Modifier.placeholder(true),
-                )
-            }?.onError {
-                PlatformText(text = it.message ?: "Error")
-            }
-        state.text
-            .onSuccess {
-                RichText(
-                    text = it,
-                    modifier = Modifier.fillMaxWidth(),
-                    postLineSpacing = LocalPostLineSpacing.current,
-                )
             }.onLoading {
                 PlatformText(
                     text = "Lores ipsum dolor sit amet",

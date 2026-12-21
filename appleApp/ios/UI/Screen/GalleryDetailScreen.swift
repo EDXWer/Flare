@@ -56,9 +56,6 @@ struct GalleryDetailScreen: View {
             }
 
             ToolbarItemGroup(placement: .primaryAction) {
-                if case .success(let success) = onEnum(of: presenter.state.detail) {
-                    GalleryTranslationButton(detail: success.data)
-                }
                 Button {
                     switch onEnum(of: presenter.state.detail) {
                     case .success(let success):
@@ -116,6 +113,8 @@ struct GalleryDetailScreen: View {
 
                 GalleryAfterImagesContent(
                     detail: detail,
+                    translationBar: presenter.state.translationBar,
+                    onTranslationBarClick: { presenter.state.onTranslationBarClick() },
                     comments: presenter.state.comments,
                     recommendations: presenter.state.recommendations,
                     commentLimit: 3,
@@ -136,6 +135,8 @@ struct GalleryDetailScreen: View {
                     LazyVStack(spacing: 2) {
                         GalleryAfterImagesContent(
                             detail: detail,
+                            translationBar: presenter.state.translationBar,
+                            onTranslationBarClick: { presenter.state.onTranslationBarClick() },
                             comments: presenter.state.comments,
                             recommendations: presenter.state.recommendations,
                             commentLimit: 3,
@@ -151,11 +152,6 @@ struct GalleryDetailScreen: View {
                     .padding(.vertical, 16)
                 }
                 .timelineMediaViewport()
-                .toolbar {
-                    ToolbarItem(placement: .primaryAction) {
-                        GalleryTranslationButton(detail: detail)
-                    }
-                }
                 .navigationTitle("Info")
                 .navigationBarTitleDisplayMode(.inline)
             }
@@ -177,6 +173,8 @@ struct GalleryDetailScreen: View {
                 GallerySideBar(
                     selectedTab: $selectedTab,
                     detail: detail,
+                    translationBar: presenter.state.translationBar,
+                    onTranslationBarClick: { presenter.state.onTranslationBarClick() },
                     comments: presenter.state.comments,
                     recommendations: presenter.state.recommendations,
                     onProfile: navigateToProfile,
@@ -341,6 +339,8 @@ private struct GalleryBigScreenImagePane: View {
 
 private struct GalleryAfterImagesContent: View {
     let detail: GalleryDetail
+    let translationBar: TranslationBarState?
+    let onTranslationBarClick: () -> Void
     let comments: PagingState<UiTimelineV2>
     let recommendations: PagingState<UiTimelineV2>
     let commentLimit: Int?
@@ -351,7 +351,11 @@ private struct GalleryAfterImagesContent: View {
     var body: some View {
         VStack(spacing: 2) {
             GalleryAuthorCard(detail: detail, onProfile: onProfile)
-            GalleryInfoCard(detail: detail)
+            GalleryInfoCard(
+                detail: detail,
+                translationBar: translationBar,
+                onTranslationBarClick: onTranslationBarClick
+            )
         }
 
         GalleryCommentsPreview(
@@ -428,11 +432,16 @@ private struct GalleryAuthorCard: View {
 
 private struct GalleryInfoCard: View {
     let detail: GalleryDetail
+    let translationBar: TranslationBarState?
+    let onTranslationBarClick: () -> Void
 
     var body: some View {
         ListCardView(index: 1, totalCount: 2) {
             VStack(alignment: .leading, spacing: 8) {
                 GalleryMetadataRow(detail: detail)
+                if let translationBar {
+                    TranslationBarView(state: translationBar, onTap: onTranslationBarClick)
+                }
                 if let content = detail.content {
                     RichText(text: content)
                         .postRichTextLineSpacing()
@@ -647,6 +656,8 @@ private struct GalleryRecommendationTile: View {
 private struct GallerySideBar: View {
     @Binding var selectedTab: GallerySideTab
     let detail: GalleryDetail
+    let translationBar: TranslationBarState?
+    let onTranslationBarClick: () -> Void
     let comments: PagingState<UiTimelineV2>
     let recommendations: PagingState<UiTimelineV2>
     let onProfile: (UiProfile) -> Void
@@ -667,7 +678,11 @@ private struct GallerySideBar: View {
                 ScrollView {
                     LazyVStack(spacing: 2) {
                         GalleryAuthorCard(detail: detail, onProfile: onProfile)
-                        GalleryInfoCard(detail: detail)
+                        GalleryInfoCard(
+                            detail: detail,
+                            translationBar: translationBar,
+                            onTranslationBarClick: onTranslationBarClick
+                        )
                     }
                     .padding(.horizontal, 16)
                     .padding(.top, 8)

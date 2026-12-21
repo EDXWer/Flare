@@ -269,18 +269,13 @@ class PostAppearanceTest {
             TranslationDisplayState.Translated to "Translated",
         )) {
             compose.runOnIdle { translation = state }
-            for (description in listOf("Platform: X", label)) {
-                val icons = compose.onAllNodesWithContentDescription(description, useUnmergedTree = true).fetchSemanticsNodes()
-                check(icons.isNotEmpty())
-                icons.forEach { node ->
-                    assertEquals(expectedTopEndIconPx, node.boundsInRoot.height, 1.1f)
-                    if (description == "Platform: X") {
-                        assertTrue(node.boundsInRoot.width > expectedTopEndIconPx * 1.05f)
-                    } else if (state == TranslationDisplayState.Translated) {
-                        assertTrue(node.boundsInRoot.width > expectedTopEndIconPx * 1.5f)
-                    }
-                }
+            val icons = compose.onAllNodesWithContentDescription("Platform: X", useUnmergedTree = true).fetchSemanticsNodes()
+            check(icons.isNotEmpty())
+            icons.forEach { node ->
+                assertEquals(expectedTopEndIconPx, node.boundsInRoot.height, 1.1f)
+                assertTrue(node.boundsInRoot.width > expectedTopEndIconPx * 1.05f)
             }
+            assertEquals(0, compose.onAllNodesWithContentDescription(label, useUnmergedTree = true).fetchSemanticsNodes().size)
         }
         if (InstrumentationRegistry.getArguments().getString("capturePostAppearance") == "1") {
             val directory = checkNotNull(InstrumentationRegistry.getInstrumentation().targetContext.getExternalFilesDir("post-appearance"))

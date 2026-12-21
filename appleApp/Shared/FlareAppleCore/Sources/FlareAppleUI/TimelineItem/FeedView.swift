@@ -2,27 +2,21 @@ import SwiftUI
 import KotlinSharedUI
 import FlareAppleCore
 
-#if os(macOS)
-import AppKit
-#endif
-
 struct FeedView: View {
     @Environment(\.openURL) private var openURL
-    #if os(macOS)
-    @ScaledMetric(relativeTo: .footnote) private var metaIconSize = NSFont.preferredFont(forTextStyle: .footnote).pointSize
-    #else
-    @ScaledMetric(relativeTo: .footnote) private var metaIconSize: CGFloat = 13
-    #endif
+    @Environment(\.translateConfig) private var translateConfig
     let data: UiTimelineV2.Feed
-//    @State private var showDetail = false
-    private var descriptionText: String? {
-        guard let description = data.description_, !description.isEmpty else {
-            return nil
-        }
-        return description
+    let showTranslate: Bool
+
+    init(data: UiTimelineV2.Feed, showTranslate: Bool = true) {
+        self.data = data
+        self.showTranslate = showTranslate
     }
+
     var body: some View {
-        let desc = descriptionText
+        let showOriginal = translateConfig.showOriginalWithTranslation
+        let title = data.visibleTitle(showOriginal: showOriginal)
+        let desc = data.visibleDescription(showOriginal: showOriginal).flatMap { $0.isEmpty ? nil : $0 }
         VStack(
             alignment: .leading,
             spacing: 4
@@ -37,17 +31,16 @@ struct FeedView: View {
                     .font(.footnote)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer()
-                if data.translationDisplayState != .hidden {
-                    TranslateStatusComponent(data: data.translationDisplayState, iconSize: metaIconSize)
-                        .flareSecondaryText()
-                }
                 if let date = data.actualCreatedAt {
                     DateTimeText(data: date)
                         .font(.footnote)
                         .flareSecondaryText()
                 }
             }
-            if let title = data.title {
+            if showTranslate, let bar = data.translationBar {
+                TranslationBarView(state: bar)
+            }
+            if let title {
                 Text(title)
                     .flarePrimaryText()
             }

@@ -213,7 +213,9 @@ final class ProfileShareTests: XCTestCase {
             bottomContent: initialProfile.bottomContent,
             pluginId: initialProfile.pluginId,
             clearedMarks: [],
-            url: initialProfile.url
+            url: initialProfile.url,
+            descriptionTranslation: nil,
+            translationBar: nil
         )
 
         XCTAssertNotEqual(
@@ -369,7 +371,9 @@ final class ProfileShareTests: XCTestCase {
             bottomContent: nil,
             pluginId: nil,
             clearedMarks: [],
-            url: url
+            url: url,
+            descriptionTranslation: nil,
+            translationBar: nil
         )
     }
 

@@ -105,7 +105,7 @@ public class UserHandler(
         combine(userFlow, translationDisplayFlow) { user, translationDisplayOptions ->
             user to translationDisplayOptions
         }.flatMapLatest { (user, translationDisplayOptions) ->
-            if (user == null || !translationDisplayOptions.autoDisplayEnabled) {
+            if (user == null || !translationDisplayOptions.translationEnabled) {
                 flowOf(user?.content)
             } else {
                 combine(

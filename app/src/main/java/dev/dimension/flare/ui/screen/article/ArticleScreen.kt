@@ -83,8 +83,7 @@ import dev.dimension.flare.ui.component.FlareScaffold
 import dev.dimension.flare.ui.component.FlareTopAppBar
 import dev.dimension.flare.ui.component.NetworkImage
 import dev.dimension.flare.ui.component.RichText
-import dev.dimension.flare.ui.component.TranslationButton
-import dev.dimension.flare.ui.component.TranslationRetryButton
+import dev.dimension.flare.ui.component.TranslationBar
 import dev.dimension.flare.ui.component.VideoPlayer
 import dev.dimension.flare.ui.component.accessibleDescription
 import dev.dimension.flare.ui.component.placeholder
@@ -293,9 +292,6 @@ internal fun ArticleScreen(
                                 contentDescription = stringResource(R.string.rss_detail_share),
                             )
                         }
-                        state.translation?.let { translation ->
-                            TranslationButton(translation.showTranslation, translation::toggleTranslation)
-                        }
                     }
                 },
             )
@@ -429,14 +425,14 @@ private fun ArticleSuccessContent(
                     HorizontalDivider()
                 }
             }
-            if (translation?.isTranslating == true) {
-                item(key = "translation-loading") {
-                    ArticleBodyContainer { LinearProgressIndicator(modifier = Modifier.fillMaxWidth()) }
-                }
-            }
-            if (translation?.error != null) {
-                item(key = "translation-error") {
-                    ArticleBodyContainer { TranslationRetryButton(translation::retry) }
+            translation?.translationBar?.let { bar ->
+                item(key = "translation-bar") {
+                    ArticleBodyContainer {
+                        TranslationBar(
+                            state = bar,
+                            onClick = translation::onTranslationBarClick,
+                        )
+                    }
                 }
             }
             items(

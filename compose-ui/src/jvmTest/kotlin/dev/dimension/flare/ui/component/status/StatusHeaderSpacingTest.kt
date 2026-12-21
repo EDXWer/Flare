@@ -412,34 +412,6 @@ class StatusHeaderSpacingTest {
     }
 
     @Test
-    fun nonPostTranslationBadgesKeepCompactStateIconsAndThemeColor() {
-        var state by mutableStateOf(TranslationDisplayState.Failed)
-        var caption = Color.Unspecified
-        compose.setContent {
-            FluentTheme(colors = darkColors()) {
-                caption = PlatformTheme.colorScheme.caption
-                CompositionLocalProvider(
-                    LocalStatusBackgroundColor provides Color.Black,
-                    LocalDensity provides Density(1f),
-                ) {
-                    TranslationDisplayBadge(state, Modifier.background(Color.Black).testTag("non-post-badge"))
-                }
-            }
-        }
-        for (value in listOf(TranslationDisplayState.Failed, TranslationDisplayState.Translating)) {
-            compose.runOnIdle { state = value }
-            compose.mainClock.advanceTimeBy(1_000)
-            val badge = compose.onNodeWithTag("non-post-badge")
-            val bounds = badge.fetchSemanticsNode().boundsInRoot
-            assertEquals(36f, bounds.width, 0.1f)
-            assertEquals(20f, bounds.height, 0.1f)
-            val pixels = badge.captureToImage().toPixelMap()
-            val expected = caption.compositeOver(Color.Black).toArgb()
-            check((0 until 20).any { x -> (0 until 20).any { y -> pixels[x, y].toArgb() == expected } })
-        }
-    }
-
-    @Test
     fun attachmentsAndActionsUseTheIosSpacingGrid() {
         val file = Files.createTempFile("post-spacing-media-", ".png").toFile().apply { deleteOnExit() }
         val asset = BufferedImage(320, 180, BufferedImage.TYPE_INT_RGB)
@@ -544,11 +516,10 @@ class StatusHeaderSpacingTest {
             TranslationDisplayState.Translated to "Translated",
         )) {
             compose.runOnIdle { translation = state }
-            for (description in listOf("Platform: X", label)) {
-                val icons = compose.onAllNodesWithContentDescription(description, useUnmergedTree = true).fetchSemanticsNodes()
-                check(icons.isNotEmpty())
-                icons.forEach { assertEquals(expectedTopEndIconHeight, it.boundsInRoot.height, 0.5f) }
-            }
+            val icons = compose.onAllNodesWithContentDescription("Platform: X", useUnmergedTree = true).fetchSemanticsNodes()
+            check(icons.isNotEmpty())
+            icons.forEach { assertEquals(expectedTopEndIconHeight, it.boundsInRoot.height, 0.5f) }
+            compose.onAllNodesWithContentDescription(label, useUnmergedTree = true).assertCountEquals(0)
         }
         val mediaPixels = mediaNode.captureToImage().toPixelMap()
         val expectedBorder = Color(mediaBorderColor.compositeOver(Color(fill)).toArgb())
@@ -1141,11 +1112,9 @@ class StatusHeaderSpacingTest {
         var translationState by mutableStateOf(TranslationDisplayState.Translated)
         val openedUris = mutableListOf<String>()
         lateinit var postBodyStyle: TextStyle
-        lateinit var captionStyle: TextStyle
         compose.setContent {
             FluentTheme(colors = darkColors()) {
                 postBodyStyle = PlatformTheme.typography.postBody
-                captionStyle = PlatformTheme.typography.caption
                 CompositionLocalProvider(
                     LocalTimelineAppearance provides
                         TimelineAppearance(
@@ -1183,7 +1152,6 @@ class StatusHeaderSpacingTest {
                 compose.runOnIdle { translationState = state }
                 val expectedPostIcon =
                     (postBodyStyle.fontSize.value - 2) * StatusComponentDefaults.topEndIconCapHeightRatio * scale
-                val expectedFeedIcon = captionStyle.fontSize.value * scale
                 val timestampNodes = compose.onAllNodesWithText("5m", useUnmergedTree = true)
                 val postTimestampLayouts = mutableListOf<TextLayoutResult>()
                 timestampNodes[0].performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(postTimestampLayouts) }
@@ -1216,16 +1184,7 @@ class StatusHeaderSpacingTest {
                     insightBounds.width > expectedPostIcon * 1.15f,
                     "Robot insight (${insightBounds.width}) should preserve wider natural width over height ($expectedPostIcon)",
                 )
-                val badges = compose.onAllNodesWithContentDescription(label, useUnmergedTree = true).fetchSemanticsNodes()
-                assertEquals(2, badges.size, "Expected post and feed translation badges for $label")
-                assertEquals(expectedPostIcon, badges[0].boundsInRoot.height, 0.5f, "Post $label at fontScale=$scale")
-                if (state == TranslationDisplayState.Translated) {
-                    assertTrue(
-                        badges[0].boundsInRoot.width > expectedPostIcon * 1.5f,
-                        "Language icon (${badges[0].boundsInRoot.width}) should preserve natural width at fontScale=$scale",
-                    )
-                }
-                assertEquals(expectedFeedIcon, badges[1].boundsInRoot.height, 0.5f, "Feed $label at fontScale=$scale")
+                compose.onAllNodesWithContentDescription(label, useUnmergedTree = true).assertCountEquals(0)
 
                 val authorNode = compose.onNodeWithText("Reader", useUnmergedTree = true).fetchSemanticsNode()
                 val authorName = authorNode.boundsInRoot
@@ -1488,6 +1447,7 @@ class StatusHeaderSpacingTest {
                 }
             }
         }
+
         fun firstOptionTop(): Float {
             var coordinates =
                 compose

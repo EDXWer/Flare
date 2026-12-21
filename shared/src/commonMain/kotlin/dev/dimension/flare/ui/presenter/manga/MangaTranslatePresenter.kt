@@ -13,22 +13,27 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import dev.dimension.flare.common.Locale
+import dev.dimension.flare.data.database.cache.model.TranslationPayload
 import dev.dimension.flare.data.datastore.AppDataStore
 import dev.dimension.flare.data.datastore.model.AppSettings
 import dev.dimension.flare.data.model.ProxyRef
 import dev.dimension.flare.data.network.ai.AiCompletionService
 import dev.dimension.flare.data.translation.AiPlaceholderTranslationSupport
 import dev.dimension.flare.data.translation.PreTranslationContentRules
+import dev.dimension.flare.data.translation.TranslationBarPolicy
 import dev.dimension.flare.data.translation.TranslationPromptFormatter
 import dev.dimension.flare.data.translation.TranslationProvider
 import dev.dimension.flare.data.translation.TranslationResponseSanitizer
 import dev.dimension.flare.di.koinInject
+import dev.dimension.flare.ui.model.TranslationBarState
+import dev.dimension.flare.ui.model.TranslationDisplayState
 import dev.dimension.flare.ui.model.UiMangaDetail
 import dev.dimension.flare.ui.model.UiState
 import dev.dimension.flare.ui.model.withProxy
 import dev.dimension.flare.ui.presenter.PresenterBase
 import dev.dimension.flare.ui.render.RenderContent
-import dev.dimension.flare.ui.render.applyTranslationJson
+import dev.dimension.flare.ui.render.applyTranslationDocument
+import dev.dimension.flare.ui.render.decodeTranslationDocument
 import dev.dimension.flare.ui.render.plainText
 import dev.dimension.flare.ui.render.toTranslationDocument
 import dev.dimension.flare.ui.render.toTranslationJson
@@ -41,6 +46,11 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
+internal data class TranslatedMangaResult(
+    val detail: UiMangaDetail,
+    val detectedSourceLanguage: String?,
+)
+
 public class MangaTranslatePresenter(
     private val source: UiMangaDetail,
     private val targetLanguage: String = Locale.language,
@@ -51,8 +61,8 @@ public class MangaTranslatePresenter(
     private var translate: suspend (
         UiMangaDetail,
         String,
-    ) -> UiMangaDetail = { detail, language ->
-        translateMangaDetail(
+    ) -> TranslatedMangaResult = { detail, language ->
+        translateMangaDetailWithMetadata(
             detail = detail,
             targetLanguage = language,
             appDataStore = appDataStore,
@@ -64,7 +74,7 @@ public class MangaTranslatePresenter(
         source: UiMangaDetail,
         targetLanguage: String,
         config: Flow<AppSettings.TranslateConfig>,
-        translate: suspend (UiMangaDetail, String) -> UiMangaDetail,
+        translate: suspend (UiMangaDetail, String) -> TranslatedMangaResult,
     ) : this(source, targetLanguage) {
         this.config = config
         this.translate = translate
@@ -76,10 +86,13 @@ public class MangaTranslatePresenter(
         public val showTranslation: Boolean
         public val isTranslating: Boolean
         public val error: Throwable?
+        public val translationBar: TranslationBarState?
 
         public fun toggleTranslation()
 
         public fun retry()
+
+        public fun onTranslationBarClick()
     }
 
     @Composable
@@ -88,16 +101,20 @@ public class MangaTranslatePresenter(
             .collectAsState(AppSettings.TranslateConfig())
         var translationOverride by remember { mutableStateOf<Boolean?>(null) }
         var refreshKey by remember { mutableIntStateOf(0) }
+        val sampleText = remember(source) { source.translationSampleText() }
+        val hasTranslatableContent = remember(source, sampleText) { sampleText.isNotBlank() && source.hasTranslatableContent() }
         val autoTranslate =
             settings.preTranslate &&
-                !PreTranslationContentRules.shouldSkipForMatchingSourceLanguage(source.sourceLanguages, targetLanguage) &&
-                !PreTranslationContentRules.shouldSkipForExcludedSourceLanguage(
-                    source.sourceLanguages,
-                    settings.autoTranslateExcludedLanguages,
+                hasTranslatableContent &&
+                !TranslationBarPolicy.shouldSkipAutoTranslation(
+                    sourceLanguages = source.sourceLanguages,
+                    sampleText = sampleText,
+                    targetLanguage = targetLanguage,
+                    excludedLanguages = settings.autoTranslateExcludedLanguages,
                 )
         val showTranslation by rememberUpdatedState(translationOverride ?: autoTranslate)
         val result by key(source, targetLanguage, settings.provider, refreshKey) {
-            produceState<UiState<UiMangaDetail>?>(null) {
+            produceState<UiState<TranslatedMangaResult>?>(null) {
                 snapshotFlow { showTranslation }.first { it }
                 value =
                     try {
@@ -112,18 +129,39 @@ public class MangaTranslatePresenter(
             }
         }
         val error = (result as? UiState.Error)?.throwable
-        val translated = (result as? UiState.Success)?.data.takeIf { showTranslation }
+        val translatedResult = (result as? UiState.Success)?.data.takeIf { showTranslation }
+        val translated = translatedResult?.detail
         val displayDetail =
             remember(source, translated, settings.showOriginalWithTranslation) {
                 translated?.let {
                     if (settings.showOriginalWithTranslation) it.withOriginal(source) else it
                 } ?: source
             }
+        val displayState =
+            when {
+                !showTranslation -> TranslationDisplayState.Hidden
+                error != null -> TranslationDisplayState.Failed
+                result == null -> TranslationDisplayState.Translating
+                else -> TranslationDisplayState.Translated
+            }
+        val translationBar =
+            remember(source, sampleText, hasTranslatableContent, displayState, translatedResult?.detectedSourceLanguage, targetLanguage) {
+                TranslationBarPolicy.resolve(
+                    sourceLanguages = source.sourceLanguages,
+                    sampleText = sampleText,
+                    hasTranslatableContent = hasTranslatableContent,
+                    displayState = displayState,
+                    detectedSourceLanguage = translatedResult?.detectedSourceLanguage,
+                    targetLanguage = targetLanguage,
+                    canTriggerTranslation = true,
+                )
+            }
         return object : State {
             override val detail = displayDetail
             override val showTranslation = showTranslation
             override val isTranslating = showTranslation && result == null
             override val error = error.takeIf { showTranslation }
+            override val translationBar = translationBar
 
             override fun toggleTranslation() {
                 translationOverride = !showTranslation
@@ -134,6 +172,20 @@ public class MangaTranslatePresenter(
                 translationOverride = true
                 refreshKey++
             }
+
+            override fun onTranslationBarClick() {
+                when (translationBar?.status) {
+                    TranslationBarState.Status.Idle,
+                    TranslationBarState.Status.Translated,
+                    -> toggleTranslation()
+
+                    TranslationBarState.Status.Failed -> retry()
+
+                    TranslationBarState.Status.Translating,
+                    null,
+                    -> Unit
+                }
+            }
         }
     }
 }
@@ -143,7 +195,20 @@ internal suspend fun translateMangaDetail(
     targetLanguage: String,
     appDataStore: AppDataStore,
     aiCompletionService: AiCompletionService,
-): UiMangaDetail {
+): UiMangaDetail =
+    translateMangaDetailWithMetadata(
+        detail = detail,
+        targetLanguage = targetLanguage,
+        appDataStore = appDataStore,
+        aiCompletionService = aiCompletionService,
+    ).detail
+
+internal suspend fun translateMangaDetailWithMetadata(
+    detail: UiMangaDetail,
+    targetLanguage: String,
+    appDataStore: AppDataStore,
+    aiCompletionService: AiCompletionService,
+): TranslatedMangaResult {
     val settings = appDataStore.appSettingsStore.data.first()
     val fields =
         buildList {
@@ -152,7 +217,9 @@ internal suspend fun translateMangaDetail(
         }
     val combined = uiRichTextOf(fields)
     val document = combined.toTranslationDocument(targetLanguage)
-    if (document.blocks.isEmpty()) return detail
+    if (document.blocks.isEmpty()) {
+        return TranslatedMangaResult(detail = detail, detectedSourceLanguage = null)
+    }
     val promptTemplate = AiPlaceholderTranslationSupport.buildPromptTemplate(document)
     val response =
         TranslationProvider.translateDocumentJson(
@@ -163,11 +230,9 @@ internal suspend fun translateMangaDetail(
             targetLanguage = targetLanguage,
             prompt = TranslationPromptFormatter.buildTranslatePrompt(settings, targetLanguage, promptTemplate),
         )
-    val translatedRuns =
-        combined
-            .applyTranslationJson(
-                TranslationResponseSanitizer.clean(requireNotNull(response) { "Translation returned empty response" }),
-            ).renderRuns
+    val cleaned = TranslationResponseSanitizer.clean(requireNotNull(response) { "Translation returned empty response" })
+    val translatedDocument = decodeTranslationDocument(cleaned)
+    val translatedRuns = combined.applyTranslationDocument(translatedDocument).renderRuns
     val translatedTitle = (translatedRuns.first() as RenderContent.Text).plainText()
     val proxy = ProxyRef.forAccountType(detail.accountType)
     val translatedContent =
@@ -177,10 +242,29 @@ internal suspend fun translateMangaDetail(
                 sourceLanguages = listOf(targetLanguage),
             ).withProxy(proxy)
         }
-    return detail.copy(
-        title = translatedTitle,
-        content = translatedContent,
+    return TranslatedMangaResult(
+        detail =
+            detail.copy(
+                title = translatedTitle,
+                content = translatedContent,
+            ),
+        detectedSourceLanguage = translatedDocument.detectedSourceLanguage,
     )
+}
+
+private fun UiMangaDetail.translationSampleText(): String =
+    buildList {
+        if (title.isNotBlank()) add(title)
+        content?.innerText?.takeIf { it.isNotBlank() }?.let(::add)
+    }.joinToString(separator = "\n")
+
+private fun UiMangaDetail.hasTranslatableContent(): Boolean {
+    val fields =
+        buildList {
+            if (title.isNotBlank()) add(title.toMangaRenderText())
+            content?.renderRuns?.let(::addAll)
+        }
+    return fields.isNotEmpty() && !PreTranslationContentRules.isNonTranslatableOnly(TranslationPayload(content = uiRichTextOf(fields)))
 }
 
 internal fun UiMangaDetail.withOriginal(original: UiMangaDetail): UiMangaDetail {

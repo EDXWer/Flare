@@ -47,7 +47,24 @@ class LibreTranslateEngineTest {
                     respond("""{"error":"Invalid request: missing source parameter"}""", HttpStatusCode.BadRequest, jsonHeaders)
                 }
             }.use { client ->
-                assertEquals("Hello", translate(client, "en"))
+                val document = translateDocument(client, "en")
+                assertEquals("Hello", document.blocks.single().tokens.single().text)
+                assertEquals("fr", document.detectedSourceLanguage)
+            }
+        }
+
+    @Test
+    fun extractsDetectedLanguageFromArrayResponse() =
+        runTest {
+            client {
+                respond(
+                    """{"translatedText":["Hello"],"detectedLanguage":[{"language":"de"}]}""",
+                    headers = jsonHeaders,
+                )
+            }.use { client ->
+                val document = translateDocument(client, "en")
+                assertEquals("Hello", document.blocks.single().tokens.single().text)
+                assertEquals("de", document.detectedSourceLanguage)
             }
         }
 
@@ -91,6 +108,17 @@ class LibreTranslateEngineTest {
         client: HttpClient,
         targetLanguage: String,
     ): String =
+        translateDocument(client, targetLanguage)
+            .blocks
+            .single()
+            .tokens
+            .single()
+            .text
+
+    private suspend fun translateDocument(
+        client: HttpClient,
+        targetLanguage: String,
+    ): TranslationDocument =
         LibreTranslateEngine(
             config = AppSettings.TranslateConfig.Provider.LibreTranslate("https://example.com/libre/", "test-key"),
             httpClientFactory = { client },
@@ -100,9 +128,4 @@ class LibreTranslateEngineTest {
             targetLanguage = targetLanguage,
             prompt = "",
         ).decodeJson<TranslationDocument>()
-            .blocks
-            .single()
-            .tokens
-            .single()
-            .text
 }

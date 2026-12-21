@@ -141,6 +141,7 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
     private var topEndViewStorage: StatusTopEndView?
 
     private var replyToContainerStorage: ReplyToRowView?
+    private var translationBarViewStorage: TranslationBarUIView?
 
     private var contentWarningTextStorage: RichTextUIView?
     private var contentWarningTranslationTextStorage: RichTextUIView?
@@ -269,6 +270,13 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
         if let replyToContainerStorage { return replyToContainerStorage }
         let view = ReplyToRowView()
         replyToContainerStorage = view
+        return view
+    }
+
+    private func resolvedTranslationBarView() -> TranslationBarUIView {
+        if let translationBarViewStorage { return translationBarViewStorage }
+        let view = TranslationBarUIView()
+        translationBarViewStorage = view
         return view
     }
 
@@ -483,6 +491,7 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
 
         mediaViewStorage?.prepareForPoolRemoval()
         actionsViewStorage?.prepareForPoolRemoval()
+        translationBarViewStorage?.prepareForPoolRemoval()
         translateViewStorage?.prepareForPoolRemoval()
         reactionViewStorage?.resetExpansion()
 
@@ -733,7 +742,7 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
         }
         if child === replyToContainerStorage || previousChild === replyToContainerStorage { return 0 }
         let followsHeader = previousChild === currentHeaderView
-        let isText = child is RichTextUIView || child === translateViewStorage
+        let isText = child is RichTextUIView || child === translationBarViewStorage || child === translateViewStorage
         let isPrecedingAttachment = previousChild === mediaViewStorage || previousChild === normalCardViewStorage ||
             previousChild === compatCardViewStorage || previousChild === quotesContainerStorage ||
             previousChild === replyPreviewViewStorage || previousChild === communityNoteViewStorage
@@ -933,6 +942,21 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
             items.append(replyToContainer)
         }
 
+        // translation bar (directly below reply-to and above CW / body text)
+        if showTranslate, let bar = data.translationBar {
+            let barView = resolvedTranslationBarView()
+            barView.configure(
+                state: bar,
+                preferredContentSizeCategory: appearance.preferredContentSizeCategory
+            ) { [weak self] in
+                guard let self else { return }
+                ClickContextKt.onClicked(bar.clickEvent)(
+                    ClickContext(launcher: self.makeLauncher())
+                )
+            }
+            items.append(barView)
+        }
+
         // content warning
         if hasCW {
             for contentWarning in contentWarnings where !contentWarning.text.isEmpty {
@@ -1022,14 +1046,13 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
             items.append(pollView)
         }
 
-        // translate (detail-only), after StatusContent (including its poll)
-        if isDetail, showTranslate {
+        // TLDR (detail-only), after StatusContent (including its poll)
+        if isDetail, showTranslate, aiTldrEnabled, data.content.original.isLongText {
             let translateView = resolvedTranslateView()
             translateView.preferredContentSizeCategory = appearance.preferredContentSizeCategory
-            translateView.postLineSpacing = postLineSpacing
             translateView.content = data.content.original
             translateView.contentWarning = data.contentWarning?.original
-            translateView.isSummaryAvailable = aiTldrEnabled
+            translateView.isSummaryAvailable = true
             translateView.onLocalHeightInvalidated = { [weak self] in
                 self?.notifyLocalHeightInvalidated()
             }
@@ -1119,6 +1142,7 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
                     showSensitiveContent: appearance.showSensitiveContent,
                     expandContentWarning: appearance.expandContentWarning,
                     showOriginalWithTranslation: appearance.showOriginalWithTranslation,
+                    showTranslate: showTranslate,
                     absoluteTimestamp: appearance.absoluteTimestamp,
                     postLineSpacing: appearance.postLineSpacing,
                     avatarShape: appearance.avatarShape,
@@ -1232,6 +1256,7 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
                 data: parent.displayPost,
                 appearance: appearance,
                 withLeadingPadding: true,
+                showTranslate: showTranslate,
                 quotes: Array(parent.presentation.quotes),
                 allowsMediaCarousel: allowsMediaCarousel,
                 carouselOuterHorizontalPadding: carouselOuterHorizontalPadding
@@ -1261,6 +1286,7 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
                 appearance: appearance,
                 isQuote: true,
                 forceHideActions: true,
+                showTranslate: showTranslate,
                 allowsMediaCarousel: allowsMediaCarousel
             )
             desired.append(child)
@@ -1296,7 +1322,10 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
         } else {
             actionsViewStorage?.prepareForPoolRemoval()
         }
-        if !(data != nil && isDetail && showTranslate) {
+        if !(showTranslate && data?.translationBar != nil) {
+            translationBarViewStorage?.prepareForPoolRemoval()
+        }
+        if !(data != nil && isDetail && showTranslate && aiTldrEnabled && data?.content.original.isLongText == true) {
             translateViewStorage?.prepareForPoolRemoval()
         }
         if replyPreview == nil || isQuote {
@@ -1336,7 +1365,10 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
         } else {
             actionsViewStorage?.prepareForPoolRemoval()
         }
-        if !(data != nil && isDetail && showTranslate) {
+        if !(showTranslate && data?.translationBar != nil) {
+            translationBarViewStorage?.prepareForPoolRemoval()
+        }
+        if !(data != nil && isDetail && showTranslate && aiTldrEnabled && data?.content.original.isLongText == true) {
             translateViewStorage?.prepareForPoolRemoval()
         }
         if replyPreview == nil || isQuote {
@@ -1425,6 +1457,10 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
         }
 
         if touchedView.firstSuperview(of: UIControl.self) != nil {
+            return false
+        }
+
+        if touchedView.firstSuperview(of: TranslationBarUIView.self) != nil {
             return false
         }
 

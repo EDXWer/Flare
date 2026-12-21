@@ -41,6 +41,7 @@ import dev.dimension.flare.ui.component.LocalPostLineSpacing
 import dev.dimension.flare.ui.component.LocalTimelineAppearance
 import dev.dimension.flare.ui.component.NetworkImage
 import dev.dimension.flare.ui.component.RichText
+import dev.dimension.flare.ui.component.TranslationBar
 import dev.dimension.flare.ui.component.platform.PlatformText
 import dev.dimension.flare.ui.component.scaledAvatarSize
 import dev.dimension.flare.ui.model.ClickEvent
@@ -173,6 +174,9 @@ private fun ReplyPreviewRow(
                         }
                     }
                 }
+            }
+            reply.translationBar?.takeIf { appearance.showTranslateButton }?.let { bar ->
+                TranslationBar(state = bar)
             }
             contents.forEach { text ->
                 if (!text.isEmpty) {

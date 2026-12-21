@@ -37,11 +37,6 @@ struct GalleryDetailScreen: View {
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 if case .success(let success) = onEnum(of: presenter.state.detail) {
-                    GalleryTranslationButton(detail: success.data)
-                }
-            }
-            ToolbarItem(placement: .primaryAction) {
-                if case .success(let success) = onEnum(of: presenter.state.detail) {
                     let detail = success.data
                     MacStatusShareMenu(
                         data: MacStatusShareData(
@@ -74,6 +69,8 @@ struct GalleryDetailScreen: View {
 
                 GalleryAfterImagesContent(
                     detail: detail,
+                    translationBar: presenter.state.translationBar,
+                    onTranslationBarClick: { presenter.state.onTranslationBarClick() },
                     comments: presenter.state.comments,
                     recommendations: presenter.state.recommendations,
                     commentLimit: 3,
@@ -170,6 +167,8 @@ private struct GalleryImagesView: View {
 
 private struct GalleryAfterImagesContent: View {
     let detail: GalleryDetail
+    let translationBar: TranslationBarState?
+    let onTranslationBarClick: () -> Void
     let comments: PagingState<UiTimelineV2>
     let recommendations: PagingState<UiTimelineV2>
     let commentLimit: Int?
@@ -181,7 +180,11 @@ private struct GalleryAfterImagesContent: View {
         VStack(spacing: 0) {
             GalleryAuthorCard(detail: detail, onProfile: onProfile)
             Divider()
-            GalleryInfoCard(detail: detail)
+            GalleryInfoCard(
+                detail: detail,
+                translationBar: translationBar,
+                onTranslationBarClick: onTranslationBarClick
+            )
         }
 
         Divider()
@@ -257,10 +260,15 @@ private struct GalleryAuthorCard: View {
 
 private struct GalleryInfoCard: View {
     let detail: GalleryDetail
+    let translationBar: TranslationBarState?
+    let onTranslationBarClick: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             GalleryMetadataRow(detail: detail)
+            if let translationBar {
+                TranslationBarView(state: translationBar, onTap: onTranslationBarClick)
+            }
             if let content = detail.content {
                 RichText(text: content)
                     .lineSpacing(1)

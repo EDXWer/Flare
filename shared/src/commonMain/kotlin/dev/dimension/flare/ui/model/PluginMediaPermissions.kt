@@ -100,6 +100,7 @@ internal fun UiProfile.filterPluginMedia(owner: String?): UiProfile {
         banner = banner?.takeIf { it.allowedForPlugin(owner) },
         nameInternal = nameInternal.filterPluginMedia(owner),
         description = description?.filterPluginMedia(owner),
+        descriptionTranslation = descriptionTranslation?.filterPluginMedia(owner),
         bottomContent =
             when (val bottom = bottomContent) {
                 is UiProfile.BottomContent.Fields -> {
