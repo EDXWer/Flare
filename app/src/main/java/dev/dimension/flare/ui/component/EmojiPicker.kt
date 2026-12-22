@@ -40,6 +40,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -109,7 +111,10 @@ internal fun EmojiPicker(
             )
         }
 
-    var selectedFilter by remember { mutableStateOf<EmojiPickerFilter>(EmojiPickerFilter.All) }
+    var selectedFilter by
+        rememberSaveable(stateSaver = EmojiPickerFilterSaver) {
+            mutableStateOf<EmojiPickerFilter>(EmojiPickerFilter.All)
+        }
     val effectiveFilter = resolveEmojiPickerFilter(snapshot, selectedFilter)
     LaunchedEffect(effectiveFilter) {
         if (selectedFilter != effectiveFilter) {
@@ -592,6 +597,25 @@ private fun LazyGridScope.emojiSectionTiles(
         )
     }
 }
+
+private val EmojiPickerFilterSaver: Saver<EmojiPickerFilter, String> =
+    Saver(
+        save = { filter ->
+            when (filter) {
+                EmojiPickerFilter.All -> "all"
+                EmojiPickerFilter.Recent -> "recent"
+                is EmojiPickerFilter.Category -> "cat:${filter.id}"
+            }
+        },
+        restore = { raw ->
+            when {
+                raw == "all" -> EmojiPickerFilter.All
+                raw == "recent" -> EmojiPickerFilter.Recent
+                raw.startsWith("cat:") -> EmojiPickerFilter.Category(raw.removePrefix("cat:"))
+                else -> EmojiPickerFilter.All
+            }
+        },
+    )
 
 @Composable
 private fun presenter(

@@ -14,6 +14,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -26,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.rememberDecoratedNavEntries
+import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import dev.dimension.flare.ui.component.platform.LocalWindowSizeClass
 import dev.dimension.flare.ui.component.platform.WindowSizeClass
 import dev.dimension.flare.ui.route.AndroidNavDisplay
@@ -65,7 +67,7 @@ class AdaptiveEmojiOverlayTest {
                                             metadata = BottomSheetSceneStrategy.bottomSheet(adaptiveDialog = true),
                                         ) {
                                             capturedExpand = LocalBottomSheetExpandRequest.current
-                                            var counter by remember { mutableStateOf(0) }
+                                            var counter by rememberSaveable { mutableStateOf(0) }
                                             Box(
                                                 Modifier
                                                     .size(200.dp)
@@ -83,7 +85,12 @@ class AdaptiveEmojiOverlayTest {
                             }
                         }
                     AndroidNavDisplay(
-                        entries = rememberDecoratedNavEntries(backStack, emptyList(), provider),
+                        entries =
+                            rememberDecoratedNavEntries(
+                                backStack = backStack,
+                                entryDecorators = listOf(rememberSaveableStateHolderNavEntryDecorator()),
+                                entryProvider = provider,
+                            ),
                         sceneStrategies = remember { listOf(BottomSheetSceneStrategy()) },
                         cornerShape = null,
                         transitionSpec = { fadeIn() togetherWith fadeOut() },
