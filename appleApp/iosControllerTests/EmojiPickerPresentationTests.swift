@@ -111,6 +111,35 @@ final class EmojiPickerPresentationTests: XCTestCase {
             220,
             "Small 2-section dock should hug its icons centered instead of stretching across the sheet width"
         )
+        XCTAssertLessThan(
+            fitted.height,
+            80,
+            "Small dock should remain a single-row capsule height"
+        )
+    }
+
+    func testEmojiCategoryDockStaysCompactVerticallyWhenCategoriesOverflowHorizontally() {
+        let sections = (0..<20).map { index in
+            EmojiPickerSection(
+                id: .category("Pack \(index)"),
+                rawCategory: "Pack \(index)",
+                displayTitle: "Pack \(index)",
+                items: [makeEmoji(":e\(index):", category: "Pack \(index)")],
+                showsHeader: true
+            )
+        }
+        let dock = EmojiCategoryDock(
+            sections: sections,
+            activeSectionID: .category("Pack 0"),
+            showsDirectoryMenu: true
+        ) { _ in }
+        let controller = UIHostingController(rootView: dock)
+        let fitted = controller.sizeThatFits(in: CGSize(width: 390, height: 400))
+        XCTAssertLessThan(
+            fitted.height,
+            80,
+            "Overflowing horizontal ScrollView inside EmojiCategoryDock must stay capsule-height instead of expanding into a circle (got \(fitted))"
+        )
     }
 
     func testStatusReactionSheetErrorStatePinsCloseButtonToTopTrailing() async throws {

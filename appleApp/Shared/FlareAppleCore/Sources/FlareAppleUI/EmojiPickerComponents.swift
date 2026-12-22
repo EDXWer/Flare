@@ -263,7 +263,10 @@ struct EmojiCategoryDock: View {
                         LazyHStack(spacing: 2) {
                             dockIcons
                         }
+                        .frame(height: 38)
                     }
+                    .frame(height: 38)
+                    .clipShape(Capsule())
                     .onChange(of: activeSectionID) { _, newValue in
                         guard let newValue else { return }
                         withAnimation(.easeInOut(duration: 0.2)) {
@@ -278,6 +281,7 @@ struct EmojiCategoryDock: View {
                 directoryMenu
             }
         }
+        .fixedSize(horizontal: false, vertical: true)
         .padding(.horizontal, 6)
         .padding(.vertical, 4)
         .modifier(EmojiDockCapsuleModifier())
