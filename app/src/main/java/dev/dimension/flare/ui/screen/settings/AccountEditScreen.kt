@@ -100,6 +100,9 @@ import dev.dimension.flare.ui.presenter.settings.EditableTextState
 import dev.dimension.flare.ui.theme.screenHorizontalPadding
 import dev.dimension.flare.ui.theme.segmentedShapes2
 import dev.dimension.flare.ui.theme.single
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import moe.tlaster.precompose.molecule.producePresenter
 
 private val AccountEditBannerHeight = 156.dp
@@ -674,7 +677,14 @@ private fun EditableImagePreview(
                 )
             } else {
                 val bytes by produceState<ByteArray?>(initialValue = null, key1 = change.file) {
-                    value = runCatching { change.file.readBytes() }.getOrNull()
+                    value =
+                        try {
+                            withContext(Dispatchers.IO) { change.file.readBytes() }
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Throwable) {
+                            null
+                        }
                 }
                 if (bytes != null) {
                     AsyncImage(

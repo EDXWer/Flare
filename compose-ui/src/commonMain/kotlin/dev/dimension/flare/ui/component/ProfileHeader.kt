@@ -47,7 +47,6 @@ import dev.dimension.flare.compose.ui.Res
 import dev.dimension.flare.compose.ui.account_edit_profile
 import dev.dimension.flare.compose.ui.account_settings_title
 import dev.dimension.flare.compose.ui.profile_field_location
-import dev.dimension.flare.data.datasource.microblog.account.AccountSettingsAvailability
 import dev.dimension.flare.compose.ui.profile_field_verified_link
 import dev.dimension.flare.compose.ui.profile_field_website
 import dev.dimension.flare.compose.ui.profile_header_button_blocked
@@ -60,6 +59,7 @@ import dev.dimension.flare.compose.ui.profile_mark_bot
 import dev.dimension.flare.compose.ui.profile_mark_cat
 import dev.dimension.flare.compose.ui.profile_mark_locked
 import dev.dimension.flare.compose.ui.profile_mark_verified
+import dev.dimension.flare.data.datasource.microblog.account.AccountSettingsAvailability
 import dev.dimension.flare.model.MicroBlogKey
 import dev.dimension.flare.ui.component.platform.PlatformErrorButton
 import dev.dimension.flare.ui.component.platform.PlatformFilledTonalButton
