@@ -168,7 +168,8 @@ class UiProfileMergeTest {
         val translated = profile.applyTranslation(options, translation)
 
         assertEquals(TranslationDisplayState.Translated, translated.translationDisplayState)
-        assertEquals("Hola mundo", translated.description?.raw)
+        assertEquals("Hello world", translated.description?.raw)
+        assertEquals("Hola mundo", translated.descriptionTranslation?.raw)
         assertEquals("https://example.org/@alice", translated.url)
     }
 

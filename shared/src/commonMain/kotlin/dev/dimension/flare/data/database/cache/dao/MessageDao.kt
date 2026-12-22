@@ -22,6 +22,12 @@ internal interface MessageDao {
         accountType: DbAccountType,
     ): Flow<DbDirectMessageTimeline?>
 
+    @Query("SELECT * FROM DbDirectMessageTimeline WHERE roomKey = :roomKey AND accountType = :accountType")
+    suspend fun getRoomInfoSync(
+        roomKey: MicroBlogKey,
+        accountType: DbAccountType,
+    ): DbDirectMessageTimeline?
+
     @Query(
         """
         SELECT * FROM DbDirectMessageTimeline

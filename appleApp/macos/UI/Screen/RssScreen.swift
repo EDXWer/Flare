@@ -621,6 +621,9 @@ private struct RssArticleContentView: View {
         ProxyWebContent { route in
             MacRssHtmlWebView(
                 htmlString: translation.displayHtml,
+                translationBar: translation.translationBar,
+                onToggleTranslation: { translation.toggleTranslation() },
+                onRetryTranslation: { translation.retry() },
                 baseURL: URL(string: url),
                 onOpenURL: { url in openURL(url) },
                 route: route
@@ -629,16 +632,6 @@ private struct RssArticleContentView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .ignoresSafeArea(.container, edges: .top)
         .background(Color(nsColor: .textBackgroundColor))
-        .overlay(alignment: .top) {
-            if translation.isTranslating {
-                ProgressView()
-                    .progressViewStyle(.linear)
-            } else if translation.error != nil {
-                Button("Retry translation") { translation.retry() }
-                    .padding(8)
-                    .accessibilityIdentifier("rss-translation-retry")
-            }
-        }
         .navigationTitle(translation.translatedTitle ?? document.title)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
@@ -654,17 +647,6 @@ private struct RssArticleContentView: View {
                     .help("fx_share")
                     .accessibilityLabel(Text("fx_share"))
                 }
-            }
-
-            ToolbarItem(placement: .primaryAction) {
-                Button {
-                    translation.toggleTranslation()
-                } label: {
-                    Image(fontAwesome: .language)
-                }
-                .accessibilityLabel(Text(translation.showTranslation ? "Show original" : "Translate"))
-                .help(Text(translation.showTranslation ? "Show original" : "Translate"))
-                .accessibilityIdentifier("rss-translation-toggle")
             }
 
             ToolbarItem(placement: .primaryAction) {
@@ -710,6 +692,9 @@ private struct RssArticleLoadingView: View {
 private struct MacRssHtmlWebView: NSViewRepresentable {
     @Environment(\.colorScheme) private var colorScheme
     let htmlString: String?
+    let translationBar: TranslationBarState?
+    let onToggleTranslation: (() -> Void)?
+    let onRetryTranslation: (() -> Void)?
     let baseURL: URL?
     let onOpenURL: ((URL) -> Void)?
     let route: WebViewProxyRoute
@@ -717,6 +702,7 @@ private struct MacRssHtmlWebView: NSViewRepresentable {
     final class Coordinator: NSObject, WKNavigationDelegate {
         var parent: MacRssHtmlWebView
         var renderedSourceHTML: String?
+        var renderedTranslationBarHTML: String?
         var renderedBaseURL: URL?
         var renderedColorScheme: ColorScheme?
         lazy var imageSchemeHandler = RssWebImageSchemeHandler(
@@ -754,6 +740,19 @@ private struct MacRssHtmlWebView: NSViewRepresentable {
 
             if navigationAction.targetFrame?.isMainFrame == false {
                 decisionHandler(.allow)
+                return
+            }
+
+            if targetURL.scheme == MacRssTranslationBarHTML.scheme {
+                switch targetURL.host() {
+                case MacRssTranslationBarHTML.toggleHost:
+                    parent.onToggleTranslation?()
+                case MacRssTranslationBarHTML.retryHost:
+                    parent.onRetryTranslation?()
+                default:
+                    break
+                }
+                decisionHandler(.cancel)
                 return
             }
 
@@ -818,26 +817,30 @@ private struct MacRssHtmlWebView: NSViewRepresentable {
             return
         }
 
+        let translationBarHTML = MacRssTranslationBarHTML.render(state: translationBar)
         context.coordinator.imageSchemeHandler.baseURL = baseURL
         guard context.coordinator.renderedSourceHTML != html ||
+                context.coordinator.renderedTranslationBarHTML != translationBarHTML ||
                 context.coordinator.renderedBaseURL != baseURL ||
                 context.coordinator.renderedColorScheme != colorScheme else {
             return
         }
 
         context.coordinator.renderedSourceHTML = html
+        context.coordinator.renderedTranslationBarHTML = translationBarHTML
         context.coordinator.renderedBaseURL = baseURL
         context.coordinator.renderedColorScheme = colorScheme
-        let renderedHTML = htmlData(html: html, scheme: colorScheme)
+        let renderedHTML = htmlData(html: html, translationBarHTML: translationBarHTML, scheme: colorScheme)
         webView.loadHTMLString(renderedHTML, baseURL: baseURL)
     }
 
-    private func htmlData(html: String, scheme: ColorScheme) -> String {
+    private func htmlData(html: String, translationBarHTML: String, scheme: ColorScheme) -> String {
         let rewrittenHtml = RssWebImageSupport.rewriteHTMLImages(html, baseURL: baseURL)
-        let foreground = scheme == .dark ? "#f0f0f0" : "#24292f"
-        let secondary = scheme == .dark ? "#8b949e" : "#57606a"
-        let link = scheme == .dark ? "#58a6ff" : "#0969da"
-        let background = scheme == .dark ? "#1e1e1e" : "#ffffff"
+        let isDark = scheme == .dark
+        let foreground = isDark ? "#f0f0f0" : "#24292f"
+        let secondary = isDark ? "#8b949e" : "#57606a"
+        let link = isDark ? "#58a6ff" : "#0969da"
+        let background = isDark ? "#1e1e1e" : "#ffffff"
 
         return """
         <!doctype html>
@@ -884,6 +887,7 @@ private struct MacRssHtmlWebView: NSViewRepresentable {
             .markdown-body img[data-flare-clickable="true"] {
               cursor: pointer;
             }
+            \(MacRssTranslationBarHTML.styles(isDark: isDark))
             @media (max-width: 736px) {
               .markdown-body {
                 padding: calc(env(safe-area-inset-top, 0px) + 20px) 20px calc(env(safe-area-inset-bottom, 0px) + 40px);
@@ -900,6 +904,7 @@ private struct MacRssHtmlWebView: NSViewRepresentable {
         </head>
         <body>
         <article class="markdown-body">
+          \(translationBarHTML)
           \(rewrittenHtml)
         </article>
         <script>

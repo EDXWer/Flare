@@ -10,6 +10,8 @@ import dev.dimension.flare.data.model.ProxyRef
 import dev.dimension.flare.data.network.ai.AiCompletionService
 import dev.dimension.flare.data.network.ai.OpenAIService
 import dev.dimension.flare.deleteTestRootPath
+import dev.dimension.flare.di.startKoin
+import dev.dimension.flare.di.testSingle
 import dev.dimension.flare.ui.model.UiArticle
 import dev.dimension.flare.ui.model.UiArticleBlock
 import dev.dimension.flare.ui.model.UiArticleContentGateReason
@@ -19,11 +21,18 @@ import dev.dimension.flare.ui.render.RenderBlockStyle
 import dev.dimension.flare.ui.render.RenderContent
 import dev.dimension.flare.ui.render.RenderRun
 import dev.dimension.flare.ui.render.RenderTextStyle
+import dev.dimension.flare.ui.render.TranslationDocument
+import dev.dimension.flare.ui.render.TranslationTokenKind
 import dev.dimension.flare.ui.render.plainText
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.persistentMapOf
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
 import okio.Path
+import org.koin.core.context.stopKoin
+import org.koin.dsl.module
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -120,6 +129,97 @@ class ArticleTranslationServiceTest {
             for (value in listOf(null, "invalid translation")) {
                 response = value
                 assertFailsWith<IllegalArgumentException> { service.translate(article(), "zh-Hans") }
+            }
+        }
+
+    @Test
+    fun translateWithMetadataDecodesDetectedSourceLanguageFromJson() =
+        runTest {
+            val store = AppDataStore(OkioFileStorage(createTestFileSystem(), root))
+            store.appSettingsStore.updateData {
+                it.copy(
+                    translateConfig =
+                        AppSettings.TranslateConfig(
+                            provider = AppSettings.TranslateConfig.Provider.Plugin("test-plugin"),
+                        ),
+                )
+            }
+            val jsonCodec =
+                Json {
+                    encodeDefaults = true
+                    ignoreUnknownKeys = true
+                    explicitNulls = false
+                }
+            val pluginService =
+                object : PluginTranslationService {
+                    override val providers: StateFlow<List<PluginTranslationProvider>> = MutableStateFlow(emptyList())
+
+                    override suspend fun translate(
+                        pluginId: String,
+                        sourceTemplate: String?,
+                        sourceJson: String,
+                        targetLanguage: String,
+                        prompt: String,
+                        batch: Boolean,
+                    ): String {
+                        val doc = jsonCodec.decodeFromString(TranslationDocument.serializer(), sourceJson)
+                        val translated =
+                            doc.copy(
+                                targetLanguage = targetLanguage,
+                                detectedSourceLanguage = "fr",
+                                blocks =
+                                    doc.blocks.map { block ->
+                                        block.copy(
+                                            tokens =
+                                                block.tokens.map { token ->
+                                                    if (token.kind == TranslationTokenKind.Translatable) {
+                                                        token.copy(text = "译文:${token.text}")
+                                                    } else {
+                                                        token
+                                                    }
+                                                },
+                                        )
+                                    },
+                            )
+                        return jsonCodec.encodeToString(TranslationDocument.serializer(), translated)
+                    }
+
+                    override suspend fun <T> withCurrent(
+                        pluginId: String,
+                        expectedKey: String,
+                        block: suspend () -> T,
+                    ): T = block()
+                }
+            val unavailableAI =
+                object : OnDeviceAI {
+                    override suspend fun isAvailable(): Boolean = false
+
+                    override suspend fun translate(
+                        source: String,
+                        targetLanguage: String,
+                        prompt: String,
+                    ): String? = null
+
+                    override suspend fun tldr(
+                        source: String,
+                        targetLanguage: String,
+                        prompt: String,
+                    ): String? = null
+                }
+            startKoin {
+                modules(
+                    module {
+                        testSingle<PluginTranslationService> { pluginService }
+                    },
+                )
+            }
+            try {
+                val service = ArticleTranslationService(store, AiCompletionService(OpenAIService(), unavailableAI))
+                val result = service.translateWithMetadata(article(), "zh-Hans")
+                assertEquals("fr", result.detectedSourceLanguage)
+                assertEquals("译文:Original title", result.article.title)
+            } finally {
+                stopKoin()
             }
         }
 

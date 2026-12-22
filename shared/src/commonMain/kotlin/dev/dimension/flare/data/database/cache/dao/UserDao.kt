@@ -7,7 +7,7 @@ import androidx.room3.Insert
 import androidx.room3.OnConflictStrategy
 import androidx.room3.Query
 import androidx.room3.Transaction
-import androidx.room3.paging.PagingSourceDaoReturnTypeConverter
+import dev.dimension.flare.data.database.ReaderFirstPagingSourceDaoReturnTypeConverter
 import dev.dimension.flare.data.database.cache.model.DbProfileTabs
 import dev.dimension.flare.data.database.cache.model.DbUser
 import dev.dimension.flare.data.database.cache.model.DbUserHistory
@@ -19,7 +19,7 @@ import dev.dimension.flare.ui.model.UiProfile
 import kotlinx.coroutines.flow.Flow
 
 @Dao
-@DaoReturnTypeConverters(PagingSourceDaoReturnTypeConverter::class)
+@DaoReturnTypeConverters(ReaderFirstPagingSourceDaoReturnTypeConverter::class)
 internal interface UserDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(user: DbUser)
@@ -42,11 +42,20 @@ internal interface UserDao {
     @Query("SELECT * FROM DbUser WHERE userKey = :userKey")
     fun findByKey(userKey: MicroBlogKey): Flow<DbUser?>
 
+    @Query("SELECT * FROM DbUser WHERE userKey = :userKey")
+    suspend fun getByKey(userKey: MicroBlogKey): DbUser?
+
     @Query("SELECT * FROM DbUser WHERE canonicalHandle = :canonicalHandle AND host = :host")
     fun findByCanonicalHandleAndHost(
         canonicalHandle: String,
         host: String,
     ): Flow<DbUser?>
+
+    @Query("SELECT * FROM DbUser WHERE canonicalHandle = :canonicalHandle AND host = :host")
+    suspend fun getByCanonicalHandleAndHost(
+        canonicalHandle: String,
+        host: String,
+    ): DbUser?
 
     @Query("SELECT COUNT(*) FROM DbUser")
     fun count(): Flow<Long>
@@ -97,6 +106,12 @@ internal interface UserDao {
         accountType: DbAccountType,
         userKey: MicroBlogKey,
     ): Flow<DbUserRelation?>
+
+    @Query("SELECT * FROM DbUserRelation WHERE accountType = :accountType AND userKey = :userKey")
+    suspend fun getUserRelationSync(
+        accountType: DbAccountType,
+        userKey: MicroBlogKey,
+    ): DbUserRelation?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertUserRelation(relation: DbUserRelation)

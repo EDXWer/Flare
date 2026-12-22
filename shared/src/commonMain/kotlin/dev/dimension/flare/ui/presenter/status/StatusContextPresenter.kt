@@ -54,7 +54,6 @@ import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
@@ -433,7 +432,7 @@ public class StatusContextPresenter(
     private suspend fun seedPost(pagingKey: String) {
         val account = accountType as DbAccountType
         if (database.pagingTimelineDao().existsPaging(account, pagingKey)) return
-        if (database.statusDao().get(statusKey, account).firstOrNull() == null) return
+        if (database.statusDao().getSync(statusKey, account) == null) return
         database.connect {
             database.pagingTimelineDao().insertAll(
                 listOf(DbPagingTimeline(statusId = DbStatus.createId(account, statusKey), pagingKey = pagingKey, sortId = 0)),

@@ -103,20 +103,6 @@ public struct ArticleScreen: View {
                 }
                 #endif
             }
-            if let translation = presenter.state.translation {
-                ToolbarItem {
-                    Button {
-                        translation.toggleTranslation()
-                    } label: {
-                        Image(fontAwesome: .language)
-                    }
-                    .accessibilityLabel(Text(translation.showTranslation ? "Show original" : "Translate", bundle: FlareAppleUILocalization.bundle))
-                    .accessibilityIdentifier("article-translation-toggle")
-                    #if os(macOS)
-                    .help(Text(translation.showTranslation ? "Show original" : "Translate", bundle: FlareAppleUILocalization.bundle))
-                    #endif
-                }
-            }
         }
     }
 
@@ -170,18 +156,9 @@ private struct ArticleContentView: View {
 
                     Divider()
 
-                    if let translation {
-                        if translation.isTranslating {
-                            ProgressView()
-                                .frame(maxWidth: .infinity)
-                        }
-                        if translation.error != nil {
-                            Button {
-                                translation.retry()
-                            } label: {
-                                Text("Retry translation", bundle: FlareAppleUILocalization.bundle)
-                            }
-                            .accessibilityIdentifier("article-translation-retry")
+                    if let translation, let bar = translation.translationBar {
+                        TranslationBarView(state: bar) {
+                            translation.onTranslationBarClick()
                         }
                     }
 

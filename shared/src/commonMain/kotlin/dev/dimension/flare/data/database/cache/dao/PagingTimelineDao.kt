@@ -12,7 +12,7 @@ import androidx.room3.RewriteQueriesToDropUnusedColumns
 import androidx.room3.Transaction
 import androidx.room3.Update
 import androidx.room3.Upsert
-import androidx.room3.paging.PagingSourceDaoReturnTypeConverter
+import dev.dimension.flare.data.database.ReaderFirstPagingSourceDaoReturnTypeConverter
 import dev.dimension.flare.data.database.cache.model.DbPagingKey
 import dev.dimension.flare.data.database.cache.model.DbPagingTimeline
 import dev.dimension.flare.data.database.cache.model.DbPagingTimelineWithStatus
@@ -236,7 +236,7 @@ private suspend fun PagingTimelineDao.hydrateTimelineRows(
 }
 
 @Dao
-@DaoReturnTypeConverters(PagingSourceDaoReturnTypeConverter::class)
+@DaoReturnTypeConverters(ReaderFirstPagingSourceDaoReturnTypeConverter::class)
 internal interface PagingTimelineDao {
     @Transaction
     @Query(
@@ -372,6 +372,18 @@ internal interface PagingTimelineDao {
         pagingKey: String,
         accountType: DbAccountType,
     ): Flow<DbPagingTimelineWithStatus?>
+
+    @Transaction
+    @Query(
+        TIMELINE_WITH_STATUS_QUERY +
+            "WHERE DbPagingTimeline.pagingKey = :pagingKey " +
+            "AND DbStatus.accountType = :accountType " +
+            "LIMIT 1",
+    )
+    suspend fun getSync(
+        pagingKey: String,
+        accountType: DbAccountType,
+    ): DbPagingTimelineWithStatus?
 
     @Transaction
     @Query(

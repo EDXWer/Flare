@@ -65,6 +65,7 @@ internal data class TranslationPayload(
     val contentWarning: UiRichText? = null,
     val title: UiRichText? = null,
     val description: UiRichText? = null,
+    val detectedSourceLanguage: String? = null,
 )
 
 internal class TranslationConverters {

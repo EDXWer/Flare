@@ -7,7 +7,8 @@ import dev.dimension.flare.ui.model.UiArticleBlock
 import dev.dimension.flare.ui.model.uiArticleContentOf
 import dev.dimension.flare.ui.render.RenderContent
 import dev.dimension.flare.ui.render.RenderRun
-import dev.dimension.flare.ui.render.applyTranslationJson
+import dev.dimension.flare.ui.render.applyTranslationDocument
+import dev.dimension.flare.ui.render.decodeTranslationDocument
 import dev.dimension.flare.ui.render.plainText
 import dev.dimension.flare.ui.render.toTranslationDocument
 import dev.dimension.flare.ui.render.toTranslationJson
@@ -17,6 +18,11 @@ import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.flow.first
 import org.koin.core.annotation.Single
 
+internal data class TranslatedArticleResult(
+    val article: UiArticle,
+    val detectedSourceLanguage: String?,
+)
+
 @Single
 internal class ArticleTranslationService(
     private val appDataStore: AppDataStore,
@@ -25,7 +31,12 @@ internal class ArticleTranslationService(
     suspend fun translate(
         article: UiArticle,
         targetLanguage: String,
-    ): UiArticle {
+    ): UiArticle = translateWithMetadata(article, targetLanguage).article
+
+    suspend fun translateWithMetadata(
+        article: UiArticle,
+        targetLanguage: String,
+    ): TranslatedArticleResult {
         val settings = appDataStore.appSettingsStore.data.first()
         val fields =
             buildList {
@@ -47,7 +58,9 @@ internal class ArticleTranslationService(
             }
         val source = uiRichTextOf(fields)
         val document = source.toTranslationDocument(targetLanguage)
-        if (document.blocks.isEmpty()) return article
+        if (document.blocks.isEmpty()) {
+            return TranslatedArticleResult(article = article, detectedSourceLanguage = null)
+        }
         val promptTemplate = AiPlaceholderTranslationSupport.buildPromptTemplate(document)
         val response =
             TranslationProvider.translateDocumentJson(
@@ -58,11 +71,12 @@ internal class ArticleTranslationService(
                 targetLanguage = targetLanguage,
                 prompt = TranslationPromptFormatter.buildTranslatePrompt(settings, targetLanguage, promptTemplate),
             )
+        val cleaned = TranslationResponseSanitizer.clean(requireNotNull(response) { "Translation returned empty response" })
+        val translatedDocument = decodeTranslationDocument(cleaned)
         val translated =
             source
-                .applyTranslationJson(
-                    TranslationResponseSanitizer.clean(requireNotNull(response) { "Translation returned empty response" }),
-                ).renderRuns
+                .applyTranslationDocument(translatedDocument)
+                .renderRuns
                 .iterator()
 
         fun nextText() = translated.next() as RenderContent.Text
@@ -86,7 +100,10 @@ internal class ArticleTranslationService(
                     }
                 }
             }
-        return article.copy(title = title, content = uiArticleContentOf(blocks))
+        return TranslatedArticleResult(
+            article = article.copy(title = title, content = uiArticleContentOf(blocks)),
+            detectedSourceLanguage = translatedDocument.detectedSourceLanguage,
+        )
     }
 }
 

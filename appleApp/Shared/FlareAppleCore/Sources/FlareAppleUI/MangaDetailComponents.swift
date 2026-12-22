@@ -229,7 +229,6 @@ public struct MangaHeroCardView: View {
     @Environment(\.openURL) private var openURL
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     public let detail: UiMangaDetail
-    public let translation: (any MangaTranslatePresenterState)?
     public let primaryReadTarget: PrimaryReadTarget?
     public let onOpenCover: (UiMediaImage) -> Void
     public let onOpenProfile: (AccountType, MicroBlogKey) -> Void
@@ -237,14 +236,12 @@ public struct MangaHeroCardView: View {
 
     public init(
         detail: UiMangaDetail,
-        translation: (any MangaTranslatePresenterState)?,
         primaryReadTarget: PrimaryReadTarget?,
         onOpenCover: @escaping (UiMediaImage) -> Void,
         onOpenProfile: @escaping (AccountType, MicroBlogKey) -> Void,
         onOpenReader: @escaping (String, Int) -> Void
     ) {
         self.detail = detail
-        self.translation = translation
         self.primaryReadTarget = primaryReadTarget
         self.onOpenCover = onOpenCover
         self.onOpenProfile = onOpenProfile
@@ -327,27 +324,6 @@ public struct MangaHeroCardView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-            }
-
-            if let translation {
-                if translation.isTranslating {
-                    ProgressView()
-                        .frame(maxWidth: .infinity)
-                }
-                if translation.error != nil {
-                    Button {
-                        translation.retry()
-                    } label: {
-                        Text(
-                            verbatim: FlareAppleUILocalization.string(
-                                "Retry translation",
-                                fallback: "Retry translation"
-                            )
-                        )
-                    }
-                    .buttonStyle(.bordered)
-                    .accessibilityIdentifier("manga_translation_retry")
-                }
             }
 
             HStack(spacing: 10) {
@@ -499,13 +475,16 @@ public struct MangaSynopsisContentView: View {
 
 public struct MangaSynopsisAndTagsCardView: View {
     public let detail: UiMangaDetail
+    public let translation: (any MangaTranslatePresenterState)?
     public let onTagClick: ((UiMangaTag) -> Void)?
 
     public init(
         detail: UiMangaDetail,
+        translation: (any MangaTranslatePresenterState)? = nil,
         onTagClick: ((UiMangaTag) -> Void)? = nil
     ) {
         self.detail = detail
+        self.translation = translation
         self.onTagClick = onTagClick
     }
 
@@ -518,9 +497,16 @@ public struct MangaSynopsisAndTagsCardView: View {
     }
 
     public var body: some View {
-        if hasSynopsis || hasTags {
+        let translationBar = translation?.translationBar
+        if hasSynopsis || hasTags || translationBar != nil {
             ListCardView {
                 VStack(alignment: .leading, spacing: 12) {
+                    if let translation, let bar = translationBar {
+                        TranslationBarView(state: bar) {
+                            translation.onTranslationBarClick()
+                        }
+                    }
+
                     if let content = detail.content, hasSynopsis {
                         MangaSynopsisContentView(content: content)
                     }

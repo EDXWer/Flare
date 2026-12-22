@@ -7,6 +7,7 @@ import dev.dimension.flare.data.database.cache.mapper.saveToDatabase
 import dev.dimension.flare.data.database.cache.model.DbStatus
 import dev.dimension.flare.data.database.cache.model.TranslationDisplayOptions
 import dev.dimension.flare.data.database.cache.model.preTranslationStatuses
+import dev.dimension.flare.data.database.readerFirstFlow
 import dev.dimension.flare.data.datasource.microblog.loader.PostLoader
 import dev.dimension.flare.data.datasource.microblog.paging.TimelinePagingMapper
 import dev.dimension.flare.data.datastore.AppDataStore
@@ -66,12 +67,14 @@ public class PostHandler(
             cacheSource = {
                 val dbAccountType = accountType as DbAccountType
                 combine(
-                    database
-                        .statusDao()
-                        .getWithReferences(postKey, dbAccountType),
-                    database
-                        .pagingTimelineDao()
-                        .get(pagingKey, accountType = dbAccountType),
+                    readerFirstFlow(
+                        initialRead = { database.statusDao().getWithReferencesSync(postKey, dbAccountType) },
+                        observe = { database.statusDao().getWithReferences(postKey, dbAccountType) },
+                    ),
+                    readerFirstFlow(
+                        initialRead = { database.pagingTimelineDao().getSync(pagingKey, accountType = dbAccountType) },
+                        observe = { database.pagingTimelineDao().get(pagingKey, accountType = dbAccountType) },
+                    ),
                     translationDisplay.optionsFlow(translationDisplayFlow),
                 ) { status, timelineStatus, translationDisplayOptions ->
                     timelineStatus?.let {

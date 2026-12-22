@@ -789,6 +789,7 @@ class PluginTimelineProcessorIntegrationTest {
                         workDispatcher = Dispatchers.Default,
                         nowEpochMillis = harness.nowMillis::get,
                         coalesceDelayMillis = 10L,
+                        startupMaintenanceDelayMillis = 0L,
                     )
                 try {
                     assertTrue(coldGrantStore.current.isEmpty())
@@ -1620,6 +1621,10 @@ class PluginTimelineProcessorIntegrationTest {
                             upperBound: String,
                         ): Unit = throw IllegalStateException("SQLITE_CORRUPT")
 
+                        override suspend fun hasExpiredBefore(cutoffMillis: Long): Boolean = throw IllegalStateException("SQLITE_CORRUPT")
+
+                        override suspend fun count(): Int = throw IllegalStateException("SQLITE_CORRUPT")
+
                         override suspend fun deleteExpiredBefore(cutoffMillis: Long): Unit = throw IllegalStateException("SQLITE_CORRUPT")
 
                         override suspend fun trimOldestKeepingQuery(maxRows: Int): Unit = throw IllegalStateException("SQLITE_CORRUPT")
@@ -1761,6 +1766,51 @@ class PluginTimelineProcessorIntegrationTest {
                 )
             }
         }
+
+    @Test
+    fun startupMaintenanceSkipsWritesWhenNothingToPruneAndDefersWhenDelayConfigured() =
+        runTest {
+            withTimelineProcessorTestHarness(initialExpiredRowCount = 0) { harness ->
+                harness.awaitIdle()
+                assertEquals(0, harness.rawDao().deleteExpiredCount(), "Clean DB must skip deleteExpiredBefore write")
+                assertEquals(0, harness.rawDao().trimCount(), "Small DB must skip trimOldestKeeping write")
+            }
+
+            withTimelineProcessorTestHarness(initialExpiredRowCount = 0) { harness ->
+                val expiredDao =
+                    InMemoryPluginPostWidgetDao(
+                        initialRows =
+                            listOf(
+                                DbPluginPostWidget(
+                                    postEntityKey = "deferred_expired_1",
+                                    pluginId = "org.example.old",
+                                    pluginCacheKey = "k",
+                                    sourceHash = "h",
+                                    cardsJson = "[]",
+                                    createdAtMillis = harness.nowMillis.get() - 10L * 24 * 60 * 60 * 1_000L,
+                                    expiresAtMillis = harness.nowMillis.get() - 8L * 24 * 60 * 60 * 1_000L,
+                                ),
+                            ),
+                    )
+                val delayedService =
+                    harness.createColdService(
+                        daoOverride = expiredDao,
+                        startupMaintenanceDelayMillis = 250L,
+                    )
+                try {
+                    withContext(Dispatchers.Default) { delay(80L) }
+                    assertEquals(0, expiredDao.deleteExpiredCount(), "Deferred startup maintenance must not write immediately")
+                    assertEquals(1, expiredDao.getByPostKeys(listOf("deferred_expired_1")).size)
+
+                    delayedService.awaitIdleForTesting()
+                    assertEquals(1, expiredDao.deleteExpiredCount(), "Deferred startup maintenance should prune after delay")
+                    assertEquals(0, expiredDao.trimCount(), "Small DB must still skip trimOldestKeeping write")
+                    assertTrue(expiredDao.getByPostKeys(listOf("deferred_expired_1")).isEmpty())
+                } finally {
+                    delayedService.close()
+                }
+            }
+        }
 }
 
 private val nextPostId = AtomicInteger(1)
@@ -1828,6 +1878,8 @@ private class InMemoryPluginPostWidgetDao(
     private val mutex = Mutex()
     private val rows = LinkedHashMap<Pair<String, String>, DbPluginPostWidget>()
     private val getByPostKeysCounter = AtomicInteger(0)
+    private val deleteExpiredCounter = AtomicInteger(0)
+    private val trimCounter = AtomicInteger(0)
 
     init {
         initialRows.forEach { row ->
@@ -1836,6 +1888,10 @@ private class InMemoryPluginPostWidgetDao(
     }
 
     fun getByPostKeysCount(): Int = getByPostKeysCounter.get()
+
+    fun deleteExpiredCount(): Int = deleteExpiredCounter.get()
+
+    fun trimCount(): Int = trimCounter.get()
 
     fun resetGetByPostKeysCount() {
         getByPostKeysCounter.set(0)
@@ -1895,7 +1951,21 @@ private class InMemoryPluginPostWidgetDao(
         }
     }
 
+    override suspend fun hasExpiredBefore(cutoffMillis: Long): Boolean =
+        mutex.withLock {
+            rows.values.any { row ->
+                val expires = row.expiresAtMillis
+                expires != null && expires < cutoffMillis
+            }
+        }
+
+    override suspend fun count(): Int =
+        mutex.withLock {
+            rows.size
+        }
+
     override suspend fun deleteExpiredBefore(cutoffMillis: Long) {
+        deleteExpiredCounter.incrementAndGet()
         mutex.withLock {
             val iterator = rows.entries.iterator()
             while (iterator.hasNext()) {
@@ -1908,6 +1978,7 @@ private class InMemoryPluginPostWidgetDao(
     }
 
     override suspend fun trimOldestKeepingQuery(maxRows: Int) {
+        trimCounter.incrementAndGet()
         mutex.withLock {
             if (rows.size <= maxRows) return@withLock
             val keepKeys =
@@ -1960,7 +2031,7 @@ private class TimelineProcessorTestHarness(
     private val gates: ConcurrentHashMap<String, GateEntry>,
     private val failurePredicates: ConcurrentHashMap<String, () -> Boolean>,
     private val invocationCounters: ConcurrentHashMap<String, AtomicInteger>,
-    private val coldServiceFactory: (PluginPostWidgetDao?, CoroutineScope?) -> PluginTimelineProcessorServiceV1,
+    private val coldServiceFactory: (PluginPostWidgetDao?, CoroutineScope?, Long) -> PluginTimelineProcessorServiceV1,
     val nowMillis: AtomicLong,
 ) {
     private val packageCounter = AtomicInteger(1)
@@ -1974,7 +2045,8 @@ private class TimelineProcessorTestHarness(
     fun createColdService(
         daoOverride: PluginPostWidgetDao? = null,
         scopeOverride: CoroutineScope? = null,
-    ): PluginTimelineProcessorServiceV1 = coldServiceFactory(daoOverride, scopeOverride)
+        startupMaintenanceDelayMillis: Long = 0L,
+    ): PluginTimelineProcessorServiceV1 = coldServiceFactory(daoOverride, scopeOverride, startupMaintenanceDelayMillis)
 
     fun writeDevelopmentDirectory(
         id: String,
@@ -2338,21 +2410,23 @@ private suspend fun withTimelineProcessorTestHarness(
             )
         }
     }
-    val createService: (PluginPostWidgetDao?, CoroutineScope?) -> PluginTimelineProcessorServiceV1 = { daoOverride, scopeOverride ->
-        PluginTimelineProcessorServiceV1(
-            subsystem = subsystem,
-            dao = daoOverride ?: dao,
-            grants = grantStore,
-            scope = scopeOverride ?: serviceScope,
-            ioDispatcher = Dispatchers.Default,
-            workDispatcher = workDispatcher,
-            nowEpochMillis = nowMillis::get,
-            localeProvider = localeProvider,
-            coalesceDelayMillis = 10L,
-            runtimeInvoker = invoker,
-        )
-    }
-    val service = createService(null, null)
+    val createService: (PluginPostWidgetDao?, CoroutineScope?, Long) -> PluginTimelineProcessorServiceV1 =
+        { daoOverride, scopeOverride, startupDelayMillis ->
+            PluginTimelineProcessorServiceV1(
+                subsystem = subsystem,
+                dao = daoOverride ?: dao,
+                grants = grantStore,
+                scope = scopeOverride ?: serviceScope,
+                ioDispatcher = Dispatchers.Default,
+                workDispatcher = workDispatcher,
+                nowEpochMillis = nowMillis::get,
+                localeProvider = localeProvider,
+                coalesceDelayMillis = 10L,
+                startupMaintenanceDelayMillis = startupDelayMillis,
+                runtimeInvoker = invoker,
+            )
+        }
+    val service = createService(null, null, 0L)
     val presenter =
         PluginManagementPresenterV1(
             subsystem = subsystem,

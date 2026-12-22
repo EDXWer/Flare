@@ -63,50 +63,79 @@ public class DeepLinkPresenter(
                     if (event != null) {
                         when {
                             event.postEvent != null -> {
-                                accountServiceFlow(
-                                    accountType = AccountType.Specific(event.accountKey),
-                                    repository = accountRepository,
-                                ).firstOrNull()?.let { service ->
-                                    service.capabilities.post
-                                        ?.postEventHandler
-                                        ?.handleEvent(event.postEvent)
+                                event.accountKey?.let { accountKey ->
+                                    accountServiceFlow(
+                                        accountType = AccountType.Specific(accountKey),
+                                        repository = accountRepository,
+                                    ).firstOrNull()?.let { service ->
+                                        service.capabilities.post
+                                            ?.postEventHandler
+                                            ?.handleEvent(event.postEvent)
+                                    }
                                 }
                             }
 
-                            event.translationEvent is DeeplinkEvent.TranslationEvent.RetryTranslation -> {
-                                with(event.translationEvent) {
-                                    preTranslationService.setStatusDisplayMode(
-                                        accountType = AccountType.Specific(event.accountKey),
-                                        statusKey = statusKey,
-                                        mode = TranslationDisplayMode.Translated,
-                                    )
-                                    preTranslationService.retryStatus(
-                                        accountType = AccountType.Specific(event.accountKey),
-                                        statusKey = statusKey,
-                                    )
-                                }
-                            }
+                            event.translationEvent != null -> {
+                                when (val translationEvent = event.translationEvent) {
+                                    is DeeplinkEvent.TranslationEvent.RetryStatus -> {
+                                        preTranslationService.setStatusDisplayMode(
+                                            accountType = translationEvent.accountType,
+                                            statusKey = translationEvent.statusKey,
+                                            mode = TranslationDisplayMode.Translated,
+                                        )
+                                        preTranslationService.retryStatus(
+                                            accountType = translationEvent.accountType,
+                                            statusKey = translationEvent.statusKey,
+                                        )
+                                    }
 
-                            event.translationEvent is DeeplinkEvent.TranslationEvent.Translate -> {
-                                with(event.translationEvent) {
-                                    preTranslationService.setStatusDisplayMode(
-                                        accountType = AccountType.Specific(event.accountKey),
-                                        statusKey = statusKey,
-                                        mode = TranslationDisplayMode.Translated,
-                                    )
-                                    preTranslationService.retryStatus(
-                                        accountType = AccountType.Specific(event.accountKey),
-                                        statusKey = statusKey,
-                                    )
-                                }
-                            }
+                                    is DeeplinkEvent.TranslationEvent.TranslateStatus -> {
+                                        preTranslationService.setStatusDisplayMode(
+                                            accountType = translationEvent.accountType,
+                                            statusKey = translationEvent.statusKey,
+                                            mode = TranslationDisplayMode.Translated,
+                                        )
+                                        preTranslationService.retryStatus(
+                                            accountType = translationEvent.accountType,
+                                            statusKey = translationEvent.statusKey,
+                                        )
+                                    }
 
-                            event.translationEvent is DeeplinkEvent.TranslationEvent.ShowOriginal -> {
-                                preTranslationService.setStatusDisplayMode(
-                                    accountType = AccountType.Specific(event.accountKey),
-                                    statusKey = event.translationEvent.statusKey,
-                                    mode = TranslationDisplayMode.Original,
-                                )
+                                    is DeeplinkEvent.TranslationEvent.ShowOriginalStatus -> {
+                                        preTranslationService.setStatusDisplayMode(
+                                            accountType = translationEvent.accountType,
+                                            statusKey = translationEvent.statusKey,
+                                            mode = TranslationDisplayMode.Original,
+                                        )
+                                    }
+
+                                    is DeeplinkEvent.TranslationEvent.RetryProfile -> {
+                                        preTranslationService.setProfileDisplayMode(
+                                            userKey = translationEvent.userKey,
+                                            mode = TranslationDisplayMode.Translated,
+                                        )
+                                        preTranslationService.retryProfile(
+                                            userKey = translationEvent.userKey,
+                                        )
+                                    }
+
+                                    is DeeplinkEvent.TranslationEvent.TranslateProfile -> {
+                                        preTranslationService.setProfileDisplayMode(
+                                            userKey = translationEvent.userKey,
+                                            mode = TranslationDisplayMode.Translated,
+                                        )
+                                        preTranslationService.retryProfile(
+                                            userKey = translationEvent.userKey,
+                                        )
+                                    }
+
+                                    is DeeplinkEvent.TranslationEvent.ShowOriginalProfile -> {
+                                        preTranslationService.setProfileDisplayMode(
+                                            userKey = translationEvent.userKey,
+                                            mode = TranslationDisplayMode.Original,
+                                        )
+                                    }
+                                }
                             }
                         }
                     }

@@ -73,8 +73,7 @@ import dev.dimension.flare.ui.component.FlareDividerDefaults
 import dev.dimension.flare.ui.component.FlareScrollBar
 import dev.dimension.flare.ui.component.NetworkImage
 import dev.dimension.flare.ui.component.RichText
-import dev.dimension.flare.ui.component.TranslationButton
-import dev.dimension.flare.ui.component.TranslationRetryButton
+import dev.dimension.flare.ui.component.TranslationBar
 import dev.dimension.flare.ui.component.accessibleDescription
 import dev.dimension.flare.ui.component.listCard
 import dev.dimension.flare.ui.component.placeholder
@@ -160,12 +159,11 @@ internal fun ArticleScreen(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = contentPadding,
                 ) {
-                    article?.let { currentArticle ->
+                    article?.takeIf { !it.sourceUrl.isNullOrBlank() }?.let { currentArticle ->
                         item(key = "toolbar") {
                             ArticleBodyContainer {
                                 ArticleToolbar(
                                     article = currentArticle,
-                                    translation = state.translation,
                                     onOpenUrl = uriHandler::openUri,
                                     onShare = { sharedArticle ->
                                         sharedArticle.sourceUrl?.let { sourceUrl ->
@@ -232,7 +230,6 @@ internal fun ArticleScreen(
 @Composable
 private fun ArticleToolbar(
     article: UiArticle,
-    translation: ArticleTranslatePresenter.State?,
     onOpenUrl: (String) -> Unit,
     onShare: (UiArticle) -> Unit,
 ) {
@@ -265,9 +262,6 @@ private fun ArticleToolbar(
                     contentDescription = stringResource(Res.string.status_share),
                 )
             }
-        }
-        translation?.let {
-            TranslationButton(it.showTranslation, it::toggleTranslation)
         }
     }
 }
@@ -311,14 +305,14 @@ private fun LazyListScope.articleSuccessItems(
             ListItemSeparator(Modifier.fillMaxWidth())
         }
     }
-    if (translation?.isTranslating == true) {
-        item(key = "translation-loading") {
-            ArticleBodyContainer { ProgressBar(modifier = Modifier.fillMaxWidth()) }
-        }
-    }
-    if (translation?.error != null) {
-        item(key = "translation-error") {
-            ArticleBodyContainer { TranslationRetryButton(translation::retry) }
+    translation?.translationBar?.let { bar ->
+        item(key = "translation-bar") {
+            ArticleBodyContainer {
+                TranslationBar(
+                    state = bar,
+                    onClick = translation::onTranslationBarClick,
+                )
+            }
         }
     }
     items(

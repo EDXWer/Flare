@@ -14,6 +14,7 @@ final class ReplyPreviewUIView: UIView, TimelineHeightProviding {
         var showSensitiveContent: Bool
         var expandContentWarning: Bool
         var showOriginalWithTranslation: Bool
+        var showTranslate: Bool = true
         var absoluteTimestamp: Bool
         var postLineSpacing: PostLineSpacing
         var avatarShape: AvatarShape
@@ -227,6 +228,7 @@ private final class ReplyPreviewRowView: UIView, UIGestureRecognizerDelegate {
     private let avatar = AvatarUIView()
     private let nameView = RichTextUIView()
     private let subtitleLabel = UILabel()
+    private let translationBar = TranslationBarUIView()
     private var bodyViews: [RichTextUIView] = []
     private let warningToggle = UIButton(type: .system)
     private let dateLabel = DateTimeUILabel()
@@ -258,6 +260,8 @@ private final class ReplyPreviewRowView: UIView, UIGestureRecognizerDelegate {
         subtitleLabel.lineBreakMode = .byTruncatingTail
         subtitleLabel.textColor = .flarePostSecondaryLabel
         addSubview(subtitleLabel)
+        translationBar.isHidden = true
+        addSubview(translationBar)
 
         warningToggle.contentHorizontalAlignment = .leading
         warningToggle.addAction(UIAction { [weak self] _ in self?.onToggleWarning?() }, for: .primaryActionTriggered)
@@ -323,6 +327,25 @@ private final class ReplyPreviewRowView: UIView, UIGestureRecognizerDelegate {
             avatar.isHidden = true
             nameView.isHidden = true
             subtitleLabel.isHidden = true
+        }
+
+        // Translation bar (directly below header and above body text)
+        if configuration.showTranslate, let bar = reply.translationBar {
+            translationBar.isHidden = false
+            translationBar.configure(
+                state: bar,
+                preferredContentSizeCategory: category
+            ) { [weak self] in
+                ClickContextKt.onClicked(bar.clickEvent)(
+                    ClickContext(launcher: AppleUriLauncher(openUrl: OpenURLAction { [weak self] url in
+                        self?.onOpenURL?(url)
+                        return .handled
+                    }))
+                )
+            }
+        } else {
+            translationBar.reset()
+            translationBar.isHidden = true
         }
 
         // Body / content warning
@@ -462,6 +485,13 @@ private final class ReplyPreviewRowView: UIView, UIGestureRecognizerDelegate {
             y += rowHeight
         }
 
+        if !translationBar.isHidden {
+            advance()
+            let h = childHeight(of: translationBar, for: columnWidth)
+            if assignFrames { translationBar.frame = CGRect(x: 0, y: y, width: columnWidth, height: h) }
+            y += h
+        }
+
         for view in bodyViews.prefix(activeBodyCount) {
             advance()
             let h = childHeight(of: view, for: columnWidth)
@@ -499,7 +529,7 @@ private final class ReplyPreviewRowView: UIView, UIGestureRecognizerDelegate {
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
         var current = touch.view
         while let view = current, view !== self {
-            if view is UIControl { return false }
+            if view is UIControl || view is TranslationBarUIView { return false }
             current = view.superview
         }
         return true

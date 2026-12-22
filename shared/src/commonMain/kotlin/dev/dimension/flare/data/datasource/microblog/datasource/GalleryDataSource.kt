@@ -19,6 +19,7 @@ import dev.dimension.flare.ui.model.UiTimelineV2
 import dev.dimension.flare.ui.model.onClicked
 import dev.dimension.flare.ui.render.UiDateTime
 import dev.dimension.flare.ui.render.UiRichText
+import kotlinx.collections.immutable.persistentListOf
 import kotlinx.serialization.Serializable
 import kotlin.native.HiddenFromObjC
 
@@ -49,6 +50,7 @@ public data class GalleryDetail(
     val bookmarkAction: ClickEvent,
     val matrix: SerializableImmutableList<Matrix>,
     val translation: Translation? = null,
+    val sourceLanguages: SerializableImmutableList<String> = persistentListOf(),
 ) {
     val onBookmark: ClickContext.() -> Unit by lazy {
         bookmarkAction.onClicked
@@ -59,17 +61,17 @@ public data class GalleryDetail(
 
     internal val translationAction: ClickEvent
         get() {
-            val accountKey = (accountType as? AccountType.Specific)?.accountKey ?: return ClickEvent.Noop
             val state = translation?.state ?: return ClickEvent.Noop
+            val accountKey = (accountType as? AccountType.Specific)?.accountKey
             val event =
                 when (state) {
                     TranslationDisplayState.Translating,
                     TranslationDisplayState.Translated,
-                    -> DeeplinkEvent.TranslationEvent.ShowOriginal(statusKey)
+                    -> DeeplinkEvent.TranslationEvent.ShowOriginalStatus(accountType, statusKey)
 
-                    TranslationDisplayState.Failed -> DeeplinkEvent.TranslationEvent.RetryTranslation(statusKey)
+                    TranslationDisplayState.Failed -> DeeplinkEvent.TranslationEvent.RetryStatus(accountType, statusKey)
 
-                    TranslationDisplayState.Hidden -> DeeplinkEvent.TranslationEvent.Translate(statusKey)
+                    TranslationDisplayState.Hidden -> DeeplinkEvent.TranslationEvent.TranslateStatus(accountType, statusKey)
                 }
             return ClickEvent.Deeplink(DeeplinkEvent(accountKey = accountKey, translationEvent = event))
         }
@@ -80,6 +82,9 @@ public data class GalleryDetail(
         val title: String?,
         val content: UiRichText?,
         val state: TranslationDisplayState,
+        val detectedSourceLanguage: String? = null,
+        val suppressedAsUnchangedOrSameLanguage: Boolean = false,
+        val canTriggerTranslation: Boolean = true,
     )
 
     @Serializable

@@ -3,7 +3,10 @@ package dev.dimension.flare.ui.presenter.article
 import app.cash.molecule.RecompositionMode
 import app.cash.molecule.moleculeFlow
 import dev.dimension.flare.RobolectricTest
+import dev.dimension.flare.common.Locale
 import dev.dimension.flare.data.datastore.model.AppSettings
+import dev.dimension.flare.data.translation.TranslatedArticleResult
+import dev.dimension.flare.ui.model.TranslationBarState
 import dev.dimension.flare.ui.model.UiArticle
 import dev.dimension.flare.ui.model.UiArticleBlock
 import dev.dimension.flare.ui.model.uiArticleContentOf
@@ -202,10 +205,208 @@ class ArticleTranslatePresenterTest : RobolectricTest() {
             assertEquals(2, requests)
         }
 
+    @Test
+    fun translationBarTransitionsAcrossIdleTranslatingTranslatedAndIdle() =
+        runTest {
+            val config = MutableStateFlow(AppSettings.TranslateConfig(preTranslate = false))
+            val japaneseSource =
+                UiArticle(
+                    key = "ja-article",
+                    title = "日本語のタイトル",
+                    content =
+                        uiArticleContentOf(
+                            listOf(
+                                UiArticleBlock.Text(
+                                    "body",
+                                    RenderContent.Text(persistentListOf(RenderRun.Text("これは日本語の本文です"))),
+                                ),
+                            ),
+                        ),
+                )
+            val observed =
+                observeWithMetadata(config = config, article = japaneseSource) { _, _ ->
+                    delay(1_000)
+                    TranslatedArticleResult(article = translated, detectedSourceLanguage = "ja")
+                }
+            assertEquals(
+                TranslationBarState(
+                    status = TranslationBarState.Status.Idle,
+                    sourceLanguageCode = "ja",
+                ),
+                observed.state.translationBar,
+            )
+
+            observed.state.toggleTranslation()
+            runCurrent()
+            assertEquals(TranslationBarState.Status.Translating, observed.state.translationBar?.status)
+
+            advanceTimeBy(1_001)
+            runCurrent()
+            assertEquals(
+                TranslationBarState(
+                    status = TranslationBarState.Status.Translated,
+                    sourceLanguageCode = "ja",
+                    sourceLanguageDisplayName = Locale.displayLanguageName("ja"),
+                ),
+                observed.state.translationBar,
+            )
+
+            observed.state.toggleTranslation()
+            runCurrent()
+            assertEquals(
+                TranslationBarState(
+                    status = TranslationBarState.Status.Idle,
+                    sourceLanguageCode = "ja",
+                ),
+                observed.state.translationBar,
+            )
+        }
+
+    @Test
+    fun translationBarShowsFailedAndPropagatesDetectedSourceLanguage() =
+        runTest {
+            var requests = 0
+            val observed =
+                observeWithMetadata { _, _ ->
+                    if (++requests == 1) {
+                        error("Unavailable")
+                    } else {
+                        TranslatedArticleResult(article = translated, detectedSourceLanguage = "fr")
+                    }
+                }
+            assertEquals(TranslationBarState.Status.Failed, observed.state.translationBar?.status)
+
+            observed.state.retry()
+            runCurrent()
+            assertEquals(
+                TranslationBarState(
+                    status = TranslationBarState.Status.Translated,
+                    sourceLanguageCode = "fr",
+                    sourceLanguageDisplayName = Locale.displayLanguageName("fr"),
+                ),
+                observed.state.translationBar,
+            )
+        }
+
+    @Test
+    fun excludedLanguageStaysIdleWithoutAutoTranslating() =
+        runTest {
+            var requests = 0
+            val config =
+                MutableStateFlow(
+                    AppSettings.TranslateConfig(
+                        preTranslate = true,
+                        autoTranslateExcludedLanguages = listOf("en"),
+                    ),
+                )
+            val observed =
+                observeWithMetadata(
+                    config = config,
+                    article = source.copy(sourceLanguages = persistentListOf("en")),
+                ) { _, _ ->
+                    requests++
+                    TranslatedArticleResult(article = translated, detectedSourceLanguage = "en")
+                }
+            assertEquals(0, requests)
+            assertFalse(observed.state.showTranslation)
+            assertEquals(
+                TranslationBarState(
+                    status = TranslationBarState.Status.Idle,
+                    sourceLanguageCode = "en",
+                ),
+                observed.state.translationBar,
+            )
+        }
+
+    @Test
+    fun emptySourceLanguagesAutoSkipsWhenDetectedLanguageMatchesTarget() =
+        runTest {
+            var requests = 0
+            val chineseArticle =
+                UiArticle(
+                    key = "zh-article",
+                    title = "中文文章标题",
+                    content =
+                        uiArticleContentOf(
+                            listOf(
+                                UiArticleBlock.Text(
+                                    "body",
+                                    RenderContent.Text(persistentListOf(RenderRun.Text("这是一段简体中文正文内容"))),
+                                ),
+                            ),
+                        ),
+                )
+            val observed =
+                observeWithMetadata(article = chineseArticle) { _, _ ->
+                    requests++
+                    TranslatedArticleResult(article = translated, detectedSourceLanguage = "zh-hans")
+                }
+            assertEquals(0, requests)
+            assertFalse(observed.state.showTranslation)
+            assertEquals(null, observed.state.translationBar)
+        }
+
+    @Test
+    fun onTranslationBarClickDispatchesByStatus() =
+        runTest {
+            val config = MutableStateFlow(AppSettings.TranslateConfig(preTranslate = false))
+            var requests = 0
+            val observed =
+                observeWithMetadata(config = config) { _, _ ->
+                    delay(1_000)
+                    if (++requests == 1) {
+                        error("Unavailable")
+                    } else {
+                        TranslatedArticleResult(article = translated, detectedSourceLanguage = "en")
+                    }
+                }
+            assertEquals(TranslationBarState.Status.Idle, observed.state.translationBar?.status)
+
+            // Idle -> starts translation
+            observed.state.onTranslationBarClick()
+            runCurrent()
+            assertEquals(TranslationBarState.Status.Translating, observed.state.translationBar?.status)
+
+            // Translating -> no-op (keeps translating)
+            observed.state.onTranslationBarClick()
+            runCurrent()
+            assertEquals(TranslationBarState.Status.Translating, observed.state.translationBar?.status)
+
+            // Failure -> Failed
+            advanceTimeBy(1_001)
+            runCurrent()
+            assertEquals(TranslationBarState.Status.Failed, observed.state.translationBar?.status)
+
+            // Failed -> retries
+            observed.state.onTranslationBarClick()
+            runCurrent()
+            assertEquals(TranslationBarState.Status.Translating, observed.state.translationBar?.status)
+
+            advanceTimeBy(1_001)
+            runCurrent()
+            assertEquals(TranslationBarState.Status.Translated, observed.state.translationBar?.status)
+            assertEquals(2, requests)
+
+            // Translated -> switches back to original (Idle)
+            observed.state.onTranslationBarClick()
+            runCurrent()
+            assertEquals(TranslationBarState.Status.Idle, observed.state.translationBar?.status)
+            assertEquals(source, observed.state.article)
+        }
+
     private fun TestScope.observe(
         config: MutableStateFlow<AppSettings.TranslateConfig> = MutableStateFlow(AppSettings.TranslateConfig(preTranslate = true)),
         article: UiArticle = source,
         translate: suspend (UiArticle, String) -> UiArticle,
+    ): Observed =
+        observeWithMetadata(config = config, article = article) { item, language ->
+            TranslatedArticleResult(article = translate(item, language), detectedSourceLanguage = null)
+        }
+
+    private fun TestScope.observeWithMetadata(
+        config: MutableStateFlow<AppSettings.TranslateConfig> = MutableStateFlow(AppSettings.TranslateConfig(preTranslate = true)),
+        article: UiArticle = source,
+        translate: suspend (UiArticle, String) -> TranslatedArticleResult,
     ): Observed {
         val presenter = ArticleTranslatePresenter(article, "zh-Hans", config, translate)
         val observed = Observed()

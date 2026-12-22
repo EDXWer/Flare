@@ -6,6 +6,7 @@ import androidx.paging.ExperimentalPagingApi
 import androidx.paging.LoadType
 import androidx.paging.PagingState
 import androidx.paging.RemoteMediator.MediatorResult
+import androidx.room3.withReadTransaction
 import dev.dimension.flare.common.SnowflakeIdGenerator
 import dev.dimension.flare.data.database.cache.CacheDatabase
 import dev.dimension.flare.data.database.cache.connect
@@ -151,12 +152,14 @@ internal open class TimelineRemoteMediator(
         pageSize: Int,
     ): MediatorResult {
         val dao = database.pagingTimelineDao()
+        currentCoroutineContext().ensureActive()
         val before =
-            database.connect {
-                currentCoroutineContext().ensureActive()
-                dao.getPagingKeyMetadata(pagingKey) ?: DbPagingKey(pagingKey, accountKeys = Json.encodeToString(accountKeys))
-                    .also { dao.insertPagingKey(it) }
-            }
+            dao.getPagingKeyMetadata(pagingKey)
+                ?: database.connect {
+                    currentCoroutineContext().ensureActive()
+                    dao.getPagingKeyMetadata(pagingKey) ?: DbPagingKey(pagingKey, accountKeys = Json.encodeToString(accountKeys))
+                        .also { dao.insertPagingKey(it) }
+                }
         if (loadType == LoadType.PREPEND && retainHistory == true) return MediatorResult.Success(true)
         val request =
             when (loadType) {
@@ -411,9 +414,9 @@ internal open class TimelineRemoteMediator(
         if (loader is MixedRemoteMediator || !loader.canJoinTimeline) return false
         val statusIds = gap.lowerBound[loader.pagingKey].orEmpty().mapNotNull(::boundaryStatusId)
         if (statusIds.isEmpty()) return false
-        return database.connect {
+        return database.withReadTransaction {
             val dao = database.pagingTimelineDao()
-            val row = dao.getRow(pagingKey, gapId) ?: return@connect false
+            val row = dao.getRow(pagingKey, gapId) ?: return@withReadTransaction false
             // Legacy ordered sources could advance their Gap beyond an already cached lower boundary.
             statusIds.chunked(500).any { ids ->
                 dao.getByPagingKeyAndStatusIds(pagingKey, ids).any {

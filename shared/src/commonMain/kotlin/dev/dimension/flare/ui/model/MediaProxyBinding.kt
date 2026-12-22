@@ -59,6 +59,7 @@ private fun UiProfile.bindProfileProxy(proxy: ProxyRef): UiProfile =
         banner = banner?.copy(proxy = proxy),
         nameInternal = nameInternal.withProxy(proxy),
         description = description?.withProxy(proxy),
+        descriptionTranslation = descriptionTranslation?.withProxy(proxy),
         bottomContent =
             when (val content = bottomContent) {
                 is UiProfile.BottomContent.Fields -> {

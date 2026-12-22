@@ -4,6 +4,7 @@ import dev.dimension.flare.model.AccountType
 import dev.dimension.flare.model.MicroBlogKey
 import dev.dimension.flare.ui.model.ClickEvent
 import dev.dimension.flare.ui.model.MangaReadingDirection
+import dev.dimension.flare.ui.model.TranslationBarState
 import dev.dimension.flare.ui.model.UiMangaDetail
 import dev.dimension.flare.ui.render.RenderContent
 import dev.dimension.flare.ui.render.UiRichText
@@ -199,5 +200,37 @@ class MangaDetailScreenTest {
                 ),
             ).hasRenderableSynopsis(),
         )
+    }
+
+    @Test
+    fun synopsisAndTagsCardShowsForTitleOnlyMangaWhenTranslationBarPresent() {
+        val titleOnlyDetail =
+            UiMangaDetail(
+                pluginId = "plugin.manga",
+                platformId = "manga-plat",
+                mangaKey = MicroBlogKey("m-title-only", "manga.example"),
+                accountType = AccountType.GuestPlugin(platformId = "manga-plat", host = "manga.example"),
+                title = "Title Only Manga",
+                altTitles = persistentListOf(),
+                cover = null,
+                author = null,
+                authors = persistentListOf(),
+                artists = persistentListOf(),
+                status = null,
+                content = null,
+                url = null,
+                updatedAt = null,
+                readingDirection = MangaReadingDirection.Rtl,
+                tagGroups = persistentListOf(),
+                chapterGroups = persistentListOf(),
+                isBookmarked = false,
+                bookmarkAction = ClickEvent.Noop,
+                actions = persistentListOf(),
+                sourceLanguages = persistentListOf("ja"),
+            )
+        val idleBar = TranslationBarState(status = TranslationBarState.Status.Idle)
+
+        assertFalse(shouldShowAndroidMangaSynopsisAndTagsCard(detail = titleOnlyDetail, translationBar = null))
+        assertTrue(shouldShowAndroidMangaSynopsisAndTagsCard(detail = titleOnlyDetail, translationBar = idleBar))
     }
 }

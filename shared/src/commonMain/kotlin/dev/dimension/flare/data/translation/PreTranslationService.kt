@@ -15,6 +15,7 @@ import dev.dimension.flare.data.database.cache.model.TranslationStatus
 import dev.dimension.flare.data.database.cache.model.effectiveTranslationCacheKey
 import dev.dimension.flare.data.database.cache.model.matchesPlatformTranslation
 import dev.dimension.flare.data.database.cache.model.platformTranslationPayload
+import dev.dimension.flare.data.database.cache.model.profileTranslationEntityKey
 import dev.dimension.flare.data.database.cache.model.sourceHash
 import dev.dimension.flare.data.database.cache.model.statusTranslationEntityKey
 import dev.dimension.flare.data.database.cache.model.translationEntityKey
@@ -23,6 +24,9 @@ import dev.dimension.flare.data.datastore.AppDataStore
 import dev.dimension.flare.data.datastore.model.AppSettings
 import dev.dimension.flare.data.network.ai.AiCompletionService
 import dev.dimension.flare.data.repository.tryRun
+import dev.dimension.flare.model.AccountType
+import dev.dimension.flare.model.DbAccountType
+import dev.dimension.flare.model.MicroBlogKey
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -42,8 +46,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
-import org.koin.core.annotation.Single
 import kotlin.time.Clock
+import kotlin.time.Duration
 
 internal interface PreTranslationService {
     fun enqueueStatuses(
@@ -54,13 +58,20 @@ internal interface PreTranslationService {
     fun enqueueProfile(user: DbUser)
 
     fun retryStatus(
-        accountType: dev.dimension.flare.model.AccountType,
-        statusKey: dev.dimension.flare.model.MicroBlogKey,
+        accountType: AccountType,
+        statusKey: MicroBlogKey,
     )
 
     fun setStatusDisplayMode(
-        accountType: dev.dimension.flare.model.AccountType,
-        statusKey: dev.dimension.flare.model.MicroBlogKey,
+        accountType: AccountType,
+        statusKey: MicroBlogKey,
+        mode: TranslationDisplayMode,
+    )
+
+    fun retryProfile(userKey: MicroBlogKey)
+
+    fun setProfileDisplayMode(
+        userKey: MicroBlogKey,
         mode: TranslationDisplayMode,
     )
 }
@@ -74,18 +85,24 @@ internal data object NoopPreTranslationService : PreTranslationService {
     override fun enqueueProfile(user: DbUser) = Unit
 
     override fun retryStatus(
-        accountType: dev.dimension.flare.model.AccountType,
-        statusKey: dev.dimension.flare.model.MicroBlogKey,
+        accountType: AccountType,
+        statusKey: MicroBlogKey,
     ) = Unit
 
     override fun setStatusDisplayMode(
-        accountType: dev.dimension.flare.model.AccountType,
-        statusKey: dev.dimension.flare.model.MicroBlogKey,
+        accountType: AccountType,
+        statusKey: MicroBlogKey,
+        mode: TranslationDisplayMode,
+    ) = Unit
+
+    override fun retryProfile(userKey: MicroBlogKey) = Unit
+
+    override fun setProfileDisplayMode(
+        userKey: MicroBlogKey,
         mode: TranslationDisplayMode,
     ) = Unit
 }
 
-@Single(binds = [PreTranslationService::class])
 internal class OnlinePreTranslationService(
     private val database: CacheDatabase,
     private val appDataStore: AppDataStore,
@@ -99,6 +116,7 @@ internal class OnlinePreTranslationService(
         String,
         String,
     ) -> String? = TranslationProvider::translateBatchDocumentJson,
+    private val startupCleanupDelay: Duration = Duration.ZERO,
 ) : PreTranslationService {
     private val sessionMutex = Mutex()
     private val executionSession =
@@ -161,8 +179,8 @@ internal class OnlinePreTranslationService(
     }
 
     override fun retryStatus(
-        accountType: dev.dimension.flare.model.AccountType,
-        statusKey: dev.dimension.flare.model.MicroBlogKey,
+        accountType: AccountType,
+        statusKey: MicroBlogKey,
     ) {
         launchPreparedCandidates(requirePreTranslation = false) { settings ->
             updateStatusDisplayMode(
@@ -181,14 +199,42 @@ internal class OnlinePreTranslationService(
     }
 
     override fun setStatusDisplayMode(
-        accountType: dev.dimension.flare.model.AccountType,
-        statusKey: dev.dimension.flare.model.MicroBlogKey,
+        accountType: AccountType,
+        statusKey: MicroBlogKey,
         mode: TranslationDisplayMode,
     ) {
         coroutineScope.launch {
             updateStatusDisplayMode(
                 accountType = accountType,
                 statusKey = statusKey,
+                mode = mode,
+            )
+        }
+    }
+
+    override fun retryProfile(userKey: MicroBlogKey) {
+        launchPreparedCandidates(requirePreTranslation = false) { settings ->
+            updateProfileDisplayMode(
+                userKey = userKey,
+                mode = TranslationDisplayMode.Translated,
+            )
+            listOfNotNull(
+                prepareProfileRetryCandidate(
+                    userKey = userKey,
+                    targetLanguage = settings.targetLanguage,
+                    providerCacheKey = settings.providerCacheKey,
+                ),
+            )
+        }
+    }
+
+    override fun setProfileDisplayMode(
+        userKey: MicroBlogKey,
+        mode: TranslationDisplayMode,
+    ) {
+        coroutineScope.launch {
+            updateProfileDisplayMode(
+                userKey = userKey,
                 mode = mode,
             )
         }
@@ -212,13 +258,26 @@ internal class OnlinePreTranslationService(
     }
 
     private suspend fun updateStatusDisplayMode(
-        accountType: dev.dimension.flare.model.AccountType,
-        statusKey: dev.dimension.flare.model.MicroBlogKey,
+        accountType: AccountType,
+        statusKey: MicroBlogKey,
         mode: TranslationDisplayMode,
     ) {
         database.translationDao().updateDisplayMode(
             entityType = TranslationEntityType.Status,
             entityKey = statusTranslationEntityKey(accountType, statusKey),
+            targetLanguage = currentTargetLanguage(),
+            displayMode = mode,
+            updatedAt = Clock.System.now().toEpochMilliseconds(),
+        )
+    }
+
+    private suspend fun updateProfileDisplayMode(
+        userKey: MicroBlogKey,
+        mode: TranslationDisplayMode,
+    ) {
+        database.translationDao().updateDisplayMode(
+            entityType = TranslationEntityType.Profile,
+            entityKey = profileTranslationEntityKey(userKey),
             targetLanguage = currentTargetLanguage(),
             displayMode = mode,
             updatedAt = Clock.System.now().toEpochMilliseconds(),
@@ -346,22 +405,33 @@ internal class OnlinePreTranslationService(
     private fun currentTargetLanguage(): String = Locale.language
 
     private suspend fun cleanupStaleInFlightTranslations() {
-        val updatedAt = Clock.System.now().toEpochMilliseconds()
-        database.translationDao().markStaleInFlightAsFailed(
-            staleBefore = updatedAt - PreTranslationStoreSupport.STALE_TRANSLATION_TIMEOUT.inWholeMilliseconds,
-            statusReason = PreTranslationStoreSupport.FAILED_STALE_IN_FLIGHT_REASON,
-            updatedAt = updatedAt,
-        )
+        try {
+            if (startupCleanupDelay > Duration.ZERO) {
+                delay(startupCleanupDelay)
+            }
+            val updatedAt = Clock.System.now().toEpochMilliseconds()
+            val staleBefore = updatedAt - PreTranslationStoreSupport.STALE_TRANSLATION_TIMEOUT.inWholeMilliseconds
+            if (!database.translationDao().hasStaleInFlight(staleBefore = staleBefore)) {
+                return
+            }
+            database.translationDao().markStaleInFlightAsFailed(
+                staleBefore = staleBefore,
+                statusReason = PreTranslationStoreSupport.FAILED_STALE_IN_FLIGHT_REASON,
+                updatedAt = updatedAt,
+            )
+        } catch (error: Exception) {
+            if (error is CancellationException) throw error
+        }
     }
 
     private suspend fun prepareRetryCandidates(
-        accountType: dev.dimension.flare.model.AccountType,
-        statusKey: dev.dimension.flare.model.MicroBlogKey,
+        accountType: AccountType,
+        statusKey: MicroBlogKey,
         targetLanguage: String,
         providerCacheKey: String,
         preferPlatformTranslation: Boolean,
     ): List<PreparedTranslationCandidate> {
-        val dbAccountType = accountType as? dev.dimension.flare.model.DbAccountType ?: return emptyList()
+        val dbAccountType = accountType as? DbAccountType ?: return emptyList()
         val status =
             database
                 .statusDao()
@@ -377,6 +447,23 @@ internal class OnlinePreTranslationService(
             preferPlatformTranslation = preferPlatformTranslation,
             allowLongText = true,
             preferredDisplayMode = TranslationDisplayMode.Translated,
+            isManualRequest = true,
+        )
+    }
+
+    private suspend fun prepareProfileRetryCandidate(
+        userKey: MicroBlogKey,
+        targetLanguage: String,
+        providerCacheKey: String,
+    ): PreparedTranslationCandidate? {
+        val user = database.userDao().getByKeys(listOf(userKey)).firstOrNull() ?: return null
+        return prepareProfileCandidate(
+            user = user,
+            targetLanguage = targetLanguage,
+            autoTranslateExcludedLanguages = emptyList(),
+            providerCacheKey = providerCacheKey,
+            preferredDisplayMode = TranslationDisplayMode.Translated,
+            isManualRequest = true,
         )
     }
 
@@ -388,6 +475,7 @@ internal class OnlinePreTranslationService(
         preferPlatformTranslation: Boolean,
         allowLongText: Boolean,
         preferredDisplayMode: TranslationDisplayMode? = null,
+        isManualRequest: Boolean = false,
     ): List<PreparedTranslationCandidate> {
         // A share picker can hold an older snapshot after the timeline saves an edit.
         val storedById =
@@ -440,6 +528,7 @@ internal class OnlinePreTranslationService(
                     preferredDisplayMode = preferredDisplayMode,
                     platformPayload = platformPayload,
                     platformCacheKey = platformCacheKey.takeIf { platformPayload != null },
+                    isManualRequest = isManualRequest,
                 )?.let { candidate ->
                     add(candidate)
                 }
@@ -452,6 +541,8 @@ internal class OnlinePreTranslationService(
         targetLanguage: String,
         autoTranslateExcludedLanguages: List<String>,
         providerCacheKey: String,
+        preferredDisplayMode: TranslationDisplayMode? = null,
+        isManualRequest: Boolean = false,
     ): PreparedTranslationCandidate? =
         prepareCandidate(
             entityType = TranslationEntityType.Profile,
@@ -471,6 +562,8 @@ internal class OnlinePreTranslationService(
             providerCacheKey = providerCacheKey,
             now = Clock.System.now().toEpochMilliseconds(),
             allowLongText = true,
+            preferredDisplayMode = preferredDisplayMode,
+            isManualRequest = isManualRequest,
         )
 
     private suspend fun prepareCandidate(
@@ -487,6 +580,7 @@ internal class OnlinePreTranslationService(
         preferredDisplayMode: TranslationDisplayMode? = null,
         platformPayload: TranslationPayload? = null,
         platformCacheKey: String? = null,
+        isManualRequest: Boolean = false,
     ): PreparedTranslationCandidate? {
         if (payload == null) {
             return null
@@ -497,32 +591,38 @@ internal class OnlinePreTranslationService(
         val sourceHash = payload.sourceHash(platformCacheKey ?: providerCacheKey)
         val displayMode = preferredDisplayMode ?: existing?.displayMode ?: TranslationDisplayMode.Auto
         val sourceDocument = PreTranslationPayloadSupport.toBatchPayload(payload, targetLanguage)
+        val sampleText = payload.sampleText()
         val skipReason =
-            when {
-                PreTranslationContentRules.isNonTranslatableOnly(payload) -> {
-                    PreTranslationStoreSupport.SKIPPED_NON_TRANSLATABLE_ONLY_REASON
-                }
+            if (PreTranslationContentRules.isNonTranslatableOnly(payload)) {
+                PreTranslationStoreSupport.SKIPPED_NON_TRANSLATABLE_ONLY_REASON
+            } else {
+                val autoSkipReason =
+                    if (isManualRequest) {
+                        null
+                    } else {
+                        TranslationBarPolicy.autoTranslationSkipReason(
+                            sourceLanguages = sourceLanguages,
+                            sampleText = sampleText,
+                            targetLanguage = targetLanguage,
+                            excludedLanguages = autoTranslateExcludedLanguages,
+                        )
+                    }
+                when {
+                    autoSkipReason == TranslationBarPolicy.AutoTranslationSkipReason.SameLanguage -> {
+                        PreTranslationStoreSupport.SKIPPED_SAME_LANGUAGE_REASON
+                    }
 
-                PreTranslationContentRules.shouldSkipForMatchingSourceLanguage(
-                    sourceLanguages = sourceLanguages,
-                    targetLanguage = targetLanguage,
-                ) -> {
-                    PreTranslationStoreSupport.SKIPPED_SAME_LANGUAGE_REASON
-                }
+                    autoSkipReason == TranslationBarPolicy.AutoTranslationSkipReason.ExcludedLanguage -> {
+                        PreTranslationStoreSupport.SKIPPED_EXCLUDED_LANGUAGE_REASON
+                    }
 
-                PreTranslationContentRules.shouldSkipForExcludedSourceLanguage(
-                    sourceLanguages = sourceLanguages,
-                    excludedLanguages = autoTranslateExcludedLanguages,
-                ) -> {
-                    PreTranslationStoreSupport.SKIPPED_EXCLUDED_LANGUAGE_REASON
-                }
+                    PreTranslationPayloadSupport.isEmpty(sourceDocument) -> {
+                        PreTranslationStoreSupport.SKIPPED_EMPTY_REASON
+                    }
 
-                PreTranslationPayloadSupport.isEmpty(sourceDocument) -> {
-                    PreTranslationStoreSupport.SKIPPED_EMPTY_REASON
-                }
-
-                else -> {
-                    null
+                    else -> {
+                        null
+                    }
                 }
             }
         if (skipReason != null) {
@@ -544,7 +644,13 @@ internal class OnlinePreTranslationService(
             )
             return null
         }
+        val canManuallyRetrySkipped =
+            isManualRequest &&
+                existing?.status == TranslationStatus.Skipped &&
+                existing.statusReason != PreTranslationStoreSupport.SKIPPED_NON_TRANSLATABLE_ONLY_REASON &&
+                existing.statusReason != PreTranslationStoreSupport.SKIPPED_EMPTY_REASON
         if (
+            !canManuallyRetrySkipped &&
             !PreTranslationStoreSupport.shouldTranslate(existing = existing, sourceHash = sourceHash) &&
             (platformPayload == null || existing?.payload == platformPayload)
         ) {
@@ -772,7 +878,7 @@ internal class OnlinePreTranslationService(
                         candidate = candidate,
                         status = TranslationStatus.Completed,
                         updatedAt = updatedAt,
-                        payload = translatedPayload,
+                        payload = translatedPayload.copy(detectedSourceLanguage = translatedItem.detectedSourceLanguage),
                     )
                 }
             }
@@ -788,6 +894,15 @@ internal class OnlinePreTranslationService(
             }
         }
 }
+
+private fun TranslationPayload.sampleText(): String =
+    listOfNotNull(
+        title?.raw,
+        contentWarning?.raw,
+        content?.raw,
+        description?.raw,
+    ).filter { it.isNotBlank() }
+        .joinToString("\n")
 
 private data class PreTranslationExecutionSession(
     val generation: Long,

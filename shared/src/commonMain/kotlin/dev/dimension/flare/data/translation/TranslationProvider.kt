@@ -29,6 +29,10 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonPrimitive
 
@@ -80,6 +84,10 @@ internal object TranslationProvider {
             prompt = prompt,
         )
 
+    private val defaultGoogleWebEngine: GoogleWebTranslationEngine by lazy {
+        GoogleWebTranslationEngine()
+    }
+
     private fun engine(
         settings: AppSettings,
         aiCompletionService: AiCompletionService,
@@ -104,7 +112,7 @@ internal object TranslationProvider {
             }
 
             AppSettings.TranslateConfig.Provider.GoogleWeb -> {
-                GoogleWebTranslationEngine
+                defaultGoogleWebEngine
             }
 
             is AppSettings.TranslateConfig.Provider.DeepL -> {
@@ -185,12 +193,10 @@ private class AiTranslationEngine(
     }
 }
 
-private object GoogleWebTranslationEngine : TranslationEngine {
-    private const val MAX_CONCURRENT_REQUESTS = 4
-
-    private val httpClient: HttpClient by lazy {
-        ktorClient()
-    }
+internal class GoogleWebTranslationEngine(
+    httpClientFactory: () -> HttpClient = { ktorClient() },
+) : TranslationEngine {
+    private val httpClient: HttpClient by lazy(httpClientFactory)
 
     override suspend fun translateDocumentJson(
         sourceTemplate: String,
@@ -198,21 +204,11 @@ private object GoogleWebTranslationEngine : TranslationEngine {
         targetLanguage: String,
         prompt: String,
     ): String =
-        sourceJson
-            .decodeJson(TranslationDocument.serializer())
-            .let { document ->
-                val translatedTexts =
-                    translateTexts(
-                        sourceTexts = GoogleWebTranslationDocumentSupport.collectUniqueTranslatableTexts(document),
-                        targetLanguage = targetLanguage,
-                    )
-                GoogleWebTranslationDocumentSupport
-                    .applyTranslations(
-                        document = document,
-                        targetLanguage = targetLanguage,
-                        translatedTexts = translatedTexts,
-                    ).encodeJson(TranslationDocument.serializer())
-            }
+        translateDocumentWithSegments(
+            sourceJson = sourceJson,
+            targetLanguage = targetLanguage,
+            translateTexts = { sourceTexts -> translateTexts(sourceTexts, targetLanguage) },
+        )
 
     override suspend fun translateBatchDocumentJson(
         sourceJson: String,
@@ -220,25 +216,16 @@ private object GoogleWebTranslationEngine : TranslationEngine {
         targetLanguage: String,
         prompt: String,
     ): String =
-        sourceDocument
-            .let { document ->
-                val translatedTexts =
-                    translateTexts(
-                        sourceTexts = GoogleWebTranslationDocumentSupport.collectUniqueTranslatableTexts(document),
-                        targetLanguage = targetLanguage,
-                    )
-                GoogleWebTranslationDocumentSupport
-                    .applyTranslations(
-                        document = document,
-                        targetLanguage = targetLanguage,
-                        translatedTexts = translatedTexts,
-                    ).encodeJson(PreTranslationBatchDocument.serializer())
-            }
+        translateBatchDocumentWithSegments(
+            sourceDocument = sourceDocument,
+            targetLanguage = targetLanguage,
+            translateTexts = { sourceTexts -> translateTexts(sourceTexts, targetLanguage) },
+        )
 
     private suspend fun translateTexts(
         sourceTexts: List<String>,
         targetLanguage: String,
-    ): Map<String, String> {
+    ): Map<String, TranslatedSegment> {
         if (sourceTexts.isEmpty()) {
             return emptyMap()
         }
@@ -259,10 +246,10 @@ private object GoogleWebTranslationEngine : TranslationEngine {
     private suspend fun translateText(
         sourceText: String,
         targetLanguage: String,
-    ): String {
+    ): TranslatedSegment {
         val requestText = GoogleWebTranslationWhitespaceSupport.trimBoundaryWhitespace(sourceText)
         if (requestText.isEmpty()) {
-            return sourceText
+            return TranslatedSegment(text = sourceText, detectedSourceLanguage = null)
         }
         val response =
             httpClient
@@ -284,19 +271,30 @@ private object GoogleWebTranslationEngine : TranslationEngine {
                     }
                 }
             }
-        return GoogleWebTranslationWhitespaceSupport.preserveSourceBoundaryWhitespace(
-            sourceText = sourceText,
-            translatedText = translatedText,
+        val detectedSourceLanguage =
+            LanguageDetector.sanitizeLanguageTag(
+                (response.getOrNull(2) as? JsonPrimitive)?.contentOrNull,
+            )
+        return TranslatedSegment(
+            text =
+                GoogleWebTranslationWhitespaceSupport.preserveSourceBoundaryWhitespace(
+                    sourceText = sourceText,
+                    translatedText = translatedText,
+                ),
+            detectedSourceLanguage = detectedSourceLanguage,
         )
+    }
+
+    private companion object {
+        private const val MAX_CONCURRENT_REQUESTS = 4
     }
 }
 
-private class DeepLTranslationEngine(
+internal class DeepLTranslationEngine(
     private val config: AppSettings.TranslateConfig.Provider.DeepL,
+    httpClientFactory: () -> HttpClient = { ktorClient() },
 ) : TranslationEngine {
-    private val httpClient: HttpClient by lazy {
-        ktorClient()
-    }
+    private val httpClient: HttpClient by lazy(httpClientFactory)
 
     override suspend fun translateDocumentJson(
         sourceTemplate: String,
@@ -304,45 +302,28 @@ private class DeepLTranslationEngine(
         targetLanguage: String,
         prompt: String,
     ): String =
-        sourceJson
-            .decodeJson(TranslationDocument.serializer())
-            .let { document ->
-                val translatedTexts =
-                    translateTexts(
-                        sourceTexts = GoogleWebTranslationDocumentSupport.collectUniqueTranslatableTexts(document),
-                        targetLanguage = targetLanguage,
-                    )
-                GoogleWebTranslationDocumentSupport
-                    .applyTranslations(
-                        document = document,
-                        targetLanguage = targetLanguage,
-                        translatedTexts = translatedTexts,
-                    ).encodeJson(TranslationDocument.serializer())
-            }
+        translateDocumentWithSegments(
+            sourceJson = sourceJson,
+            targetLanguage = targetLanguage,
+            translateTexts = { sourceTexts -> translateTexts(sourceTexts, targetLanguage) },
+        )
 
     override suspend fun translateBatchDocumentJson(
         sourceJson: String,
         sourceDocument: PreTranslationBatchDocument,
         targetLanguage: String,
         prompt: String,
-    ): String {
-        val translatedTexts =
-            translateTexts(
-                sourceTexts = GoogleWebTranslationDocumentSupport.collectUniqueTranslatableTexts(sourceDocument),
-                targetLanguage = targetLanguage,
-            )
-        return GoogleWebTranslationDocumentSupport
-            .applyTranslations(
-                document = sourceDocument,
-                targetLanguage = targetLanguage,
-                translatedTexts = translatedTexts,
-            ).encodeJson(PreTranslationBatchDocument.serializer())
-    }
+    ): String =
+        translateBatchDocumentWithSegments(
+            sourceDocument = sourceDocument,
+            targetLanguage = targetLanguage,
+            translateTexts = { sourceTexts -> translateTexts(sourceTexts, targetLanguage) },
+        )
 
     private suspend fun translateTexts(
         sourceTexts: List<String>,
         targetLanguage: String,
-    ): Map<String, String> =
+    ): Map<String, TranslatedSegment> =
         translateTextsInChunks(
             sourceTexts = sourceTexts,
             chunkSize = 50,
@@ -371,17 +352,21 @@ private class DeepLTranslationEngine(
                                 ),
                             )
                         }.body<DeepLTranslateResponse>()
-                response.translations.map { it.text.trim() }
+                response.translations.map { translation ->
+                    TranslatedSegment(
+                        text = translation.text.trim(),
+                        detectedSourceLanguage = LanguageDetector.sanitizeLanguageTag(translation.detectedSourceLanguage),
+                    )
+                }
             },
         )
 }
 
-private class GoogleCloudTranslationEngine(
+internal class GoogleCloudTranslationEngine(
     private val config: AppSettings.TranslateConfig.Provider.GoogleCloud,
+    httpClientFactory: () -> HttpClient = { ktorClient() },
 ) : TranslationEngine {
-    private val httpClient: HttpClient by lazy {
-        ktorClient()
-    }
+    private val httpClient: HttpClient by lazy(httpClientFactory)
 
     override suspend fun translateDocumentJson(
         sourceTemplate: String,
@@ -389,45 +374,28 @@ private class GoogleCloudTranslationEngine(
         targetLanguage: String,
         prompt: String,
     ): String =
-        sourceJson
-            .decodeJson(TranslationDocument.serializer())
-            .let { document ->
-                val translatedTexts =
-                    translateTexts(
-                        sourceTexts = GoogleWebTranslationDocumentSupport.collectUniqueTranslatableTexts(document),
-                        targetLanguage = targetLanguage,
-                    )
-                GoogleWebTranslationDocumentSupport
-                    .applyTranslations(
-                        document = document,
-                        targetLanguage = targetLanguage,
-                        translatedTexts = translatedTexts,
-                    ).encodeJson(TranslationDocument.serializer())
-            }
+        translateDocumentWithSegments(
+            sourceJson = sourceJson,
+            targetLanguage = targetLanguage,
+            translateTexts = { sourceTexts -> translateTexts(sourceTexts, targetLanguage) },
+        )
 
     override suspend fun translateBatchDocumentJson(
         sourceJson: String,
         sourceDocument: PreTranslationBatchDocument,
         targetLanguage: String,
         prompt: String,
-    ): String {
-        val translatedTexts =
-            translateTexts(
-                sourceTexts = GoogleWebTranslationDocumentSupport.collectUniqueTranslatableTexts(sourceDocument),
-                targetLanguage = targetLanguage,
-            )
-        return GoogleWebTranslationDocumentSupport
-            .applyTranslations(
-                document = sourceDocument,
-                targetLanguage = targetLanguage,
-                translatedTexts = translatedTexts,
-            ).encodeJson(PreTranslationBatchDocument.serializer())
-    }
+    ): String =
+        translateBatchDocumentWithSegments(
+            sourceDocument = sourceDocument,
+            targetLanguage = targetLanguage,
+            translateTexts = { sourceTexts -> translateTexts(sourceTexts, targetLanguage) },
+        )
 
     private suspend fun translateTexts(
         sourceTexts: List<String>,
         targetLanguage: String,
-    ): Map<String, String> =
+    ): Map<String, TranslatedSegment> =
         translateTextsInChunks(
             sourceTexts = sourceTexts,
             chunkSize = 100,
@@ -451,11 +419,15 @@ private class GoogleCloudTranslationEngine(
                     "Google Cloud Translation provider returned ${response.data.translations.size} results for ${requestTexts.size} inputs"
                 }
                 requestTexts.zip(response.data.translations).map { (sourceText, translation) ->
-                    GoogleWebTranslationWhitespaceSupport
-                        .normalizeExpandedInternalNewlines(
-                            sourceText = sourceText,
-                            translatedText = translation.translatedText,
-                        ).trim()
+                    TranslatedSegment(
+                        text =
+                            GoogleWebTranslationWhitespaceSupport
+                                .normalizeExpandedInternalNewlines(
+                                    sourceText = sourceText,
+                                    translatedText = translation.translatedText,
+                                ).trim(),
+                        detectedSourceLanguage = LanguageDetector.sanitizeLanguageTag(translation.detectedSourceLanguage),
+                    )
                 }
             },
         )
@@ -473,45 +445,28 @@ internal class LibreTranslateEngine(
         targetLanguage: String,
         prompt: String,
     ): String =
-        sourceJson
-            .decodeJson(TranslationDocument.serializer())
-            .let { document ->
-                val translatedTexts =
-                    translateTexts(
-                        sourceTexts = GoogleWebTranslationDocumentSupport.collectUniqueTranslatableTexts(document),
-                        targetLanguage = targetLanguage,
-                    )
-                GoogleWebTranslationDocumentSupport
-                    .applyTranslations(
-                        document = document,
-                        targetLanguage = targetLanguage,
-                        translatedTexts = translatedTexts,
-                    ).encodeJson(TranslationDocument.serializer())
-            }
+        translateDocumentWithSegments(
+            sourceJson = sourceJson,
+            targetLanguage = targetLanguage,
+            translateTexts = { sourceTexts -> translateTexts(sourceTexts, targetLanguage) },
+        )
 
     override suspend fun translateBatchDocumentJson(
         sourceJson: String,
         sourceDocument: PreTranslationBatchDocument,
         targetLanguage: String,
         prompt: String,
-    ): String {
-        val translatedTexts =
-            translateTexts(
-                sourceTexts = GoogleWebTranslationDocumentSupport.collectUniqueTranslatableTexts(sourceDocument),
-                targetLanguage = targetLanguage,
-            )
-        return GoogleWebTranslationDocumentSupport
-            .applyTranslations(
-                document = sourceDocument,
-                targetLanguage = targetLanguage,
-                translatedTexts = translatedTexts,
-            ).encodeJson(PreTranslationBatchDocument.serializer())
-    }
+    ): String =
+        translateBatchDocumentWithSegments(
+            sourceDocument = sourceDocument,
+            targetLanguage = targetLanguage,
+            translateTexts = { sourceTexts -> translateTexts(sourceTexts, targetLanguage) },
+        )
 
     private suspend fun translateTexts(
         sourceTexts: List<String>,
         targetLanguage: String,
-    ): Map<String, String> =
+    ): Map<String, TranslatedSegment> =
         translateTextsInChunks(
             sourceTexts = sourceTexts,
             chunkSize = 60,
@@ -534,21 +489,109 @@ internal class LibreTranslateEngine(
                                 ),
                             )
                         }.body<LibreTranslateResponse>()
-                response.translatedText
+                val detectedLanguages =
+                    extractLibreTranslateDetectedLanguages(
+                        detectedLanguage = response.detectedLanguage,
+                        count = response.translatedText.size,
+                    )
+                response.translatedText.mapIndexed { index, text ->
+                    TranslatedSegment(
+                        text = text,
+                        detectedSourceLanguage = detectedLanguages.getOrNull(index),
+                    )
+                }
             },
         )
+}
+
+private data class TranslatedSegment(
+    val text: String,
+    val detectedSourceLanguage: String?,
+)
+
+private suspend fun translateDocumentWithSegments(
+    sourceJson: String,
+    targetLanguage: String,
+    translateTexts: suspend (List<String>) -> Map<String, TranslatedSegment>,
+): String {
+    val document = sourceJson.decodeJson(TranslationDocument.serializer())
+    val segments =
+        translateTexts(
+            GoogleWebTranslationDocumentSupport.collectUniqueTranslatableTexts(document),
+        )
+    return GoogleWebTranslationDocumentSupport
+        .applyTranslations(
+            document = document,
+            targetLanguage = targetLanguage,
+            translatedTexts = segments.mapValues { it.value.text },
+            detectedLanguages = segments.mapValues { it.value.detectedSourceLanguage },
+        ).encodeJson(TranslationDocument.serializer())
+}
+
+private suspend fun translateBatchDocumentWithSegments(
+    sourceDocument: PreTranslationBatchDocument,
+    targetLanguage: String,
+    translateTexts: suspend (List<String>) -> Map<String, TranslatedSegment>,
+): String {
+    val segments =
+        translateTexts(
+            GoogleWebTranslationDocumentSupport.collectUniqueTranslatableTexts(sourceDocument),
+        )
+    return GoogleWebTranslationDocumentSupport
+        .applyTranslations(
+            document = sourceDocument,
+            targetLanguage = targetLanguage,
+            translatedTexts = segments.mapValues { it.value.text },
+            detectedLanguages = segments.mapValues { it.value.detectedSourceLanguage },
+        ).encodeJson(PreTranslationBatchDocument.serializer())
+}
+
+private fun extractLibreTranslateDetectedLanguages(
+    detectedLanguage: JsonElement?,
+    count: Int,
+): List<String?> {
+    if (count <= 0) {
+        return emptyList()
+    }
+    return when (detectedLanguage) {
+        is JsonObject -> {
+            val language = extractLibreTranslateLanguage(detectedLanguage)
+            List(count) { language }
+        }
+
+        is JsonArray -> {
+            if (detectedLanguage.size == 1) {
+                val language = extractLibreTranslateLanguage(detectedLanguage[0])
+                List(count) { language }
+            } else {
+                List(count) { index ->
+                    extractLibreTranslateLanguage(detectedLanguage.getOrNull(index))
+                }
+            }
+        }
+
+        else -> {
+            List(count) { null }
+        }
+    }
+}
+
+private fun extractLibreTranslateLanguage(element: JsonElement?): String? {
+    val obj = element as? JsonObject ?: return null
+    val raw = (obj["language"] as? JsonPrimitive)?.contentOrNull
+    return LanguageDetector.sanitizeLanguageTag(raw)
 }
 
 private suspend fun translateTextsInChunks(
     sourceTexts: List<String>,
     chunkSize: Int,
-    translateChunk: suspend (List<String>) -> List<String>,
-): Map<String, String> {
+    translateChunk: suspend (List<String>) -> List<TranslatedSegment>,
+): Map<String, TranslatedSegment> {
     if (sourceTexts.isEmpty()) {
         return emptyMap()
     }
 
-    val translated = LinkedHashMap<String, String>(sourceTexts.size)
+    val translated = LinkedHashMap<String, TranslatedSegment>(sourceTexts.size)
     sourceTexts.chunked(chunkSize).forEach { chunk ->
         val prepared =
             chunk.map { sourceText ->
@@ -572,11 +615,19 @@ private suspend fun translateTextsInChunks(
         prepared.forEach { item ->
             translated[item.source] =
                 if (item.trimmed.isEmpty()) {
-                    item.source
+                    TranslatedSegment(
+                        text = item.source,
+                        detectedSourceLanguage = null,
+                    )
                 } else {
-                    GoogleWebTranslationWhitespaceSupport.preserveSourceBoundaryWhitespace(
-                        sourceText = item.source,
-                        translatedText = translatedChunk[translatedIndex++],
+                    val segment = translatedChunk[translatedIndex++]
+                    TranslatedSegment(
+                        text =
+                            GoogleWebTranslationWhitespaceSupport.preserveSourceBoundaryWhitespace(
+                                sourceText = item.source,
+                                translatedText = segment.text,
+                            ),
+                        detectedSourceLanguage = segment.detectedSourceLanguage,
                     )
                 }
         }
@@ -674,6 +725,8 @@ private data class DeepLTranslateResponse(
 @Serializable
 private data class DeepLTranslation(
     val text: String,
+    @SerialName("detected_source_language")
+    val detectedSourceLanguage: String? = null,
 )
 
 @Serializable
@@ -697,6 +750,8 @@ private data class GoogleCloudTranslateV2Data(
 private data class GoogleCloudTranslation(
     @SerialName("translatedText")
     val translatedText: String,
+    @SerialName("detectedSourceLanguage")
+    val detectedSourceLanguage: String? = null,
 )
 
 @Serializable
@@ -713,6 +768,8 @@ private data class LibreTranslateRequest(
 private data class LibreTranslateResponse(
     @SerialName("translatedText")
     val translatedText: List<String>,
+    @SerialName("detectedLanguage")
+    val detectedLanguage: JsonElement? = null,
 )
 
 internal object GoogleWebTranslationDocumentSupport {
@@ -740,9 +797,11 @@ internal object GoogleWebTranslationDocumentSupport {
         document: TranslationDocument,
         targetLanguage: String,
         translatedTexts: Map<String, String>,
+        detectedLanguages: Map<String, String?> = emptyMap(),
     ): TranslationDocument =
         document.copy(
             targetLanguage = targetLanguage,
+            detectedSourceLanguage = resolveDominantLanguage(listOf(document), detectedLanguages),
             blocks =
                 document.blocks.map { block ->
                     block.copy(
@@ -770,20 +829,33 @@ internal object GoogleWebTranslationDocumentSupport {
         document: PreTranslationBatchDocument,
         targetLanguage: String,
         translatedTexts: Map<String, String>,
+        detectedLanguages: Map<String, String?> = emptyMap(),
     ): PreTranslationBatchDocument =
         document.copy(
             targetLanguage = targetLanguage,
             items =
                 document.items.map { item ->
+                    val payload = item.payload
                     item.copy(
                         payload =
-                            item.payload?.let { payload ->
+                            payload?.let {
                                 applyTranslations(
-                                    payload = payload,
+                                    payload = it,
                                     targetLanguage = targetLanguage,
                                     translatedTexts = translatedTexts,
+                                    detectedLanguages = detectedLanguages,
                                 )
                             },
+                        detectedSourceLanguage =
+                            resolveDominantLanguage(
+                                listOfNotNull(
+                                    payload?.content,
+                                    payload?.contentWarning,
+                                    payload?.title,
+                                    payload?.description,
+                                ),
+                                detectedLanguages,
+                            ),
                     )
                 },
         )
@@ -809,13 +881,41 @@ internal object GoogleWebTranslationDocumentSupport {
         payload: PreTranslationBatchPayload,
         targetLanguage: String,
         translatedTexts: Map<String, String>,
+        detectedLanguages: Map<String, String?>,
     ): PreTranslationBatchPayload =
         PreTranslationBatchPayload(
-            content = payload.content?.let { applyTranslations(it, targetLanguage, translatedTexts) },
-            contentWarning = payload.contentWarning?.let { applyTranslations(it, targetLanguage, translatedTexts) },
-            title = payload.title?.let { applyTranslations(it, targetLanguage, translatedTexts) },
-            description = payload.description?.let { applyTranslations(it, targetLanguage, translatedTexts) },
+            content = payload.content?.let { applyTranslations(it, targetLanguage, translatedTexts, detectedLanguages) },
+            contentWarning =
+                payload.contentWarning?.let { applyTranslations(it, targetLanguage, translatedTexts, detectedLanguages) },
+            title = payload.title?.let { applyTranslations(it, targetLanguage, translatedTexts, detectedLanguages) },
+            description = payload.description?.let { applyTranslations(it, targetLanguage, translatedTexts, detectedLanguages) },
         )
+
+    private fun resolveDominantLanguage(
+        documents: Iterable<TranslationDocument?>,
+        detectedLanguages: Map<String, String?>,
+    ): String? {
+        if (detectedLanguages.isEmpty()) {
+            return null
+        }
+        val weights = LinkedHashMap<String, Int>()
+        documents.forEach { document ->
+            document?.blocks?.forEach { block ->
+                block.tokens.forEach { token ->
+                    if (token.kind == TranslationTokenKind.Translatable && token.text.isNotBlank()) {
+                        val language = LanguageDetector.sanitizeLanguageTag(detectedLanguages[token.text])
+                        if (language != null) {
+                            val weight = token.text.trim().length
+                            if (weight > 0) {
+                                weights[language] = (weights[language] ?: 0) + weight
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return weights.maxByOrNull { it.value }?.key
+    }
 }
 
 internal object GoogleWebTranslationWhitespaceSupport {

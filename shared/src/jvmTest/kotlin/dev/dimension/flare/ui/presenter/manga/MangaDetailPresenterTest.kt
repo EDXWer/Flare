@@ -5,6 +5,7 @@ import androidx.room3.Room
 import app.cash.molecule.RecompositionMode
 import app.cash.molecule.moleculeFlow
 import dev.dimension.flare.common.Cacheable
+import dev.dimension.flare.common.Locale
 import dev.dimension.flare.common.OnDeviceAI
 import dev.dimension.flare.common.PagingState
 import dev.dimension.flare.common.PlatformDispatchers
@@ -30,6 +31,8 @@ import dev.dimension.flare.data.repository.AccountMicroblogDataSource
 import dev.dimension.flare.data.repository.AccountService
 import dev.dimension.flare.data.repository.MangaProgressRepository
 import dev.dimension.flare.data.repository.STATUS_HISTORY_PAGING_KEY
+import dev.dimension.flare.data.translation.PluginTranslationProvider
+import dev.dimension.flare.data.translation.PluginTranslationService
 import dev.dimension.flare.deleteTestRootPath
 import dev.dimension.flare.di.startKoin
 import dev.dimension.flare.di.testSingle
@@ -38,6 +41,7 @@ import dev.dimension.flare.model.AccountType
 import dev.dimension.flare.model.MicroBlogKey
 import dev.dimension.flare.ui.model.ClickEvent
 import dev.dimension.flare.ui.model.MangaReadingDirection
+import dev.dimension.flare.ui.model.TranslationBarState
 import dev.dimension.flare.ui.model.UiAccount
 import dev.dimension.flare.ui.model.UiHashtag
 import dev.dimension.flare.ui.model.UiMangaChapter
@@ -56,6 +60,8 @@ import dev.dimension.flare.ui.render.RenderBlockStyle
 import dev.dimension.flare.ui.render.RenderContent
 import dev.dimension.flare.ui.render.RenderRun
 import dev.dimension.flare.ui.render.RenderTextStyle
+import dev.dimension.flare.ui.render.TranslationDocument
+import dev.dimension.flare.ui.render.TranslationTokenKind
 import dev.dimension.flare.ui.render.plainText
 import dev.dimension.flare.ui.render.toUi
 import dev.dimension.flare.ui.render.toUiPlainText
@@ -71,8 +77,10 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
@@ -86,6 +94,7 @@ import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.KSerializer
+import kotlinx.serialization.json.Json
 import org.koin.core.context.stopKoin
 import org.koin.dsl.module
 import java.io.IOException
@@ -509,7 +518,7 @@ class MangaDetailPresenterTest {
                     config = config,
                     translate = { _, _ ->
                         requests++
-                        translated
+                        TranslatedMangaResult(detail = translated, detectedSourceLanguage = "ja")
                     },
                 )
             var latest: MangaTranslatePresenter.State? = null
@@ -539,6 +548,221 @@ class MangaDetailPresenterTest {
             state2.toggleTranslation()
             runCurrent()
             assertEquals(source, assertNotNull(latest).detail)
+        }
+
+    @Test
+    fun mangaTranslatePresenterExposesTranslationBarAcrossStatesAndTitleOnlyManga() =
+        runTest {
+            val titleOnly =
+                sampleDetail(chapterGroups = persistentListOf()).copy(
+                    title = "異世界の勇者の物語です",
+                    content = null,
+                    sourceLanguages = persistentListOf(),
+                )
+            val translatedTitleOnly = titleOnly.copy(title = "Otherworld Hero Story")
+            val config = MutableStateFlow(AppSettings.TranslateConfig(preTranslate = false))
+            var requests = 0
+            val presenter =
+                MangaTranslatePresenter(
+                    source = titleOnly,
+                    targetLanguage = "en",
+                    config = config,
+                    translate = { _, _ ->
+                        delay(1_000)
+                        if (++requests == 1) {
+                            error("Unavailable")
+                        } else {
+                            TranslatedMangaResult(detail = translatedTitleOnly, detectedSourceLanguage = "ja")
+                        }
+                    },
+                )
+            var latest: MangaTranslatePresenter.State? = null
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                moleculeFlow(RecompositionMode.Immediate) { presenter.body() }.collect { latest = it }
+            }
+            runCurrent()
+            val idle = assertNotNull(latest)
+            assertEquals(
+                TranslationBarState(
+                    status = TranslationBarState.Status.Idle,
+                    sourceLanguageCode = "ja",
+                ),
+                idle.translationBar,
+            )
+
+            idle.onTranslationBarClick()
+            runCurrent()
+            val translating = assertNotNull(latest)
+            assertEquals(TranslationBarState.Status.Translating, translating.translationBar?.status)
+
+            // Clicking while Translating is a no-op.
+            translating.onTranslationBarClick()
+            runCurrent()
+            assertEquals(TranslationBarState.Status.Translating, assertNotNull(latest).translationBar?.status)
+
+            testScheduler.advanceTimeBy(1_001)
+            runCurrent()
+            val failed = assertNotNull(latest)
+            assertEquals(TranslationBarState.Status.Failed, failed.translationBar?.status)
+            assertEquals("異世界の勇者の物語です", failed.detail.title)
+
+            failed.onTranslationBarClick()
+            runCurrent()
+            assertEquals(TranslationBarState.Status.Translating, assertNotNull(latest).translationBar?.status)
+
+            testScheduler.advanceTimeBy(1_001)
+            runCurrent()
+            val done = assertNotNull(latest)
+            assertEquals(
+                TranslationBarState(
+                    status = TranslationBarState.Status.Translated,
+                    sourceLanguageCode = "ja",
+                    sourceLanguageDisplayName = Locale.displayLanguageName("ja"),
+                ),
+                done.translationBar,
+            )
+            assertEquals("Otherworld Hero Story", done.detail.title)
+            assertNull(done.detail.content)
+
+            done.onTranslationBarClick()
+            runCurrent()
+            assertEquals(
+                TranslationBarState(
+                    status = TranslationBarState.Status.Idle,
+                    sourceLanguageCode = "ja",
+                ),
+                assertNotNull(latest).translationBar,
+            )
+
+            // Excluded language skips auto-translate while keeping Idle bar visible.
+            var excludedRequests = 0
+            val excludedPresenter =
+                MangaTranslatePresenter(
+                    source = titleOnly,
+                    targetLanguage = "en",
+                    config =
+                        MutableStateFlow(
+                            AppSettings.TranslateConfig(
+                                preTranslate = true,
+                                autoTranslateExcludedLanguages = listOf("ja"),
+                            ),
+                        ),
+                    translate = { _, _ ->
+                        excludedRequests++
+                        TranslatedMangaResult(detail = translatedTitleOnly, detectedSourceLanguage = "ja")
+                    },
+                )
+            var excludedState: MangaTranslatePresenter.State? = null
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                moleculeFlow(RecompositionMode.Immediate) { excludedPresenter.body() }.collect { excludedState = it }
+            }
+            runCurrent()
+            assertEquals(0, excludedRequests)
+            assertEquals(TranslationBarState.Status.Idle, assertNotNull(excludedState).translationBar?.status)
+        }
+
+    @Test
+    fun translateMangaDetailWithMetadataDecodesDetectedSourceLanguageFromJson() =
+        runTest {
+            val root = createTestRootPath()
+            val store = AppDataStore(OkioFileStorage(createTestFileSystem(), root))
+            store.appSettingsStore.updateData {
+                it.copy(
+                    translateConfig =
+                        AppSettings.TranslateConfig(
+                            provider = AppSettings.TranslateConfig.Provider.Plugin("test-plugin"),
+                        ),
+                )
+            }
+            val jsonCodec =
+                Json {
+                    encodeDefaults = true
+                    ignoreUnknownKeys = true
+                    explicitNulls = false
+                }
+            val pluginService =
+                object : PluginTranslationService {
+                    override val providers: StateFlow<List<PluginTranslationProvider>> = MutableStateFlow(emptyList())
+
+                    override suspend fun translate(
+                        pluginId: String,
+                        sourceTemplate: String?,
+                        sourceJson: String,
+                        targetLanguage: String,
+                        prompt: String,
+                        batch: Boolean,
+                    ): String {
+                        val doc = jsonCodec.decodeFromString(TranslationDocument.serializer(), sourceJson)
+                        val translated =
+                            doc.copy(
+                                targetLanguage = targetLanguage,
+                                detectedSourceLanguage = "ko",
+                                blocks =
+                                    doc.blocks.map { block ->
+                                        block.copy(
+                                            tokens =
+                                                block.tokens.map { token ->
+                                                    if (token.kind == TranslationTokenKind.Translatable) {
+                                                        token.copy(text = "译文:${token.text}")
+                                                    } else {
+                                                        token
+                                                    }
+                                                },
+                                        )
+                                    },
+                            )
+                        return jsonCodec.encodeToString(TranslationDocument.serializer(), translated)
+                    }
+
+                    override suspend fun <T> withCurrent(
+                        pluginId: String,
+                        expectedKey: String,
+                        block: suspend () -> T,
+                    ): T = block()
+                }
+            val unavailableAI =
+                object : OnDeviceAI {
+                    override suspend fun isAvailable(): Boolean = false
+
+                    override suspend fun translate(
+                        source: String,
+                        targetLanguage: String,
+                        prompt: String,
+                    ): String? = null
+
+                    override suspend fun tldr(
+                        source: String,
+                        targetLanguage: String,
+                        prompt: String,
+                    ): String? = null
+                }
+            startKoin {
+                modules(
+                    module {
+                        testSingle<PluginTranslationService> { pluginService }
+                    },
+                )
+            }
+            try {
+                val source =
+                    sampleDetail(chapterGroups = persistentListOf()).copy(
+                        title = "한국어 제목",
+                        content = "한국어 소개".toUiPlainText(),
+                    )
+                val result =
+                    translateMangaDetailWithMetadata(
+                        detail = source,
+                        targetLanguage = "zh-Hans",
+                        appDataStore = store,
+                        aiCompletionService = AiCompletionService(OpenAIService(), unavailableAI),
+                    )
+                assertEquals("ko", result.detectedSourceLanguage)
+                assertEquals("译文:한국어 제목", result.detail.title)
+                assertEquals("译文:한국어 소개", result.detail.content?.innerText)
+            } finally {
+                stopKoin()
+                deleteTestRootPath(root)
+            }
         }
 
     @Test

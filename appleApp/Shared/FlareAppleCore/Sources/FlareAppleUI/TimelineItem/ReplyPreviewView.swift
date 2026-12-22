@@ -18,6 +18,7 @@ public struct ReplyPreviewView: View {
     private let showSensitiveContent: Bool
     private let expandContentWarning: Bool
     private let showOriginalWithTranslation: Bool
+    private let showTranslate: Bool
     private let absoluteTimestampOverride: Bool?
     private let postLineSpacingOverride: PostLineSpacing?
     private let avatarShapeOverride: AvatarShape?
@@ -28,6 +29,7 @@ public struct ReplyPreviewView: View {
         showSensitiveContent: Bool,
         expandContentWarning: Bool,
         showOriginalWithTranslation: Bool,
+        showTranslate: Bool = true,
         absoluteTimestamp: Bool? = nil,
         postLineSpacing: PostLineSpacing? = nil,
         avatarShape: AvatarShape? = nil
@@ -37,6 +39,7 @@ public struct ReplyPreviewView: View {
         self.showSensitiveContent = showSensitiveContent
         self.expandContentWarning = expandContentWarning
         self.showOriginalWithTranslation = showOriginalWithTranslation
+        self.showTranslate = showTranslate
         self.absoluteTimestampOverride = absoluteTimestamp
         self.postLineSpacingOverride = postLineSpacing
         self.avatarShapeOverride = avatarShape
@@ -132,6 +135,9 @@ public struct ReplyPreviewView: View {
                         }
                         .lineLimit(1)
                     }
+                }
+                if showTranslate, let bar = reply.translationBar {
+                    TranslationBarView(state: bar)
                 }
                 ForEach(Array(contents.filter { !$0.isEmpty }.enumerated()), id: \.offset) { _, text in
                     RichText(text: text)

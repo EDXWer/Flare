@@ -468,7 +468,9 @@ final class DMConversationMessagesControllerTests: XCTestCase {
             bottomContent: nil,
             pluginId: nil,
             clearedMarks: [],
-            url: nil
+            url: nil,
+            descriptionTranslation: nil,
+            translationBar: nil
         )
         return UiDMItem(
             key: MicroBlogKey(id: id, host: "example.invalid"),

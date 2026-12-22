@@ -207,7 +207,93 @@ final class ProfileShareViewTests: XCTestCase {
         XCTAssertNotEqual(shareContentScreenshot.data, withFollowScreenshot.data)
     }
 
-    private func makeSampleProfile(url: String?) -> UiProfile {
+    func testProfileShareContentHidesTranslationBarEvenWhenPresent() async throws {
+        try XCTSkipUnless(
+            ProcessInfo.processInfo.environment["CFFIXED_USER_HOME"]?.hasSuffix("/MacTimelineTestsHome") == true
+                && NSHomeDirectory().hasSuffix("/MacTimelineTestsHome"),
+            "Run the MacTimelineTests scheme to isolate application data"
+        )
+        _ = MacStatusActionAnimationTests.servicesReady
+        _ = NSApplication.shared
+
+        let bar = TranslationBarState(
+            status: .idle,
+            sourceLanguageCode: "ja",
+            sourceLanguageDisplayName: "Japanese",
+            clickEvent: ClickEventDeeplink(url: "flare://translate-profile")
+        )
+        let profileWithBar = makeSampleProfile(url: "https://example.org/@alice", translationBar: bar)
+        let profileWithoutBar = makeSampleProfile(url: "https://example.org/@alice", translationBar: nil)
+
+        let window = NSWindow(
+            contentRect: CGRect(x: 40, y: 40, width: 600, height: 800),
+            styleMask: [.titled],
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.contentView = NSView(frame: NSRect(x: 0, y: 0, width: 600, height: 800))
+        window.orderFrontRegardless()
+        defer { window.close() }
+
+        let shareWithBar = try await MacShareScreenshotRenderer.render(
+            view: ProfileShareContent(profile: profileWithBar),
+            fileName: "share-with-bar.png",
+            directoryPrefix: "flare-profile-share-test"
+        )
+        defer { try? FileManager.default.removeItem(at: shareWithBar.fileURL.deletingLastPathComponent()) }
+
+        let shareWithoutBar = try await MacShareScreenshotRenderer.render(
+            view: ProfileShareContent(profile: profileWithoutBar),
+            fileName: "share-without-bar.png",
+            directoryPrefix: "flare-profile-share-test"
+        )
+        defer { try? FileManager.default.removeItem(at: shareWithoutBar.fileURL.deletingLastPathComponent()) }
+
+        let headerWithBar = CommonProfileHeader(
+            user: profileWithBar,
+            relation: UiStateLoading(),
+            followButtonState: UiStateLoading(),
+            isMe: UiStateSuccess(data: KotlinBoolean(bool: true)),
+            bannerTopInset: 0,
+            showsFollowButton: false,
+            showTranslate: true,
+            onFollowClick: { _ in },
+            onFollowingClick: {},
+            onFansClick: {}
+        )
+        .padding(.bottom)
+        .environment(\.profileUsesPlainStyle, true)
+        .frame(width: 360, alignment: .leading)
+
+        let renderedHeaderWithBar = try await MacShareScreenshotRenderer.render(
+            view: headerWithBar,
+            fileName: "header-with-bar.png",
+            directoryPrefix: "flare-profile-share-test"
+        )
+        defer { try? FileManager.default.removeItem(at: renderedHeaderWithBar.fileURL.deletingLastPathComponent()) }
+
+        XCTAssertEqual(shareWithBar.data, shareWithoutBar.data, "ProfileShareContent must hide TranslationBarView")
+        XCTAssertNotEqual(shareWithBar.data, renderedHeaderWithBar.data, "CommonProfileHeader with showTranslate: true must render TranslationBarView")
+
+        let shareHost = NSHostingView(rootView: ProfileShareContent(profile: profileWithBar))
+        shareHost.frame = CGRect(x: 0, y: 0, width: 360, height: 500)
+        shareHost.layoutSubtreeIfNeeded()
+        XCTAssertEqual(countButtons(in: shareHost), 0, "ProfileShareContent must not contain interactive TranslationBar buttons")
+    }
+
+    private func countButtons(in view: NSView) -> Int {
+        var count = view is NSButton ? 1 : 0
+        for subview in view.subviews {
+            count += countButtons(in: subview)
+        }
+        return count
+    }
+
+    private func makeSampleProfile(
+        url: String?,
+        translationBar: TranslationBarState? = nil
+    ) -> UiProfile {
         func rich(_ text: String) -> UiRichText {
             let style = RenderTextStyle(
                 link: nil, bold: false, italic: false, strikethrough: false,
@@ -240,7 +326,9 @@ final class ProfileShareViewTests: XCTestCase {
             bottomContent: nil,
             pluginId: nil,
             clearedMarks: [],
-            url: url
+            url: url,
+            descriptionTranslation: nil,
+            translationBar: translationBar
         )
     }
 }

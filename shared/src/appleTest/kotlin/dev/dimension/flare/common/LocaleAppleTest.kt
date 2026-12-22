@@ -2,6 +2,7 @@ package dev.dimension.flare.common
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -74,5 +75,17 @@ class LocaleAppleTest {
     @Test
     fun liveLocaleLanguageMatchesBcp47Pattern() {
         assertTrue(Regex("[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*").matches(Locale.language))
+    }
+
+    @Test
+    fun formatsLocalizedDisplayLanguageNamesAndRejectsPlaceholders() {
+        assertNotNull(Locale.displayLanguageName("ja"))
+        assertNotNull(Locale.displayLanguageName("en"))
+        assertNotNull(Locale.displayLanguageName("zh-hans"))
+        assertNotNull(Locale.displayLanguageName("zh-hant"))
+        assertNull(Locale.displayLanguageName("und"))
+        assertNull(Locale.displayLanguageName("qme"))
+        assertNull(Locale.displayLanguageName("qqq"))
+        assertNull(Locale.displayLanguageName(""))
     }
 }

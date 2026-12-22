@@ -1,15 +1,36 @@
 package dev.dimension.flare.di
 
 import dev.dimension.flare.common.PlatformDispatchers
+import dev.dimension.flare.data.database.cache.CacheDatabase
+import dev.dimension.flare.data.datastore.AppDataStore
+import dev.dimension.flare.data.network.ai.AiCompletionService
 import dev.dimension.flare.data.repository.AccountRepository
 import dev.dimension.flare.data.repository.DraftMediaStore
 import dev.dimension.flare.data.repository.DraftRepository
+import dev.dimension.flare.data.translation.OnlinePreTranslationService
+import dev.dimension.flare.data.translation.PreTranslationService
+import dev.dimension.flare.data.translation.PreTranslationStoreSupport
 import dev.dimension.flare.ui.presenter.compose.SendDraftUseCase
 import kotlinx.coroutines.CoroutineScope
 import org.koin.core.annotation.Single
 
 @Single
 internal fun coroutineScope(): CoroutineScope = CoroutineScope(PlatformDispatchers.IO)
+
+@Single(binds = [PreTranslationService::class])
+internal fun preTranslationService(
+    database: CacheDatabase,
+    appDataStore: AppDataStore,
+    aiCompletionService: AiCompletionService,
+    coroutineScope: CoroutineScope,
+): PreTranslationService =
+    OnlinePreTranslationService(
+        database = database,
+        appDataStore = appDataStore,
+        aiCompletionService = aiCompletionService,
+        coroutineScope = coroutineScope,
+        startupCleanupDelay = PreTranslationStoreSupport.STARTUP_CLEANUP_DELAY,
+    )
 
 @Single
 internal fun sendDraftUseCase(

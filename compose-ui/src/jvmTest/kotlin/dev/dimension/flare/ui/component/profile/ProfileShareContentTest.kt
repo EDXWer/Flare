@@ -35,6 +35,7 @@ import dev.dimension.flare.data.model.appearance.TimelineAppearance
 import dev.dimension.flare.ui.component.LocalTimelineAppearance
 import dev.dimension.flare.ui.humanizer.PlatformFormatter
 import dev.dimension.flare.ui.model.ClickEvent
+import dev.dimension.flare.ui.model.TranslationBarState
 import dev.dimension.flare.ui.model.TranslationDisplayState
 import dev.dimension.flare.ui.model.UiHandle
 import dev.dimension.flare.ui.model.UiProfile
@@ -109,10 +110,13 @@ class ProfileShareContentTest {
                     add(
                         Interceptor { chain ->
                             when (chain.request.data.toString()) {
-                                bannerUrl, avatarUrl ->
+                                bannerUrl, avatarUrl -> {
                                     SuccessResult(ColorImage(0xFF336699.toInt(), 20, 20), chain.request, DataSource.MEMORY)
+                                }
 
-                                else -> chain.proceed()
+                                else -> {
+                                    chain.proceed()
+                                }
                             }
                         },
                     )
@@ -224,6 +228,12 @@ class ProfileShareContentTest {
                 banner = null,
                 avatar = null,
                 translationDisplayState = TranslationDisplayState.Translated,
+                translationBar =
+                    TranslationBarState(
+                        status = TranslationBarState.Status.Translated,
+                        sourceLanguageDisplayName = "Japanese",
+                        clickEvent = ClickEvent.Deeplink("flare://translate/kenji"),
+                    ),
                 bottomContent =
                     UiProfile.BottomContent.Iconify(
                         items =
@@ -251,7 +261,8 @@ class ProfileShareContentTest {
             }
         }
 
-        compose.onNodeWithContentDescription("Translated").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Translated").assertDoesNotExist()
+        compose.onNodeWithText("Translated from Japanese", useUnmergedTree = true).assertDoesNotExist()
         compose.onNodeWithContentDescription("Location").assertIsDisplayed()
         compose.onNodeWithText("Tokyo", useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithContentDescription("Website").assertIsDisplayed()

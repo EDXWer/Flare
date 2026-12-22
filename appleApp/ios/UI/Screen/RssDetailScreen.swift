@@ -163,15 +163,11 @@ private struct RssArticleContentView: View {
                         Divider()
                     }
                     
-                    if translation.isTranslating {
-                        ProgressView()
-                            .padding(.vertical, 4)
-                            .frame(maxWidth: .infinity, alignment: .center)
-                    }
-                    
-                    if translation.error != nil {
-                        Button("Retry translation") { translation.retry() }
-                            .accessibilityIdentifier("rss-translation-retry")
+                    if let bar = translation.translationBar {
+                        TranslationBarView(state: bar) {
+                            translation.onTranslationBarClick()
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     ProxyWebContent { route in
                         HtmlWebView(
@@ -202,15 +198,6 @@ private struct RssArticleContentView: View {
                     }
                     .accessibilityLabel(Text("fx_share"))
                 }
-            }
-            ToolbarItem {
-                Button {
-                    translation.toggleTranslation()
-                } label: {
-                    Image(fontAwesome: .language)
-                }
-                .accessibilityLabel(Text(translation.showTranslation ? "Show original" : "Translate"))
-                .accessibilityIdentifier("rss-translation-toggle")
             }
             ToolbarItem {
                 Button {
