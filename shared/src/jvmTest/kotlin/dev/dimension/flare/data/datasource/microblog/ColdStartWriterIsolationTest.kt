@@ -70,6 +70,7 @@ import dev.dimension.flare.model.PlatformSpec
 import dev.dimension.flare.testPlatformRuntimeData
 import dev.dimension.flare.ui.humanizer.PlatformFormatter
 import dev.dimension.flare.ui.model.ClickEvent
+import dev.dimension.flare.ui.model.TranslationDisplayState
 import dev.dimension.flare.ui.model.UiAccount
 import dev.dimension.flare.ui.model.UiDMItem
 import dev.dimension.flare.ui.model.UiHandle
@@ -222,9 +223,14 @@ class ColdStartWriterIsolationTest {
                                 "Cached active user profile must emit on a reader without waiting for cache.db writer (autoTranslate=$autoTranslate)",
                             )
                             assertEquals(cached.key, first.key)
+                            assertEquals("Original bio", first.description?.raw)
                             assertEquals(
-                                if (autoTranslate) "Translated bio" else "Original bio",
-                                first.description?.raw,
+                                if (autoTranslate) "Translated bio" else null,
+                                first.descriptionTranslation?.raw,
+                            )
+                            assertEquals(
+                                if (autoTranslate) TranslationDisplayState.Translated else TranslationDisplayState.Hidden,
+                                first.translationDisplayState,
                             )
 
                             releaseWriter.complete(Unit)
