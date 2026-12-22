@@ -145,7 +145,73 @@ class PluginMarketplaceTest {
         runBlocking {
             val client = PluginMarketplace(files, MockEngine { respond(File("../../docs/plugins/index.json").readText()) })
             try {
-                assertTrue(client.load().plugins.isNotEmpty())
+                val plugins = client.load().plugins
+                assertTrue(plugins.isNotEmpty())
+                val byId = plugins.associateBy { it.id }
+
+                val zhihu = assertNotNull(byId["dev.maxlec.zhihu"])
+                assertEquals("Zhihu", zhihu.localizedName("en-US"))
+                assertEquals("知乎", zhihu.localizedName("zh-CN"))
+                assertEquals("知乎", zhihu.localizedName("zh-Hans-CN"))
+                assertEquals("Zhihu", zhihu.localizedName("ja-JP"))
+                assertEquals(
+                    "Zhihu hot list, recommendations, following feed, and answer/article details",
+                    zhihu.localizedDescription("en-US"),
+                )
+                assertEquals("知乎热榜、推荐、关注动态与回答/文章详情", zhihu.localizedDescription("zh-CN"))
+                assertEquals("知乎热榜、推荐、关注动态与回答/文章详情", zhihu.localizedDescription("zh-Hans-CN"))
+                assertEquals(
+                    "Zhihu hot list, recommendations, following feed, and answer/article details",
+                    zhihu.localizedDescription("ja-JP"),
+                )
+
+                val tieba = assertNotNull(byId["dev.maxlec.tieba"])
+                assertEquals("Baidu Tieba", tieba.localizedName("en-US"))
+                assertEquals("贴吧", tieba.localizedName("zh-CN"))
+                assertEquals("贴吧", tieba.localizedName("zh-Hans-CN"))
+                assertEquals("Baidu Tieba", tieba.localizedName("ja-JP"))
+                assertEquals(
+                    "Read-only Baidu Tieba browsing with guest access, forum/post search, " +
+                        "and nested comment replies (requires Flare 1.8.1+)",
+                    tieba.localizedDescription("en-US"),
+                )
+                assertEquals(
+                    "百度贴吧只读浏览，支持游客访问、搜吧搜帖与楼中楼阅读（需 Flare 1.8.1+）",
+                    tieba.localizedDescription("zh-CN"),
+                )
+                assertEquals(
+                    "百度贴吧只读浏览，支持游客访问、搜吧搜帖与楼中楼阅读（需 Flare 1.8.1+）",
+                    tieba.localizedDescription("zh-Hans-CN"),
+                )
+                assertEquals(
+                    "Read-only Baidu Tieba browsing with guest access, forum/post search, " +
+                        "and nested comment replies (requires Flare 1.8.1+)",
+                    tieba.localizedDescription("ja-JP"),
+                )
+
+                val reddit = assertNotNull(byId["dev.maxlec.reddit"])
+                assertEquals("Reddit", reddit.localizedName("en-US"))
+                assertEquals("Reddit", reddit.localizedName("zh-CN"))
+                assertEquals("Reddit", reddit.localizedName("zh-Hans-CN"))
+                assertEquals("Reddit", reddit.localizedName("ja-JP"))
+                assertEquals(
+                    "Read-only Reddit browsing: home, popular, subscribed communities, " +
+                        "sorted and nested comments, search, profiles, and notifications",
+                    reddit.localizedDescription("en-US"),
+                )
+                assertEquals(
+                    "Reddit 只读浏览：首页、热门、订阅社区、评论排序与楼中楼、搜索、主页与通知",
+                    reddit.localizedDescription("zh-CN"),
+                )
+                assertEquals(
+                    "Reddit 只读浏览：首页、热门、订阅社区、评论排序与楼中楼、搜索、主页与通知",
+                    reddit.localizedDescription("zh-Hans-CN"),
+                )
+                assertEquals(
+                    "Read-only Reddit browsing: home, popular, subscribed communities, " +
+                        "sorted and nested comments, search, profiles, and notifications",
+                    reddit.localizedDescription("ja-JP"),
+                )
             } finally {
                 client.close()
             }

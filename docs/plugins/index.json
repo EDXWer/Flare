@@ -5,6 +5,17 @@
       "id": "dev.maxlec.zhihu",
       "name": "知乎",
       "description": "知乎热榜、推荐、关注动态与回答/文章详情",
+      "defaultLocale": "zh-Hans",
+      "localizations": {
+        "en": {
+          "name": "Zhihu",
+          "description": "Zhihu hot list, recommendations, following feed, and answer/article details"
+        },
+        "zh-Hans": {
+          "name": "知乎",
+          "description": "知乎热榜、推荐、关注动态与回答/文章详情"
+        }
+      },
       "repository": "https://github.com/anamaxlec/flare-zhihu-plugin",
       "icon": "https://raw.githubusercontent.com/anamaxlec/flare-zhihu-plugin/557b6195db413fecc65468195c6646c668b64d64/assets/icon.png",
       "version": "0.3.0",
@@ -15,6 +26,17 @@
       "id": "dev.maxlec.tieba",
       "name": "贴吧",
       "description": "百度贴吧只读浏览，支持游客访问、搜吧搜帖与楼中楼阅读（需 Flare 1.8.1+）",
+      "defaultLocale": "zh-Hans",
+      "localizations": {
+        "en": {
+          "name": "Baidu Tieba",
+          "description": "Read-only Baidu Tieba browsing with guest access, forum/post search, and nested comment replies (requires Flare 1.8.1+)"
+        },
+        "zh-Hans": {
+          "name": "贴吧",
+          "description": "百度贴吧只读浏览，支持游客访问、搜吧搜帖与楼中楼阅读（需 Flare 1.8.1+）"
+        }
+      },
       "repository": "https://github.com/anamaxlec/flare-tieba-plugin",
       "icon": "https://raw.githubusercontent.com/anamaxlec/flare-tieba-plugin/7d018f7d74acb93a6809b70dbd8a7a7241dd9bb8/assets/icon.png",
       "version": "0.3.1",
@@ -25,6 +47,17 @@
       "id": "dev.maxlec.reddit",
       "name": "Reddit",
       "description": "Reddit 只读浏览：首页、热门、订阅社区、评论排序与楼中楼、搜索、主页与通知",
+      "defaultLocale": "en",
+      "localizations": {
+        "en": {
+          "name": "Reddit",
+          "description": "Read-only Reddit browsing: home, popular, subscribed communities, sorted and nested comments, search, profiles, and notifications"
+        },
+        "zh-Hans": {
+          "name": "Reddit",
+          "description": "Reddit 只读浏览：首页、热门、订阅社区、评论排序与楼中楼、搜索、主页与通知"
+        }
+      },
       "repository": "https://github.com/anamaxlec/flare-reddit-plugin",
       "icon": "https://raw.githubusercontent.com/anamaxlec/flare-reddit-plugin/9f27b182789d841a67b170730b6f575c25aa58d5/assets/icon.png",
       "version": "0.2.0",

@@ -549,6 +549,14 @@ class PluginCatalogTest(unittest.TestCase):
                 },
             )
 
+    def test_checked_in_overrides_file_is_valid_for_checked_in_catalog(self):
+        repo_root = Path(__file__).resolve().parents[2]
+        catalog = json.loads((repo_root / "docs" / "plugins" / "index.json").read_text(encoding="utf-8"))
+        known_ids = [entry["id"] for entry in catalog["plugins"]]
+        overrides = load_overrides(repo_root / ".github" / "plugin-catalog-overrides.json", known_ids)
+        self.assertIsInstance(overrides, dict)
+        self.assertTrue(set(overrides.keys()).issubset(set(known_ids)))
+
     def test_main_rejects_catalog_exceeding_one_mib(self):
         seed = {
             "id": "plugin",

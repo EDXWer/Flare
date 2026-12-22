@@ -535,6 +535,251 @@ class SyncPluginCatalogPrTest(unittest.TestCase):
             self.assertEqual([c for c in gh.calls if c[:2] == ["pr", "close"]], [])
             self.assertIn("::warning::", stderr.getvalue())
 
+    def test_summarize_changes_reports_localization_only_and_combined_updates(self):
+        base_zhihu = make_plugin("dev.maxlec.zhihu", "知乎", "0.3.0", "2026-12-12", "1" * 40)
+        base_tieba = make_plugin("dev.maxlec.tieba", "贴吧", "0.3.1", "2026-12-19", "2" * 40)
+        base_reddit = {
+            **make_plugin("dev.maxlec.reddit", "Reddit", "0.2.0", "2026-12-12", "3" * 40),
+            "defaultLocale": "en",
+            "localizations": {"en": {"name": "Reddit", "description": "Old EN"}},
+        }
+        before = {"schemaVersion": 1, "plugins": [base_zhihu, base_tieba, base_reddit]}
+        after = {
+            "schemaVersion": 1,
+            "plugins": [
+                {
+                    **base_zhihu,
+                    "defaultLocale": "zh-Hans",
+                    "localizations": {
+                        "en": {"name": "Zhihu", "description": "Zhihu EN"},
+                        "zh-Hans": {"name": "知乎", "description": "知乎中文"},
+                    },
+                },
+                {
+                    **make_plugin("dev.maxlec.tieba", "贴吧", "0.4.0", "2026-12-22", "4" * 40),
+                    "defaultLocale": "zh-Hans",
+                    "localizations": {
+                        "en": {"name": "Baidu Tieba", "description": "Tieba EN"},
+                        "zh-Hans": {"name": "贴吧", "description": "贴吧中文"},
+                    },
+                },
+                {
+                    **base_reddit,
+                    "defaultLocale": "zh-Hans",
+                },
+            ],
+        }
+        changes = summarize_changes(before, after)
+        self.assertEqual(len(changes), 3)
+        self.assertEqual(
+            changes[0],
+            "- **知乎** (`dev.maxlec.zhihu`): updated localizations (`en`, `zh-Hans`), defaultLocale `none` -> `zh-Hans`",
+        )
+        self.assertIn("贴吧", changes[1])
+        self.assertIn("`0.3.1` -> `0.4.0`", changes[1])
+        self.assertIn("updated localizations (`en`, `zh-Hans`)", changes[1])
+        self.assertEqual(
+            changes[2],
+            "- **Reddit** (`dev.maxlec.reddit`): updated defaultLocale `en` -> `zh-Hans`",
+        )
+
+        # Localization-only without defaultLocale change omits defaultLocale text.
+        loc_only_before = {
+            "schemaVersion": 1,
+            "plugins": [
+                {
+                    **base_zhihu,
+                    "defaultLocale": "zh-Hans",
+                    "localizations": {"zh-Hans": {"name": "知乎"}},
+                }
+            ],
+        }
+        loc_only_after = {
+            "schemaVersion": 1,
+            "plugins": [
+                {
+                    **base_zhihu,
+                    "defaultLocale": "zh-Hans",
+                    "localizations": {
+                        "en": {"name": "Zhihu"},
+                        "zh-Hans": {"name": "知乎", "description": "知乎中文"},
+                    },
+                }
+            ],
+        }
+        self.assertEqual(
+            summarize_changes(loc_only_before, loc_only_after),
+            ["- **知乎** (`dev.maxlec.zhihu`): updated localizations (`en`, `zh-Hans`)"],
+        )
+
+        body = render_pr_body(changes)
+        self.assertIn("localization", body.lower())
+
+    def test_failed_refresh_preserves_pr_release_and_localizations_and_reapplies_master_overrides(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            remote, repo = init_repo_with_remote(
+                Path(tmp),
+                [
+                    {
+                        **make_plugin("dev.maxlec.zhihu", "知乎", "0.3.0", "2026-12-12", "a" * 40),
+                        "defaultLocale": "zh-Hans",
+                        "localizations": {"en": {"name": "Old EN"}},
+                    }
+                ],
+            )
+            # First run creates PR with newer version 0.4.0 + synced ja localization and Old EN.
+            write_catalog(
+                repo,
+                [
+                    {
+                        **make_plugin("dev.maxlec.zhihu", "知乎", "0.4.0", "2026-12-20", "b" * 40),
+                        "defaultLocale": "zh-Hans",
+                        "localizations": {
+                            "en": {"name": "Old EN"},
+                            "ja": {"name": "Zhihu JA"},
+                        },
+                    }
+                ],
+            )
+            first_gh = FakeGh()
+            self.assertEqual(
+                sync_pr(repo, "docs/plugins/index.json", "master", "chore/update-plugin-catalog", "tok", gh_runner=first_gh),
+                "created_pr",
+            )
+
+            # master commits an overrides-only edit leaving docs/plugins/index.json untouched.
+            overrides_file = repo / ".github" / "plugin-catalog-overrides.json"
+            overrides_file.parent.mkdir(parents=True, exist_ok=True)
+            overrides_file.write_text(
+                json.dumps(
+                    {
+                        "schemaVersion": 1,
+                        "plugins": {
+                            "dev.maxlec.zhihu": {
+                                "localizations": {
+                                    "en": {"name": "Curated EN"},
+                                }
+                            }
+                        },
+                    },
+                    ensure_ascii=False,
+                    indent=2,
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            git("add", ".github/plugin-catalog-overrides.json", cwd=repo)
+            git("-c", "commit.gpgsign=false", "commit", "-qm", "curate zhihu en override", cwd=repo)
+            git("push", "--quiet", "origin", "master", cwd=repo)
+
+            # Cron refresh fails for zhihu; update_plugin_catalog.py applied Curated EN onto HEAD's index.json.
+            write_catalog(
+                repo,
+                [
+                    {
+                        **make_plugin("dev.maxlec.zhihu", "知乎", "0.3.0", "2026-12-12", "a" * 40),
+                        "defaultLocale": "zh-Hans",
+                        "localizations": {"en": {"name": "Curated EN"}},
+                    }
+                ],
+            )
+            second_gh = FakeGh(open_prs=[make_pr(42, first_gh.create_url, auto_merge={"merge_method": "merge"})])
+            result = sync_pr(
+                repo,
+                "docs/plugins/index.json",
+                "master",
+                "chore/update-plugin-catalog",
+                "tok",
+                gh_runner=second_gh,
+                failed_plugins=["dev.maxlec.zhihu"],
+                overrides_path=".github/plugin-catalog-overrides.json",
+            )
+            self.assertEqual(result, "updated_pr")
+            pr_catalog = json.loads(git("show", "refs/heads/chore/update-plugin-catalog:docs/plugins/index.json", cwd=remote))
+            entry = pr_catalog["plugins"][0]
+            self.assertEqual(entry["version"], "0.4.0")
+            self.assertEqual(entry["updatedAt"], "2026-12-20")
+            self.assertEqual(entry["commitSha"], "b" * 40)
+            self.assertEqual(
+                entry["localizations"],
+                {
+                    "en": {"name": "Curated EN"},
+                    "ja": {"name": "Zhihu JA"},
+                },
+            )
+
+    def test_failed_refresh_preserves_pr_release_independently_when_master_co_committed_localizations(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            remote, repo = init_repo_with_remote(
+                Path(tmp),
+                [
+                    {
+                        **make_plugin("dev.maxlec.zhihu", "知乎", "0.3.0", "2026-12-12", "a" * 40),
+                        "defaultLocale": "zh-Hans",
+                        "localizations": {"en": {"name": "Base EN"}},
+                    }
+                ],
+            )
+            write_catalog(
+                repo,
+                [
+                    {
+                        **make_plugin("dev.maxlec.zhihu", "知乎", "0.4.0", "2026-12-20", "b" * 40),
+                        "defaultLocale": "zh-Hans",
+                        "localizations": {"en": {"name": "PR EN"}},
+                    }
+                ],
+            )
+            first_gh = FakeGh()
+            self.assertEqual(
+                sync_pr(repo, "docs/plugins/index.json", "master", "chore/update-plugin-catalog", "tok", gh_runner=first_gh),
+                "created_pr",
+            )
+
+            # master co-commits updated localizations in docs/plugins/index.json while PR holds 0.4.0.
+            master_catalog = [
+                {
+                    **make_plugin("dev.maxlec.zhihu", "知乎", "0.3.0", "2026-12-12", "a" * 40),
+                    "defaultLocale": "zh-Hans",
+                    "localizations": {"en": {"name": "Master EN"}},
+                }
+            ]
+            write_catalog(repo, master_catalog)
+            git("add", "docs/plugins/index.json", cwd=repo)
+            git("-c", "commit.gpgsign=false", "commit", "-qm", "update zhihu localizations on master", cwd=repo)
+            git("push", "--quiet", "origin", "master", cwd=repo)
+
+            # Refresh fails, leaving HEAD's catalog on disk.
+            write_catalog(repo, master_catalog)
+            second_gh = FakeGh(open_prs=[make_pr(42, first_gh.create_url, auto_merge={"merge_method": "merge"})])
+            result = sync_pr(
+                repo,
+                "docs/plugins/index.json",
+                "master",
+                "chore/update-plugin-catalog",
+                "tok",
+                gh_runner=second_gh,
+                failed_plugins=["dev.maxlec.zhihu"],
+            )
+            self.assertEqual(result, "updated_pr")
+            pr_catalog = json.loads(git("show", "refs/heads/chore/update-plugin-catalog:docs/plugins/index.json", cwd=remote))
+            entry = pr_catalog["plugins"][0]
+            self.assertEqual(entry["version"], "0.4.0")
+            self.assertEqual(entry["updatedAt"], "2026-12-20")
+            self.assertEqual(entry["commitSha"], "b" * 40)
+            self.assertEqual(entry["localizations"], {"en": {"name": "Master EN"}})
+
+    def test_main_forwards_overrides_flag_to_sync_pr(self):
+        with patch("sync_plugin_catalog_pr.sync_pr", return_value="noop") as sync_mock:
+            code = main([
+                "--catalog", "docs/plugins/index.json",
+                "--base", "master",
+                "--branch", "chore/update-plugin-catalog",
+                "--overrides", ".github/plugin-catalog-overrides.json",
+            ])
+        self.assertEqual(code, 0)
+        self.assertEqual(sync_mock.call_args.kwargs["overrides_path"], ".github/plugin-catalog-overrides.json")
+
     def test_main_reads_refresh_report_and_passes_failed_plugins(self):
         with tempfile.TemporaryDirectory() as tmp:
             report = Path(tmp) / "refresh.json"
