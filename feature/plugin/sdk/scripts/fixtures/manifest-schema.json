@@ -3088,6 +3088,72 @@
       },
       "schemaValid": false,
       "hostValid": false
+    },
+    {
+      "name": "API v2 account-edit capability with profile capability",
+      "patch": {
+        "apiVersion": 2,
+        "platform": {
+          "capabilities": {
+            "flare.datasource.profile/v1": {
+              "operations": {
+                "byId": {},
+                "byHandle": {}
+              }
+            },
+            "flare.datasource.account-edit/v1": {
+              "operations": {
+                "load": {},
+                "update": {}
+              }
+            }
+          }
+        }
+      },
+      "schemaValid": true,
+      "hostValid": true
+    },
+    {
+      "name": "API v1 rejects account-edit capability",
+      "patch": {
+        "apiVersion": 1,
+        "platform": {
+          "capabilities": {
+            "flare.datasource.profile/v1": {
+              "operations": {
+                "byId": {},
+                "byHandle": {}
+              }
+            },
+            "flare.datasource.account-edit/v1": {
+              "operations": {
+                "load": {},
+                "update": {}
+              }
+            }
+          }
+        }
+      },
+      "schemaValid": false,
+      "hostValid": false
+    },
+    {
+      "name": "API v2 account-edit requires profile capability",
+      "patch": {
+        "apiVersion": 2,
+        "platform": {
+          "capabilities": {
+            "flare.datasource.account-edit/v1": {
+              "operations": {
+                "load": {},
+                "update": {}
+              }
+            }
+          }
+        }
+      },
+      "schemaValid": false,
+      "hostValid": false
     }
   ]
 }

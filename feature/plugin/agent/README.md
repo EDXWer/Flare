@@ -10,6 +10,7 @@ fragment. Use line ranges to read the sections needed for the requested work.
 Use `schemaVersion: 1` for both Host API versions. The social starter uses
 `apiVersion: 1`. Choose `apiVersion: 2` for HTTP session features, storage,
 translation, offline settings, platform actions, account HTTP providers,
+account profile editing (`flare.datasource.account-edit/v1`),
 temporary timeline pages or timeline post processors. Select compose capability and interface versions
 separately. Read the [version requirements](references/manifest.md#host-api-versions)
 and follow the [V1 migration steps](ABI.md#migrate-an-api-v1-plugin) when adding

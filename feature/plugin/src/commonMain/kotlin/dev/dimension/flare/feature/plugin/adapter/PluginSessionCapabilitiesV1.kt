@@ -51,6 +51,7 @@ internal class PluginSessionCapabilitiesV1(
         val ACCOUNT_CAPABILITIES =
             setOf(
                 Capabilities.ACCOUNT_CAPABILITIES,
+                Capabilities.ACCOUNT_EDIT,
                 Capabilities.COMPOSE,
                 Capabilities.COMPOSE_V1,
                 Capabilities.COMPOSE_V3,
