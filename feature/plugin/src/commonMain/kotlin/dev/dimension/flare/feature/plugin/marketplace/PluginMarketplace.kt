@@ -90,15 +90,6 @@ public data class PluginMarketplaceCatalogV1(
     val plugins: List<PluginMarketplaceEntryV1>,
 )
 
-public data class PluginMarketplaceStateV1(
-    val plugins: List<PluginMarketplaceEntryV1> = emptyList(),
-    val loading: Boolean = false,
-    val loaded: Boolean = false,
-    val error: String? = null,
-) {
-    public fun search(query: String): List<PluginMarketplaceEntryV1> = plugins.filter { it.matchesQuery(query) }
-}
-
 @HiddenFromObjC
 public class PluginMarketplace(
     private val appFiles: AppFileStore,
@@ -160,8 +151,6 @@ public class PluginMarketplace(
                 }
             }
         }
-
-    public suspend fun load(forceRefresh: Boolean = false): PluginMarketplaceCatalogV1 = refresh()
 
     public suspend fun icon(entry: PluginMarketplaceEntryV1): String? =
         try {

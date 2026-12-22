@@ -103,22 +103,22 @@ class PluginMarketplaceTest {
                         "1111111111111111111111111111111111111111/assets/unique-icon.png",
             )
         val malformed = second.copy(id = "broken.entry", name = "Broken", repository = "not-a-github-url")
-        val state = PluginMarketplaceStateV1(plugins = listOf(first, second, malformed), loaded = true)
+        val plugins = listOf(first, second, malformed)
 
-        assertEquals(listOf(first, second), state.search("  知乎  "))
-        assertEquals(listOf(first), state.search("@ANAMAXLEC"))
-        assertEquals(listOf(first), state.search("anamaxlec/flare-zhihu-plugin"))
-        assertEquals(listOf(first), state.search("@anamaxlec/flare-zhihu-plugin"))
-        assertEquals(listOf(second), state.search("alice/flare-plugins/plugins/My Plugin"))
-        assertEquals(listOf(second), state.search("my plugin"))
-        assertEquals(listOf(second), state.search("dev.alice.zhihu"))
-        assertEquals(listOf(malformed), state.search("broken.entry"))
-        assertEquals(listOf(malformed), state.search("not-a-github-url"))
-        assertEquals(listOf(first, second), state.search("@"))
-        assertEquals(state.plugins, state.search(" \n\t "))
-        assertTrue(state.search("githubusercontent").isEmpty())
-        assertTrue(state.search("unique-icon.png").isEmpty())
-        assertTrue(state.search("unmatched").isEmpty())
+        assertEquals(listOf(first, second), plugins.filter { it.matchesQuery("  知乎  ") })
+        assertEquals(listOf(first), plugins.filter { it.matchesQuery("@ANAMAXLEC") })
+        assertEquals(listOf(first), plugins.filter { it.matchesQuery("anamaxlec/flare-zhihu-plugin") })
+        assertEquals(listOf(first), plugins.filter { it.matchesQuery("@anamaxlec/flare-zhihu-plugin") })
+        assertEquals(listOf(second), plugins.filter { it.matchesQuery("alice/flare-plugins/plugins/My Plugin") })
+        assertEquals(listOf(second), plugins.filter { it.matchesQuery("my plugin") })
+        assertEquals(listOf(second), plugins.filter { it.matchesQuery("dev.alice.zhihu") })
+        assertEquals(listOf(malformed), plugins.filter { it.matchesQuery("broken.entry") })
+        assertEquals(listOf(malformed), plugins.filter { it.matchesQuery("not-a-github-url") })
+        assertEquals(listOf(first, second), plugins.filter { it.matchesQuery("@") })
+        assertEquals(plugins, plugins.filter { it.matchesQuery(" \n\t ") })
+        assertTrue(plugins.none { it.matchesQuery("githubusercontent") })
+        assertTrue(plugins.none { it.matchesQuery("unique-icon.png") })
+        assertTrue(plugins.none { it.matchesQuery("unmatched") })
 
         assertTrue(first.matchesQuery("  知乎  "))
         assertTrue(first.matchesQuery("@ANAMAXLEC"))
@@ -152,7 +152,7 @@ class PluginMarketplaceTest {
                 )
             try {
                 assertFailsWith<TimeoutCancellationException> {
-                    withTimeout(1) { client.load() }
+                    withTimeout(1) { client.refresh() }
                 }
                 assertNull(client.cachedCatalog())
             } finally {
@@ -165,7 +165,7 @@ class PluginMarketplaceTest {
         runBlocking {
             val client = PluginMarketplace(files, MockEngine { respond(File("../../docs/plugins/index.json").readText()) })
             try {
-                assertTrue(client.load().plugins.isNotEmpty())
+                assertTrue(client.refresh().plugins.isNotEmpty())
             } finally {
                 client.close()
             }
@@ -431,7 +431,7 @@ class PluginMarketplaceTest {
             var response = CATALOG
             val client = PluginMarketplace(files, MockEngine { respond(response) })
             try {
-                val catalog = client.load()
+                val catalog = client.refresh()
                 for (invalid in listOf(
                     CATALOG.replace("\"schemaVersion\":1", "\"schemaVersion\":2"),
                     CATALOG.replace("\"plugins\":[", "\"plugins\":[$ENTRY,"),
@@ -444,7 +444,7 @@ class PluginMarketplaceTest {
                     "{broken",
                 )) {
                     response = invalid
-                    assertFails { client.load(forceRefresh = true) }
+                    assertFails { client.refresh() }
                     assertEquals(catalog, client.cachedCatalog())
                 }
             } finally {
@@ -452,7 +452,7 @@ class PluginMarketplaceTest {
             }
             val unavailable = PluginMarketplace(files, MockEngine { respond("", HttpStatusCode.NotFound) })
             try {
-                assertFails { unavailable.load(forceRefresh = true) }
+                assertFails { unavailable.refresh() }
                 assertEquals("example.plugin", assertNotNull(unavailable.cachedCatalog()).plugins.single().id)
             } finally {
                 unavailable.close()
@@ -467,7 +467,7 @@ class PluginMarketplaceTest {
             val badPin = ENTRY.replace("example.plugin", "bad.pin").replace("\"name\":", "\"commitSha\":\"HEAD\",\"name\":")
             val client = PluginMarketplace(files, MockEngine { respond(CATALOG.replace(ENTRY, "$badDate,$healthy,$badPin")) })
             try {
-                val catalog = client.load()
+                val catalog = client.refresh()
                 assertEquals(listOf("example.plugin", "healthy.plugin"), catalog.plugins.map { it.id })
                 assertEquals("1.2.0", catalog.plugins.first().version)
                 assertNull(catalog.plugins.first().updatedAt)
@@ -483,7 +483,7 @@ class PluginMarketplaceTest {
             for (headers in listOf(headersOf(), headersOf(HttpHeaders.ContentLength, "1048577"))) {
                 val client = PluginMarketplace(files, MockEngine { respond(" ".repeat(1_048_577), headers = headers) })
                 try {
-                    assertFails { client.load() }
+                    assertFails { client.refresh() }
                     assertNull(client.cachedCatalog())
                 } finally {
                     client.close()
@@ -499,7 +499,7 @@ class PluginMarketplaceTest {
                     },
                 )
             try {
-                assertFails { redirected.load() }
+                assertFails { redirected.refresh() }
                 assertEquals(1, requests)
             } finally {
                 redirected.close()
@@ -524,7 +524,7 @@ class PluginMarketplaceTest {
                     },
                 )
             try {
-                val catalog = client.load()
+                val catalog = client.refresh()
                 val entry = catalog.plugins.single()
                 val path = assertNotNull(client.icon(entry))
                 assertEquals(path, client.icon(entry))

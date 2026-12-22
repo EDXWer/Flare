@@ -691,7 +691,11 @@ class DesktopPluginManagementScreenTest {
             override val error: String? = management.error
             override val pendingInstall: PluginInstallReviewV1? = management.pendingInstall
             override val needsRepositoryDownloadConfirmation: Boolean = management.needsRepositoryDownloadConfirmation
-            override val canInstall: Boolean = management.canInstallFromMarketplace
+            override val canInstall: Boolean =
+                !management.busy &&
+                    management.gitHubInstall == null &&
+                    management.pendingInstall == null &&
+                    !management.needsRepositoryDownloadConfirmation
 
             override fun isInstalled(pluginId: String): Boolean = management.isInstalled(pluginId)
 
