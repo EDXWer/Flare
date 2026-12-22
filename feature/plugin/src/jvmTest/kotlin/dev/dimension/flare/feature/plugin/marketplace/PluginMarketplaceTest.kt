@@ -383,6 +383,22 @@ class PluginMarketplaceTest {
             )
         assertEquals("知乎通用", bareZhAndEn.localizedName("zh-TW"))
 
+        // Mixed script+region Chinese tags must not cross scripts via zh-$region.
+        val mixedScriptEntry =
+            entry.copy(
+                defaultLocale = "en",
+                localizations =
+                    mapOf(
+                        "zh-CN" to PluginMarketplaceLocalizationV1("知乎简中"),
+                        "zh-TW" to PluginMarketplaceLocalizationV1("知乎繁中"),
+                        "en" to PluginMarketplaceLocalizationV1("Zhihu"),
+                    ),
+            )
+        assertEquals("知乎繁中", mixedScriptEntry.localizedName("zh-Hant-CN"))
+        assertEquals("知乎简中", mixedScriptEntry.localizedName("zh-Hans-TW"))
+        assertEquals("Zhihu", mixedScriptEntry.copy(localizations = mixedScriptEntry.localizations - "zh-TW").localizedName("zh-Hant-CN"))
+        assertEquals("Zhihu", mixedScriptEntry.copy(localizations = mixedScriptEntry.localizations - "zh-CN").localizedName("zh-Hans-TW"))
+
         // Non-zh matching & independent field fallback.
         assertEquals("Zhihu PT", entry.localizedName("pt-BR"))
         assertEquals("English desc", entry.localizedDescription("pt-BR"))

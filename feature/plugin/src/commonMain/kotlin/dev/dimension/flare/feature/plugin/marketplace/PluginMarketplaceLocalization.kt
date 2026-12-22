@@ -90,7 +90,9 @@ private fun resolveForTag(
         if (inferredScript != null) {
             normalized[tag]
                 ?: normalized["zh-$inferredScript"]
-                ?: region?.takeIf { script != null }?.let { normalized["zh-$it"] }
+                ?: region
+                    ?.takeIf { script != null && inferredZhScript(listOf("zh", it)) == inferredScript }
+                    ?.let { normalized["zh-$it"] }
                 ?: findMatchingZhKey(normalized, inferredScript)
                 ?: normalized["zh"]
         } else {
