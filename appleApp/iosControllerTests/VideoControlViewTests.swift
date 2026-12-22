@@ -14,17 +14,17 @@ final class VideoControlViewTests: XCTestCase {
         defer { fixture.close() }
         fixture.state.time = CMTime(seconds: 45, preferredTimescale: 600)
         try await fixture.settle()
-        // SwiftUI maps 45 of 90 seconds to the native slider's normalized midpoint.
-        XCTAssertEqual(try fixture.slider().value, 0.5, accuracy: 0.001)
+        // Normalized midpoint for 45 of 90 seconds.
+        XCTAssertEqual(try fixture.scrubber().progress, 0.5, accuracy: 0.001)
 
         fixture.state.isPlaying = true
         fixture.state.videoState = .loading
         try await fixture.settle()
-        XCTAssertEqual(try fixture.slider().value, 0.5, accuracy: 0.001)
+        XCTAssertEqual(try fixture.scrubber().progress, 0.5, accuracy: 0.001)
 
         fixture.state.videoState = .playing(90)
         try await fixture.settle()
-        XCTAssertGreaterThanOrEqual(try fixture.slider().value, 0.5)
+        XCTAssertGreaterThanOrEqual(try fixture.scrubber().progress, 0.5)
     }
 
     func testActualDurationChangesStillClampProgress() async throws {
@@ -35,33 +35,33 @@ final class VideoControlViewTests: XCTestCase {
 
         fixture.state.videoState = .paused(30)
         try await fixture.settle()
-        XCTAssertEqual(try fixture.slider().value, 1, accuracy: 0.001)
+        XCTAssertEqual(try fixture.scrubber().progress, 1, accuracy: 0.001)
         fixture.state.videoState = .loading
         try await fixture.settle()
-        XCTAssertEqual(try fixture.slider().value, 1, accuracy: 0.001)
+        XCTAssertEqual(try fixture.scrubber().progress, 1, accuracy: 0.001)
 
         fixture.state.videoState = .paused(60)
         try await fixture.settle()
-        XCTAssertEqual(try fixture.slider().value, 0.5, accuracy: 0.001)
+        XCTAssertEqual(try fixture.scrubber().progress, 0.5, accuracy: 0.001)
     }
 
     func testNewMediaStartsWithoutThePreviousDurationAndLearnsItsOwn() async throws {
         let fixture = try await Fixture(videoState: .loading)
         defer { fixture.close() }
-        let initialLoadingProgress = try fixture.slider().value
+        let initialLoadingProgress = try fixture.scrubber().progress
 
         fixture.state.videoState = .paused(90)
         try await fixture.settle()
         fixture.state.videoState = .loading
         try await fixture.settle()
-        XCTAssertEqual(try fixture.slider().value, 0.111_111, accuracy: 0.001)
+        XCTAssertEqual(try fixture.scrubber().progress, 0.111_111, accuracy: 0.001)
 
         fixture.state.mediaID += 1
         try await fixture.settle()
-        XCTAssertEqual(try fixture.slider().value, initialLoadingProgress, accuracy: 0.001)
+        XCTAssertEqual(try fixture.scrubber().progress, initialLoadingProgress, accuracy: 0.001)
         fixture.state.videoState = .paused(20)
         try await fixture.settle()
-        XCTAssertEqual(try fixture.slider().value, 0.5, accuracy: 0.001)
+        XCTAssertEqual(try fixture.scrubber().progress, 0.5, accuracy: 0.001)
     }
 
     func testPlaybackProgressUpdatesDoNotRebuildOpenSpeedMenu() async throws {
@@ -80,8 +80,8 @@ final class VideoControlViewTests: XCTestCase {
             if fixture.menuCellPointers().count == VideoPlaybackSpeed.allCases.count { break }
         }
 
-        let initialSliderValue = try fixture.slider().value
-        let baseSeconds = max(fixture.state.time.seconds, Double(initialSliderValue) * 90)
+        let initialProgress = try fixture.scrubber().progress
+        let baseSeconds = max(fixture.state.time.seconds, initialProgress * 90)
         let observer = VisibleMenuUpdateObserver()
         observer.start()
         defer { observer.stop() }
@@ -102,7 +102,7 @@ final class VideoControlViewTests: XCTestCase {
         for snapshot in cellSnapshots {
             XCTAssertEqual(snapshot, initialCells, "Menu cells must not be torn down and recreated while playing")
         }
-        XCTAssertGreaterThan(try fixture.slider().value, initialSliderValue, "Playback scrubber must keep advancing")
+        XCTAssertGreaterThan(try fixture.scrubber().progress, initialProgress, "Playback scrubber must keep advancing")
     }
 
     func testSpeedMenuUpdatesWhenSelectedSpeedChangesAndUsesLatestHandler() async throws {
@@ -166,8 +166,8 @@ final class VideoControlViewTests: XCTestCase {
         try await hosted.settle()
 
         XCTAssertEqual(counter.count, baselineBodyCount, "Updating VideoPlaybackTimeStore must not re-evaluate the parent viewer body")
-        let slider = try XCTUnwrap(Self.findSlider(in: hosted.host.view))
-        XCTAssertEqual(Double(slider.value), 60.0 / 90.0, accuracy: 0.02)
+        let scrubber = try XCTUnwrap(Self.findScrubber(in: hosted.host.view))
+        XCTAssertEqual(scrubber.progress, 60.0 / 90.0, accuracy: 0.02)
     }
 
     func testFastPlaybackIndicatorReplacesSpeedMenuInlineWithoutChangingControlHeight() async throws {
@@ -177,33 +177,33 @@ final class VideoControlViewTests: XCTestCase {
         fixture.state.selectedSpeed = .double
         try await fixture.settle()
 
-        let sliderBefore = try fixture.slider()
+        let scrubberBefore = try fixture.scrubber()
         let speedButtonBefore = try fixture.speedButton()
         let width = fixture.window.bounds.width
         let normalHeight = fixture.host.sizeThatFits(in: CGSize(width: width, height: 400)).height
         let speedFrameBefore = speedButtonBefore.convert(speedButtonBefore.bounds, to: fixture.window)
-        let sliderFrameBefore = sliderBefore.convert(sliderBefore.bounds, to: fixture.window)
-        XCTAssertGreaterThanOrEqual(speedFrameBefore.minX, sliderFrameBefore.maxX)
+        let scrubberFrameBefore = scrubberBefore.convert(scrubberBefore.bounds, to: fixture.window)
+        XCTAssertGreaterThanOrEqual(speedFrameBefore.minX, scrubberFrameBefore.maxX)
 
-        // Baseline slider right edge when nothing occupies the trailing speed slot (animated video, not long-pressing).
+        // Baseline scrubber right edge when nothing occupies the trailing speed slot (animated video, not long-pressing).
         fixture.state.allowsSpeedSelection = false
         try await fixture.settle()
         XCTAssertNil(fixture.optionalSpeedButton())
         let animatedNormalHeight = fixture.host.sizeThatFits(in: CGSize(width: width, height: 400)).height
-        let noTrailingControlSliderMaxX = try fixture.slider().convert(try fixture.slider().bounds, to: fixture.window).maxX
-        XCTAssertGreaterThan(noTrailingControlSliderMaxX, sliderFrameBefore.maxX + 40)
+        let noTrailingControlScrubberMaxX = try fixture.scrubber().convert(try fixture.scrubber().bounds, to: fixture.window).maxX
+        XCTAssertGreaterThan(noTrailingControlScrubberMaxX, scrubberFrameBefore.maxX + 40)
 
         // Animated video long-press: inline 2× badge occupies the trailing slot without growing height.
         fixture.state.isFastPlayback = true
         fixture.state.playbackRateOverride = 2
         try await fixture.settle()
         let animatedFastHeight = fixture.host.sizeThatFits(in: CGSize(width: width, height: 400)).height
-        let animatedFastSliderMaxX = try fixture.slider().convert(try fixture.slider().bounds, to: fixture.window).maxX
+        let animatedFastScrubberMaxX = try fixture.scrubber().convert(try fixture.scrubber().bounds, to: fixture.window).maxX
         XCTAssertEqual(animatedFastHeight, animatedNormalHeight, accuracy: 2)
         XCTAssertNil(fixture.optionalSpeedButton())
         XCTAssertLessThan(
-            animatedFastSliderMaxX,
-            noTrailingControlSliderMaxX - 40,
+            animatedFastScrubberMaxX,
+            noTrailingControlScrubberMaxX - 40,
             "Animated videos must reserve the trailing slot for the inline fast playback badge during long press"
         )
 
@@ -211,12 +211,12 @@ final class VideoControlViewTests: XCTestCase {
         fixture.state.allowsSpeedSelection = true
         try await fixture.settle()
         let fastHeight = fixture.host.sizeThatFits(in: CGSize(width: width, height: 400)).height
-        let fastSliderMaxX = try fixture.slider().convert(try fixture.slider().bounds, to: fixture.window).maxX
+        let fastScrubberMaxX = try fixture.scrubber().convert(try fixture.scrubber().bounds, to: fixture.window).maxX
         XCTAssertEqual(fastHeight, normalHeight, accuracy: 2, "Fast playback indicator must stay inline without growing control bar height")
         XCTAssertNil(fixture.optionalSpeedButton(), "Speed menu button should be replaced by the inline fast playback badge during long press")
         XCTAssertLessThan(
-            fastSliderMaxX,
-            noTrailingControlSliderMaxX - 40,
+            fastScrubberMaxX,
+            noTrailingControlScrubberMaxX - 40,
             "Inline fast playback badge must occupy the trailing speed slot during long press"
         )
 
@@ -225,6 +225,105 @@ final class VideoControlViewTests: XCTestCase {
         try await fixture.settle()
 
         XCTAssertNotNil(fixture.optionalSpeedButton(), "Speed menu button must return when long press ends")
+    }
+
+    func testLeadingTimeLabelWidthRemainsStableAcrossTenMinuteBoundary() async throws {
+        let fixture = try await Fixture(videoState: .paused(600))
+        defer { fixture.close() }
+        fixture.state.time = CMTime(seconds: 0, preferredTimescale: 600)
+        try await fixture.settle()
+        let scrubberAtZero = try fixture.scrubber()
+        let frameAtZero = scrubberAtZero.convert(scrubberAtZero.bounds, to: fixture.window)
+
+        fixture.state.time = CMTime(seconds: 600, preferredTimescale: 600)
+        try await fixture.settle()
+        let scrubberAtTenMinutes = try fixture.scrubber()
+        let frameAtTenMinutes = scrubberAtTenMinutes.convert(scrubberAtTenMinutes.bounds, to: fixture.window)
+
+        XCTAssertEqual(frameAtZero.width, frameAtTenMinutes.width, accuracy: 0.5)
+        XCTAssertEqual(frameAtZero.minX, frameAtTenMinutes.minX, accuracy: 0.5)
+    }
+
+    func testDraggingPastEndAndLoopingBackTriggersSingleHapticWithoutBouncing() async throws {
+        let fixture = try await Fixture(videoState: .playing(15))
+        defer { fixture.close() }
+        fixture.state.isPlaying = true
+        fixture.state.time = CMTime(seconds: 7.5, preferredTimescale: 600)
+        try await fixture.settle()
+
+        let scrubber = try fixture.scrubber()
+        let midY = scrubber.bounds.midY
+        let width = scrubber.bounds.width
+        XCTAssertGreaterThan(width, 40)
+
+        scrubber.handleTouchBegan(at: CGPoint(x: width * 0.5, y: midY))
+        XCTAssertTrue(scrubber.isScrubbing)
+        XCTAssertFalse(fixture.state.isPlaying)
+
+        scrubber.handleTouchMoved(to: CGPoint(x: width * 0.5 + width + 120, y: midY))
+        scrubber.handleTouchMoved(to: CGPoint(x: width * 0.5 + width + 300, y: midY))
+        XCTAssertEqual(scrubber.progress, 1.0, accuracy: 0.001)
+        XCTAssertEqual(scrubber.hapticFeedbackCount, 1)
+
+        scrubber.handleTouchEnded(at: CGPoint(x: width * 0.5 + width + 300, y: midY))
+        try await fixture.settle()
+        XCTAssertFalse(scrubber.isScrubbing)
+        XCTAssertTrue(fixture.state.isPlaying)
+        XCTAssertEqual(fixture.state.time.seconds, 15.0, accuracy: 0.05)
+        XCTAssertEqual(scrubber.hapticFeedbackCount, 1)
+
+        // Simulate AVQueuePlayer looping immediately back to ~0.002 s.
+        fixture.state.time = CMTime(seconds: 0.002, preferredTimescale: 600)
+        try await Task.sleep(for: .milliseconds(200))
+        try await fixture.settle()
+
+        XCTAssertLessThan(scrubber.progress, 0.05)
+        XCTAssertEqual(scrubber.hapticFeedbackCount, 1)
+        XCTAssertFalse(scrubber.isScrubbing)
+    }
+
+    func testCancellingScrubRestoresOriginalProgressAndPlaybackState() async throws {
+        let fixture = try await Fixture(videoState: .playing(30))
+        defer { fixture.close() }
+        fixture.state.isPlaying = true
+        fixture.state.time = CMTime(seconds: 10, preferredTimescale: 600)
+        try await fixture.settle()
+
+        let scrubber = try fixture.scrubber()
+        let midY = scrubber.bounds.midY
+        let width = scrubber.bounds.width
+
+        scrubber.handleTouchBegan(at: CGPoint(x: width * 0.3, y: midY))
+        scrubber.handleTouchMoved(to: CGPoint(x: width * 0.3 + width, y: midY))
+        XCTAssertEqual(scrubber.progress, 1.0, accuracy: 0.01)
+
+        scrubber.handleTouchCancelled()
+        try await fixture.settle()
+
+        XCTAssertFalse(scrubber.isScrubbing)
+        XCTAssertTrue(fixture.state.isPlaying)
+        XCTAssertEqual(fixture.state.time.seconds, 10.0, accuracy: 0.1)
+        XCTAssertEqual(scrubber.progress, 10.0 / 30.0, accuracy: 0.02)
+    }
+
+    func testTappingTrackJumpsToTappedPositionWithoutHaptic() async throws {
+        let fixture = try await Fixture(videoState: .paused(100))
+        defer { fixture.close() }
+        fixture.state.time = CMTime(seconds: 10, preferredTimescale: 600)
+        try await fixture.settle()
+
+        let scrubber = try fixture.scrubber()
+        let targetX = scrubber.bounds.width * 0.75
+        let midY = scrubber.bounds.midY
+
+        scrubber.handleTouchBegan(at: CGPoint(x: targetX, y: midY))
+        scrubber.handleTouchMoved(to: CGPoint(x: targetX + 2, y: midY))
+        scrubber.handleTouchEnded(at: CGPoint(x: targetX + 2, y: midY))
+        try await fixture.settle()
+
+        XCTAssertEqual(fixture.state.time.seconds, 75.0, accuracy: 2.0)
+        XCTAssertEqual(scrubber.progress, 0.75, accuracy: 0.03)
+        XCTAssertEqual(scrubber.hapticFeedbackCount, 0)
     }
 
     @MainActor
@@ -276,8 +375,8 @@ final class VideoControlViewTests: XCTestCase {
             try await hosted.settle()
         }
 
-        func slider() throws -> UISlider {
-            try XCTUnwrap(VideoControlViewTests.findSlider(in: host.view))
+        func scrubber() throws -> VideoScrubberTouchControl {
+            try XCTUnwrap(VideoControlViewTests.findScrubber(in: host.view))
         }
 
         func speedButton() throws -> UIButton {
@@ -344,9 +443,9 @@ final class VideoControlViewTests: XCTestCase {
         }
     }
 
-    private static func findSlider(in view: UIView) -> UISlider? {
-        if let slider = view as? UISlider { return slider }
-        return view.subviews.lazy.compactMap { findSlider(in: $0) }.first
+    private static func findScrubber(in view: UIView) -> VideoScrubberTouchControl? {
+        if let scrubber = view as? VideoScrubberTouchControl { return scrubber }
+        return view.subviews.lazy.compactMap { findScrubber(in: $0) }.first
     }
 
     @MainActor

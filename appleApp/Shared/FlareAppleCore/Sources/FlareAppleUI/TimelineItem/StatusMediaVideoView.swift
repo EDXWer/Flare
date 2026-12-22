@@ -29,7 +29,7 @@ public final class VideoPlaybackTimeStore {
     }
 }
 
-private struct VideoTimeSource: DynamicProperty {
+struct VideoTimeSource: DynamicProperty {
     @Binding private var binding: CMTime
     private let store: VideoPlaybackTimeStore?
     private let url: String?
@@ -141,6 +141,7 @@ public struct VideoControlView: View {
         #endif
     }
 
+    #if os(iOS)
     @ViewBuilder
     private var controlContent: some View {
         HStack {
@@ -190,6 +191,7 @@ public struct VideoControlView: View {
         )
         .equatable()
     }
+    #endif
 }
 
 private struct VideoFastPlaybackBadge: View, Equatable {
@@ -263,133 +265,6 @@ private struct VideoPlaybackSpeedMenu: View, Equatable {
         .glassButtonStyle(fallbackStyle: .plain)
         .frame(minHeight: 44)
         .contentShape(Rectangle())
-    }
-}
-
-private struct VideoProgressScrubber: View {
-    @Binding var isPlaying: Bool
-    let timeSource: VideoTimeSource
-    let videoState: VideoState
-    let playbackRate: Float
-    @State private var sliderValue: Double = 0
-    @State private var lastKnownDuration: Double = 0
-    @State private var isSeeking = false
-    @State private var wasPlayingBeforeSeek = false
-    @State private var baselineSeconds: Double = 0
-    @State private var baselineDate = Date()
-
-    private struct ProgressUpdates: Hashable {
-        let isActive: Bool
-        let duration: Double
-        let playbackRate: Float
-    }
-
-    var body: some View {
-        HStack {
-            Text(formatTime(sliderValue))
-                .font(.caption)
-                .monospacedDigit()
-
-            Slider(value: $sliderValue, in: 0...max(duration, 0.1)) { editing in
-                isSeeking = editing
-                if editing {
-                    wasPlayingBeforeSeek = isPlaying
-                    isPlaying = false
-                } else {
-                    timeSource.setTime(CMTime(seconds: sliderValue, preferredTimescale: 600))
-                    baselineSeconds = sliderValue
-                    baselineDate = Date()
-                    if wasPlayingBeforeSeek {
-                        isPlaying = true
-                    }
-                }
-            }
-            .accessibilityLabel(
-                Text("media_playback_position", bundle: FlareAppleUILocalization.bundle)
-            )
-
-            Text(formatTime(duration))
-                .font(.caption)
-                .monospacedDigit()
-        }
-        .onAppear {
-            lastKnownDuration = duration
-            let seconds = timeSource.currentTime.seconds.isFinite ? timeSource.currentTime.seconds : 0
-            sliderValue = seconds
-            baselineSeconds = seconds
-            baselineDate = Date()
-        }
-        .onDisappear {
-            if isSeeking { timeSource.setTime(CMTime(seconds: sliderValue, preferredTimescale: 600)) }
-        }
-        .onChange(of: timeSource.currentTime.seconds) { _, newValue in
-            guard !isSeeking, newValue.isFinite else { return }
-            baselineSeconds = newValue
-            baselineDate = Date()
-            sliderValue = newValue
-        }
-        .onChange(of: isProgressActive) { _, active in
-            if active {
-                baselineSeconds = sliderValue
-                baselineDate = Date()
-            }
-        }
-        .onChange(of: playbackRate) { _, _ in
-            baselineSeconds = sliderValue
-            baselineDate = Date()
-        }
-        .onChange(of: duration) { _, newValue in
-            lastKnownDuration = newValue
-            if sliderValue > newValue {
-                sliderValue = newValue
-            }
-        }
-        .task(id: ProgressUpdates(
-            isActive: isProgressActive,
-            duration: duration,
-            playbackRate: playbackRate
-        )) {
-            guard isProgressActive else { return }
-            while !Task.isCancelled {
-                do {
-                    try await Task.sleep(for: .milliseconds(100))
-                } catch {
-                    return
-                }
-                guard !Task.isCancelled else { return }
-                let elapsed = Date().timeIntervalSince(baselineDate)
-                let projected = min(baselineSeconds + elapsed * Double(playbackRate), duration)
-                if projected != sliderValue {
-                    sliderValue = projected
-                }
-            }
-        }
-    }
-
-    private var isProgressActive: Bool {
-        guard !isSeeking, isPlaying, case .playing(let duration) = videoState else { return false }
-        return duration > 0
-    }
-
-    private var duration: Double {
-        switch videoState {
-        case .playing(let duration), .paused(let duration):
-            return duration
-        case .loading:
-            return lastKnownDuration
-        default:
-            return 0
-        }
-    }
-
-    private func formatTime(_ seconds: Double) -> String {
-        if seconds.isNaN || seconds.isInfinite {
-            return "0:00"
-        }
-        let seconds = Int(seconds)
-        let minutes = seconds / 60
-        let remainingSeconds = seconds % 60
-        return String(format: "%d:%02d", minutes, remainingSeconds)
     }
 }
 
