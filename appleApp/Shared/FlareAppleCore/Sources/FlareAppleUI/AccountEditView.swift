@@ -3,6 +3,7 @@ import Foundation
 import ImageIO
 @preconcurrency import KotlinSharedUI
 import SwiftUI
+import SwiftUIBackports
 import UniformTypeIdentifiers
 
 #if os(iOS)
@@ -150,7 +151,7 @@ struct AccountEditContentView: View {
         #endif
         .navigationTitle(presentation.title.text)
         #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
+        .navigationBarTitleDisplayMode(state.availability.canEditProfile ? .inline : .large)
         .navigationBarBackButtonHidden(shouldConfirmDiscard)
         #endif
         .interactiveDismissDisabled(shouldConfirmDiscard)
@@ -185,8 +186,8 @@ struct AccountEditContentView: View {
                         Button(UiStrings.accountEditSave.text) {
                             state.save()
                         }
+                        .buttonStyle(.borderedProminent)
                         .fontWeight(.semibold)
-                        .tint(.accentColor)
                         .disabled(!presentation.isSaveEnabled)
                         .accessibilityIdentifier("account_edit_save_button")
                         #else
@@ -544,6 +545,61 @@ struct AccountEditFormContentView: View {
                 }
             }
 
+            #if os(iOS)
+            if let displayName = form.displayName {
+                Section {
+                    LabeledContent(UiStrings.accountEditDisplayName.text) {
+                        AccountEditControlledTextField(
+                            value: displayName.value,
+                            placeholder: displayName.placeholder?.text ?? UiStrings.accountEditDisplayName.text,
+                            singleLine: true,
+                            inputKind: .plain,
+                            trailingAligned: true,
+                            onValueChange: { state.updateDisplayName(value: $0) }
+                        )
+                    }
+                } footer: {
+                    coreSlotFooter(slot: displayName)
+                }
+            }
+
+            if let bio = form.bio {
+                Section {
+                    AccountEditControlledTextField(
+                        value: bio.value,
+                        placeholder: bio.placeholder?.text ?? UiStrings.accountEditBio.text,
+                        singleLine: false,
+                        inputKind: .plain,
+                        onValueChange: { state.updateBio(value: $0) }
+                    )
+                    .padding(.vertical, 2)
+                } header: {
+                    Text(UiStrings.accountEditBio.text)
+                } footer: {
+                    coreSlotFooter(slot: bio)
+                }
+            }
+
+            ForEach(form.sections, id: \.id) { section in
+                let chunks = partitionAppleSectionFields(section.fields)
+                ForEach(Array(chunks.enumerated()), id: \.element.id) { chunkIndex, chunk in
+                    switch chunk {
+                    case .standardRun(_, let fields):
+                        Section {
+                            ForEach(fields, id: \.id) { field in
+                                declarativeFieldRow(field)
+                            }
+                        } header: {
+                            if chunkIndex == 0, let title = section.title {
+                                Text(title.text)
+                            }
+                        }
+                    case .keyValueGroup(let kvField):
+                        iosKeyValueListSection(kvField)
+                    }
+                }
+            }
+            #else
             if form.displayName != nil || form.bio != nil {
                 Section {
                     if let displayName = form.displayName {
@@ -576,8 +632,119 @@ struct AccountEditFormContentView: View {
                     }
                 }
             }
+            #endif
         }
     }
+
+    #if os(iOS)
+    @ViewBuilder
+    private func coreSlotFooter(slot: EditableTextState) -> some View {
+        let isOverLimit = slot.maxLength.map { slot.currentLength > $0.int32Value } ?? false
+        if slot.error != nil || slot.maxLength != nil {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                if let error = slot.error {
+                    Text(validationErrorMessage(error))
+                        .foregroundStyle(.red)
+                }
+                Spacer(minLength: 0)
+                if let maxLength = slot.maxLength {
+                    Text("\(slot.currentLength) / \(maxLength.int32Value)")
+                        .monospacedDigit()
+                        .foregroundStyle(isOverLimit ? Color.red : Color.secondary)
+                }
+            }
+        }
+    }
+
+    private func iosKeyValueListSection(_ kvField: EditableFieldStateKeyValueList) -> some View {
+        Section {
+            ForEach(kvField.items, id: \.id) { entry in
+                HStack(alignment: .center, spacing: 12) {
+                    Button(role: .destructive) {
+                        state.removeKeyValueItem(fieldId: kvField.id, rowId: entry.id)
+                    } label: {
+                        Image(systemName: "minus.circle.fill")
+                            .font(.title3)
+                            .foregroundStyle(.red)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(Text(FlareAppleUILocalization.string("delete", fallback: "Delete")))
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        AccountEditControlledTextField(
+                            value: entry.key,
+                            placeholder: kvField.keyPlaceholder?.text ?? UiStrings.accountEditFieldKeyPlaceholder.text,
+                            singleLine: true,
+                            inputKind: .plain,
+                            onValueChange: { newKey in
+                                state.updateKeyValueKey(
+                                    fieldId: kvField.id,
+                                    rowId: entry.id,
+                                    key: newKey
+                                )
+                            }
+                        )
+                        .font(.subheadline.weight(.semibold))
+
+                        AccountEditControlledTextField(
+                            value: entry.value,
+                            placeholder: kvField.valuePlaceholder?.text ?? UiStrings.accountEditFieldValuePlaceholder.text,
+                            singleLine: true,
+                            inputKind: .plain,
+                            onValueChange: { newValue in
+                                state.updateKeyValueValue(
+                                    fieldId: kvField.id,
+                                    rowId: entry.id,
+                                    value: newValue
+                                )
+                            }
+                        )
+                        .font(.body)
+                    }
+                }
+                .padding(.vertical, 2)
+                .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                    Button(role: .destructive) {
+                        state.removeKeyValueItem(fieldId: kvField.id, rowId: entry.id)
+                    } label: {
+                        Label(
+                            FlareAppleUILocalization.string("delete", fallback: "Delete"),
+                            systemImage: "trash"
+                        )
+                    }
+                }
+            }
+
+            if kvField.items.count < Int(kvField.maxItems) {
+                Button {
+                    state.addKeyValueItem(fieldId: kvField.id)
+                } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: "plus.circle.fill")
+                            .font(.title3)
+                            .foregroundStyle(.green)
+                        Text(UiStrings.accountEditAddField.text)
+                            .foregroundStyle(.primary)
+                    }
+                }
+            }
+        } header: {
+            Text(kvField.label.text)
+        } footer: {
+            if kvField.description_ != nil || kvField.error != nil {
+                VStack(alignment: .leading, spacing: 4) {
+                    if let description = kvField.description_ {
+                        Text(description.text)
+                    }
+                    if let error = kvField.error {
+                        Text(validationErrorMessage(error))
+                            .foregroundStyle(.red)
+                    }
+                }
+            }
+        }
+    }
+    #endif
 
     private func editableTextSlotRow(
         label: String,
@@ -616,6 +783,72 @@ struct AccountEditFormContentView: View {
     private func declarativeFieldRow(_ field: any EditableFieldState) -> some View {
         switch onEnum(of: field) {
         case .text(let textField):
+            #if os(iOS)
+            if textField.singleLine {
+                VStack(alignment: .leading, spacing: 6) {
+                    LabeledContent(textField.label.text) {
+                        AccountEditControlledTextField(
+                            value: textField.value,
+                            placeholder: textField.placeholder?.text ?? (textField.inputKind == .date ? "YYYY-MM-DD" : textField.label.text),
+                            singleLine: true,
+                            inputKind: textField.inputKind,
+                            trailingAligned: true,
+                            onValueChange: { state.updateTextField(fieldId: textField.id, value: $0) }
+                        )
+                    }
+                    if textField.description_ != nil || textField.maxLength != nil || textField.error != nil {
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            if let error = textField.error {
+                                Text(validationErrorMessage(error))
+                                    .font(.caption)
+                                    .foregroundStyle(.red)
+                            } else if let description = textField.description_ {
+                                Text(description.text)
+                                    .font(.caption)
+                                    .flareSecondaryText()
+                            }
+                            Spacer(minLength: 0)
+                            if let maxLength = textField.maxLength {
+                                Text("\(textField.currentLength) / \(maxLength.int32Value)")
+                                    .font(.caption.monospacedDigit())
+                                    .foregroundStyle(textField.currentLength > maxLength.int32Value ? Color.red : Color.secondary)
+                            }
+                        }
+                    }
+                }
+                .padding(.vertical, 2)
+            } else {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text(textField.label.text)
+                            .font(.subheadline.weight(.medium))
+                        Spacer()
+                        if let maxLength = textField.maxLength {
+                            Text("\(textField.currentLength) / \(maxLength.int32Value)")
+                                .font(.caption.monospacedDigit())
+                                .foregroundStyle(textField.currentLength > maxLength.int32Value ? Color.red : Color.secondary)
+                        }
+                    }
+                    AccountEditControlledTextField(
+                        value: textField.value,
+                        placeholder: textField.placeholder?.text ?? "",
+                        singleLine: false,
+                        inputKind: textField.inputKind,
+                        onValueChange: { state.updateTextField(fieldId: textField.id, value: $0) }
+                    )
+                    if let error = textField.error {
+                        Text(validationErrorMessage(error))
+                            .font(.caption)
+                            .foregroundStyle(.red)
+                    } else if let description = textField.description_ {
+                        Text(description.text)
+                            .font(.caption)
+                            .flareSecondaryText()
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+            #else
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
                     Text(textField.label.text)
@@ -646,6 +879,7 @@ struct AccountEditFormContentView: View {
                 }
             }
             .padding(.vertical, 2)
+            #endif
 
         case .toggle(let toggleField):
             VStack(alignment: .leading, spacing: 4) {
@@ -824,6 +1058,7 @@ struct AccountEditFormContentView: View {
                     }
                     .labelsHidden()
                     .pickerStyle(.menu)
+                    .tint(.secondary)
                     .fixedSize()
                 }
                 #else
@@ -865,6 +1100,16 @@ struct AccountEditFormContentView: View {
                         onOpenSettingDestination(navigation.destination)
                     } label: {
                         HStack(spacing: 12) {
+                            #if os(iOS)
+                            ZStack {
+                                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                    .fill(iosSettingBadgeColor(for: navigation.icon))
+                                Image(systemName: iosSettingBadgeSymbol(for: navigation.icon))
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundStyle(.white)
+                            }
+                            .frame(width: 29, height: 29)
+                            #else
                             ZStack {
                                 RoundedRectangle(cornerRadius: 7, style: .continuous)
                                     .fill(Color.accentColor.opacity(0.14))
@@ -873,6 +1118,7 @@ struct AccountEditFormContentView: View {
                                     .foregroundStyle(Color.accentColor)
                             }
                             .frame(width: 28, height: 28)
+                            #endif
 
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(navigation.title.text)
@@ -900,6 +1146,38 @@ struct AccountEditFormContentView: View {
             }
         }
     }
+
+    #if os(iOS)
+    private func iosSettingBadgeSymbol(for icon: UiIcon) -> String {
+        switch icon {
+        case .list:
+            "list.bullet"
+        case .settings:
+            "gearshape.fill"
+        case .world:
+            "globe"
+        case .profile:
+            "person.fill"
+        case .notification:
+            "bell.fill"
+        default:
+            "slider.horizontal.3"
+        }
+    }
+
+    private func iosSettingBadgeColor(for icon: UiIcon) -> Color {
+        switch icon {
+        case .list:
+            .teal
+        case .settings:
+            .indigo
+        case .world:
+            .blue
+        default:
+            .pink
+        }
+    }
+    #endif
 
     private func errorBanner(message: String, onDismiss: @escaping () -> Void) -> some View {
         HStack(alignment: .top, spacing: 10) {
@@ -932,6 +1210,40 @@ struct AccountEditFormContentView: View {
     }
 }
 
+#if os(iOS)
+private enum AppleSectionFieldChunk: Identifiable {
+    case standardRun(id: String, fields: [any EditableFieldState])
+    case keyValueGroup(EditableFieldStateKeyValueList)
+
+    var id: String {
+        switch self {
+        case .standardRun(let id, _): id
+        case .keyValueGroup(let field): "kv_\(field.id)"
+        }
+    }
+}
+
+private func partitionAppleSectionFields(_ fields: [any EditableFieldState]) -> [AppleSectionFieldChunk] {
+    var chunks: [AppleSectionFieldChunk] = []
+    var currentRun: [any EditableFieldState] = []
+    for field in fields {
+        if case .keyValueList(let kvField) = onEnum(of: field) {
+            if !currentRun.isEmpty {
+                chunks.append(.standardRun(id: "run_\(chunks.count)_\(currentRun[0].id)", fields: currentRun))
+                currentRun.removeAll()
+            }
+            chunks.append(.keyValueGroup(kvField))
+        } else {
+            currentRun.append(field)
+        }
+    }
+    if !currentRun.isEmpty {
+        chunks.append(.standardRun(id: "run_\(chunks.count)_\(currentRun[0].id)", fields: currentRun))
+    }
+    return chunks
+}
+#endif
+
 enum AccountEditImageTarget: Identifiable {
     case banner
     case avatar
@@ -949,8 +1261,13 @@ struct AccountEditHeaderPreview: View {
     let onRemove: (AccountEditImageTarget) -> Void
     let onReset: (AccountEditImageTarget) -> Void
 
+    #if os(iOS)
+    private let bannerHeight: CGFloat = 144
+    private let avatarSize: CGFloat = 88
+    #else
     private let bannerHeight: CGFloat = 140
     private let avatarSize: CGFloat = 84
+    #endif
 
     private var ringColor: Color {
         #if os(iOS)
@@ -999,19 +1316,22 @@ struct AccountEditHeaderPreview: View {
                             Label {
                                 Text(UiStrings.accountEditBanner.text)
                             } icon: {
-                                Image(systemName: "camera")
+                                Image(systemName: "camera.fill")
                             }
-                            .font(.caption.weight(.medium))
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
-                            .foregroundStyle(.white)
-                            .background(.black.opacity(0.6), in: Capsule())
+                            .font(.caption.weight(.semibold))
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 7)
+                            .foregroundStyle(.primary)
+                            .backport
+                            .glassEffect(.regularInteractive, in: .capsule, fallbackBackground: .regularMaterial)
                         }
-                        .padding(10)
+                        .buttonStyle(.plain)
+                        .tint(.primary)
+                        .padding(12)
                         #endif
                     }
                     #if os(iOS)
-                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
                     #else
                     .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                     #endif
@@ -1076,15 +1396,12 @@ struct AccountEditHeaderPreview: View {
                                 .stroke(ringColor, lineWidth: 3.5)
                         }
 
-                        Image(systemName: "camera")
-                            .font(.caption2)
-                            .foregroundStyle(.white)
-                            .padding(6)
-                            .background(.black.opacity(0.72), in: Circle())
-                            .overlay {
-                                Circle()
-                                    .stroke(ringColor, lineWidth: 2)
-                            }
+                        Image(systemName: "camera.fill")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(.primary)
+                            .padding(8)
+                            .backport
+                            .glassEffect(.regularInteractive, in: .circle, fallbackBackground: .regularMaterial)
                     }
                 }
                 .buttonStyle(.plain)
@@ -1136,20 +1453,31 @@ struct AccountEditHeaderPreview: View {
         ZStack {
             ringColor
             if isAvatar {
+                #if os(iOS)
+                Color(uiColor: .secondarySystemGroupedBackground)
+                Color.accentColor.opacity(0.12)
+                #else
                 Color.accentColor.opacity(0.14)
+                #endif
             } else {
                 LinearGradient(
                     colors: [
                         Color.accentColor.opacity(0.18),
-                        Color.secondary.opacity(0.14),
+                        Color.indigo.opacity(0.12),
                     ],
                     startPoint: .topLeading,
                     endPoint: .bottomTrailing
                 )
             }
+            #if os(iOS)
+            Image(systemName: isRemoved ? "trash" : (isAvatar ? "person.fill" : "photo"))
+                .font(.system(size: isAvatar ? 32 : 24, weight: .medium))
+                .foregroundStyle(.secondary)
+            #else
             Image(fontAwesome: isRemoved ? .trash : (isAvatar ? .circleUser : .image))
                 .font(.system(size: isAvatar ? 30 : 24))
                 .foregroundStyle(.secondary)
+            #endif
         }
     }
 
@@ -1189,7 +1517,11 @@ struct AccountEditHeaderPreview: View {
                     Label {
                         Text(UiStrings.accountEditChooseImage.text)
                     } icon: {
+                        #if os(iOS)
+                        Image(systemName: "photo.on.rectangle")
+                        #else
                         Image(fontAwesome: .image)
+                        #endif
                     }
                 }
             }
@@ -1215,7 +1547,11 @@ struct AccountEditHeaderPreview: View {
                     Label {
                         Text(UiStrings.accountEditRemoveImage.text)
                     } icon: {
+                        #if os(iOS)
+                        Image(systemName: "trash")
+                        #else
                         Image(fontAwesome: .trash)
+                        #endif
                     }
                 }
             }
@@ -1242,6 +1578,7 @@ private struct AccountEditControlledTextField: View {
     let placeholder: String
     let singleLine: Bool
     let inputKind: AccountEditFieldText.InputKind
+    let trailingAligned: Bool
     let onValueChange: (String) -> Void
 
     @State private var localText: String
@@ -1253,12 +1590,14 @@ private struct AccountEditControlledTextField: View {
         placeholder: String,
         singleLine: Bool,
         inputKind: AccountEditFieldText.InputKind,
+        trailingAligned: Bool = false,
         onValueChange: @escaping (String) -> Void
     ) {
         self.value = value
         self.placeholder = placeholder
         self.singleLine = singleLine
         self.inputKind = inputKind
+        self.trailingAligned = trailingAligned
         self.onValueChange = onValueChange
         _localText = State(initialValue: value)
         _lastDispatched = State(initialValue: value)
@@ -1278,6 +1617,7 @@ private struct AccountEditControlledTextField: View {
             }
         }
         #if os(iOS)
+        .multilineTextAlignment(trailingAligned && singleLine ? .trailing : .leading)
         .keyboardType(inputKind == .url ? .URL : .default)
         .textInputAutocapitalization(inputKind == .url || inputKind == .date ? .never : .sentences)
         .autocorrectionDisabled(inputKind == .url || inputKind == .date)

@@ -109,10 +109,10 @@ final class AccountEditViewTests: XCTestCase {
         XCTAssertFalse(savingPresentation.isSaveEnabled)
 
         let pdfText = try renderPDFText(makeFormContent(state: cleanState, presentation: cleanPresentation))
-        XCTAssertTrue(pdfText.contains("Displayname5/50"), "Expected display name label & counter in rendered text: \(pdfText)")
-        XCTAssertTrue(pdfText.contains("Bio11/160"), "Expected bio label & counter in rendered text: \(pdfText)")
+        XCTAssertTrue(pdfText.contains("Displayname") && pdfText.contains("5/50"), "Expected display name label & counter in rendered text: \(pdfText)")
+        XCTAssertTrue(pdfText.contains("Bio") && pdfText.contains("11/160"), "Expected bio label & counter in rendered text: \(pdfText)")
         XCTAssertTrue(pdfText.contains("Profileoptions"), "Expected section header in rendered text: \(pdfText)")
-        XCTAssertTrue(pdfText.contains("Website19/100"), "Expected text field label & counter in rendered text: \(pdfText)")
+        XCTAssertTrue(pdfText.contains("Website") && pdfText.contains("19/100"), "Expected text field label & counter in rendered text: \(pdfText)")
         XCTAssertTrue(pdfText.contains("Botaccount"), "Expected toggle label in rendered text: \(pdfText)")
         XCTAssertTrue(pdfText.contains("Links"), "Expected key-value list label in rendered text: \(pdfText)")
         XCTAssertTrue(pdfText.contains("Addfield"), "Expected add-field button in rendered text: \(pdfText)")
