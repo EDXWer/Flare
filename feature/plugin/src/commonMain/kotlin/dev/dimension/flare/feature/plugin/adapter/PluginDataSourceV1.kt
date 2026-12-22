@@ -39,6 +39,7 @@ import dev.dimension.flare.data.datasource.microblog.paging.PagingResult
 import dev.dimension.flare.data.datasource.microblog.paging.RemoteLoader
 import dev.dimension.flare.data.datasource.microblog.paging.ShareRepliesLoader
 import dev.dimension.flare.data.datasource.microblog.paging.notSupported
+import dev.dimension.flare.data.model.PostMediaLayout
 import dev.dimension.flare.data.model.ProxyRef
 import dev.dimension.flare.data.model.tab.TimelineCandidate
 import dev.dimension.flare.data.model.tab.TimelineSpec
@@ -88,6 +89,7 @@ import dev.dimension.flare.feature.plugin.wire.TimelinePageLoadRequestV2
 import dev.dimension.flare.feature.plugin.wire.TimelinePageRequestV1
 import dev.dimension.flare.feature.plugin.wire.USER_ACTIONS_V1
 import dev.dimension.flare.feature.plugin.wire.VisibilityV1
+import dev.dimension.flare.feature.plugin.wire.toHost
 import dev.dimension.flare.feature.plugin.wire.requireActionToken
 import dev.dimension.flare.feature.plugin.wire.requireDeleteResult
 import dev.dimension.flare.feature.plugin.wire.requirePostMutationResult
@@ -1109,6 +1111,9 @@ internal class PluginDataSourceV1 private constructor(
                         originHost = Url(origin).accountHost(),
                         capabilities = capabilities,
                         supportedComposeTypes = composeConfig?.supportedTypes.orEmpty(),
+                        defaultMediaLayout =
+                            plugin.installed.manifest.socialPlatform.mediaLayout
+                                ?.toHost() ?: PostMediaLayout.Grid,
                     ),
                 timelineSpecs = timelineSpecs,
                 dynamicTimelineSpec = dynamicTimelineSpec,

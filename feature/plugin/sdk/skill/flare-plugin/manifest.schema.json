@@ -360,6 +360,22 @@
           "type": "boolean",
           "default": true,
           "description": "Whether users may connect custom origins beyond recommendedOrigins (API v2 only when false; requires nonempty recommendedOrigins)."
+        },
+        "mediaLayout": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "grid",
+                "carousel"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Default post media layout for this platform (API v2 only). Individual posts may override it via PostV1.preferredMediaLayout."
         }
       },
       "required": [
@@ -3121,6 +3137,9 @@
               },
               "allowCustomOrigin": {
                 "const": true
+              },
+              "mediaLayout": {
+                "type": "null"
               },
               "loginMethods": {
                 "type": "array",

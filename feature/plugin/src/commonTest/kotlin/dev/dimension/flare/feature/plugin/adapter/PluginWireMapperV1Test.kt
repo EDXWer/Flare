@@ -4,6 +4,7 @@ import dev.dimension.flare.data.datasource.microblog.ActionMenu
 import dev.dimension.flare.data.datasource.microblog.ComposeType
 import dev.dimension.flare.data.datasource.microblog.PostActionFamily
 import dev.dimension.flare.data.model.IconType
+import dev.dimension.flare.data.model.PostMediaLayout
 import dev.dimension.flare.data.model.ProxyRef
 import dev.dimension.flare.feature.plugin.abi.PluginAbiV1
 import dev.dimension.flare.feature.plugin.abi.PluginJsonV1
@@ -29,6 +30,7 @@ import dev.dimension.flare.feature.plugin.wire.MangaTagGroupV1
 import dev.dimension.flare.feature.plugin.wire.MangaTagV1
 import dev.dimension.flare.feature.plugin.wire.MangaV1
 import dev.dimension.flare.feature.plugin.wire.MediaClickPolicyV1
+import dev.dimension.flare.feature.plugin.wire.MediaLayoutV1
 import dev.dimension.flare.feature.plugin.wire.MediaTypeV1
 import dev.dimension.flare.feature.plugin.wire.MediaV1
 import dev.dimension.flare.feature.plugin.wire.MessageV1
@@ -38,6 +40,7 @@ import dev.dimension.flare.feature.plugin.wire.PostPresentationV1
 import dev.dimension.flare.feature.plugin.wire.PostV1
 import dev.dimension.flare.feature.plugin.wire.ProfileV1
 import dev.dimension.flare.feature.plugin.wire.RelationV1
+import dev.dimension.flare.feature.plugin.wire.ReplyPreviewV1
 import dev.dimension.flare.feature.plugin.wire.RichTextFormatV1
 import dev.dimension.flare.feature.plugin.wire.RichTextV1
 import dev.dimension.flare.feature.plugin.wire.SemanticActionV1
@@ -1206,6 +1209,43 @@ class PluginWireMapperV1Test {
         )
     }
 
+    @Test
+    fun mapsPreferredMediaLayoutWithPostOverrideOverPlatformDefaultAcrossNestedPosts() {
+        val accountKey = MicroBlogKey("me", "local.example")
+        val quote = post.copy(key = EntityKeyV1("quote-1", "remote.example"))
+        val repost = post.copy(key = EntityKeyV1("repost-1", "remote.example"))
+        val parent = post.copy(key = EntityKeyV1("parent-1", "remote.example"))
+        val reply = post.copy(key = EntityKeyV1("reply-1", "remote.example"))
+        val item =
+            TimelineItemV1.Post(
+                post = post,
+                presentation =
+                    PostPresentationV1(
+                        inlineParents = listOf(TimelineItemV1.Post(parent)),
+                        quotes = listOf(quote),
+                        repost = repost,
+                        replyPreview = ReplyPreviewV1(items = listOf(reply)),
+                    ),
+            )
+
+        val defaultMapped = assertIs<UiTimelineV2.TimelinePostItem>(mapper.timelineItem(item))
+        assertEquals(PostMediaLayout.Grid, defaultMapped.post.preferredMediaLayout)
+
+        val carouselMapper = createMapper(accountKey, defaultMediaLayout = PostMediaLayout.Carousel)
+        val carouselMapped = assertIs<UiTimelineV2.TimelinePostItem>(carouselMapper.timelineItem(item))
+        assertEquals(PostMediaLayout.Carousel, carouselMapped.post.preferredMediaLayout)
+        assertEquals(PostMediaLayout.Carousel, carouselMapped.presentation.quotes.single().preferredMediaLayout)
+        assertEquals(PostMediaLayout.Carousel, carouselMapped.presentation.repost?.preferredMediaLayout)
+        assertEquals(PostMediaLayout.Carousel, carouselMapped.presentation.inlineParents.single().post.preferredMediaLayout)
+        assertEquals(PostMediaLayout.Carousel, carouselMapped.presentation.replyPreview?.items?.single()?.preferredMediaLayout)
+
+        val gridOverride = carouselMapper.post(post.copy(preferredMediaLayout = MediaLayoutV1.Grid)).post
+        assertEquals(PostMediaLayout.Grid, gridOverride.preferredMediaLayout)
+
+        val carouselOverride = mapper.post(post.copy(preferredMediaLayout = MediaLayoutV1.Carousel)).post
+        assertEquals(PostMediaLayout.Carousel, carouselOverride.preferredMediaLayout)
+    }
+
     private fun createMapper(
         accountKey: MicroBlogKey?,
         mediaNetwork: Boolean = true,
@@ -1218,6 +1258,7 @@ class PluginWireMapperV1Test {
         pageImageAvailable: Boolean = true,
         pluginId: String = "test.plugin",
         platformId: String = "Test",
+        defaultMediaLayout: PostMediaLayout = PostMediaLayout.Grid,
     ): PluginWireMapperV1 =
         PluginWireMapperV1(
             supportedComposeTypes = supportedComposeTypes,
@@ -1227,6 +1268,7 @@ class PluginWireMapperV1Test {
             platformId = platformId,
             accountKey = accountKey,
             originHost = "local.example",
+            defaultMediaLayout = defaultMediaLayout,
             capabilities =
                 PluginSessionCapabilitiesV1(
                     declarations = emptyMap(),

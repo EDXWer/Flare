@@ -4,6 +4,7 @@ import dev.dimension.flare.feature.plugin.abi.PluginAbiV1
 import dev.dimension.flare.feature.plugin.abi.PluginJsonV1
 import dev.dimension.flare.feature.plugin.installer.validatePluginCatalogs
 import dev.dimension.flare.feature.plugin.manifest.socialPlatform
+import dev.dimension.flare.feature.plugin.wire.MediaLayoutV1
 import dev.dimension.flare.ui.model.UiText
 import dev.dimension.flare.ui.model.UiTextArgument
 import kotlinx.serialization.SerializationException
@@ -748,13 +749,32 @@ class PluginManifestV1Test {
         assertTrue(probesOnTimeline.validate().errors.any { it.code == "capability.config" })
     }
 
-    private fun validateManifest(
+    @Test
+    fun platformMediaLayoutRequiresApiV2AndAcceptsGridOrCarousel() {
+        val carouselManifest = decodeManifest(apiVersion = 2, mediaLayout = "carousel")
+        assertEquals(MediaLayoutV1.Carousel, carouselManifest.socialPlatform.mediaLayout)
+        assertTrue(carouselManifest.validate().isValid)
+
+        val gridManifest = decodeManifest(apiVersion = 2, mediaLayout = "grid")
+        assertEquals(MediaLayoutV1.Grid, gridManifest.socialPlatform.mediaLayout)
+        assertTrue(gridManifest.validate().isValid)
+
+        val v1Validation = validateManifest(apiVersion = 1, mediaLayout = "carousel")
+        assertFalse(v1Validation.isValid)
+        assertTrue(
+            v1Validation.errors.any { it.code == "mediaLayout.version" && it.path == "platform.mediaLayout" },
+            "Expected mediaLayout.version at platform.mediaLayout, got: ${v1Validation.errors}",
+        )
+    }
+
+    private fun decodeManifest(
         apiVersion: Int,
         loginMethods: String = """[{"id":"oauth","interaction":"OAuth","title":"OAuth"}]""",
         guest: String? = null,
         recommendedOrigins: String? = null,
         allowCustomOrigin: Boolean? = null,
-    ): ManifestValidationV1 {
+        mediaLayout: String? = null,
+    ): PluginManifestV1 {
         val root = PluginJsonV1.parseToJsonElement(VALID_MANIFEST).jsonObject
         val platform = root.getValue("platform").jsonObject
         val updatedPlatform =
@@ -770,6 +790,9 @@ class PluginManifestV1Test {
                 if (allowCustomOrigin != null) {
                     put("allowCustomOrigin", JsonPrimitive(allowCustomOrigin))
                 }
+                if (mediaLayout != null) {
+                    put("mediaLayout", JsonPrimitive(mediaLayout))
+                }
             }
         val updatedManifest =
             JsonObject(
@@ -779,8 +802,25 @@ class PluginManifestV1Test {
                     put("platform", JsonObject(updatedPlatform))
                 },
             )
-        return PluginJsonV1.decodeFromJsonElement<PluginManifestV1>(updatedManifest).validate()
+        return PluginJsonV1.decodeFromJsonElement<PluginManifestV1>(updatedManifest)
     }
+
+    private fun validateManifest(
+        apiVersion: Int,
+        loginMethods: String = """[{"id":"oauth","interaction":"OAuth","title":"OAuth"}]""",
+        guest: String? = null,
+        recommendedOrigins: String? = null,
+        allowCustomOrigin: Boolean? = null,
+        mediaLayout: String? = null,
+    ): ManifestValidationV1 =
+        decodeManifest(
+            apiVersion = apiVersion,
+            loginMethods = loginMethods,
+            guest = guest,
+            recommendedOrigins = recommendedOrigins,
+            allowCustomOrigin = allowCustomOrigin,
+            mediaLayout = mediaLayout,
+        ).validate()
 
     private fun validMethodTable(): PluginMethodTableV1 =
         PluginMethodTableV1(

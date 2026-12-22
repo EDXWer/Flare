@@ -523,6 +523,8 @@ interface PostV1 {
   authorSubtitle?: string;
   /** Defaults to detailType behavior; openMedia requires negotiated post.detail. */
   mediaClickPolicy?: "openMedia" | "openTarget";
+  /** Overrides platform.mediaLayout for this post when the user selects Auto layout. */
+  preferredMediaLayout?: "grid" | "carousel";
   /** Omit visibility when supplying this field. Older Hosts display no visibility indicator. */
   extendedVisibility?: ExtendedVisibilityV1;
 }
