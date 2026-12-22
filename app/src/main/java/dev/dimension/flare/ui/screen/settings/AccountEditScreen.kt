@@ -114,7 +114,6 @@ import dev.dimension.flare.ui.component.FlareDropdownMenu
 import dev.dimension.flare.ui.component.FlareLargeFlexibleTopAppBar
 import dev.dimension.flare.ui.component.FlareScaffold
 import dev.dimension.flare.ui.component.NetworkImage
-import dev.dimension.flare.ui.component.TabIcon
 import dev.dimension.flare.ui.component.ThemeIconData
 import dev.dimension.flare.ui.component.ThemedIcon
 import dev.dimension.flare.ui.component.resolveText
@@ -123,7 +122,6 @@ import dev.dimension.flare.ui.model.UiIcon
 import dev.dimension.flare.ui.model.UiState
 import dev.dimension.flare.ui.model.UiStrings
 import dev.dimension.flare.ui.model.UiText
-import dev.dimension.flare.ui.model.takeSuccess
 import dev.dimension.flare.ui.model.toUiImage
 import dev.dimension.flare.ui.presenter.invoke
 import dev.dimension.flare.ui.presenter.settings.AccountEditFormState
@@ -185,13 +183,6 @@ private fun partitionSectionFields(fields: List<EditableFieldState>): List<Secti
     }
     return chunks
 }
-
-private fun formatAndroidAccountHandle(key: MicroBlogKey): String =
-    if (key.host.isNotBlank()) {
-        "@${key.id.removePrefix("@")}@${key.host}"
-    } else {
-        key.id
-    }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -286,28 +277,6 @@ internal fun AccountEditScreenContent(
                     UiStrings.AccountSettingsTitle
                 },
             ).resolveText()
-    val account = state.account.takeSuccess()
-    val subtitleContent: (@Composable () -> Unit)? =
-        account?.let { resolvedAccount ->
-            {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    TabIcon(
-                        icon = resolvedAccount.platformIcon,
-                        contentDescription = null,
-                        color = MaterialTheme.colorScheme.primary,
-                        size = 13.dp,
-                    )
-                    Text(
-                        text = "${resolvedAccount.platformDisplayNameText.resolveText()} · ${formatAndroidAccountHandle(resolvedAccount.accountKey)}",
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-        }
 
     FlareScaffold(
         modifier = Modifier.nestedScroll(topAppBarScrollBehavior.nestedScrollConnection),
@@ -320,7 +289,6 @@ internal fun AccountEditScreenContent(
                         overflow = TextOverflow.Ellipsis,
                     )
                 },
-                subtitle = subtitleContent,
                 navigationIcon = { BackButton(onBack = requestBack) },
                 scrollBehavior = topAppBarScrollBehavior,
                 actions = {
