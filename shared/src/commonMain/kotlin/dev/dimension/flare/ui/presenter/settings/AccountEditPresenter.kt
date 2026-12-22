@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -59,37 +60,37 @@ public class AccountEditPresenter(
         val serviceState = accountServiceProvider(accountType = accountType, repository = accountRepository)
         val currentService = serviceState.takeSuccess()?.takeIf { it !== UnavailableMicroblogDataSource }
         val capability = currentService?.capabilities?.accountSettings
-        val availability =
+        val (availability, staticSettingEntries) =
             if (capability != null) {
-                val initial =
-                    remember(capability) {
-                        (capability.availability as? StateFlow<AccountSettingsAvailability>)?.value
-                            ?: AccountSettingsAvailability()
-                    }
-                produceState(initialValue = initial, key1 = capability) {
-                    capability.availability
-                        .catch { emit(AccountSettingsAvailability()) }
-                        .distinctUntilChanged()
-                        .collect { value = it }
-                }.value
+                key(capability) {
+                    val initialAvailability =
+                        remember {
+                            (capability.availability as? StateFlow<AccountSettingsAvailability>)?.value
+                                ?: AccountSettingsAvailability()
+                        }
+                    val currentAvailability =
+                        produceState(initialValue = initialAvailability) {
+                            capability.availability
+                                .catch { emit(AccountSettingsAvailability()) }
+                                .distinctUntilChanged()
+                                .collect { value = it }
+                        }.value
+                    val initialEntries =
+                        remember {
+                            (capability.settingEntries as? StateFlow<ImmutableList<AccountSettingEntry>>)?.value
+                                ?: persistentListOf()
+                        }
+                    val currentEntries =
+                        produceState(initialValue = initialEntries) {
+                            capability.settingEntries
+                                .catch { emit(persistentListOf()) }
+                                .distinctUntilChanged()
+                                .collect { value = it }
+                        }.value
+                    currentAvailability to currentEntries
+                }
             } else {
-                AccountSettingsAvailability()
-            }
-        val staticSettingEntries =
-            if (capability != null) {
-                val initial =
-                    remember(capability) {
-                        (capability.settingEntries as? StateFlow<ImmutableList<AccountSettingEntry>>)?.value
-                            ?: persistentListOf()
-                    }
-                produceState(initialValue = initial, key1 = capability) {
-                    capability.settingEntries
-                        .catch { emit(persistentListOf()) }
-                        .distinctUntilChanged()
-                        .collect { value = it }
-                }.value
-            } else {
-                persistentListOf()
+                AccountSettingsAvailability() to persistentListOf()
             }
         val profileEditor = capability?.profileEditor
         val scope = rememberCoroutineScope()

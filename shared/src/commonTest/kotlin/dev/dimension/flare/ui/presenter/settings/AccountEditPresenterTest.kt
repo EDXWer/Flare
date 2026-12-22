@@ -60,6 +60,7 @@ import dev.dimension.flare.ui.model.createSampleUser
 import dev.dimension.flare.ui.model.takeSuccess
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -70,6 +71,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
@@ -82,7 +84,6 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
-import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
@@ -452,14 +453,112 @@ class AccountEditPresenterTest : RobolectricTest() {
 
                 // Banner capability guards reject unsupported URL input and removal
                 reset.setBannerUrl("https://cdn.example.org/ignored.png")
-                reset.removeBanner()
+                reset.updateDisplayName("Alice 2")
+                val afterRejectedUrl = states.await { it.form()?.displayName?.value == "Alice 2" }
+                assertEquals(ProfileImageChange.Unchanged, afterRejectedUrl.form()?.banner?.change)
+                afterRejectedUrl.updateDisplayName("Alice")
+                val afterUrlRevert = states.await { it.form()?.displayName?.value == "Alice" }
+                assertFalse(afterUrlRevert.hasUnsavedChanges)
+
+                afterUrlRevert.removeBanner()
+                afterUrlRevert.updateDisplayName("Alice 3")
+                val afterRejectedRemove = states.await { it.form()?.displayName?.value == "Alice 3" }
+                assertEquals(ProfileImageChange.Unchanged, afterRejectedRemove.form()?.banner?.change)
+                afterRejectedRemove.updateDisplayName("Alice")
+                val afterRemoveRevert = states.await { it.form()?.displayName?.value == "Alice" }
+                assertFalse(afterRemoveRevert.hasUnsavedChanges)
+
                 val bannerFile = createTestFileItem(root, "banner.png", byteArrayOf(4, 5, 6), FileType.Image)
-                reset.setBannerFile(bannerFile)
+                afterRemoveRevert.setBannerFile(bannerFile)
                 val bannerUploaded = states.await { it.form()?.banner?.change == ProfileImageChange.Upload(bannerFile) }
                 assertEquals(ProfileImageChange.Upload(bannerFile), bannerUploaded.form()?.banner?.change)
                 bannerUploaded.resetBanner()
                 val bannerReset = states.await { it.form()?.banner?.change == ProfileImageChange.Unchanged }
                 assertFalse(bannerReset.hasUnsavedChanges)
+                states.cancel()
+            }
+        }
+
+    @Test
+    fun switchingToSettingsOnlyCapabilityNeverLoadsDraftFromStaleAvailability() =
+        runTest {
+            withContext(Dispatchers.Default) {
+                val externalPlatformId = "TestExternalEdit"
+
+                fun registerExternal(capability: AccountSettingsCapability) {
+                    val source =
+                        object : MicroblogDataSource by UnavailableMicroblogDataSource, DataSourceCapabilityProvider {
+                            override val authenticatedAccountKey: MicroBlogKey = accountKey
+                            override val authenticatedProfile: UiProfile = createSampleUser().copy(key = accountKey)
+                            override val capabilitySet: DataSourceCapabilitySet =
+                                DataSourceCapabilitySet(accountSettings = capability)
+                        }
+                    repository.platformRegistry.replaceExternal(
+                        externalPlatformId,
+                        object : PlatformSpec {
+                            override val platformId: String = externalPlatformId
+                            override val metadata: PlatformMetadata =
+                                PlatformMetadata(
+                                    displayName = "Test External Edit",
+                                    icon = UiIcon.World.asType(),
+                                )
+                            override val isDefaultGuest: Boolean = false
+                            override val timelineSpecs: ImmutableList<TimelineSpec<out TimelineSpec.Data>> = persistentListOf()
+
+                            override fun deepLinks(accountKey: MicroBlogKey): ImmutableList<PlatformDeepLink<*>> = persistentListOf()
+
+                            override fun createDataSource(context: PlatformDataSourceContext): MicroblogDataSource = source
+
+                            override fun guestDataSource(
+                                host: String,
+                                locale: String,
+                            ): MicroblogDataSource = source
+                        },
+                    )
+                }
+
+                val editor1 = FakeProfileEditor { sampleDraft() }
+                val cap1 =
+                    FakeAccountSettingsCapability(
+                        availability = AccountSettingsAvailability(canEditProfile = true, hasAccountSettings = false),
+                        entries = persistentListOf(),
+                        profileEditor = editor1,
+                    )
+                registerExternal(cap1)
+                repository.addAccount(UiAccount(accountKey, externalPlatformId), "credential")
+                val record = requireNotNull(repository.find(accountKey))
+                repository.getOrCreateDataSource(record)
+
+                val states = observePresenter()
+                val loaded = states.await { it.profileDraftState is UiState.Success }
+                assertEquals(1, editor1.loadDraftCalls)
+                assertTrue(loaded.availability.canEditProfile)
+
+                val relayEntry = nostrRelayEntry()
+                val availabilityGate = CompletableDeferred<AccountSettingsAvailability>()
+                val editor2 = FakeProfileEditor { sampleDraft() }
+                val cap2 =
+                    object : AccountSettingsCapability {
+                        override val availability: Flow<AccountSettingsAvailability> =
+                            flow { emit(availabilityGate.await()) }
+                        override val settingEntries: Flow<ImmutableList<AccountSettingEntry>> =
+                            MutableStateFlow(persistentListOf(relayEntry))
+                        override val profileEditor: AccountProfileEditor = editor2
+                    }
+                registerExternal(cap2)
+
+                val switched = states.await { it.settingEntries == listOf<AccountSettingEntry>(relayEntry) }
+                assertFalse(switched.availability.canEditProfile)
+                assertNull(switched.profileDraftState)
+                assertFalse(switched.canSave)
+                assertEquals(0, editor2.loadDraftCalls)
+
+                availabilityGate.complete(AccountSettingsAvailability(canEditProfile = false, hasAccountSettings = true))
+                val settled = states.await { it.availability.hasAccountSettings }
+                assertFalse(settled.availability.canEditProfile)
+                assertNull(settled.profileDraftState)
+                assertFalse(settled.canSave)
+                assertEquals(0, editor2.loadDraftCalls)
                 states.cancel()
             }
         }
