@@ -12,6 +12,8 @@ public final class VideoScrubberTouchControl: UIControl {
     public private(set) var hapticFeedbackCount: Int = 0
     public private(set) var isScrubbing: Bool = false
 
+    var canScrub: Bool = true
+    var isRightToLeft: Bool = false
     var onBegin: (() -> Void)?
     var onUpdate: ((VideoScrubberUpdate) -> Void)?
     var onEnd: ((VideoScrubberEndResult) -> Void)?
@@ -44,15 +46,20 @@ public final class VideoScrubberTouchControl: UIControl {
     }
 
     public func handleTouchBegan(at point: CGPoint) {
+        guard canScrub else { return }
         isScrubbing = true
         feedbackGenerator.prepare()
-        engine.begin(at: point, currentProgress: progress)
+        engine.begin(at: logicalPoint(for: point), currentProgress: progress)
         onBegin?()
     }
 
     public func handleTouchMoved(to point: CGPoint) {
         guard isScrubbing else { return }
-        let update = engine.update(to: point, trackMidY: bounds.midY, trackWidth: bounds.width)
+        let update = engine.update(
+            to: logicalPoint(for: point),
+            trackMidY: bounds.midY,
+            trackWidth: bounds.width
+        )
         progress = update.progress
         if update.hapticTriggered {
             feedbackGenerator.impactOccurred(intensity: 0.7)
@@ -63,10 +70,15 @@ public final class VideoScrubberTouchControl: UIControl {
 
     public func handleTouchEnded(at point: CGPoint) {
         guard isScrubbing else { return }
-        let result = engine.end(at: point, trackWidth: bounds.width)
+        let result = engine.end(at: logicalPoint(for: point), trackWidth: bounds.width)
         isScrubbing = false
         progress = result.progress
         onEnd?(result)
+    }
+
+    private func logicalPoint(for point: CGPoint) -> CGPoint {
+        guard isRightToLeft else { return point }
+        return CGPoint(x: bounds.width - point.x, y: point.y)
     }
 
     public func handleTouchCancelled() {
@@ -107,6 +119,8 @@ public final class VideoScrubberTouchControl: UIControl {
 
 private struct VideoScrubberTouchOverlay: UIViewRepresentable {
     let normalizedProgress: Double
+    let canScrub: Bool
+    let isRightToLeft: Bool
     let onBegin: () -> Void
     let onUpdate: (VideoScrubberUpdate) -> Void
     let onEnd: (VideoScrubberEndResult) -> Void
@@ -114,17 +128,19 @@ private struct VideoScrubberTouchOverlay: UIViewRepresentable {
 
     func makeUIView(context: Context) -> VideoScrubberTouchControl {
         let control = VideoScrubberTouchControl()
-        updateCallbacks(on: control)
+        updateControl(control)
         control.syncExternalProgress(normalizedProgress)
         return control
     }
 
     func updateUIView(_ uiView: VideoScrubberTouchControl, context: Context) {
-        updateCallbacks(on: uiView)
+        updateControl(uiView)
         uiView.syncExternalProgress(normalizedProgress)
     }
 
-    private func updateCallbacks(on control: VideoScrubberTouchControl) {
+    private func updateControl(_ control: VideoScrubberTouchControl) {
+        control.canScrub = canScrub
+        control.isRightToLeft = isRightToLeft
         control.onBegin = onBegin
         control.onUpdate = onUpdate
         control.onEnd = onEnd
@@ -133,6 +149,7 @@ private struct VideoScrubberTouchOverlay: UIViewRepresentable {
 }
 
 struct VideoProgressScrubber: View {
+    @Environment(\.layoutDirection) private var layoutDirection
     @Binding var isPlaying: Bool
     let timeSource: VideoTimeSource
     let videoState: VideoState
@@ -174,7 +191,9 @@ struct VideoProgressScrubber: View {
                 let stretch = abs(overscrollOffset)
                 let renderedWidth = max(0, trackWidth + stretch)
                 let fillWidth = renderedWidth * normalizedProgress
-                let offsetX: CGFloat = overscrollOffset < 0 ? overscrollOffset : 0
+                let offsetX: CGFloat = overscrollOffset < 0
+                    ? (layoutDirection == .rightToLeft ? -overscrollOffset : overscrollOffset)
+                    : 0
 
                 ZStack(alignment: .leading) {
                     Capsule()
@@ -194,6 +213,8 @@ struct VideoProgressScrubber: View {
                 .overlay {
                     VideoScrubberTouchOverlay(
                         normalizedProgress: normalizedProgress,
+                        canScrub: duration > 0,
+                        isRightToLeft: layoutDirection == .rightToLeft,
                         onBegin: handleScrubBegin,
                         onUpdate: handleScrubUpdate,
                         onEnd: handleScrubEnd,
@@ -351,14 +372,16 @@ struct VideoProgressScrubber: View {
     }
 
     private var duration: Double {
+        let raw: Double
         switch videoState {
         case .playing(let duration), .paused(let duration):
-            return duration
+            raw = duration
         case .loading:
-            return lastKnownDuration
+            raw = lastKnownDuration
         default:
-            return 0
+            raw = 0
         }
+        return raw.isFinite && raw > 0 ? raw : 0
     }
 
     private func formatTime(_ seconds: Double) -> String {

@@ -326,6 +326,82 @@ final class VideoControlViewTests: XCTestCase {
         XCTAssertEqual(scrubber.hapticFeedbackCount, 0)
     }
 
+    func testRTLLayoutMirrorsTapAndDragDirection() async throws {
+        let fixture = try await Fixture(videoState: .paused(100), layoutDirection: .rightToLeft)
+        defer { fixture.close() }
+        fixture.state.time = CMTime(seconds: 20, preferredTimescale: 600)
+        try await fixture.settle()
+
+        let scrubber = try fixture.scrubber()
+        let width = scrubber.bounds.width
+        let midY = scrubber.bounds.midY
+        XCTAssertGreaterThan(width, 40)
+
+        // In RTL, 90% from the physical left is 10% from the leading (right) edge.
+        let tapX = width * 0.90
+        scrubber.handleTouchBegan(at: CGPoint(x: tapX, y: midY))
+        scrubber.handleTouchEnded(at: CGPoint(x: tapX, y: midY))
+        try await fixture.settle()
+        XCTAssertEqual(fixture.state.time.seconds, 10.0, accuracy: 2.0)
+        XCTAssertEqual(scrubber.progress, 0.10, accuracy: 0.03)
+
+        // Dragging physically leftward (-30% width) scrubs forward (+30%) in RTL -> 40s.
+        scrubber.handleTouchBegan(at: CGPoint(x: width * 0.80, y: midY))
+        scrubber.handleTouchMoved(to: CGPoint(x: width * 0.50, y: midY))
+        scrubber.handleTouchEnded(at: CGPoint(x: width * 0.50, y: midY))
+        try await fixture.settle()
+        XCTAssertEqual(fixture.state.time.seconds, 40.0, accuracy: 2.0)
+        XCTAssertEqual(scrubber.progress, 0.40, accuracy: 0.03)
+    }
+
+    func testNonFiniteDurationDoesNotCorruptTimeOrProgress() async throws {
+        let fixture = try await Fixture(videoState: .playing(.infinity))
+        defer { fixture.close() }
+        fixture.state.isPlaying = true
+        fixture.state.time = CMTime(seconds: 10, preferredTimescale: 600)
+        try await fixture.settle()
+
+        let scrubber = try fixture.scrubber()
+        let width = scrubber.bounds.width
+        let midY = scrubber.bounds.midY
+
+        scrubber.handleTouchBegan(at: CGPoint(x: width * 0.2, y: midY))
+        scrubber.handleTouchMoved(to: CGPoint(x: width * 0.8, y: midY))
+        scrubber.handleTouchEnded(at: CGPoint(x: width * 0.8, y: midY))
+        try await fixture.settle()
+
+        XCTAssertTrue(scrubber.progress.isFinite)
+        XCTAssertEqual(scrubber.progress, 0, accuracy: 0.001)
+        XCTAssertTrue(fixture.state.time.seconds.isFinite)
+        XCTAssertEqual(fixture.state.time.seconds, 10.0, accuracy: 0.01)
+        XCTAssertEqual(scrubber.hapticFeedbackCount, 0)
+    }
+
+    func testLoadingWithZeroDurationIgnoresScrubTouchPauseAndHaptics() async throws {
+        let fixture = try await Fixture(videoState: .loading)
+        defer { fixture.close() }
+        fixture.state.isPlaying = true
+        fixture.state.time = CMTime(seconds: 0, preferredTimescale: 600)
+        try await fixture.settle()
+
+        let scrubber = try fixture.scrubber()
+        let width = scrubber.bounds.width
+        let midY = scrubber.bounds.midY
+
+        scrubber.handleTouchBegan(at: CGPoint(x: width * 0.2, y: midY))
+        XCTAssertFalse(scrubber.isScrubbing)
+        XCTAssertTrue(fixture.state.isPlaying)
+
+        scrubber.handleTouchMoved(to: CGPoint(x: width + 300, y: midY))
+        scrubber.handleTouchEnded(at: CGPoint(x: width + 300, y: midY))
+        try await fixture.settle()
+
+        XCTAssertFalse(scrubber.isScrubbing)
+        XCTAssertTrue(fixture.state.isPlaying)
+        XCTAssertEqual(scrubber.hapticFeedbackCount, 0)
+        XCTAssertTrue(scrubber.isUserInteractionEnabled)
+    }
+
     @MainActor
     private final class HostedWindow<Content: View> {
         let host: UIHostingController<Content>
@@ -362,9 +438,9 @@ final class VideoControlViewTests: XCTestCase {
         var host: UIHostingController<ControlPage> { hosted.host }
         var window: UIWindow { hosted.window }
 
-        init(videoState: VideoState = .paused(90)) async throws {
+        init(videoState: VideoState = .paused(90), layoutDirection: LayoutDirection = .leftToRight) async throws {
             state = ControlState(videoState: videoState)
-            hosted = try await HostedWindow(rootView: ControlPage(state: state))
+            hosted = try await HostedWindow(rootView: ControlPage(state: state, layoutDirection: layoutDirection))
         }
 
         func close() {
@@ -491,6 +567,7 @@ final class VideoControlViewTests: XCTestCase {
 
     private struct ControlPage: View {
         @ObservedObject var state: ControlState
+        var layoutDirection: LayoutDirection = .leftToRight
 
         var body: some View {
             let generation = state.selectionGeneration
@@ -508,6 +585,7 @@ final class VideoControlViewTests: XCTestCase {
                              } : nil)
                 .id(state.mediaID)
                 .padding()
+                .environment(\.layoutDirection, layoutDirection)
         }
     }
 }
