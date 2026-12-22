@@ -228971,6 +228971,306 @@
       "zh-Hans": { "stringUnit": { "state": "translated", "value": "当前登录状态已失效，请重新登录以继续使用。" } },
       "zh-Hant": { "stringUnit": { "state": "translated", "value": "目前登入狀態已失效，請重新登入以繼續使用。" } }
     }
+  },
+  "account_edit_title": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Edit profile" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "编辑资料" } }
+    }
+  },
+  "account_settings_title": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Account settings" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "账号设置" } }
+    }
+  },
+  "account_edit_profile": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Edit profile" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "编辑资料" } }
+    }
+  },
+  "account_edit_save": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Save" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "保存" } }
+    }
+  },
+  "account_edit_discard_title": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Discard changes?" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "放弃更改？" } }
+    }
+  },
+  "account_edit_discard_message": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "You have unsaved changes. Discard them?" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "你有未保存的更改，确定要放弃吗？" } }
+    }
+  },
+  "account_edit_discard_confirm": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Discard" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "放弃" } }
+    }
+  },
+  "account_edit_display_name": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Display name" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "显示名称" } }
+    }
+  },
+  "account_edit_bio": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Bio" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "简介" } }
+    }
+  },
+  "account_edit_avatar": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Avatar" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "头像" } }
+    }
+  },
+  "account_edit_banner": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Banner" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "头图" } }
+    }
+  },
+  "account_edit_choose_image": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Choose image" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "选择图片" } }
+    }
+  },
+  "account_edit_enter_image_url": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Enter image URL" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "输入图片链接" } }
+    }
+  },
+  "account_edit_remove_image": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Remove image" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "移除图片" } }
+    }
+  },
+  "account_edit_section_profile_info": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Profile info" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "资料信息" } }
+    }
+  },
+  "account_edit_section_profile_fields": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Profile fields" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "资料字段" } }
+    }
+  },
+  "account_edit_section_identity_links": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Identity & links" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "身份与链接" } }
+    }
+  },
+  "account_edit_section_account_options": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Account options" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "账号选项" } }
+    }
+  },
+  "account_edit_section_posting_defaults": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Posting defaults" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "发帖默认设置" } }
+    }
+  },
+  "account_edit_section_privacy": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Privacy" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "隐私" } }
+    }
+  },
+  "account_edit_section_account_settings": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Account settings" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "账号设置" } }
+    }
+  },
+  "account_edit_field_location": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Location" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "位置" } }
+    }
+  },
+  "account_edit_field_website": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Website" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "网站" } }
+    }
+  },
+  "account_edit_field_birthday": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Birthday" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "生日" } }
+    }
+  },
+  "account_edit_field_name": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Name" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "名称" } }
+    }
+  },
+  "account_edit_field_nip05": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "NIP-05 address" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "NIP-05 地址" } }
+    }
+  },
+  "account_edit_field_lud16": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Lightning address" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "闪电网络地址" } }
+    }
+  },
+  "account_edit_field_pronouns": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Pronouns" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "代词" } }
+    }
+  },
+  "account_edit_field_locked": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Require follow approval" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "需要批准关注请求" } }
+    }
+  },
+  "account_edit_field_bot": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Bot account" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "机器人账号" } }
+    }
+  },
+  "account_edit_field_cat": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Cat account" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "猫猫账号" } }
+    }
+  },
+  "account_edit_field_discoverable": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Discoverable" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "可被发现" } }
+    }
+  },
+  "account_edit_field_explorable": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Show in explore" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "在探索中显示" } }
+    }
+  },
+  "account_edit_field_hide_online_status": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Hide online status" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "隐藏在线状态" } }
+    }
+  },
+  "account_edit_field_always_mark_nsfw": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Always mark media as sensitive" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "始终将媒体标记为敏感内容" } }
+    }
+  },
+  "account_edit_field_default_privacy": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Default post privacy" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "默认发帖可见性" } }
+    }
+  },
+  "account_edit_field_default_sensitive": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Mark media as sensitive by default" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "默认将媒体标记为敏感内容" } }
+    }
+  },
+  "account_edit_field_protected": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Protect your posts" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "保护你的帖子" } }
+    }
+  },
+  "account_edit_field_custom_fields": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Custom fields" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "自定义字段" } }
+    }
+  },
+  "account_edit_field_key_placeholder": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Label" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "标签" } }
+    }
+  },
+  "account_edit_field_value_placeholder": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Value" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "内容" } }
+    }
+  },
+  "account_edit_add_field": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Add field" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "添加字段" } }
+    }
+  },
+  "account_edit_privacy_public": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Public" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "公开" } }
+    }
+  },
+  "account_edit_privacy_unlisted": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Unlisted" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "不公开" } }
+    }
+  },
+  "account_edit_privacy_private": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Followers only" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "仅关注者" } }
+    }
+  },
+  "nostr_manage_relays": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Manage relays" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "管理中继" } }
+    }
+  },
+  "account_edit_error_too_long": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Too long" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "内容过长" } }
+    }
+  },
+  "account_edit_error_blank": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Cannot be blank" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "不能为空" } }
+    }
+  },
+  "account_edit_error_invalid_url": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Invalid URL" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "无效的链接" } }
+    }
+  },
+  "account_edit_error_invalid_date": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Invalid date (YYYY-MM-DD)" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "无效的日期（YYYY-MM-DD）" } }
+    }
   }
 
   },

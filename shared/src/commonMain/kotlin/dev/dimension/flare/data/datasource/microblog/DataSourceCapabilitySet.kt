@@ -1,5 +1,7 @@
 package dev.dimension.flare.data.datasource.microblog
 
+import dev.dimension.flare.data.datasource.microblog.account.AccountSettingsCapability
+import dev.dimension.flare.data.datasource.microblog.account.AccountSettingsDataSource
 import dev.dimension.flare.data.datasource.microblog.datasource.ArticleDataSource
 import dev.dimension.flare.data.datasource.microblog.datasource.GalleryDataSource
 import dev.dimension.flare.data.datasource.microblog.datasource.ListDataSource
@@ -42,6 +44,7 @@ public data class DataSourceCapabilitySet(
     public val tabCatalog: TabCatalogCapability? = null,
     public val timelinePage: TimelinePageDataSource? = null,
     public val accountHttp: AccountHttpCapability? = null,
+    public val accountSettings: AccountSettingsCapability? = null,
 )
 
 @HiddenFromObjC
@@ -187,5 +190,6 @@ private fun MicroblogDataSource.legacyCapabilitySet(): DataSourceCapabilitySet {
             },
         timelinePage = this as? TimelinePageDataSource,
         accountHttp = this as? AccountHttpCapability,
+        accountSettings = (this as? AccountSettingsDataSource)?.accountSettingsCapability,
     )
 }
