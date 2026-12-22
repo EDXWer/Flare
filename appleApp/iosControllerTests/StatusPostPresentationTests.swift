@@ -1122,6 +1122,80 @@ final class StatusPostPresentationTests: XCTestCase {
         XCTAssertEqual(headerPlusPollGap, headerPlusBodyGap, accuracy: 1)
     }
 
+    func testAutoMediaLayoutResolvesPerPostAndReconfiguresOnPreferredLayoutChange() throws {
+        let base = TimelineAppearance.companion.Default
+        XCTAssertEqual(base.mediaLayout, .auto)
+        let helper = TimelinePresentationAppearancePatchHelper.shared
+        let autoAppearance = StatusUIKitAppearance(timeline: base)
+        let gridAppearance = StatusUIKitAppearance(
+            timeline: helper.resolve(base: base, patch: helper.setMediaLayout(patch: helper.empty, value: .grid))
+        )
+        let images: [UiMedia] = (0..<2).map { index in
+            UiMediaImage(
+                url: "https://example.invalid/auto-\(index).png",
+                previewUrl: "https://example.invalid/auto-\(index).png",
+                description: nil,
+                height: 1200,
+                width: 600,
+                sensitive: false,
+                customHeaders: nil,
+                proxy: ProxyRef.Unbound.shared
+            )
+        }
+        let view = StatusUIKitView()
+
+        func configure(_ post: UiTimelineV2.Post, appearance: StatusUIKitAppearance) throws {
+            view.configure(data: post, appearance: appearance, allowsMediaCarousel: true)
+            view.frame = CGRect(x: 0, y: 0, width: 370, height: try XCTUnwrap(view.timelineHeight(for: 370)))
+            view.layoutIfNeeded()
+        }
+
+        let gridPost = replyPost("auto-layout-post", replyToHandle: nil, images: images, preferredMediaLayout: .grid)
+        try configure(gridPost, appearance: autoAppearance)
+        XCTAssertTrue(descendants(view).compactMap { $0 as? UICollectionView }.isEmpty)
+
+        let carouselPost = replyPost("auto-layout-post", replyToHandle: nil, images: images, preferredMediaLayout: .carousel)
+        try configure(carouselPost, appearance: autoAppearance)
+        let carousel = try XCTUnwrap(descendants(view).compactMap { $0 as? UICollectionView }.first)
+        XCTAssertFalse(carousel.isHidden)
+
+        try configure(carouselPost, appearance: gridAppearance)
+        let mediaView = try XCTUnwrap(descendants(view).compactMap { $0 as? StatusMediaContentUIView }.first)
+        XCTAssertFalse(mediaView.isShowingCarousel)
+    }
+
+    func testAutoMediaLayoutResolvesOuterAndQuotedPostsIndependently() throws {
+        let base = TimelineAppearance.companion.Default
+        let autoAppearance = StatusUIKitAppearance(timeline: base)
+        let images: [UiMedia] = (0..<2).map { index in
+            UiMediaImage(
+                url: "https://example.invalid/quote-auto-\(index).png",
+                previewUrl: "https://example.invalid/quote-auto-\(index).png",
+                description: nil,
+                height: 1200,
+                width: 600,
+                sensitive: false,
+                customHeaders: nil,
+                proxy: ProxyRef.Unbound.shared
+            )
+        }
+        let outer = replyPost("outer-auto", replyToHandle: nil, images: images, preferredMediaLayout: .grid)
+        let quote = replyPost("quote-auto", replyToHandle: nil, images: images, preferredMediaLayout: .carousel)
+        let view = StatusUIKitView()
+        view.configure(data: outer, appearance: autoAppearance, quotes: [quote], allowsMediaCarousel: true)
+        view.frame = CGRect(x: 0, y: 0, width: 370, height: try XCTUnwrap(view.timelineHeight(for: 370)))
+        view.layoutIfNeeded()
+
+        let quoteView = try XCTUnwrap(descendants(view).compactMap { $0 as? StatusUIKitView }.first { $0 !== view })
+        let quoteDescendants = Set(descendants(quoteView).map(ObjectIdentifier.init))
+        let outerMediaView = try XCTUnwrap(
+            descendants(view).compactMap { $0 as? StatusMediaContentUIView }.first { !quoteDescendants.contains(ObjectIdentifier($0)) }
+        )
+        let quoteMediaView = try XCTUnwrap(descendants(quoteView).compactMap { $0 as? StatusMediaContentUIView }.first)
+        XCTAssertFalse(outerMediaView.isShowingCarousel)
+        XCTAssertTrue(quoteMediaView.isShowingCarousel)
+    }
+
     private func descendants(_ view: UIView) -> [UIView] {
         [view] + view.subviews.flatMap(descendants)
     }
@@ -1131,7 +1205,8 @@ final class StatusPostPresentationTests: XCTestCase {
                            translationDisplayState: TranslationDisplayState = .hidden,
                            visibility: UiTimelineV2.PostVisibility? = nil, createdAt: UiDateTime? = nil,
                            card: UiCard? = nil, communityNote: UiCommunityNote? = nil,
-                           contentWarning: String? = nil, poll: UiPoll? = nil) -> UiTimelineV2.Post {
+                           contentWarning: String? = nil, poll: UiPoll? = nil,
+                           preferredMediaLayout: PostMediaLayout = .grid) -> UiTimelineV2.Post {
         let style = RenderTextStyle(link: nil, bold: false, italic: false, strikethrough: false,
                                     monospace: false, code: false, underline: false, small: false, time: false, imageLink: nil)
         let rich = UiRichText(renderRuns: text.isEmpty ? [] : [RenderContent.Text(runs: [RenderRun.Text(text: text, style: style)], block: RenderBlockStyle())],
@@ -1151,6 +1226,7 @@ final class StatusPostPresentationTests: XCTestCase {
                                 emojiReactions: [], sourceChannel: nil, visibility: visibility, replyToHandle: replyToHandle,
                                 references: [], clickEvent: ClickEventNoop.shared, mediaClickPolicy: .openStatusMedia,
                                 accountType: AccountType.Guest.shared, itemKey: id, pluginId: nil, authorSubtitleInternal: nil, communityNote: communityNote,
+                                preferredMediaLayout: preferredMediaLayout,
                                 pluginWidgets: [], translationBar: nil, detectedSourceLanguage: nil, translationSuppressed: false, canTriggerTranslation: true)
     }
 }

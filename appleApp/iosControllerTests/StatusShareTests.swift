@@ -515,8 +515,57 @@ final class StatusShareTests: XCTestCase {
         post(id, textBlocks: [text])
     }
 
+    func testShareCardForcesGridForCarouselPreferredPostUnderAuto() async throws {
+        let base = TimelineAppearance.companion.Default
+        XCTAssertEqual(base.mediaLayout, .auto)
+        let helper = TimelinePresentationAppearancePatchHelper.shared
+        let gridAppearance = helper.resolve(base: base, patch: helper.setMediaLayout(patch: helper.empty, value: .grid))
+        let carouselAppearance = helper.resolve(base: base, patch: helper.setMediaLayout(patch: helper.empty, value: .carousel))
+        let urls = (0..<2).map { index in
+            FileManager.default.temporaryDirectory.appendingPathComponent("share-auto-\(index)-\(UUID().uuidString).png")
+        }
+        defer { urls.forEach { try? FileManager.default.removeItem(at: $0) } }
+        let imageData = try XCTUnwrap(UIGraphicsImageRenderer(size: CGSize(width: 60, height: 120)).image { context in
+            UIColor.systemTeal.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 60, height: 120))
+        }.pngData())
+        for url in urls {
+            try imageData.write(to: url)
+        }
+        let images: [UiMedia] = urls.map { url in
+            UiMediaImage(
+                url: url.absoluteString,
+                previewUrl: url.absoluteString,
+                description: nil,
+                height: 120,
+                width: 60,
+                sensitive: false,
+                customHeaders: nil,
+                proxy: ProxyRef.Global.shared
+            )
+        }
+        let root = post("share-auto", textBlocks: ["Carousel preferred post"], images: images, preferredMediaLayout: .carousel)
+
+        func snapshotHeight(_ content: some View, appearance: TimelineAppearance) async throws -> CGFloat {
+            let image = try await content
+                .frame(width: 360)
+                .environment(\.timelineAppearance, appearance)
+                .snapshot(colorScheme: .light)
+            return image.size.height
+        }
+
+        let shareGrid = try await snapshotHeight(StatusShareContent(data: root, statusKey: root.statusKey, replies: []), appearance: gridAppearance)
+        let shareAuto = try await snapshotHeight(StatusShareContent(data: root, statusKey: root.statusKey, replies: []), appearance: base)
+        let shareCarousel = try await snapshotHeight(StatusShareContent(data: root, statusKey: root.statusKey, replies: []), appearance: carouselAppearance)
+        XCTAssertEqual(shareAuto, shareGrid, accuracy: 1,
+                       "StatusShareContent must render grid under Auto for carousel-preferred posts")
+        XCTAssertEqual(shareCarousel, shareGrid, accuracy: 1,
+                       "StatusShareContent must force grid even when appearance media layout is Carousel")
+    }
+
     private func post(_ id: String, textBlocks: [String], platformIcon: IconType = IconType.Material(icon: .world), images: [UiMedia] = [],
-                      user: UiProfile? = nil, translation: UiRichText? = nil, translationDisplayState: TranslationDisplayState = .hidden) -> UiTimelineV2.Post {
+                      user: UiProfile? = nil, translation: UiRichText? = nil, translationDisplayState: TranslationDisplayState = .hidden,
+                      preferredMediaLayout: PostMediaLayout = .grid) -> UiTimelineV2.Post {
         let style = RenderTextStyle(link: nil, bold: false, italic: false, strikethrough: false,
                                     monospace: false, code: false, underline: false, small: false, time: false, imageLink: nil)
         let text = textBlocks.joined(separator: "\n\n")
@@ -532,6 +581,7 @@ final class StatusShareTests: XCTestCase {
                                 emojiReactions: [], sourceChannel: nil, visibility: nil, replyToHandle: nil,
                                 references: [], clickEvent: ClickEventNoop.shared, mediaClickPolicy: .openStatusMedia,
                                 accountType: AccountType.Guest.shared, itemKey: id, pluginId: nil, authorSubtitleInternal: nil, communityNote: nil,
+                                preferredMediaLayout: preferredMediaLayout,
                                 pluginWidgets: [], translationBar: nil, detectedSourceLanguage: nil, translationSuppressed: false, canTriggerTranslation: true)
     }
 

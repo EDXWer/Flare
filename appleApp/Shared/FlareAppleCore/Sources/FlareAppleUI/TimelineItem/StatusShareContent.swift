@@ -207,7 +207,7 @@ private extension TimelineAppearance {
             expandContentWarning: true,
             expandMediaSize: expandMediaSize,
             limitSingleMediaHeight: limitSingleMediaHeight,
-            mediaLayout: mediaLayout,
+            mediaLayout: .grid,
             limitMediaGridToNine: limitMediaGridToNine,
             videoAutoplay: .never,
             showLinkPreview: showLinkPreview,

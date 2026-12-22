@@ -173,7 +173,7 @@ public struct StatusView: View {
             showMedia &&
             showAttachments &&
             allowsMediaCarousel &&
-            mediaLayout == .carousel &&
+            mediaLayout.resolve(preferred: data.preferredMediaLayout) == .carousel &&
             images.count > 1
         let sensitive = data.sensitive
         let card = data.card
