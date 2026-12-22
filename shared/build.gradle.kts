@@ -16,8 +16,8 @@ plugins {
     alias(libs.plugins.room)
 }
 
-val generateGraphemeProperties by tasks.registering(GenerateGraphemePropertiesTask::class) {
-    outputDirectory.set(layout.buildDirectory.dir("generated/sources/graphemeProperties/commonMain/kotlin"))
+tasks.register<GenerateGraphemePropertiesTask>("generateGraphemeProperties") {
+    outputFile.set(layout.projectDirectory.file("src/commonMain/kotlin/dev/dimension/flare/common/GraphemePropertyData.kt"))
 }
 
 kotlin {
@@ -57,7 +57,6 @@ kotlin {
             }
         }
         val commonMain by getting {
-            kotlin.srcDir(generateGraphemeProperties.flatMap { it.outputDirectory })
             dependencies {
                 implementation(dependencies.platform(libs.compose.bom))
                 implementation(libs.compose.runtime)
