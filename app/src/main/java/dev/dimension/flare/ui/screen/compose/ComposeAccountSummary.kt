@@ -22,17 +22,18 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.BottomSheetDefaults
-import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -65,6 +66,7 @@ import dev.dimension.flare.ui.component.AvatarComponent
 import dev.dimension.flare.ui.component.FAIcon
 import dev.dimension.flare.ui.component.RichText
 import dev.dimension.flare.ui.component.TabIcon
+import dev.dimension.flare.ui.component.isDarkComposeSurface
 import dev.dimension.flare.ui.model.UiHandle
 import dev.dimension.flare.ui.model.UiProfile
 import dev.dimension.flare.ui.theme.segmentedShapes2
@@ -155,50 +157,17 @@ internal fun orderAccountsForPicker(
     return selected + unselected
 }
 
-internal fun applySingleAccountSelection(
-    targetKey: MicroBlogKey,
-    currentSelectedKeys: Set<MicroBlogKey>,
-    toggleAccount: (MicroBlogKey) -> Unit,
-) {
-    if (targetKey !in currentSelectedKeys) {
-        toggleAccount(targetKey)
-    }
-    for (key in currentSelectedKeys) {
-        if (key != targetKey) {
-            toggleAccount(key)
-        }
-    }
-}
-
-internal fun applySelectAllAccounts(
-    allKeys: List<MicroBlogKey>,
-    currentSelectedKeys: Set<MicroBlogKey>,
-    toggleAccount: (MicroBlogKey) -> Unit,
-) {
-    for (key in allKeys) {
-        if (key !in currentSelectedKeys) {
-            toggleAccount(key)
-        }
-    }
-}
-
-internal fun applyKeepFirstAccount(
-    currentSelectedKeys: List<MicroBlogKey>,
-    toggleAccount: (MicroBlogKey) -> Unit,
-) {
-    if (currentSelectedKeys.size <= 1) return
-    for (key in currentSelectedKeys.drop(1)) {
-        toggleAccount(key)
-    }
-}
-
-internal fun composeCharacterProgress(
-    remaining: Int,
-    maxLength: Int?,
-): Float? {
-    if (maxLength == null || maxLength <= 0) return null
-    return ((maxLength - remaining).toFloat() / maxLength.toFloat()).coerceIn(0f, 1f)
-}
+private fun UiProfile.avatarInitial(): String =
+    handle.normalizedRaw
+        .firstOrNull()
+        ?.uppercaseChar()
+        ?.toString()
+        ?: handle.display
+            .removePrefix("@")
+            .firstOrNull()
+            ?.uppercaseChar()
+            ?.toString()
+        ?: "?"
 
 @Composable
 internal fun ComposeAccountBadgeAvatar(
@@ -206,19 +175,7 @@ internal fun ComposeAccountBadgeAvatar(
     size: Dp,
     modifier: Modifier = Modifier,
 ) {
-    val fallbackInitial =
-        remember(user.handle.normalizedRaw, user.handle.display) {
-            user.handle.normalizedRaw
-                .firstOrNull()
-                ?.uppercaseChar()
-                ?.toString()
-                ?: user.handle.display
-                    .removePrefix("@")
-                    .firstOrNull()
-                    ?.uppercaseChar()
-                    ?.toString()
-                ?: "?"
-        }
+    val fallbackInitial = remember(user.handle.normalizedRaw, user.handle.display) { user.avatarInitial() }
     Box(
         modifier = modifier.size(size),
         contentAlignment = Alignment.BottomEnd,
@@ -228,7 +185,7 @@ internal fun ComposeAccountBadgeAvatar(
                 Modifier
                     .size(size)
                     .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primaryContainer)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHighest)
                     .clearAndSetSemantics {},
             contentAlignment = Alignment.Center,
         ) {
@@ -238,7 +195,7 @@ internal fun ComposeAccountBadgeAvatar(
                 Text(
                     text = fallbackInitial,
                     style = MaterialTheme.typography.titleSmallEmphasized,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                 )
             }
@@ -275,25 +232,13 @@ internal fun ComposeCappedAvatarCluster(
         horizontalArrangement = Arrangement.spacedBy((-6).dp),
     ) {
         visibleAvatars.forEach { user ->
-            val fallbackInitial =
-                remember(user.handle.normalizedRaw, user.handle.display) {
-                    user.handle.normalizedRaw
-                        .firstOrNull()
-                        ?.uppercaseChar()
-                        ?.toString()
-                        ?: user.handle.display
-                            .removePrefix("@")
-                            .firstOrNull()
-                            ?.uppercaseChar()
-                            ?.toString()
-                        ?: "?"
-                }
+            val fallbackInitial = remember(user.handle.normalizedRaw, user.handle.display) { user.avatarInitial() }
             Box(
                 modifier =
                     Modifier
                         .size(avatarSize)
                         .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.secondaryContainer)
+                        .background(MaterialTheme.colorScheme.surfaceContainerHighest)
                         .border(1.5.dp, ringColor, CircleShape)
                         .padding(1.dp)
                         .clearAndSetSemantics {},
@@ -307,7 +252,7 @@ internal fun ComposeCappedAvatarCluster(
                         fontSize = 9.sp,
                         lineHeight = 10.sp,
                         fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                     )
                 }
@@ -515,7 +460,7 @@ internal fun ComposeAccountPickerOverlay(
 }
 
 @Composable
-private fun ComposeAccountPickerContent(
+internal fun ComposeAccountPickerContent(
     orderedAccounts: List<UiProfile>,
     selectedKeys: Set<MicroBlogKey>,
     onSelectSingle: (MicroBlogKey) -> Unit,
@@ -553,8 +498,13 @@ private fun ComposeAccountPickerContent(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Button(
+            FilledTonalButton(
                 onClick = onDone,
+                colors =
+                    ButtonDefaults.filledTonalButtonColors(
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    ),
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
             ) {
                 Text(text = stringResource(id = R.string.share_replies_done))
@@ -566,32 +516,34 @@ private fun ComposeAccountPickerContent(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                OutlinedButton(
-                    onClick = onKeepFirstOnly,
+                ComposeAccountQuickActionPill(
+                    label = stringResource(id = R.string.compose_accounts_single_only),
                     enabled = selectedKeys.size > 1,
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                ) {
-                    Text(
-                        text = stringResource(id = R.string.compose_accounts_single_only),
-                        style = MaterialTheme.typography.labelLarge,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                OutlinedButton(
-                    onClick = onSelectAll,
+                    onClick = onKeepFirstOnly,
+                )
+                ComposeAccountQuickActionPill(
+                    label = stringResource(id = R.string.compose_accounts_select_all, orderedAccounts.size),
                     enabled = selectedKeys.size < orderedAccounts.size,
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                ) {
-                    Text(
-                        text = stringResource(id = R.string.compose_accounts_select_all, orderedAccounts.size),
-                        style = MaterialTheme.typography.labelLarge,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+                    onClick = onSelectAll,
+                )
             }
         }
+
+        val isDark = MaterialTheme.colorScheme.isDarkComposeSurface()
+        val itemColors =
+            ListItemDefaults.segmentedColors(
+                containerColor =
+                    if (isDark) {
+                        MaterialTheme.colorScheme.surfaceContainerHigh
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerLowest
+                    },
+                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                selectedContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                selectedSupportingContentColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
+                selectedLeadingContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                selectedTrailingContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            )
 
         LazyColumn(
             modifier =
@@ -611,7 +563,7 @@ private fun ComposeAccountPickerContent(
                     onClick = { onSelectSingle(user.key) },
                     modifier = Modifier.testTag(ComposeAccountPickerTags.rowTag(user.key)),
                     shapes = ListItemDefaults.segmentedShapes2(index = index, count = orderedAccounts.size),
-                    colors = ListItemDefaults.segmentedColors(),
+                    colors = itemColors,
                     leadingContent = {
                         ComposeAccountBadgeAvatar(user = user, size = 36.dp)
                     },
@@ -641,5 +593,34 @@ private fun ComposeAccountPickerContent(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun ComposeAccountQuickActionPill(
+    label: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 0.07f else 0.03f),
+        contentColor =
+            if (enabled) {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            } else {
+                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+            },
+        modifier = Modifier.minimumInteractiveComponentSize(),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+        )
     }
 }

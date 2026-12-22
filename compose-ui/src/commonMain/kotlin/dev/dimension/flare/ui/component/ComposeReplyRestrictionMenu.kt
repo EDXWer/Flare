@@ -40,30 +40,17 @@ public fun ComposeReplyRestrictionMenu(
     restriction: ComposeReplyRestriction,
     onSelect: (ComposeReplyRestriction) -> Unit,
     modifier: Modifier = Modifier,
-    trigger: (
-        @Composable (
-            icon: ImageVector,
-            contentDescription: String,
-            stateDescription: String,
-            expanded: Boolean,
-            onClick: () -> Unit,
-        ) -> Unit
-    )? = null,
 ) {
     var expanded by remember { mutableStateOf(false) }
     val title = stringResource(Res.string.compose_x_reply_restriction)
     val current = stringResource(restriction.labelRes)
 
     Box(modifier = modifier) {
-        if (trigger != null) {
-            trigger(restriction.icon, title, current, expanded) { expanded = true }
-        } else {
-            PlatformIconButton(
-                onClick = { expanded = true },
-                modifier = Modifier.semantics { stateDescription = current },
-            ) {
-                FAIcon(imageVector = restriction.icon, contentDescription = title)
-            }
+        PlatformIconButton(
+            onClick = { expanded = true },
+            modifier = Modifier.semantics { stateDescription = current },
+        ) {
+            FAIcon(imageVector = restriction.icon, contentDescription = title)
         }
         PlatformDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             PlatformText(

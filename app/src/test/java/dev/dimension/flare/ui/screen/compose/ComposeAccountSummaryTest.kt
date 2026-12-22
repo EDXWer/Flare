@@ -135,57 +135,6 @@ class ComposeAccountSummaryTest {
     }
 
     @Test
-    fun applySingleAccountSelectionNeverDropsCountToZero() {
-        val k1 = MicroBlogKey("1", "misskey.io")
-        val k2 = MicroBlogKey("2", "mastodon.social")
-        val k3 = MicroBlogKey("3", "bsky.social")
-        val active = linkedSetOf(k1, k2)
-        val toggle: (MicroBlogKey) -> Unit = { key ->
-            if (key in active) {
-                check(active.size > 1) { "Cannot deselect last account" }
-                active.remove(key)
-            } else {
-                active.add(key)
-            }
-        }
-
-        // Switch from [k1, k2] to unselected k3
-        applySingleAccountSelection(k3, active.toSet(), toggle)
-        assertEquals(setOf(k3), active)
-
-        // Switching to already-sole k3 is a safe no-op
-        applySingleAccountSelection(k3, active.toSet(), toggle)
-        assertEquals(setOf(k3), active)
-
-        // Add k1 then switch from [k3, k1] to already-selected k1
-        active.add(k1)
-        applySingleAccountSelection(k1, active.toSet(), toggle)
-        assertEquals(setOf(k1), active)
-    }
-
-    @Test
-    fun applySelectAllAndKeepFirstRespectSelectionInvariants() {
-        val k1 = MicroBlogKey("1", "misskey.io")
-        val k2 = MicroBlogKey("2", "mastodon.social")
-        val k3 = MicroBlogKey("3", "bsky.social")
-        val active = linkedSetOf(k1)
-        val toggle: (MicroBlogKey) -> Unit = { key ->
-            if (key in active) {
-                check(active.size > 1) { "Cannot deselect last account" }
-                active.remove(key)
-            } else {
-                active.add(key)
-            }
-        }
-
-        applySelectAllAccounts(listOf(k1, k2, k3), active.toSet(), toggle)
-        assertEquals(setOf(k1, k2, k3), active)
-
-        applyKeepFirstAccount(active.toList(), toggle)
-        assertEquals(setOf(k1), active)
-    }
-
-    @Test
     fun composeCharacterProgressClampsAndHandlesNullOrNonPositiveMaxLength() {
         assertNull(composeCharacterProgress(remaining = 100, maxLength = null))
         assertNull(composeCharacterProgress(remaining = 100, maxLength = 0))

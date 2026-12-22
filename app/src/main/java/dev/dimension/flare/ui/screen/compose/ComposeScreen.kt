@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -35,6 +36,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LocalContentColor
@@ -42,10 +44,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.SheetValue
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -69,18 +73,22 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.PopupProperties
 import compose.icons.FontAwesomeIcons
 import compose.icons.fontawesomeicons.Solid
+import compose.icons.fontawesomeicons.solid.CaretDown
 import compose.icons.fontawesomeicons.solid.Check
 import compose.icons.fontawesomeicons.solid.FaceSmile
 import compose.icons.fontawesomeicons.solid.Image
@@ -94,10 +102,12 @@ import dev.dimension.flare.data.datasource.microblog.ComposeConfig
 import dev.dimension.flare.data.datasource.microblog.ComposeData
 import dev.dimension.flare.model.AccountType
 import dev.dimension.flare.ui.component.AdaptiveFullScreenDialogScaffold
+import dev.dimension.flare.ui.component.ComposeReplyRestrictionMenu
 import dev.dimension.flare.ui.component.EmojiPicker
 import dev.dimension.flare.ui.component.EmojiPickerDismissAction
 import dev.dimension.flare.ui.component.FAIcon
 import dev.dimension.flare.ui.component.FlareDropdownMenu
+import dev.dimension.flare.ui.component.adaptiveComposeContainerColor
 import dev.dimension.flare.ui.component.platform.LocalWindowSizeClass
 import dev.dimension.flare.ui.component.platform.WindowSizeClass
 import dev.dimension.flare.ui.component.status.StatusVisibilityComponent
@@ -138,32 +148,27 @@ fun ShortcutComposeRoute(
         CompositionLocalProvider(
             LocalContentColor provides MaterialTheme.colorScheme.onSurface,
         ) {
-            if (isExpandedLayout) {
-                Box(
-                    modifier =
-                        Modifier
-                            .fillMaxSize()
-                            .background(Color.Black.copy(alpha = 0.32f))
-                            .safeDrawingPadding()
-                            .padding(24.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    ComposeScreen(
-                        onBack = onBack,
-                        accountType = null,
-                        initialText = initialText,
-                        initialCursorPosition = initialCursorPosition,
-                        initialMedias = initialMedias,
-                    )
+            val containerModifier =
+                if (isExpandedLayout) {
+                    Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.32f))
+                        .safeDrawingPadding()
+                        .padding(24.dp)
+                } else {
+                    Modifier.fillMaxSize()
                 }
-            } else {
+            Box(
+                modifier = containerModifier,
+                contentAlignment = Alignment.Center,
+            ) {
                 ComposeScreen(
                     onBack = onBack,
                     accountType = null,
                     initialText = initialText,
                     initialCursorPosition = initialCursorPosition,
                     initialMedias = initialMedias,
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = if (isExpandedLayout) Modifier else Modifier.fillMaxSize(),
                 )
             }
         }
@@ -271,7 +276,7 @@ internal fun ComposeScreen(
             )
         }
 
-    val containerColor = MaterialTheme.colorScheme.surfaceContainerLowest
+    val containerColor = adaptiveComposeContainerColor(isDialog = isExpandedLayout)
 
     AdaptiveFullScreenDialogScaffold(
         modifier = modifier,
@@ -333,9 +338,7 @@ internal fun ComposeScreen(
         bottomBarLeading = {
             state.mediaState.onSuccess {
                 if (it.enabled) {
-                    ExpressiveToolToggleButton(
-                        checked = false,
-                        selectable = false,
+                    IconButton(
                         onClick = {
                             photoPickerLauncher.launch(
                                 arrayOf(
@@ -345,34 +348,33 @@ internal fun ComposeScreen(
                             )
                         },
                         enabled = state.canMedia,
-                        contentDescription = stringResource(id = R.string.compose_add_media),
                     ) {
                         FAIcon(
                             imageVector = FontAwesomeIcons.Solid.Image,
-                            contentDescription = null,
+                            contentDescription = stringResource(id = R.string.compose_add_media),
+                            height = 18.dp,
                         )
                     }
                 }
             }
 
             state.pollState.takeIf { it.isSupported || it.enabled }?.let { pollState ->
-                ExpressiveToolToggleButton(
-                    checked = pollState.enabled,
+                IconButton(
                     onClick = { pollState.togglePoll() },
                     enabled = state.canPoll,
-                    contentDescription =
-                        stringResource(
-                            id =
-                                if (pollState.enabled) {
-                                    R.string.compose_disable_poll
-                                } else {
-                                    R.string.compose_enable_poll
-                                },
-                        ),
                 ) {
                     FAIcon(
                         imageVector = FontAwesomeIcons.Solid.SquarePollHorizontal,
-                        contentDescription = null,
+                        contentDescription =
+                            stringResource(
+                                id =
+                                    if (pollState.enabled) {
+                                        R.string.compose_disable_poll
+                                    } else {
+                                        R.string.compose_enable_poll
+                                    },
+                            ),
+                        height = 18.dp,
                     )
                 }
             }
@@ -380,18 +382,20 @@ internal fun ComposeScreen(
             state.state.visibilityState.onSuccess { visibilityState ->
                 val visibilityName = stringResource(id = visibilityState.visibility.localName)
                 val changeVisibilityLabel = stringResource(R.string.compose_change_visibility, visibilityName)
-                val isNonDefaultVisibility =
-                    visibilityState.visibility != UiTimelineV2.Post.Visibility.Public ||
-                        visibilityState.showVisibilityMenu
                 Box {
-                    ExpressiveToolToggleButton(
-                        checked = isNonDefaultVisibility,
+                    IconButton(
                         onClick = { visibilityState.showVisibilityMenu() },
-                        contentDescription = changeVisibilityLabel,
-                        stateDescription = visibilityName,
+                        modifier =
+                            Modifier.semantics {
+                                contentDescription = changeVisibilityLabel
+                                stateDescription = visibilityName
+                            },
                     ) {
                         Box(modifier = Modifier.clearAndSetSemantics {}) {
-                            StatusVisibilityComponent(visibility = visibilityState.visibility)
+                            StatusVisibilityComponent(
+                                visibility = visibilityState.visibility,
+                                iconHeight = 18.dp,
+                            )
                         }
                     }
                     FlareDropdownMenu(
@@ -446,39 +450,35 @@ internal fun ComposeScreen(
             }
 
             state.state.replyRestriction?.let { restriction ->
-                ComposeReplyRestrictionTool(
+                ComposeReplyRestrictionMenu(
                     restriction = restriction,
                     onSelect = state.state::setReplyRestriction,
                 )
             }
 
             state.contentWarningState.onSuccess { cwState ->
-                ExpressiveToolToggleButton(
-                    checked = cwState.enabled,
+                IconButton(
                     onClick = { cwState.toggle() },
-                    checkedContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                    checkedContentColor = MaterialTheme.colorScheme.onTertiaryContainer,
-                    contentDescription =
-                        stringResource(
-                            id =
-                                if (cwState.enabled) {
-                                    R.string.compose_disable_content_warning
-                                } else {
-                                    R.string.compose_enable_content_warning
-                                },
-                        ),
                 ) {
                     FAIcon(
                         imageVector = FontAwesomeIcons.Solid.TriangleExclamation,
-                        contentDescription = null,
+                        contentDescription =
+                            stringResource(
+                                id =
+                                    if (cwState.enabled) {
+                                        R.string.compose_disable_content_warning
+                                    } else {
+                                        R.string.compose_enable_content_warning
+                                    },
+                            ),
+                        height = 18.dp,
                     )
                 }
             }
 
             state.state.emojiState.onSuccess { emojis ->
                 AnimatedVisibility(emojis.size > 0) {
-                    ExpressiveToolToggleButton(
-                        checked = state.showEmojiMenu,
+                    IconButton(
                         onClick = {
                             val nextVisible = !state.showEmojiMenu
                             if (nextVisible && !isExpandedLayout) {
@@ -486,19 +486,19 @@ internal fun ComposeScreen(
                             }
                             state.setShowEmojiMenu(nextVisible)
                         },
-                        contentDescription =
-                            stringResource(
-                                id =
-                                    if (state.showEmojiMenu) {
-                                        R.string.compose_hide_emoji_picker
-                                    } else {
-                                        R.string.compose_show_emoji_picker
-                                    },
-                            ),
                     ) {
                         FAIcon(
                             imageVector = FontAwesomeIcons.Solid.FaceSmile,
-                            contentDescription = null,
+                            contentDescription =
+                                stringResource(
+                                    id =
+                                        if (state.showEmojiMenu) {
+                                            R.string.compose_hide_emoji_picker
+                                        } else {
+                                            R.string.compose_show_emoji_picker
+                                        },
+                                ),
+                            height = 18.dp,
                         )
                     }
                 }
@@ -509,15 +509,29 @@ internal fun ComposeScreen(
                     languageState.selectedLanguageName
                         .takeIf { it.isNotBlank() }
                         ?: stringResource(id = R.string.compose_language_fallback)
-                TextButton(
+                Surface(
                     onClick = { languageState.setShowLanguagePicker(true) },
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f),
+                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 4.dp).minimumInteractiveComponentSize(),
                 ) {
-                    Text(
-                        text = languageLabel,
-                        style = MaterialTheme.typography.labelLargeEmphasized,
-                        maxLines = 1,
-                    )
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            text = languageLabel,
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1,
+                        )
+                        FAIcon(
+                            imageVector = FontAwesomeIcons.Solid.CaretDown,
+                            contentDescription = null,
+                            height = 10.dp,
+                        )
+                    }
                 }
             }
         },
@@ -536,6 +550,7 @@ internal fun ComposeScreen(
                 textFieldState = cwState.textFieldState,
                 keyboardOptions = composeKeyboardOptions,
                 focusRequester = contentWarningFocusRequester,
+                onDismiss = { cwState.toggle() },
             )
         }
 
@@ -544,7 +559,7 @@ internal fun ComposeScreen(
             keyboardOptions = composeKeyboardOptions,
             lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 4),
             contentPadding = PaddingValues(0.dp),
-            textStyle = MaterialTheme.typography.bodyLarge,
+            textStyle = MaterialTheme.typography.bodyLarge.copy(lineHeight = 26.sp),
             modifier =
                 Modifier
                     .fillMaxWidth()
@@ -562,7 +577,8 @@ internal fun ComposeScreen(
             placeholder = {
                 Text(
                     text = stringResource(id = R.string.compose_hint),
-                    style = MaterialTheme.typography.bodyLarge,
+                    style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 26.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
                 )
             },
         )
@@ -587,8 +603,6 @@ internal fun ComposeScreen(
                 allowsMultiple = pollState.allowsMultiple,
                 pollSingleChoice = pollState.pollSingleChoice,
                 isSupported = pollState.isSupported,
-                maxOptions = pollState.maxOptions,
-                maxOptionLength = pollState.maxOptionLength,
                 canAddPollOption = pollState.canAddPollOption,
                 options = pollState.options,
                 expiredAt = pollState.expiredAt,
@@ -599,6 +613,7 @@ internal fun ComposeScreen(
                 onRemoveOption = pollState::removePollOption,
                 onShowExpirationMenu = pollState::setShowExpirationMenu,
                 onSelectExpiration = pollState::setExpiredAt,
+                isDialog = isExpandedLayout,
             )
         }
 
@@ -650,31 +665,21 @@ internal fun ComposeScreen(
 
     if (state.showAccountSelectMenu && canSwitchAccounts) {
         val selectedKeys = remember(selectedProfiles) { selectedProfiles.map { it.key }.toSet() }
-        val selectedKeyList = remember(selectedProfiles) { selectedProfiles.map { it.key } }
         ComposeAccountPickerOverlay(
             accounts = allAccounts,
             selectedKeys = selectedKeys,
             isExpandedLayout = isExpandedLayout,
             onSelectSingle = { targetKey ->
-                applySingleAccountSelection(
-                    targetKey = targetKey,
-                    currentSelectedKeys = selectedKeys,
-                    toggleAccount = state.state::selectAccount,
-                )
+                state.state.setSelectedAccounts(listOf(targetKey))
             },
             onToggleAccount = state.state::selectAccount,
             onSelectAll = {
-                applySelectAllAccounts(
-                    allKeys = allAccounts.map { it.key },
-                    currentSelectedKeys = selectedKeys,
-                    toggleAccount = state.state::selectAccount,
-                )
+                state.state.setSelectedAccounts(allAccounts.map { it.key })
             },
             onKeepFirstOnly = {
-                applyKeepFirstAccount(
-                    currentSelectedKeys = selectedKeyList,
-                    toggleAccount = state.state::selectAccount,
-                )
+                selectedProfiles.firstOrNull()?.let { first ->
+                    state.state.setSelectedAccounts(listOf(first.key))
+                }
             },
             onDismiss = { state.setShowAccountSelectMenu(false) },
         )

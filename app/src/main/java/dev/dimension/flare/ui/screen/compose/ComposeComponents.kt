@@ -1,12 +1,10 @@
 package dev.dimension.flare.ui.screen.compose
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.content.ReceiveContentListener
 import androidx.compose.foundation.content.contentReceiver
 import androidx.compose.foundation.horizontalScroll
@@ -17,32 +15,27 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.ListItemDefaults
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.material3.ToggleButtonShapes
@@ -62,19 +55,20 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupProperties
 import compose.icons.FontAwesomeIcons
+import compose.icons.fontawesomeicons.Regular
 import compose.icons.fontawesomeicons.Solid
+import compose.icons.fontawesomeicons.regular.Clock
+import compose.icons.fontawesomeicons.solid.CaretDown
 import compose.icons.fontawesomeicons.solid.Check
 import compose.icons.fontawesomeicons.solid.Eye
 import compose.icons.fontawesomeicons.solid.EyeSlash
@@ -82,13 +76,13 @@ import compose.icons.fontawesomeicons.solid.Plus
 import compose.icons.fontawesomeicons.solid.TriangleExclamation
 import compose.icons.fontawesomeicons.solid.Xmark
 import dev.dimension.flare.R
-import dev.dimension.flare.data.datasource.microblog.ComposeReplyRestriction
 import dev.dimension.flare.data.model.PostActionStyle
-import dev.dimension.flare.ui.component.ComposeReplyRestrictionMenu
 import dev.dimension.flare.ui.component.FAIcon
 import dev.dimension.flare.ui.component.FlareDropdownMenu
 import dev.dimension.flare.ui.component.LocalTimelineAppearance
 import dev.dimension.flare.ui.component.NetworkImage
+import dev.dimension.flare.ui.component.adaptiveComposeContainerColor
+import dev.dimension.flare.ui.component.isDarkComposeSurface
 import dev.dimension.flare.ui.component.status.CommonStatusComponent
 import dev.dimension.flare.ui.component.status.LocalStatusBackgroundColor
 import dev.dimension.flare.ui.component.status.StatusComponentDefaults
@@ -96,58 +90,12 @@ import dev.dimension.flare.ui.model.UiTimelineV2
 import dev.dimension.flare.ui.model.toUiImage
 import kotlinx.collections.immutable.ImmutableList
 
-@Composable
-internal fun ExpressiveToolToggleButton(
-    checked: Boolean,
-    onClick: () -> Unit,
-    contentDescription: String,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    selectable: Boolean = true,
-    stateDescription: String? = null,
-    checkedContainerColor: Color = MaterialTheme.colorScheme.secondaryContainer,
-    checkedContentColor: Color = MaterialTheme.colorScheme.onSecondaryContainer,
-    uncheckedContentColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
-    content: @Composable () -> Unit,
-) {
-    val cornerRadius by animateDpAsState(
-        targetValue = if (checked) 12.dp else 20.dp,
-        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
-        label = "ExpressiveToolCorner",
-    )
-    val containerColor = if (checked) checkedContainerColor else Color.Transparent
-    val contentColor =
-        when {
-            !enabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-            checked -> checkedContentColor
-            else -> uncheckedContentColor
-        }
-    Box(
-        modifier =
-            modifier
-                .minimumInteractiveComponentSize()
-                .size(40.dp)
-                .clip(RoundedCornerShape(cornerRadius))
-                .background(containerColor)
-                .clickable(
-                    enabled = enabled,
-                    role = Role.Button,
-                    onClick = onClick,
-                ).semantics {
-                    this.contentDescription = contentDescription
-                    if (selectable) {
-                        this.selected = checked
-                    }
-                    if (stateDescription != null) {
-                        this.stateDescription = stateDescription
-                    }
-                },
-        contentAlignment = Alignment.Center,
-    ) {
-        CompositionLocalProvider(LocalContentColor provides contentColor) {
-            content()
-        }
-    }
+internal fun composeCharacterProgress(
+    remaining: Int,
+    maxLength: Int?,
+): Float? {
+    if (maxLength == null || maxLength <= 0) return null
+    return ((maxLength - remaining).toFloat() / maxLength.toFloat()).coerceIn(0f, 1f)
 }
 
 @Composable
@@ -158,7 +106,7 @@ internal fun ComposeCharacterCounter(
 ) {
     val isWarning = remaining <= 20
     val progress = composeCharacterProgress(remaining = remaining, maxLength = maxLength)
-    val trackColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+    val trackColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
     val arcColor =
         if (isWarning) {
             MaterialTheme.colorScheme.error
@@ -178,8 +126,8 @@ internal fun ComposeCharacterCounter(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         if (progress != null) {
-            Canvas(modifier = Modifier.size(22.dp)) {
-                val strokeWidthPx = 2.5.dp.toPx()
+            Canvas(modifier = Modifier.size(18.dp)) {
+                val strokeWidthPx = 2.dp.toPx()
                 val inset = strokeWidthPx / 2f
                 val arcTopLeft = Offset(inset, inset)
                 val arcSize = Size(size.width - strokeWidthPx, size.height - strokeWidthPx)
@@ -221,52 +169,73 @@ internal fun ComposeCwCard(
     keyboardOptions: KeyboardOptions,
     focusRequester: FocusRequester,
     modifier: Modifier = Modifier,
+    onDismiss: (() -> Unit)? = null,
 ) {
     AnimatedVisibility(visible = visible, modifier = modifier) {
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(16.dp),
-            color = MaterialTheme.colorScheme.tertiaryContainer,
-            contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+            shape = RoundedCornerShape(14.dp),
+            color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.42f),
+            contentColor = MaterialTheme.colorScheme.onSurface,
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp),
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 44.dp)
+                        .padding(
+                            start = 14.dp,
+                            end = if (onDismiss != null) 4.dp else 14.dp,
+                            top = 4.dp,
+                            bottom = 4.dp,
+                        ),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 FAIcon(
                     imageVector = FontAwesomeIcons.Solid.TriangleExclamation,
                     contentDescription = null,
-                    height = 16.dp,
-                    tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                    height = 15.dp,
+                    tint = MaterialTheme.colorScheme.error,
                 )
-                TextField(
+                BasicTextField(
                     state = textFieldState,
                     keyboardOptions = keyboardOptions,
                     lineLimits = TextFieldLineLimits.SingleLine,
-                    contentPadding = PaddingValues(vertical = 8.dp),
+                    textStyle =
+                        MaterialTheme.typography.bodyMedium.copy(
+                            color = MaterialTheme.colorScheme.onSurface,
+                        ),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.error),
                     modifier =
                         Modifier
                             .weight(1f)
                             .focusRequester(focusRequester),
-                    textStyle = MaterialTheme.typography.bodyMedium,
-                    colors =
-                        TextFieldDefaults.colors(
-                            focusedTextColor = MaterialTheme.colorScheme.onTertiaryContainer,
-                            unfocusedTextColor = MaterialTheme.colorScheme.onTertiaryContainer,
-                            focusedContainerColor = Color.Transparent,
-                            unfocusedContainerColor = Color.Transparent,
-                            disabledIndicatorColor = Color.Transparent,
-                            errorIndicatorColor = Color.Transparent,
-                            focusedIndicatorColor = Color.Transparent,
-                            unfocusedIndicatorColor = Color.Transparent,
-                            focusedPlaceholderColor = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.7f),
-                            unfocusedPlaceholderColor = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.7f),
-                        ),
-                    placeholder = {
-                        Text(text = stringResource(id = R.string.compose_content_warning_hint))
+                    decorator = { innerTextField ->
+                        Box(contentAlignment = Alignment.CenterStart) {
+                            if (textFieldState.text.isEmpty()) {
+                                Text(
+                                    text = stringResource(id = R.string.compose_content_warning_hint),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            innerTextField()
+                        }
                     },
                 )
+                if (onDismiss != null) {
+                    IconButton(onClick = onDismiss) {
+                        FAIcon(
+                            imageVector = FontAwesomeIcons.Solid.Xmark,
+                            contentDescription = stringResource(id = R.string.compose_disable_content_warning),
+                            height = 13.dp,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
             }
         }
     }
@@ -447,8 +416,8 @@ internal fun ComposeMediaStrip(
                         ToggleButtonDefaults.colors(
                             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                             contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            checkedContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                            checkedContentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                            checkedContainerColor = MaterialTheme.colorScheme.errorContainer,
+                            checkedContentColor = MaterialTheme.colorScheme.onErrorContainer,
                         ),
                     border =
                         if (isMediaSensitive) {
@@ -485,8 +454,6 @@ internal fun ComposePollCard(
     allowsMultiple: Boolean,
     pollSingleChoice: Boolean,
     isSupported: Boolean,
-    maxOptions: Int,
-    maxOptionLength: Int?,
     canAddPollOption: Boolean,
     options: ImmutableList<TextFieldState>,
     expiredAt: PollExpiration,
@@ -498,67 +465,82 @@ internal fun ComposePollCard(
     onShowExpirationMenu: (Boolean) -> Unit,
     onSelectExpiration: (PollExpiration) -> Unit,
     modifier: Modifier = Modifier,
+    isDialog: Boolean = false,
 ) {
+    val isDark = MaterialTheme.colorScheme.isDarkComposeSurface()
+    val canvasColor = adaptiveComposeContainerColor(isDialog)
+    val cardColor =
+        when {
+            !isDark -> MaterialTheme.colorScheme.surfaceContainerLow
+            isDialog -> MaterialTheme.colorScheme.surfaceContainerLow
+            else -> MaterialTheme.colorScheme.surfaceContainerHigh
+        }
+    val fieldColor = canvasColor
+    val expirationDurationLabel = stringResource(id = expiredAt.textId)
+    val expirationAccessibilityLabel =
+        stringResource(
+            id = R.string.compose_poll_expiration_at,
+            expirationDurationLabel,
+        )
+
     AnimatedVisibility(visible = visible, modifier = modifier) {
         Surface(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+            color = cardColor,
+            border =
+                if (cardColor == canvasColor) {
+                    BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                } else {
+                    null
+                },
         ) {
             Column(
                 modifier = Modifier.fillMaxWidth().padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    if (allowsMultiple) {
-                        Row(
-                            modifier = Modifier.weight(1f, fill = false).padding(end = 8.dp),
-                            horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
-                        ) {
-                            ToggleButton(
-                                checked = pollSingleChoice,
-                                onCheckedChange = { if (it) onSelectSingleChoice(true) },
-                                shapes = ButtonGroupDefaults.connectedLeadingButtonShapes(),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                            ) {
-                                Text(
-                                    text = stringResource(id = R.string.compose_poll_single_choice),
-                                    style = MaterialTheme.typography.labelLarge,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            ToggleButton(
-                                checked = !pollSingleChoice,
-                                onCheckedChange = { if (it) onSelectSingleChoice(false) },
-                                shapes = ButtonGroupDefaults.connectedTrailingButtonShapes(),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                            ) {
-                                Text(
-                                    text = stringResource(id = R.string.compose_poll_multiple_choice),
-                                    style = MaterialTheme.typography.labelLarge,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
-                    } else {
-                        Spacer(modifier = Modifier.width(1.dp))
-                    }
-                    FilledTonalIconButton(
-                        onClick = onAddOption,
-                        enabled = canAddPollOption,
-                    ) {
-                        FAIcon(
-                            imageVector = FontAwesomeIcons.Solid.Plus,
-                            contentDescription = stringResource(id = R.string.compose_add_poll_option),
-                            height = 14.dp,
+                if (allowsMultiple) {
+                    val toggleColors =
+                        ToggleButtonDefaults.colors(
+                            containerColor = fieldColor,
+                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            checkedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                            checkedContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                         )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+                    ) {
+                        ToggleButton(
+                            checked = pollSingleChoice,
+                            onCheckedChange = { if (it) onSelectSingleChoice(true) },
+                            shapes = ButtonGroupDefaults.connectedLeadingButtonShapes(),
+                            colors = toggleColors,
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                            modifier = Modifier.heightIn(min = 36.dp),
+                        ) {
+                            Text(
+                                text = stringResource(id = R.string.compose_poll_single_choice),
+                                style = MaterialTheme.typography.labelLarge,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        ToggleButton(
+                            checked = !pollSingleChoice,
+                            onCheckedChange = { if (it) onSelectSingleChoice(false) },
+                            shapes = ButtonGroupDefaults.connectedTrailingButtonShapes(),
+                            colors = toggleColors,
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                            modifier = Modifier.heightIn(min = 36.dp),
+                        ) {
+                            Text(
+                                text = stringResource(id = R.string.compose_poll_multiple_choice),
+                                style = MaterialTheme.typography.labelLarge,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
 
@@ -570,32 +552,29 @@ internal fun ComposePollCard(
                     )
                 }
 
-                maxOptionLength?.let { limit ->
-                    Text(
-                        text = stringResource(R.string.compose_poll_option_limits, maxOptions, limit),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-
                 Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
                     options.forEachIndexed { index, textFieldState ->
                         val shape =
                             when {
                                 options.size <= 1 -> {
-                                    RoundedCornerShape(16.dp)
+                                    RoundedCornerShape(14.dp)
                                 }
 
                                 index == 0 -> {
-                                    RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp, bottomStart = 4.dp, bottomEnd = 4.dp)
+                                    RoundedCornerShape(
+                                        topStart = 14.dp,
+                                        topEnd = 14.dp,
+                                        bottomStart = 4.dp,
+                                        bottomEnd = 4.dp,
+                                    )
                                 }
 
                                 index == options.lastIndex -> {
                                     RoundedCornerShape(
                                         topStart = 4.dp,
                                         topEnd = 4.dp,
-                                        bottomStart = 16.dp,
-                                        bottomEnd = 16.dp,
+                                        bottomStart = 14.dp,
+                                        bottomEnd = 14.dp,
                                     )
                                 }
 
@@ -603,24 +582,57 @@ internal fun ComposePollCard(
                                     RoundedCornerShape(4.dp)
                                 }
                             }
+                        val canRemove = index > 1
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
                             shape = shape,
-                            color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                            color = fieldColor,
                         ) {
-                            TextField(
-                                state = textFieldState,
-                                keyboardOptions = keyboardOptions,
-                                lineLimits = TextFieldLineLimits.SingleLine,
-                                modifier = Modifier.fillMaxWidth(),
-                                placeholder = {
-                                    Text(text = stringResource(id = R.string.compose_poll_option_hint, index + 1))
-                                },
-                                trailingIcon = {
-                                    IconButton(
-                                        onClick = { onRemoveOption(index) },
-                                        enabled = index > 1,
-                                    ) {
+                            Row(
+                                modifier =
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 46.dp)
+                                        .padding(
+                                            start = 14.dp,
+                                            end = if (canRemove) 4.dp else 14.dp,
+                                            top = 4.dp,
+                                            bottom = 4.dp,
+                                        ),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                BasicTextField(
+                                    state = textFieldState,
+                                    keyboardOptions = keyboardOptions,
+                                    lineLimits = TextFieldLineLimits.SingleLine,
+                                    textStyle =
+                                        MaterialTheme.typography.bodyMedium.copy(
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                        ),
+                                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                    modifier = Modifier.weight(1f),
+                                    decorator = { innerTextField ->
+                                        Box(contentAlignment = Alignment.CenterStart) {
+                                            if (textFieldState.text.isEmpty()) {
+                                                Text(
+                                                    text =
+                                                        stringResource(
+                                                            id = R.string.compose_poll_option_hint,
+                                                            index + 1,
+                                                        ),
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            }
+                                            innerTextField()
+                                        }
+                                    },
+                                )
+                                if (canRemove) {
+                                    IconButton(onClick = { onRemoveOption(index) }) {
                                         FAIcon(
                                             imageVector = FontAwesomeIcons.Solid.Xmark,
                                             contentDescription =
@@ -628,67 +640,106 @@ internal fun ComposePollCard(
                                                     id = R.string.compose_remove_poll_option,
                                                     index + 1,
                                                 ),
-                                            height = 14.dp,
+                                            height = 13.dp,
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
                                     }
-                                },
-                                colors =
-                                    TextFieldDefaults.colors(
-                                        focusedContainerColor = Color.Transparent,
-                                        unfocusedContainerColor = Color.Transparent,
-                                        disabledIndicatorColor = Color.Transparent,
-                                        errorIndicatorColor = Color.Transparent,
-                                        focusedIndicatorColor = Color.Transparent,
-                                        unfocusedIndicatorColor = Color.Transparent,
-                                    ),
-                            )
+                                }
+                            }
                         }
                     }
                 }
 
-                Box(modifier = Modifier.align(Alignment.End)) {
-                    FilledTonalButton(
-                        onClick = { onShowExpirationMenu(true) },
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-                        colors = ButtonDefaults.filledTonalButtonColors(),
-                    ) {
-                        Text(
-                            text =
-                                stringResource(
-                                    id = R.string.compose_poll_expiration_at,
-                                    stringResource(id = expiredAt.textId),
-                                ),
-                            style = MaterialTheme.typography.labelLarge,
-                        )
-                    }
-                    FlareDropdownMenu(
-                        expanded = showExpirationMenu,
-                        onDismissRequest = { onShowExpirationMenu(false) },
-                        properties = PopupProperties(focusable = false),
-                    ) {
-                        PollExpiration.entries.forEach { expiration ->
-                            val isSelected = expiration == expiredAt
-                            DropdownMenuItem(
-                                onClick = {
-                                    onSelectExpiration(expiration)
-                                    onShowExpirationMenu(false)
-                                },
-                                text = {
-                                    Text(text = stringResource(id = expiration.textId))
-                                },
-                                trailingIcon =
-                                    if (isSelected) {
-                                        {
-                                            FAIcon(
-                                                imageVector = FontAwesomeIcons.Solid.Check,
-                                                contentDescription = null,
-                                                height = 14.dp,
-                                            )
-                                        }
-                                    } else {
-                                        null
-                                    },
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    if (canAddPollOption) {
+                        TextButton(
+                            onClick = onAddOption,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                            modifier = Modifier.heightIn(min = 36.dp),
+                        ) {
+                            FAIcon(
+                                imageVector = FontAwesomeIcons.Solid.Plus,
+                                contentDescription = null,
+                                height = 12.dp,
                             )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = stringResource(id = R.string.compose_add_poll_option),
+                                style = MaterialTheme.typography.labelLarge,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    } else {
+                        Spacer(modifier = Modifier.width(1.dp))
+                    }
+
+                    Box {
+                        Surface(
+                            onClick = { onShowExpirationMenu(true) },
+                            shape = CircleShape,
+                            color = fieldColor,
+                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier =
+                                Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .semantics { contentDescription = expirationAccessibilityLabel },
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                FAIcon(
+                                    imageVector = FontAwesomeIcons.Regular.Clock,
+                                    contentDescription = null,
+                                    height = 13.dp,
+                                )
+                                Text(
+                                    text = expirationDurationLabel,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    maxLines = 1,
+                                )
+                                FAIcon(
+                                    imageVector = FontAwesomeIcons.Solid.CaretDown,
+                                    contentDescription = null,
+                                    height = 10.dp,
+                                )
+                            }
+                        }
+                        FlareDropdownMenu(
+                            expanded = showExpirationMenu,
+                            onDismissRequest = { onShowExpirationMenu(false) },
+                            properties = PopupProperties(focusable = false),
+                        ) {
+                            PollExpiration.entries.forEach { expiration ->
+                                val isSelected = expiration == expiredAt
+                                DropdownMenuItem(
+                                    onClick = {
+                                        onSelectExpiration(expiration)
+                                        onShowExpirationMenu(false)
+                                    },
+                                    text = {
+                                        Text(text = stringResource(id = expiration.textId))
+                                    },
+                                    trailingIcon =
+                                        if (isSelected) {
+                                            {
+                                                FAIcon(
+                                                    imageVector = FontAwesomeIcons.Solid.Check,
+                                                    contentDescription = null,
+                                                    height = 14.dp,
+                                                )
+                                            }
+                                        } else {
+                                            null
+                                        },
+                                )
+                            }
                         }
                     }
                 }
@@ -707,7 +758,7 @@ internal fun ComposeReplyCard(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
         color = containerColor,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
     ) {
         CompositionLocalProvider(
             LocalStatusBackgroundColor provides containerColor,
@@ -730,30 +781,4 @@ internal fun ComposeReplyCard(
             )
         }
     }
-}
-
-@Composable
-internal fun ComposeReplyRestrictionTool(
-    restriction: ComposeReplyRestriction,
-    onSelect: (ComposeReplyRestriction) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    ComposeReplyRestrictionMenu(
-        restriction = restriction,
-        onSelect = onSelect,
-        modifier = modifier,
-        trigger = { icon, contentDescription, currentLabel, expanded, onClick ->
-            ExpressiveToolToggleButton(
-                checked = restriction != ComposeReplyRestriction.Everyone || expanded,
-                onClick = onClick,
-                contentDescription = contentDescription,
-                stateDescription = currentLabel,
-            ) {
-                FAIcon(
-                    imageVector = icon,
-                    contentDescription = null,
-                )
-            }
-        },
-    )
 }

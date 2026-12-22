@@ -171,4 +171,19 @@ class ComposeAccountSelectionFlowTest {
             assertEquals(expectedEmissions, emissions)
             collection.cancel()
         }
+
+    @Test
+    fun `normalizeSelectedComposeAccountKeys replaces atomically dedupes and guards empty`() {
+        val k1 = MicroBlogKey(id = "1", host = "misskey.io")
+        val k2 = MicroBlogKey(id = "2", host = "mastodon.social")
+        val k3 = MicroBlogKey(id = "3", host = "bsky.social")
+        val current = persistentListOf(k1, k2)
+
+        assertEquals(current, normalizeSelectedComposeAccountKeys(current, emptyList()))
+        assertEquals(persistentListOf(k3), normalizeSelectedComposeAccountKeys(current, listOf(k3, k3)))
+        assertEquals(
+            persistentListOf(k1, k2, k3),
+            normalizeSelectedComposeAccountKeys(current, listOf(k1, k2, k3, k1)),
+        )
+    }
 }

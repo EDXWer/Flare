@@ -1,7 +1,7 @@
 package dev.dimension.flare.ui.component
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,8 +18,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
@@ -28,16 +30,19 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import compose.icons.FontAwesomeIcons
@@ -55,6 +60,28 @@ internal object AdaptiveFullScreenDialogTags {
     const val SUBTITLE = "adaptive_full_screen_dialog_subtitle"
 }
 
+internal fun ColorScheme.isDarkComposeSurface(): Boolean = background.luminance() < 0.5f
+
+@Composable
+internal fun adaptiveComposeContainerColor(isDialog: Boolean): Color {
+    val isDark = MaterialTheme.colorScheme.isDarkComposeSurface()
+    return when {
+        !isDark -> MaterialTheme.colorScheme.surfaceContainerLowest
+        isDialog -> MaterialTheme.colorScheme.surfaceContainerHigh
+        else -> MaterialTheme.colorScheme.background
+    }
+}
+
+@Composable
+internal fun adaptiveComposeBottomBarColor(isDialog: Boolean): Color {
+    val isDark = MaterialTheme.colorScheme.isDarkComposeSurface()
+    return when {
+        !isDark -> MaterialTheme.colorScheme.surfaceContainerLow
+        isDialog -> MaterialTheme.colorScheme.surfaceContainer
+        else -> MaterialTheme.colorScheme.surfaceContainerHigh
+    }
+}
+
 @Composable
 internal fun AdaptiveFullScreenDialogScaffold(
     title: @Composable () -> Unit,
@@ -68,16 +95,32 @@ internal fun AdaptiveFullScreenDialogScaffold(
     subtitleContentDescription: String? = null,
     bottomBarLeading: @Composable RowScope.() -> Unit = {},
     bottomBarTrailing: @Composable RowScope.() -> Unit = {},
-    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerLowest,
-    bottomBarColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    containerColor: Color = adaptiveComposeContainerColor(isDialog),
+    bottomBarColor: Color = adaptiveComposeBottomBarColor(isDialog),
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val dividerColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+    val isDark = MaterialTheme.colorScheme.isDarkComposeSurface()
+    val bodyScrollState = rememberScrollState()
+    val topDividerAlpha by animateFloatAsState(
+        targetValue = if (bodyScrollState.value > 0) 0.35f else 0f,
+        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+        label = "TopDividerAlpha",
+    )
+    val bottomDividerAlpha by animateFloatAsState(
+        targetValue =
+            when {
+                bodyScrollState.canScrollForward -> 0.32f
+                bottomBarColor == containerColor -> 0.24f
+                else -> 0f
+            },
+        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+        label = "BottomDividerAlpha",
+    )
     val surfaceModifier =
         if (isDialog) {
             modifier
                 .widthIn(min = 280.dp, max = 560.dp)
-                .heightIn(min = 360.dp, max = 600.dp)
+                .heightIn(min = 380.dp, max = 640.dp)
                 .fillMaxWidth()
         } else {
             modifier.fillMaxSize()
@@ -88,10 +131,13 @@ internal fun AdaptiveFullScreenDialogScaffold(
         shape = if (isDialog) RoundedCornerShape(28.dp) else RectangleShape,
         color = containerColor,
         contentColor = MaterialTheme.colorScheme.onSurface,
-        shadowElevation = if (isDialog) 6.dp else 0.dp,
+        shadowElevation = if (isDialog) 8.dp else 0.dp,
         border =
             if (isDialog) {
-                BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
+                BorderStroke(
+                    width = 1.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.38f else 0.25f),
+                )
             } else {
                 null
             },
@@ -108,7 +154,9 @@ internal fun AdaptiveFullScreenDialogScaffold(
                 primaryAction = primaryAction,
             )
 
-            HorizontalDivider(color = dividerColor)
+            HorizontalDivider(
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = topDividerAlpha),
+            )
 
             Column(
                 modifier =
@@ -116,16 +164,18 @@ internal fun AdaptiveFullScreenDialogScaffold(
                         .weight(1f)
                         .fillMaxWidth()
                         .testTag(AdaptiveFullScreenDialogTags.BODY)
-                        .verticalScroll(rememberScrollState())
+                        .verticalScroll(bodyScrollState)
                         .padding(
                             horizontal = if (isDialog) 24.dp else 20.dp,
-                            vertical = 16.dp,
+                            vertical = 14.dp,
                         ),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
                 content = content,
             )
 
-            HorizontalDivider(color = dividerColor)
+            HorizontalDivider(
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = bottomDividerAlpha),
+            )
 
             Surface(
                 modifier =
@@ -145,8 +195,13 @@ internal fun AdaptiveFullScreenDialogScaffold(
                                 } else {
                                     base.navigationBarsPadding().imePadding()
                                 }
-                            }.heightIn(min = if (isDialog) 68.dp else 64.dp)
-                            .padding(horizontal = if (isDialog) 16.dp else 10.dp),
+                            }.heightIn(min = if (isDialog) 64.dp else 56.dp)
+                            .padding(
+                                start = if (isDialog) 14.dp else 8.dp,
+                                end = if (isDialog) 16.dp else 14.dp,
+                                top = 6.dp,
+                                bottom = 6.dp,
+                            ),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
@@ -156,7 +211,6 @@ internal fun AdaptiveFullScreenDialogScaffold(
                                 .weight(1f)
                                 .horizontalScroll(rememberScrollState()),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
                         content = bottomBarLeading,
                     )
                     Row(
@@ -189,18 +243,18 @@ private fun AdaptiveFullScreenDialogHeader(
         if (isDialog) {
             Modifier
                 .fillMaxWidth()
-                .padding(start = 24.dp, end = 12.dp, top = 16.dp, bottom = 12.dp)
+                .padding(start = 24.dp, end = 12.dp, top = 18.dp, bottom = 10.dp)
         } else {
             Modifier
                 .fillMaxWidth()
                 .statusBarsPadding()
                 .heightIn(min = 64.dp)
-                .padding(start = 8.dp, end = 12.dp, top = 4.dp, bottom = 4.dp)
+                .padding(start = 6.dp, end = 14.dp, top = 6.dp, bottom = 6.dp)
         }
 
     Row(
         modifier = headerModifier.testTag(AdaptiveFullScreenDialogTags.HEADER),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalAlignment = if (isDialog) Alignment.Top else Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         if (!isDialog) {
@@ -208,6 +262,7 @@ private fun AdaptiveFullScreenDialogHeader(
                 FAIcon(
                     imageVector = FontAwesomeIcons.Solid.Xmark,
                     contentDescription = dismissContentDescription,
+                    height = 18.dp,
                 )
             }
         }
@@ -217,7 +272,7 @@ private fun AdaptiveFullScreenDialogHeader(
                 Modifier
                     .weight(1f)
                     .padding(horizontal = if (isDialog) 0.dp else 4.dp, vertical = 2.dp),
-            verticalArrangement = Arrangement.Center,
+            verticalArrangement = Arrangement.spacedBy(if (isDialog) 6.dp else 4.dp),
         ) {
             Box(modifier = Modifier.semantics { heading() }) {
                 CompositionLocalProvider(
@@ -233,34 +288,54 @@ private fun AdaptiveFullScreenDialogHeader(
                 }
             }
             if (subtitle != null) {
-                val subtitleModifier =
-                    Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .let { base ->
-                            if (onSubtitleClick != null) {
-                                base
-                                    .clickable(
-                                        role = Role.Button,
-                                        onClick = onSubtitleClick,
-                                    ).let { clickableMod ->
-                                        if (subtitleContentDescription != null) {
-                                            clickableMod.semantics {
-                                                contentDescription = subtitleContentDescription
-                                            }
-                                        } else {
-                                            clickableMod
-                                        }
-                                    }.testTag(AdaptiveFullScreenDialogTags.SUBTITLE)
-                            } else {
-                                base
-                            }
-                        }.padding(vertical = 4.dp, horizontal = 2.dp)
-                Box(modifier = subtitleModifier) {
-                    CompositionLocalProvider(
-                        LocalTextStyle provides MaterialTheme.typography.labelMedium,
-                        LocalContentColor provides MaterialTheme.colorScheme.onSurfaceVariant,
+                if (onSubtitleClick != null) {
+                    val surfaceModifier =
+                        Modifier
+                            .let { base ->
+                                if (subtitleContentDescription != null) {
+                                    base.semantics {
+                                        contentDescription = subtitleContentDescription
+                                        role = Role.Button
+                                    }
+                                } else {
+                                    base
+                                }
+                            }.testTag(AdaptiveFullScreenDialogTags.SUBTITLE)
+                    Surface(
+                        onClick = onSubtitleClick,
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f),
+                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = surfaceModifier,
                     ) {
-                        subtitle()
+                        Box(
+                            modifier =
+                                Modifier
+                                    .padding(start = 4.dp, end = 10.dp, top = 4.dp, bottom = 4.dp)
+                                    .let { inner ->
+                                        if (subtitleContentDescription != null) {
+                                            inner.clearAndSetSemantics {}
+                                        } else {
+                                            inner
+                                        }
+                                    },
+                        ) {
+                            CompositionLocalProvider(
+                                LocalTextStyle provides MaterialTheme.typography.labelMedium,
+                                LocalContentColor provides MaterialTheme.colorScheme.onSurfaceVariant,
+                            ) {
+                                subtitle()
+                            }
+                        }
+                    }
+                } else {
+                    Box(modifier = Modifier.padding(vertical = 2.dp)) {
+                        CompositionLocalProvider(
+                            LocalTextStyle provides MaterialTheme.typography.labelMedium,
+                            LocalContentColor provides MaterialTheme.colorScheme.onSurfaceVariant,
+                        ) {
+                            subtitle()
+                        }
                     }
                 }
             }
@@ -271,6 +346,7 @@ private fun AdaptiveFullScreenDialogHeader(
                 FAIcon(
                     imageVector = FontAwesomeIcons.Solid.Xmark,
                     contentDescription = dismissContentDescription,
+                    height = 18.dp,
                 )
             }
         } else {

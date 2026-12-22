@@ -757,6 +757,14 @@ public class ComposePresenter(
                 }
             }
 
+            override fun setSelectedAccounts(accountKeys: List<MicroBlogKey>) {
+                selectedAccountsKeyFlow.value =
+                    normalizeSelectedComposeAccountKeys(
+                        current = selectedAccountsKeyFlow.value,
+                        requested = accountKeys,
+                    )
+            }
+
             override fun setText(value: String) {
                 textFlow.value = value
             }
@@ -1047,6 +1055,14 @@ public sealed class ComposeStatus {
     ) : Reply(statusKey)
 }
 
+internal fun normalizeSelectedComposeAccountKeys(
+    current: ImmutableList<MicroBlogKey>,
+    requested: List<MicroBlogKey>,
+): ImmutableList<MicroBlogKey> {
+    val uniqueKeys = requested.distinct()
+    return if (uniqueKeys.isEmpty()) current else uniqueKeys.toImmutableList()
+}
+
 @Immutable
 public abstract class ComposeState(
     public val canSend: Boolean,
@@ -1122,6 +1138,9 @@ public abstract class ComposeState(
     public abstract fun clearDirectSendState()
 
     public abstract fun selectAccount(accountKey: MicroBlogKey)
+
+    @WebIgnore
+    public abstract fun setSelectedAccounts(accountKeys: List<MicroBlogKey>)
 
     public abstract fun setText(value: String)
 

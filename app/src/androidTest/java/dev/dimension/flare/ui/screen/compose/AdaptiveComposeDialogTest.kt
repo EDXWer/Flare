@@ -11,11 +11,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -35,10 +38,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.assertIsNotSelected
-import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -69,6 +76,7 @@ import dev.dimension.flare.ui.model.UiTimelineV2
 import dev.dimension.flare.ui.model.createSampleUser
 import dev.dimension.flare.ui.render.toUiPlainText
 import dev.dimension.flare.ui.route.AndroidNavDisplay
+import kotlinx.collections.immutable.toPersistentList
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -354,15 +362,11 @@ class AdaptiveComposeDialogTest {
                             accounts = accounts,
                             selectedKeys = selectedKeys,
                             isExpandedLayout = false,
-                            onSelectSingle = { target ->
-                                applySingleAccountSelection(target, selectedKeys, toggleAccount)
-                            },
+                            onSelectSingle = { target -> selectedKeys = setOf(target) },
                             onToggleAccount = toggleAccount,
-                            onSelectAll = {
-                                applySelectAllAccounts(accounts.map { it.key }, selectedKeys, toggleAccount)
-                            },
+                            onSelectAll = { selectedKeys = accounts.map { it.key }.toSet() },
                             onKeepFirstOnly = {
-                                applyKeepFirstAccount(selectedProfiles.map { it.key }, toggleAccount)
+                                selectedProfiles.firstOrNull()?.let { first -> selectedKeys = setOf(first.key) }
                             },
                             onDismiss = { showPicker = false },
                         )
@@ -398,7 +402,7 @@ class AdaptiveComposeDialogTest {
     }
 
     @Test
-    fun visibilityToolMorphsOnNonDefaultAndCloseShowsDiscardDialog() {
+    fun visibilityIconButtonUpdatesStateDescriptionAndCloseShowsDiscardDialog() {
         var dismissed = false
 
         compose.setContent {
@@ -414,8 +418,9 @@ class AdaptiveComposeDialogTest {
                     onDismiss = { showConfirm = true },
                     primaryAction = { Button(onClick = {}) { Text("Post") } },
                     bottomBarLeading = {
-                        ExpressiveToolToggleButton(
-                            checked = visibility != UiTimelineV2.Post.Visibility.Public,
+                        val visibilityLabel =
+                            if (visibility == UiTimelineV2.Post.Visibility.Public) "Public" else "Followers"
+                        IconButton(
                             onClick = {
                                 visibility =
                                     if (visibility == UiTimelineV2.Post.Visibility.Public) {
@@ -424,9 +429,15 @@ class AdaptiveComposeDialogTest {
                                         UiTimelineV2.Post.Visibility.Public
                                     }
                             },
-                            contentDescription = "Change visibility",
+                            modifier =
+                                Modifier.semantics {
+                                    contentDescription = "Change visibility"
+                                    stateDescription = visibilityLabel
+                                },
                         ) {
-                            StatusVisibilityComponent(visibility = visibility)
+                            Box(modifier = Modifier.clearAndSetSemantics {}) {
+                                StatusVisibilityComponent(visibility = visibility, iconHeight = 18.dp)
+                            }
                         }
                     },
                     bottomBarTrailing = {
@@ -459,10 +470,14 @@ class AdaptiveComposeDialogTest {
             }
         }
 
-        // Visibility starts Public (unchecked) and morphs to checked when changed to Followers
-        compose.onNodeWithContentDescription("Change visibility").assertIsNotSelected()
+        // Visibility starts Public and updates to Followers when tapped
+        compose
+            .onNodeWithContentDescription("Change visibility")
+            .assert(SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.StateDescription, "Public"))
         compose.onNodeWithContentDescription("Change visibility").performClick()
-        compose.onNodeWithContentDescription("Change visibility").assertIsSelected()
+        compose
+            .onNodeWithContentDescription("Change visibility")
+            .assert(SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.StateDescription, "Followers"))
 
         // Tapping Close shows "Save draft?" with "Save" & "Discard"
         compose.onNodeWithContentDescription("Go back").performClick()
@@ -611,15 +626,13 @@ class AdaptiveComposeDialogTest {
                             accounts = accounts,
                             selectedKeys = selectedKeys,
                             isExpandedLayout = true,
-                            onSelectSingle = { target ->
-                                applySingleAccountSelection(target, selectedKeys, toggleAccount)
-                            },
+                            onSelectSingle = { target -> selectedKeys = setOf(target) },
                             onToggleAccount = toggleAccount,
-                            onSelectAll = {
-                                applySelectAllAccounts(accounts.map { it.key }, selectedKeys, toggleAccount)
-                            },
+                            onSelectAll = { selectedKeys = accounts.map { it.key }.toSet() },
                             onKeepFirstOnly = {
-                                applyKeepFirstAccount(accounts.filter { it.key in selectedKeys }.map { it.key }, toggleAccount)
+                                accounts.firstOrNull { it.key in selectedKeys }?.let { first ->
+                                    selectedKeys = setOf(first.key)
+                                }
                             },
                             onDismiss = { showPicker = false },
                         )
@@ -676,5 +689,44 @@ class AdaptiveComposeDialogTest {
         compose.runOnIdle { showChrome = false }
         compose.onNodeWithText("BottomBarShowing=false").assertIsDisplayed()
         compose.onNodeWithText("HomeTabIcon").assertDoesNotExist()
+    }
+
+    @Test
+    fun pollCardOmitsLimitsHintAndHidesRemoveButtonForFirstTwoOptions() {
+        compose.setContent {
+            MaterialExpressiveTheme {
+                val options =
+                    remember {
+                        listOf(
+                            TextFieldState("First option"),
+                            TextFieldState("Second option"),
+                            TextFieldState("Third option"),
+                        ).toPersistentList()
+                    }
+                ComposePollCard(
+                    visible = true,
+                    allowsMultiple = true,
+                    pollSingleChoice = true,
+                    isSupported = true,
+                    canAddPollOption = true,
+                    options = options,
+                    expiredAt = PollExpiration.Days1,
+                    showExpirationMenu = false,
+                    keyboardOptions = KeyboardOptions.Default,
+                    onSelectSingleChoice = {},
+                    onAddOption = {},
+                    onRemoveOption = {},
+                    onShowExpirationMenu = {},
+                    onSelectExpiration = {},
+                )
+            }
+        }
+
+        compose.onNodeWithText("Enter 2 to", substring = true).assertDoesNotExist()
+        compose.onNodeWithContentDescription("Remove poll option 1").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Remove poll option 2").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Remove poll option 3").assertIsDisplayed()
+        compose.onNodeWithText("Add poll option").assertIsDisplayed()
+        compose.onNodeWithText("1 day").assertIsDisplayed()
     }
 }

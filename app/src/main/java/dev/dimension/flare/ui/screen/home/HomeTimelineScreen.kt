@@ -180,13 +180,13 @@ internal fun HomeTimelineScreen(
                             }
                         val routeHandler =
                             remember {
-                                mutableStateOf<(Route) -> Unit>({ route -> backStack.add(route) })
+                                DeckRouteHandlerHolder { route -> backStack.add(route) }
                             }
                         val state =
                             DeepLinkPresenter(
                                 onRoute = {
                                     Route.from(it)?.let { route ->
-                                        routeHandler.value.invoke(route)
+                                        routeHandler.onRoute.invoke(route)
                                     }
                                 },
                                 onLink = {
@@ -218,7 +218,7 @@ internal fun HomeTimelineScreen(
                         }
                     }
                     androidx.compose.runtime.SideEffect {
-                        tabItemState.routeHandler.value = navigateFromDeck
+                        tabItemState.routeHandler.onRoute = navigateFromDeck
                     }
                     CompositionLocalProvider(
                         LocalUriHandler provides
@@ -803,3 +803,7 @@ private fun timelinePresenter() =
             val pagerState = pagerState
         }
     }
+
+private class DeckRouteHandlerHolder(
+    var onRoute: (Route) -> Unit,
+)
