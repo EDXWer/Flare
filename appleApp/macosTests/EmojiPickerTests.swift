@@ -195,4 +195,33 @@ final class EmojiPickerTests: XCTestCase {
         XCTAssertTrue(StatusReactionDismissPolicy.prefersExplicitClose(isCompactWidth: true, isMacOS: true))
         XCTAssertTrue(StatusReactionDismissPolicy.prefersExplicitClose(isCompactWidth: false, isMacOS: true))
     }
+
+    func testDispatchSelectionAlwaysInvokesCallbackAndRecordsHistory() {
+        let emoji = makeEmoji(":solo:", category: "")
+        var clicked: [String] = []
+        var recorded: [String] = []
+        EmojiPopup.dispatchSelection(
+            emoji,
+            onItemClicked: { clicked.append($0.shortcode) },
+            recordHistory: { recorded.append($0.shortcode) }
+        )
+        XCTAssertEqual(clicked, [":solo:"])
+        XCTAssertEqual(recorded, [":solo:"])
+    }
+
+    func testNewEmojiLocalizationKeysExistInStringCatalog() throws {
+        let catalogURL = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .appendingPathComponent("Shared/FlareAppleResource/Resources/Localizable.xcstrings")
+        let data = try Data(contentsOf: catalogURL)
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let strings = try XCTUnwrap(json["strings"] as? [String: [String: Any]])
+        for key in ["emoji_category_other", "emoji_categories", "emoji_insert_action"] {
+            let localizations = try XCTUnwrap(strings[key]?["localizations"] as? [String: Any], "Missing \(key)")
+            XCTAssertNotNil(localizations["en"], "Missing en for \(key)")
+            XCTAssertNotNil(localizations["zh-Hans"], "Missing zh-Hans for \(key)")
+            XCTAssertNotNil(localizations["zh-Hant"], "Missing zh-Hant for \(key)")
+        }
+    }
 }
