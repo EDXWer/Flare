@@ -52,8 +52,8 @@ public struct EmojiPopup: View {
         onItemClicked: (UiEmoji) -> Void,
         recordHistory: (UiEmoji) -> Void
     ) {
-        onItemClicked(item)
         recordHistory(item)
+        onItemClicked(item)
     }
 
     private func resolveHistoryState() -> (items: [UiEmoji], loaded: Bool) {

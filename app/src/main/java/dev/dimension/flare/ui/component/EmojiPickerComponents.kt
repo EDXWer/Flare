@@ -279,6 +279,7 @@ internal fun EmojiCategoryChipRow(
                                 tint = contentColor,
                             )
                         }
+
                         item.representative != null -> {
                             EmojiPickerTileImage(
                                 media = item.representative.media,
@@ -346,6 +347,7 @@ internal fun EmojiCategorySidebar(
                                 modifier = Modifier.size(16.dp),
                             )
                         }
+
                         item.filter == EmojiPickerFilter.Recent -> {
                             FAIcon(
                                 imageVector = FontAwesomeIcons.Solid.ClockRotateLeft,
@@ -353,6 +355,7 @@ internal fun EmojiCategorySidebar(
                                 modifier = Modifier.size(16.dp),
                             )
                         }
+
                         item.representative != null -> {
                             EmojiPickerTileImage(
                                 media = item.representative.media,
@@ -433,7 +436,8 @@ internal fun EmojiDismissButton(
     modifier: Modifier = Modifier,
 ) {
     when (dismissAction) {
-        EmojiPickerDismissAction.None -> Unit
+        EmojiPickerDismissAction.None -> {}
+
         is EmojiPickerDismissAction.Done -> {
             FilledTonalButton(
                 onClick = dismissAction.onClick,
@@ -447,6 +451,7 @@ internal fun EmojiDismissButton(
                 )
             }
         }
+
         is EmojiPickerDismissAction.Close -> {
             FilledTonalIconButton(
                 onClick = dismissAction.onClick,

@@ -62,6 +62,7 @@ internal fun AddReactionSheet(
                 ContainedLoadingIndicator()
             }
         }
+
         is UiState.Error -> {
             ReactionStateContainer(
                 isExpandedLayout = isExpandedLayout,
@@ -75,6 +76,7 @@ internal fun AddReactionSheet(
                 )
             }
         }
+
         is UiState.Success -> {
             EmojiPicker(
                 data = emojis.data.data,

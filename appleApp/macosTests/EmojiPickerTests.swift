@@ -198,15 +198,13 @@ final class EmojiPickerTests: XCTestCase {
 
     func testDispatchSelectionAlwaysInvokesCallbackAndRecordsHistory() {
         let emoji = makeEmoji(":solo:", category: "")
-        var clicked: [String] = []
-        var recorded: [String] = []
+        var events: [String] = []
         EmojiPopup.dispatchSelection(
             emoji,
-            onItemClicked: { clicked.append($0.shortcode) },
-            recordHistory: { recorded.append($0.shortcode) }
+            onItemClicked: { events.append("click:\($0.shortcode)") },
+            recordHistory: { events.append("record:\($0.shortcode)") }
         )
-        XCTAssertEqual(clicked, [":solo:"])
-        XCTAssertEqual(recorded, [":solo:"])
+        XCTAssertEqual(events, ["record::solo:", "click::solo:"])
     }
 
     func testNewEmojiLocalizationKeysExistInStringCatalog() throws {

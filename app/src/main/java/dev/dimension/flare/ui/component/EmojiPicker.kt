@@ -129,7 +129,10 @@ internal fun EmojiPicker(
 
     val sampleMedia =
         remember(data) {
-            data.values.firstOrNull { it.isNotEmpty() }?.firstOrNull()?.media
+            data.values
+                .firstOrNull { it.isNotEmpty() }
+                ?.firstOrNull()
+                ?.media
         }
     val proxyRoute = rememberMediaProxySnapshot(sampleMedia)
     val isProxyReady = sampleMedia == null || !sampleMedia.isRemote || proxyRoute != null
@@ -296,14 +299,26 @@ private fun ExpandedEmojiPicker(
     val searchLabel = stringResource(R.string.emoji_picker_search)
     val (headerTitle, headerCount) =
         when {
-            isSearching -> "$searchLabel \"${query.trim()}\"" to searchResults.size
-            selectedFilter == EmojiPickerFilter.All -> allLabel to snapshot.totalEmojiCount
-            selectedFilter == EmojiPickerFilter.Recent -> recentLabel to snapshot.recent.size
+            isSearching -> {
+                "$searchLabel \"${query.trim()}\"" to searchResults.size
+            }
+
+            selectedFilter == EmojiPickerFilter.All -> {
+                allLabel to snapshot.totalEmojiCount
+            }
+
+            selectedFilter == EmojiPickerFilter.Recent -> {
+                recentLabel to snapshot.recent.size
+            }
+
             selectedFilter is EmojiPickerFilter.Category -> {
                 val category = snapshot.categories.firstOrNull { it.id == selectedFilter.id }
                 (category?.displayName ?: allLabel) to (category?.emojis?.size ?: 0)
             }
-            else -> allLabel to snapshot.totalEmojiCount
+
+            else -> {
+                allLabel to snapshot.totalEmojiCount
+            }
         }
 
     val outerShape = RoundedCornerShape(28.dp)
@@ -478,6 +493,7 @@ private fun EmojiGridContent(
                         onEmojiPick = onEmojiPick,
                     )
                 }
+
                 is EmojiPickerFilter.Category -> {
                     val category = snapshot.categories.firstOrNull { it.id == selectedFilter.id }
                     if (category != null) {
@@ -492,6 +508,7 @@ private fun EmojiGridContent(
                         emptyGridItem(text = emptyCatalogText)
                     }
                 }
+
                 EmojiPickerFilter.All -> {
                     if (snapshot.recent.isNotEmpty()) {
                         sectionHeaderItem(

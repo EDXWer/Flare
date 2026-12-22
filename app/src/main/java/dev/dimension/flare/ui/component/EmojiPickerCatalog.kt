@@ -68,16 +68,17 @@ internal fun buildEmojiPickerSnapshot(
 
     var total = 0
     val categories =
-        grouped.entries.map { (id, items) ->
-            total += items.size
-            val immutableItems = items.toImmutableList()
-            EmojiPickerCategory(
-                id = id,
-                displayName = displayNames.getValue(id),
-                emojis = immutableItems,
-                representative = immutableItems.first(),
-            )
-        }.toImmutableList()
+        grouped.entries
+            .map { (id, items) ->
+                total += items.size
+                val immutableItems = items.toImmutableList()
+                EmojiPickerCategory(
+                    id = id,
+                    displayName = displayNames.getValue(id),
+                    emojis = immutableItems,
+                    representative = immutableItems.first(),
+                )
+            }.toImmutableList()
 
     return EmojiPickerSnapshot(
         recent = recent,
@@ -116,8 +117,15 @@ internal fun resolveEmojiPickerFilter(
     current: EmojiPickerFilter,
 ): EmojiPickerFilter =
     when (current) {
-        EmojiPickerFilter.All -> EmojiPickerFilter.All
-        EmojiPickerFilter.Recent -> if (snapshot.recent.isNotEmpty()) EmojiPickerFilter.Recent else EmojiPickerFilter.All
-        is EmojiPickerFilter.Category ->
+        EmojiPickerFilter.All -> {
+            EmojiPickerFilter.All
+        }
+
+        EmojiPickerFilter.Recent -> {
+            if (snapshot.recent.isNotEmpty()) EmojiPickerFilter.Recent else EmojiPickerFilter.All
+        }
+
+        is EmojiPickerFilter.Category -> {
             if (snapshot.categories.any { it.id == current.id }) current else EmojiPickerFilter.All
+        }
     }

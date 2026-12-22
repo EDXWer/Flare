@@ -39,8 +39,7 @@ private val downloadProgressListener = Extras.Key<((Float?) -> Unit)?>(null)
 private val staticFirstFrameKey = Extras.Key(false)
 
 /** Opts a request into decoding only the first static frame (for picker thumbnails). */
-public fun ImageRequest.Builder.staticFirstFrame(enable: Boolean): ImageRequest.Builder =
-    apply { extras[staticFirstFrameKey] = enable }
+public fun ImageRequest.Builder.staticFirstFrame(enable: Boolean): ImageRequest.Builder = apply { extras[staticFirstFrameKey] = enable }
 
 public val Options.staticFirstFrame: Boolean
     get() = extras[staticFirstFrameKey] ?: false

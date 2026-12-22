@@ -40,7 +40,10 @@ class StaticFirstFrameDecoderTest {
     fun gifWithStaticFirstFrameSelectsStaticImageDecoderBeforeServiceLoader() {
         val decoder = resolveDecoder(writeTempFile("anim.gif", minimalAnimatedGifBytes()), "image/gif", static = true)
         assertTrue(
-            "Expected StaticImageDecoder (bypassing AnimatedImageDecoder and GifDecoderServiceLoaderTarget), got ${decoder?.let { it::class.qualifiedName }}",
+            "Expected StaticImageDecoder (bypassing AnimatedImageDecoder and GifDecoderServiceLoaderTarget), got ${decoder?.let {
+                it::class
+                    .qualifiedName
+            }}",
             decoder is StaticImageDecoder,
         )
     }
@@ -109,7 +112,10 @@ class StaticFirstFrameDecoderTest {
 
         val decoder = resolveDecoder(file, "image/webp", static = true)
         assertTrue(
-            "API 29+ must select StaticImageDecoder for Animated WebP when staticFirstFrame=true, got ${decoder?.let { it::class.qualifiedName }}",
+            "API 29+ must select StaticImageDecoder for Animated WebP when staticFirstFrame=true, got ${decoder?.let {
+                it::class
+                    .qualifiedName
+            }}",
             decoder is StaticImageDecoder,
         )
     }
@@ -173,21 +179,20 @@ class StaticFirstFrameDecoderTest {
     ): File = tempFolder.newFile(name).apply { writeBytes(bytes) }
 
     private fun minimalAnimatedGifBytes(): ByteArray =
-        byteArrayOf(
-            0x47, 0x49, 0x46, 0x38, 0x39, 0x61,
-            0x01, 0x00, 0x01, 0x00, 0x80.toByte(), 0x00, 0x00,
-            0xFF.toByte(), 0x00, 0x00, 0x00, 0x00, 0xFF.toByte(),
-            0x21, 0xFF.toByte(), 0x0B,
-            0x4E, 0x45, 0x54, 0x53, 0x43, 0x41, 0x50, 0x45, 0x32, 0x2E, 0x30,
-            0x03, 0x01, 0x00, 0x00, 0x00,
-            0x21, 0xF9.toByte(), 0x04, 0x04, 0x0A, 0x00, 0x00, 0x00,
-            0x2C, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00,
-            0x02, 0x02, 0x44, 0x01, 0x00,
-            0x21, 0xF9.toByte(), 0x04, 0x04, 0x0A, 0x00, 0x00, 0x00,
-            0x2C, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00,
-            0x02, 0x02, 0x4C, 0x01, 0x00,
-            0x3B,
+        hexBytes(
+            "474946383961" +
+                "01000100800000" +
+                "FF00000000FF" +
+                "21FF0B4E45545343415045322E300301000000" +
+                "21F904040A0000002C0000000001000100000202440100" +
+                "21F904040A0000002C00000000010001000002024C0100" +
+                "3B",
         )
+
+    private fun hexBytes(hex: String): ByteArray =
+        ByteArray(hex.length / 2) { index ->
+            hex.substring(index * 2, index * 2 + 2).toInt(16).toByte()
+        }
 
     private fun minimalAnimatedWebPBytes(): ByteArray {
         val body =

@@ -57,11 +57,13 @@ class AdaptiveEmojiOverlayTest {
                         remember {
                             { key: NavKey ->
                                 when (key) {
-                                    BaseKey ->
+                                    BaseKey -> {
                                         NavEntry(key) {
                                             Box(Modifier.fillMaxSize().testTag("base"))
                                         }
-                                    AdaptiveOverlayKey ->
+                                    }
+
+                                    AdaptiveOverlayKey -> {
                                         NavEntry(
                                             key,
                                             metadata = BottomSheetSceneStrategy.bottomSheet(adaptiveDialog = true),
@@ -80,7 +82,11 @@ class AdaptiveEmojiOverlayTest {
                                                 }
                                             }
                                         }
-                                    else -> error("Unexpected key: $key")
+                                    }
+
+                                    else -> {
+                                        error("Unexpected key: $key")
+                                    }
                                 }
                             }
                         }
@@ -131,11 +137,13 @@ class AdaptiveEmojiOverlayTest {
                         remember {
                             { key: NavKey ->
                                 when (key) {
-                                    BaseKey ->
+                                    BaseKey -> {
                                         NavEntry(key) {
                                             Box(Modifier.fillMaxSize().testTag("base"))
                                         }
-                                    AdaptiveOverlayKey ->
+                                    }
+
+                                    AdaptiveOverlayKey -> {
                                         NavEntry(
                                             key,
                                             metadata = BottomSheetSceneStrategy.bottomSheet(adaptiveDialog = true),
@@ -144,7 +152,11 @@ class AdaptiveEmojiOverlayTest {
                                                 Text("Expanded Overlay")
                                             }
                                         }
-                                    else -> error("Unexpected key: $key")
+                                    }
+
+                                    else -> {
+                                        error("Unexpected key: $key")
+                                    }
                                 }
                             }
                         }
