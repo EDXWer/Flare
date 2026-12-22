@@ -83,14 +83,11 @@ import dev.dimension.flare.ui.component.FAIcon
 import dev.dimension.flare.ui.component.FlareScrollBar
 import dev.dimension.flare.ui.component.Header
 import dev.dimension.flare.ui.component.NetworkImage
-import dev.dimension.flare.ui.component.TabIcon
 import dev.dimension.flare.ui.component.resolveText
 import dev.dimension.flare.ui.component.toImageVector
-import dev.dimension.flare.ui.model.UiAccount
 import dev.dimension.flare.ui.model.UiState
 import dev.dimension.flare.ui.model.UiStrings
 import dev.dimension.flare.ui.model.UiText
-import dev.dimension.flare.ui.model.takeSuccess
 import dev.dimension.flare.ui.model.toUiImage
 import dev.dimension.flare.ui.presenter.invoke
 import dev.dimension.flare.ui.presenter.settings.AccountEditFormState
@@ -141,13 +138,6 @@ private enum class DesktopImagePickerTarget {
     Banner,
     Avatar,
 }
-
-private fun formatDesktopAccountHandle(key: MicroBlogKey): String =
-    if (key.host.isNotBlank()) {
-        "@${key.id.removePrefix("@")}@${key.host}"
-    } else {
-        key.id
-    }
 
 internal fun filterDesktopAccountSettingEntries(entries: List<AccountSettingEntry>): ImmutableList<AccountSettingEntry> =
     entries
@@ -231,7 +221,6 @@ internal fun AccountEditScreenContent(
                     UiStrings.AccountSettingsTitle
                 },
             ).resolveText()
-    val account = state.account.takeSuccess()
     val visibleSettingEntries =
         remember(state.settingEntries) {
             filterDesktopAccountSettingEntries(state.settingEntries)
@@ -362,9 +351,6 @@ internal fun AccountEditScreenContent(
                         if (state.availability.canEditProfile) {
                             when (val draftState = state.profileDraftState) {
                                 is UiState.Loading -> {
-                                    if (account != null) {
-                                        DesktopAccountIdentitySummaryCard(account = account)
-                                    }
                                     Box(
                                         modifier =
                                             Modifier
@@ -377,9 +363,6 @@ internal fun AccountEditScreenContent(
                                 }
 
                                 is UiState.Error -> {
-                                    if (account != null) {
-                                        DesktopAccountIdentitySummaryCard(account = account)
-                                    }
                                     DesktopProfileDraftErrorCard(
                                         error = draftState.throwable,
                                         onRetry = state::retryLoad,
@@ -388,7 +371,6 @@ internal fun AccountEditScreenContent(
 
                                 is UiState.Success -> {
                                     DesktopAccountEditFormContent(
-                                        account = account,
                                         form = draftState.data,
                                         state = state,
                                         onPickBanner = {
@@ -424,8 +406,6 @@ internal fun AccountEditScreenContent(
 
                                 null -> Unit
                             }
-                        } else if (account != null) {
-                            DesktopAccountIdentitySummaryCard(account = account)
                         }
 
                         if (visibleSettingEntries.isNotEmpty()) {
@@ -536,63 +516,7 @@ private fun DesktopProfileDraftErrorCard(
 }
 
 @Composable
-private fun DesktopAccountIdentitySummaryCard(
-    account: UiAccount,
-    modifier: Modifier = Modifier,
-) {
-    Layer(
-        shape = AccountEditDesktopCardShape,
-        color = FluentTheme.colors.background.card.default,
-        modifier = modifier.fillMaxWidth(),
-    ) {
-        Row(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Box(
-                modifier =
-                    Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(FluentTheme.colors.fillAccent.default.copy(alpha = 0.14f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                TabIcon(
-                    icon = account.platformIcon,
-                    contentDescription = account.platformDisplayNameText.resolveText(),
-                    color = FluentTheme.colors.fillAccent.default,
-                    size = 18.dp,
-                )
-            }
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                Text(
-                    text = account.platformDisplayNameText.resolveText(),
-                    style = FluentTheme.typography.bodyStrong,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = formatDesktopAccountHandle(account.accountKey),
-                    style = FluentTheme.typography.caption,
-                    color = FluentTheme.colors.text.text.secondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-    }
-}
-
-@Composable
 private fun DesktopAccountEditFormContent(
-    account: UiAccount?,
     form: AccountEditFormState,
     state: AccountEditState,
     onPickBanner: () -> Unit,
@@ -603,7 +527,6 @@ private fun DesktopAccountEditFormContent(
     val enabled = !state.isSaving
     if (form.banner != null || form.avatar != null) {
         DesktopProfileImagesEditor(
-            account = account,
             banner = form.banner,
             avatar = form.avatar,
             enabled = enabled,
@@ -616,8 +539,6 @@ private fun DesktopAccountEditFormContent(
             onRemoveAvatar = state::removeAvatar,
             onResetAvatar = state::resetAvatar,
         )
-    } else if (account != null) {
-        DesktopAccountIdentitySummaryCard(account = account)
     }
 
     if (form.displayName != null || form.bio != null) {
@@ -667,7 +588,6 @@ private fun DesktopAccountEditFormContent(
 @OptIn(ExperimentalFluentApi::class)
 @Composable
 private fun DesktopProfileImagesEditor(
-    account: UiAccount?,
     banner: EditableImageState?,
     avatar: EditableImageState?,
     enabled: Boolean,
@@ -682,18 +602,18 @@ private fun DesktopProfileImagesEditor(
 ) {
     val bannerLabel = UiText.Localized(UiStrings.AccountEditBanner).resolveText()
     val avatarLabel = UiText.Localized(UiStrings.AccountEditAvatar).resolveText()
-    val cardColor = FluentTheme.colors.background.card.default
+    val cutoutRingColor = FluentTheme.colors.background.mica.base
 
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Layer(
-            shape = AccountEditDesktopCardShape,
-            color = cardColor,
-            clipContent = true,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Box(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    if (banner != null) {
+        Box(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                if (banner != null) {
+                    Layer(
+                        shape = AccountEditDesktopCardShape,
+                        color = FluentTheme.colors.background.card.default,
+                        clipContent = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
                         MenuFlyoutContainer(
                             flyout = {
                                 DesktopImageActionMenuItems(
@@ -746,114 +666,75 @@ private fun DesktopProfileImagesEditor(
                             }
                         }
                     }
-
-                    Row(
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .padding(
-                                    start = if (avatar != null) AccountEditAvatarSize + 30.dp else 16.dp,
-                                    end = 16.dp,
-                                    top = if (banner != null) 10.dp else 16.dp,
-                                    bottom = 14.dp,
-                                ),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        if (account != null) {
-                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    TabIcon(
-                                        icon = account.platformIcon,
-                                        contentDescription = null,
-                                        color = FluentTheme.colors.fillAccent.default,
-                                        size = 14.dp,
-                                    )
-                                    Text(
-                                        text = account.platformDisplayNameText.resolveText(),
-                                        style = FluentTheme.typography.bodyStrong,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                                Text(
-                                    text = formatDesktopAccountHandle(account.accountKey),
-                                    style = FluentTheme.typography.caption,
-                                    color = FluentTheme.colors.text.text.secondary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        } else if (avatar != null) {
-                            Spacer(modifier = Modifier.height(AccountEditAvatarSize / 2 - 4.dp))
-                        }
+                    if (avatar != null) {
+                        Spacer(modifier = Modifier.height(AccountEditAvatarSize / 2 + 4.dp))
                     }
+                } else if (avatar != null) {
+                    Spacer(modifier = Modifier.height(AccountEditAvatarSize + 4.dp))
                 }
+            }
 
-                if (avatar != null) {
-                    val avatarTopPadding =
-                        if (banner != null) {
-                            AccountEditBannerHeight - AccountEditAvatarSize / 2
-                        } else {
-                            12.dp
-                        }
-                    Box(
-                        modifier =
-                            Modifier.padding(
-                                start = 16.dp,
-                                top = avatarTopPadding,
-                            ),
+            if (avatar != null) {
+                val avatarTopPadding =
+                    if (banner != null) {
+                        AccountEditBannerHeight - AccountEditAvatarSize / 2
+                    } else {
+                        0.dp
+                    }
+                Box(
+                    modifier =
+                        Modifier.padding(
+                            start = 16.dp,
+                            top = avatarTopPadding,
+                        ),
+                ) {
+                    MenuFlyoutContainer(
+                        flyout = {
+                            DesktopImageActionMenuItems(
+                                imageState = avatar,
+                                onDismiss = { isFlyoutVisible = false },
+                                onChooseImage = onPickAvatar,
+                                onEnterUrl = onEnterAvatarUrl,
+                                onRemove = onRemoveAvatar,
+                                onReset = onResetAvatar,
+                            )
+                        },
                     ) {
-                        MenuFlyoutContainer(
-                            flyout = {
-                                DesktopImageActionMenuItems(
-                                    imageState = avatar,
-                                    onDismiss = { isFlyoutVisible = false },
-                                    onChooseImage = onPickAvatar,
-                                    onEnterUrl = onEnterAvatarUrl,
-                                    onRemove = onRemoveAvatar,
-                                    onReset = onResetAvatar,
-                                )
-                            },
+                        Box(
+                            modifier =
+                                Modifier
+                                    .size(AccountEditAvatarSize)
+                                    .clickable(enabled = enabled) { isFlyoutVisible = true },
                         ) {
                             Box(
                                 modifier =
                                     Modifier
-                                        .size(AccountEditAvatarSize)
-                                        .clickable(enabled = enabled) { isFlyoutVisible = true },
+                                        .fillMaxSize()
+                                        .clip(CircleShape)
+                                        .background(cutoutRingColor)
+                                        .border(3.dp, cutoutRingColor, CircleShape),
                             ) {
-                                Box(
-                                    modifier =
-                                        Modifier
-                                            .fillMaxSize()
-                                            .clip(CircleShape)
-                                            .background(cardColor)
-                                            .border(3.dp, cardColor, CircleShape),
-                                ) {
-                                    DesktopEditableImagePreview(
-                                        imageState = avatar,
-                                        contentDescription = avatarLabel,
-                                        isAvatar = true,
-                                        modifier = Modifier.fillMaxSize(),
-                                    )
-                                }
-                                Box(
-                                    modifier =
-                                        Modifier
-                                            .align(Alignment.BottomEnd)
-                                            .clip(CircleShape)
-                                            .background(Color.Black.copy(alpha = 0.74f))
-                                            .border(2.dp, cardColor, CircleShape),
-                                ) {
-                                    FAIcon(
-                                        imageVector = FontAwesomeIcons.Solid.Camera,
-                                        contentDescription = avatarLabel,
-                                        modifier = Modifier.padding(6.dp).size(12.dp),
-                                        tint = Color.White,
-                                    )
-                                }
+                                DesktopEditableImagePreview(
+                                    imageState = avatar,
+                                    contentDescription = avatarLabel,
+                                    isAvatar = true,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            }
+                            Box(
+                                modifier =
+                                    Modifier
+                                        .align(Alignment.BottomEnd)
+                                        .clip(CircleShape)
+                                        .background(Color.Black.copy(alpha = 0.74f))
+                                        .border(2.dp, cutoutRingColor, CircleShape),
+                            ) {
+                                FAIcon(
+                                    imageVector = FontAwesomeIcons.Solid.Camera,
+                                    contentDescription = avatarLabel,
+                                    modifier = Modifier.padding(6.dp).size(12.dp),
+                                    tint = Color.White,
+                                )
                             }
                         }
                     }

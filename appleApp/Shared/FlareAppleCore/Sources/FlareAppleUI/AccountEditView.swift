@@ -462,13 +462,6 @@ struct AccountEditFormContentView: View {
 
     private static let singleSelectNoneTag = "__flare_account_edit_none__"
 
-    private var resolvedAccount: UiAccount? {
-        if case .success(let success) = onEnum(of: state.account) {
-            return success.data
-        }
-        return nil
-    }
-
     var body: some View {
         if let saveError = state.saveError {
             Section {
@@ -486,8 +479,6 @@ struct AccountEditFormContentView: View {
 
         if state.availability.canEditProfile, let draftState = state.profileDraftState {
             profileEditorSections(draftState: draftState)
-        } else if let account = resolvedAccount {
-            accountIdentitySummarySection(account: account)
         }
 
         if !displayedSettingEntries.isEmpty {
@@ -495,47 +486,16 @@ struct AccountEditFormContentView: View {
         }
     }
 
-    private func accountIdentitySummarySection(account: UiAccount) -> some View {
-        Section {
-            HStack(spacing: 12) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(Color.accentColor.opacity(0.14))
-                    TabIcon(icon: account.platformIcon, size: 18)
-                        .foregroundStyle(Color.accentColor)
-                }
-                .frame(width: 40, height: 40)
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(verbatim: account.platformDisplayNameText.text)
-                        .font(.headline)
-                    Text(verbatim: formatAppleAccountHandle(account.accountKey))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-                Spacer(minLength: 0)
-            }
-            .padding(.vertical, 4)
-        }
-    }
-
     @ViewBuilder
     private func profileEditorSections(draftState: UiState<AccountEditFormState>) -> some View {
         switch onEnum(of: draftState) {
         case .loading:
-            if let account = resolvedAccount {
-                accountIdentitySummarySection(account: account)
-            }
             Section {
                 ProgressView()
                     .frame(maxWidth: .infinity, alignment: .center)
                     .padding(.vertical, 24)
             }
         case .error(let error):
-            if let account = resolvedAccount {
-                accountIdentitySummarySection(account: account)
-            }
             Section {
                 VStack(alignment: .leading, spacing: 12) {
                     Text(verbatim: error.throwable.message ?? FlareAppleUILocalization.string("error", fallback: "Error"))
@@ -553,7 +513,6 @@ struct AccountEditFormContentView: View {
             if form.banner != nil || form.avatar != nil {
                 Section {
                     AccountEditHeaderPreview(
-                        account: resolvedAccount,
                         banner: form.banner,
                         avatar: form.avatar,
                         bannerLocalFile: bannerLocalFile,
@@ -565,7 +524,7 @@ struct AccountEditFormContentView: View {
                     )
                     .listRowInsets(EdgeInsets())
                     #if os(iOS)
-                    .listRowBackground(Color(uiColor: .secondarySystemGroupedBackground))
+                    .listRowBackground(Color.clear)
                     #endif
                 } footer: {
                     if form.banner?.error != nil || form.avatar?.error != nil {
@@ -583,8 +542,6 @@ struct AccountEditFormContentView: View {
                         }
                     }
                 }
-            } else if let account = resolvedAccount {
-                accountIdentitySummarySection(account: account)
             }
 
             if form.displayName != nil || form.bio != nil {
@@ -982,16 +939,7 @@ enum AccountEditImageTarget: Identifiable {
     var id: Self { self }
 }
 
-private func formatAppleAccountHandle(_ key: MicroBlogKey) -> String {
-    if !key.host.isEmpty {
-        let cleanId = key.id.hasPrefix("@") ? String(key.id.dropFirst()) : key.id
-        return "@\(cleanId)@\(key.host)"
-    }
-    return key.id
-}
-
 struct AccountEditHeaderPreview: View {
-    let account: UiAccount?
     let banner: EditableImageState?
     let avatar: EditableImageState?
     let bannerLocalFile: ComposeMediaFile?
@@ -1001,34 +949,12 @@ struct AccountEditHeaderPreview: View {
     let onRemove: (AccountEditImageTarget) -> Void
     let onReset: (AccountEditImageTarget) -> Void
 
-    init(
-        account: UiAccount? = nil,
-        banner: EditableImageState?,
-        avatar: EditableImageState?,
-        bannerLocalFile: ComposeMediaFile?,
-        avatarLocalFile: ComposeMediaFile?,
-        onChooseImage: @escaping (AccountEditImageTarget) -> Void,
-        onEnterUrl: @escaping (AccountEditImageTarget, String?) -> Void,
-        onRemove: @escaping (AccountEditImageTarget) -> Void,
-        onReset: @escaping (AccountEditImageTarget) -> Void
-    ) {
-        self.account = account
-        self.banner = banner
-        self.avatar = avatar
-        self.bannerLocalFile = bannerLocalFile
-        self.avatarLocalFile = avatarLocalFile
-        self.onChooseImage = onChooseImage
-        self.onEnterUrl = onEnterUrl
-        self.onRemove = onRemove
-        self.onReset = onReset
-    }
-
     private let bannerHeight: CGFloat = 140
     private let avatarSize: CGFloat = 84
 
     private var ringColor: Color {
         #if os(iOS)
-        Color(uiColor: .secondarySystemGroupedBackground)
+        Color(uiColor: .systemGroupedBackground)
         #else
         Color(nsColor: .controlBackgroundColor)
         #endif
@@ -1084,41 +1010,23 @@ struct AccountEditHeaderPreview: View {
                         .padding(10)
                         #endif
                     }
-                } else {
-                    Color.clear
-                        .frame(height: avatar != nil ? avatarSize / 2 + 12 : 0)
-                }
-
-                HStack(alignment: .center, spacing: 8) {
-                    if let account {
-                        VStack(alignment: .leading, spacing: 2) {
-                            HStack(spacing: 6) {
-                                TabIcon(icon: account.platformIcon, size: 14)
-                                    .foregroundStyle(Color.accentColor)
-                                Text(verbatim: account.platformDisplayNameText.text)
-                                    .font(.subheadline.weight(.semibold))
-                                    .lineLimit(1)
-                            }
-                            Text(verbatim: formatAppleAccountHandle(account.accountKey))
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                        }
-                        Spacer(minLength: 0)
-                    } else if avatar != nil {
+                    #if os(iOS)
+                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    #else
+                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    #endif
+                    if avatar != nil {
                         Color.clear
-                            .frame(height: banner != nil ? avatarSize / 2 - 4 : avatarSize)
+                            .frame(height: avatarSize / 2 + 8)
                     }
+                } else if avatar != nil {
+                    Color.clear
+                        .frame(height: avatarSize + 16)
                 }
-                .padding(.leading, avatar != nil ? avatarSize + 28 : 16)
-                .padding(.trailing, 16)
-                .padding(.top, banner != nil ? 10 : 12)
-                .padding(.bottom, 14)
-                .frame(minHeight: avatar != nil ? avatarSize / 2 + 12 : 0, alignment: .top)
             }
 
             if let avatar {
-                let topOffset = banner != nil ? bannerHeight - avatarSize / 2 : 12
+                let topOffset = banner != nil ? bannerHeight - avatarSize / 2 : 8
                 #if os(macOS)
                 ZStack(alignment: .bottomTrailing) {
                     slotImageView(
