@@ -73,6 +73,8 @@ public struct VideoControlView: View {
     private let isFastPlayback: Bool
     private let onSpeedSelected: ((VideoPlaybackSpeed) -> Void)?
     @State private var speedSelectionHandler = VideoSpeedSelectionHandler()
+    @State private var speedMenuCapsuleSize: CGSize = .zero
+    @Namespace private var speedSlotNamespace
 
     private init(
         isPlaying: Binding<Bool>,
@@ -172,19 +174,47 @@ public struct VideoControlView: View {
                 playbackRate: playbackRate
             )
 
-            if isFastPlayback {
-                VideoFastPlaybackBadge(
-                    label: VideoPlaybackSpeed.companion.fromRate(rate: playbackRate).label
-                )
-                .equatable()
-            } else if let onSpeedSelected {
-                speedMenu(onSpeedSelected: onSpeedSelected)
+            if isFastPlayback || onSpeedSelected != nil {
+                trailingSpeedControl
             }
+        }
+    }
+
+    @ViewBuilder
+    private var trailingSpeedControl: some View {
+        if #available(iOS 26.0, *) {
+            GlassEffectContainer {
+                trailingSpeedSlotContent
+            }
+        } else {
+            trailingSpeedSlotContent
+        }
+    }
+
+    @ViewBuilder
+    private var trailingSpeedSlotContent: some View {
+        if isFastPlayback {
+            VideoFastPlaybackBadge(
+                label: VideoPlaybackSpeed.companion.fromRate(rate: playbackRate).label,
+                matchedSize: onSpeedSelected != nil ? speedMenuCapsuleSize : .zero
+            )
+            .equatable()
+            .modifier(SpeedSlotGlassEffectID(id: "video-speed-control", namespace: speedSlotNamespace))
+            .transition(.opacity.combined(with: .scale(scale: 0.9)))
+        } else if let onSpeedSelected {
+            speedMenu(onSpeedSelected: onSpeedSelected)
+                .modifier(SpeedSlotGlassEffectID(id: "video-speed-control", namespace: speedSlotNamespace))
+                .transition(.opacity.combined(with: .scale(scale: 0.9)))
         }
     }
 
     private func speedMenu(onSpeedSelected: @escaping (VideoPlaybackSpeed) -> Void) -> some View {
         speedSelectionHandler.action = onSpeedSelected
+        speedSelectionHandler.onCapsuleSizeChange = { size in
+            if size.width > 0, size.height > 0, size != speedMenuCapsuleSize {
+                speedMenuCapsuleSize = size
+            }
+        }
         return VideoPlaybackSpeedMenu(
             selectedSpeed: selectedSpeed,
             selectionHandler: speedSelectionHandler
@@ -194,8 +224,24 @@ public struct VideoControlView: View {
     #endif
 }
 
+#if os(iOS)
+private struct SpeedSlotGlassEffectID: ViewModifier {
+    let id: String
+    let namespace: Namespace.ID
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content.glassEffectID(id, in: namespace)
+        } else {
+            content
+        }
+    }
+}
+#endif
+
 private struct VideoFastPlaybackBadge: View, Equatable {
     let label: String
+    let matchedSize: CGSize
 
     var body: some View {
         HStack(spacing: 4) {
@@ -208,9 +254,10 @@ private struct VideoFastPlaybackBadge: View, Equatable {
         .foregroundStyle(.white)
         .fixedSize(horizontal: true, vertical: false)
         .padding(.horizontal, 10)
-        .frame(minWidth: 44)
-        .frame(height: 24)
-        .padding(.vertical, 6)
+        .frame(
+            minWidth: max(44, matchedSize.width),
+            minHeight: max(36, matchedSize.height)
+        )
         .backport
         .glassEffect(.tinted(.accentColor), in: .capsule, fallbackBackground: Color.accentColor)
         .frame(minHeight: 44)
@@ -224,6 +271,7 @@ private struct VideoFastPlaybackBadge: View, Equatable {
 @MainActor
 private final class VideoSpeedSelectionHandler {
     var action: (VideoPlaybackSpeed) -> Void = { _ in }
+    var onCapsuleSizeChange: (CGSize) -> Void = { _ in }
 }
 
 private struct VideoPlaybackSpeedMenu: View, Equatable {
@@ -263,6 +311,11 @@ private struct VideoPlaybackSpeedMenu: View, Equatable {
         .accessibilityIdentifier("video-playback-speed")
         .backport
         .glassButtonStyle(fallbackStyle: .plain)
+        .onGeometryChange(for: CGSize.self) { proxy in
+            proxy.size
+        } action: { size in
+            selectionHandler.onCapsuleSizeChange(size)
+        }
         .frame(minHeight: 44)
         .contentShape(Rectangle())
     }

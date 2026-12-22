@@ -314,7 +314,11 @@ struct MediaViewerScreen: View {
                     timeStore: playbackTimeStore,
                     playbackRate: $playbackRate,
                     normalPlaybackRate: selectedSpeed.rate,
-                    onFastPlaybackChanged: { isFastPlayback = $0 }
+                    onFastPlaybackChanged: { active in
+                        withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
+                            isFastPlayback = active
+                        }
+                    }
                 )
             } else {
                 NetworkImage(data: video.preview)

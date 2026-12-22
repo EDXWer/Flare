@@ -227,6 +227,42 @@ final class VideoControlViewTests: XCTestCase {
         XCTAssertNotNil(fixture.optionalSpeedButton(), "Speed menu button must return when long press ends")
     }
 
+    func testFastPlaybackBadgeMatchesSpeedMenuWidthWithoutShiftingScrubber() async throws {
+        let fixture = try await Fixture(videoState: .playing(90))
+        defer { fixture.close() }
+        fixture.state.isPlaying = true
+        fixture.state.allowsSpeedSelection = true
+        fixture.state.selectedSpeed = .normal
+        try await fixture.settle()
+
+        let scrubberFrameBefore = try fixture.scrubber().convert(try fixture.scrubber().bounds, to: fixture.window)
+
+        fixture.state.isFastPlayback = true
+        fixture.state.playbackRateOverride = 2
+        try await fixture.settle()
+
+        let scrubberFrameDuringFast = try fixture.scrubber().convert(try fixture.scrubber().bounds, to: fixture.window)
+        XCTAssertEqual(
+            scrubberFrameDuringFast.width,
+            scrubberFrameBefore.width,
+            accuracy: 1.0,
+            "Switching from the speed menu button to the fast-playback badge must not jump scrubber width"
+        )
+        XCTAssertEqual(
+            scrubberFrameDuringFast.maxX,
+            scrubberFrameBefore.maxX,
+            accuracy: 1.0,
+            "Trailing speed slot width must stay stable when entering fast playback"
+        )
+
+        fixture.state.isFastPlayback = false
+        fixture.state.playbackRateOverride = nil
+        try await fixture.settle()
+
+        let scrubberFrameAfter = try fixture.scrubber().convert(try fixture.scrubber().bounds, to: fixture.window)
+        XCTAssertEqual(scrubberFrameAfter.width, scrubberFrameBefore.width, accuracy: 1.0)
+    }
+
     func testLeadingTimeLabelWidthRemainsStableAcrossTenMinuteBoundary() async throws {
         let fixture = try await Fixture(videoState: .paused(600))
         defer { fixture.close() }
