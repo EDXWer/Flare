@@ -13,6 +13,8 @@ import dev.dimension.flare.data.datasource.microblog.NotificationTimelineDataSou
 import dev.dimension.flare.data.datasource.microblog.PostDetailTabs
 import dev.dimension.flare.data.datasource.microblog.PostEvent
 import dev.dimension.flare.data.datasource.microblog.ProfileTab
+import dev.dimension.flare.data.datasource.microblog.account.AccountSettingsCapability
+import dev.dimension.flare.data.datasource.microblog.account.AccountSettingsDataSource
 import dev.dimension.flare.data.datasource.microblog.datasource.ListDataSource
 import dev.dimension.flare.data.datasource.microblog.datasource.NotificationDataSource
 import dev.dimension.flare.data.datasource.microblog.datasource.PinnableTimelineTabDataSource
@@ -97,6 +99,7 @@ internal open class MastodonDataSource(
     PinnableTimelineTabDataSource,
     TimelineTabConfigurationDataSource,
     RelationDataSource,
+    AccountSettingsDataSource,
     PostEventHandler.Handler {
     private val imageCompressor: ImageCompressor by koinInject()
     private val service by lazy {
@@ -142,6 +145,19 @@ internal open class MastodonDataSource(
             proxy = ProxyRef.forAccount(accountKey),
             host = accountKey.host,
             loader = loader,
+        )
+    }
+
+    override val accountSettingsCapability: AccountSettingsCapability by lazy {
+        MastodonAccountSettingsCapability(
+            profileEditorFactory = {
+                MastodonAccountProfileEditor(
+                    accountKey = accountKey,
+                    resources = service,
+                    imageCompressor = imageCompressor,
+                    onProfileUpdated = { userHandler.updateUser(it) },
+                )
+            },
         )
     }
 
