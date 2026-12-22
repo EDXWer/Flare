@@ -241,7 +241,7 @@ internal fun DesktopPluginMarketplaceScreen(
     onBack: () -> Unit,
     presenterFactory: () -> PluginMarketplacePresenter = { PluginMarketplacePresenter() },
 ) {
-    val state by producePresenter("plugin_marketplace") { remember(presenterFactory) { presenterFactory() }.invoke() }
+    val state by producePresenter("plugin_marketplace") { remember { presenterFactory() }.invoke() }
     DesktopPluginMarketplaceContent(
         state = state,
         onBack = onBack,

@@ -411,7 +411,7 @@ internal fun PluginMarketplaceScreen(
                 keyboard?.hide()
                 scope.launch {
                     searchBarState.animateToCollapsed()
-                    scope.launchPresenterAction { state.inspectMarketplace(entry) }
+                    scope.launchPresenterAction { currentState.inspectMarketplace(entry) }
                 }
             },
             onManage = onManage,

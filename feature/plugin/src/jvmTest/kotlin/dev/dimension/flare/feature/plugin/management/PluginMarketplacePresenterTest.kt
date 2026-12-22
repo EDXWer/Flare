@@ -24,12 +24,14 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -117,6 +119,64 @@ class PluginMarketplacePresenterTest {
                 val success = assertIs<PagingState.Success<PluginMarketplaceEntryV1>>(states.last().items)
                 assertFalse(states.last().isRefreshing)
                 assertEquals(listOf(PLUGIN_A_ID), success.ids())
+            } finally {
+                collection.cancelAndJoin()
+            }
+        }
+
+    @Test
+    fun emptyCacheInitialTimeoutTransitionsToError() =
+        runPresenterTest { fixture ->
+            fixture.handler = { awaitCancellation() }
+
+            val states = mutableListOf<PluginMarketplacePresenter.State>()
+            val collection = backgroundScope.launch { fixture.presenter.moleculeFlow.collect { states += it } }
+            try {
+                runCurrent()
+                val loading = states.last()
+                assertIs<PagingState.Loading<PluginMarketplaceEntryV1>>(loading.items)
+                assertFalse(loading.isRefreshing)
+
+                advanceTimeBy(19_999)
+                runCurrent()
+                assertIs<PagingState.Loading<PluginMarketplaceEntryV1>>(states.last().items)
+
+                advanceTimeBy(1)
+                runCurrent()
+                val error = assertIs<PagingState.Error<PluginMarketplaceEntryV1>>(states.last().items)
+                assertFalse(states.last().isRefreshing)
+                assertNotNull(error.error)
+                assertTrue(error.error.message?.contains("timed out", ignoreCase = true) == true)
+            } finally {
+                collection.cancelAndJoin()
+            }
+        }
+
+    @Test
+    fun cachedCatalogTimeoutSilentlyPreservesList() =
+        runPresenterTest { fixture ->
+            fixture.seedCache(catalogJson(PLUGIN_A))
+            fixture.handler = { awaitCancellation() }
+
+            val states = mutableListOf<PluginMarketplacePresenter.State>()
+            val collection = backgroundScope.launch { fixture.presenter.moleculeFlow.collect { states += it } }
+            try {
+                runCurrent()
+                val cachedState = states.last()
+                val cachedItems = assertIs<PagingState.Success<PluginMarketplaceEntryV1>>(cachedState.items)
+                assertEquals(listOf(PLUGIN_A_ID), cachedItems.ids())
+                assertTrue(cachedState.isRefreshing)
+
+                advanceTimeBy(19_999)
+                runCurrent()
+                assertTrue(states.last().isRefreshing)
+
+                advanceTimeBy(1)
+                runCurrent()
+                val preserved = assertIs<PagingState.Success<PluginMarketplaceEntryV1>>(states.last().items)
+                assertEquals(listOf(PLUGIN_A_ID), preserved.ids())
+                assertFalse(states.last().isRefreshing)
+                assertEquals(1, fixture.requests.size)
             } finally {
                 collection.cancelAndJoin()
             }
@@ -222,7 +282,7 @@ class PluginMarketplacePresenterTest {
         runPresenterTest { fixture ->
             var description = "推荐的中文插件"
             fixture.handler = {
-                respond(catalogJson(pluginJson(PLUGIN_A_ID, "知识插件", description, REPOSITORY_URL)))
+                respond(catalogJson(pluginJson(PLUGIN_A_ID, "知识插件", description, REPOSITORY_URL), PLUGIN_B))
             }
 
             val states = mutableListOf<PluginMarketplacePresenter.State>()
@@ -230,7 +290,10 @@ class PluginMarketplacePresenterTest {
             try {
                 runCurrent()
                 assertEquals(1, fixture.requests.size)
-                assertEquals(listOf(PLUGIN_A_ID), assertIs<PagingState.Success<PluginMarketplaceEntryV1>>(states.last().items).ids())
+                assertEquals(
+                    listOf(PLUGIN_A_ID, PLUGIN_B_ID),
+                    assertIs<PagingState.Success<PluginMarketplaceEntryV1>>(states.last().items).ids(),
+                )
 
                 states.last().setQuery("知")
                 runCurrent()
@@ -245,7 +308,10 @@ class PluginMarketplacePresenterTest {
                 states.last().setQuery("")
                 runCurrent()
                 assertEquals(1, fixture.requests.size)
-                assertEquals(listOf(PLUGIN_A_ID), assertIs<PagingState.Success<PluginMarketplaceEntryV1>>(states.last().items).ids())
+                assertEquals(
+                    listOf(PLUGIN_A_ID, PLUGIN_B_ID),
+                    assertIs<PagingState.Success<PluginMarketplaceEntryV1>>(states.last().items).ids(),
+                )
 
                 states.last().setQuery("推荐")
                 runCurrent()
@@ -262,7 +328,10 @@ class PluginMarketplacePresenterTest {
                 states.last().setQuery("")
                 runCurrent()
                 assertEquals(2, fixture.requests.size)
-                assertEquals(listOf(PLUGIN_A_ID), assertIs<PagingState.Success<PluginMarketplaceEntryV1>>(states.last().items).ids())
+                assertEquals(
+                    listOf(PLUGIN_A_ID, PLUGIN_B_ID),
+                    assertIs<PagingState.Success<PluginMarketplaceEntryV1>>(states.last().items).ids(),
+                )
             } finally {
                 collection.cancelAndJoin()
             }

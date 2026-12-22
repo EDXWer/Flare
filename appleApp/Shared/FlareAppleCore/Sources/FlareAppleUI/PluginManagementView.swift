@@ -824,7 +824,7 @@ public struct PluginMarketplaceView: View {
                 } actions: {
                     Button("plugin_retry") { _ = error.onRetry() }
                         .buttonStyle(.borderedProminent)
-                        .disabled(state.isRefreshing || state.busy)
+                        .disabled(state.busy)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -835,7 +835,7 @@ public struct PluginMarketplaceView: View {
                         .padding(.horizontal, MacPluginLayout.nativeRowInset)
                 }
                 Group {
-                    let trimmedQuery = marketplaceQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let trimmedQuery = state.query.trimmingCharacters(in: .whitespacesAndNewlines)
                     if trimmedQuery.isEmpty {
                         ListEmptyView("plugin_marketplace_empty", icon: .puzzlePiece)
                     } else {
@@ -890,7 +890,7 @@ public struct PluginMarketplaceView: View {
 
     private var marketplacePagingView: some View {
         let state = presenter.state
-        let trimmedQuery = marketplaceQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedQuery = state.query.trimmingCharacters(in: .whitespacesAndNewlines)
         return PagingView(
             data: state.items,
             id: { $0.id },
@@ -923,7 +923,7 @@ public struct PluginMarketplaceView: View {
                 VStack(spacing: 8) {
                     Text("plugin_marketplace_failed").foregroundStyle(.red)
                     Button("plugin_retry", action: retry)
-                        .disabled(state.isRefreshing || state.busy)
+                        .disabled(state.busy)
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 8)

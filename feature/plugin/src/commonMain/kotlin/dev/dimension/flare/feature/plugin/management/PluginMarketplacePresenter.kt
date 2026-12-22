@@ -8,6 +8,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.paging.ExperimentalPagingApi
@@ -139,6 +140,7 @@ public class PluginMarketplacePresenter internal constructor(
             }
         val items = filteredPages.collectAsPagingItems()
         val listState = items.toPagingState()
+        val latestListState = rememberUpdatedState(listState)
 
         return object : State {
             override val items: PagingState<PluginMarketplaceEntryV1> = listState
@@ -168,7 +170,8 @@ public class PluginMarketplacePresenter internal constructor(
 
             override fun refreshIfStale() {
                 scope.launch {
-                    if (!listState.isRefreshing && !listState.isLoading &&
+                    val current = latestListState.value
+                    if (!current.isRefreshing && !current.isLoading &&
                         withContext(operationDispatcher) { marketplace.isStale(WINDOW_REACTIVATE_COOLDOWN) }
                     ) {
                         items.refreshSuspend()

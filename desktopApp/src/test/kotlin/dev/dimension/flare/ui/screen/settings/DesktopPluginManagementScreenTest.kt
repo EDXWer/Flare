@@ -159,6 +159,7 @@ class DesktopPluginManagementScreenTest {
         subsystem = application.koin.get()
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     @After
     fun tearDown() {
         compose.runOnIdle { visible = false }
@@ -169,6 +170,7 @@ class DesktopPluginManagementScreenTest {
             subsystem.github.close()
         }
         stopKoin()
+        Dispatchers.resetMain()
         System.setProperty("user.home", originalHome)
         root.toFile().deleteRecursively()
     }
@@ -436,6 +438,7 @@ class DesktopPluginManagementScreenTest {
             }
             compose.onNodeWithText("Unable to load the marketplace").assertDoesNotExist()
             compose.onNodeWithText("知乎").assertIsDisplayed()
+            assertEquals(1, attempts.get())
             val search = compose.onNode(hasSetTextAction())
             search.performTextInput("not-a-plugin")
             compose.waitUntil(timeoutMillis = 5_000) {
@@ -443,6 +446,7 @@ class DesktopPluginManagementScreenTest {
             }
             compose.onNodeWithText("No search results").assertIsDisplayed()
             compose.onNodeWithText("Unable to load the marketplace").assertDoesNotExist()
+            assertEquals(1, attempts.get())
         } finally {
             compose.runOnIdle { visible = false }
             compose.waitForIdle()
