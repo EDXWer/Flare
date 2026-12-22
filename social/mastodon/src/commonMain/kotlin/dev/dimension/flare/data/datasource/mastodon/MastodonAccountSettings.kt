@@ -2,7 +2,6 @@ package dev.dimension.flare.data.datasource.mastodon
 
 import com.fleeksoft.ksoup.nodes.Element
 import com.fleeksoft.ksoup.nodes.TextNode
-import dev.dimension.flare.common.FileItem
 import dev.dimension.flare.common.UploadMedia
 import dev.dimension.flare.data.datasource.microblog.ComposeConfig
 import dev.dimension.flare.data.datasource.microblog.account.AccountEditField
@@ -98,7 +97,6 @@ internal class MastodonAccountProfileEditor(
     private val resources: AccountResources,
     private val imageCompressor: ImageCompressor,
     private val onProfileUpdated: suspend (UiProfile) -> Unit,
-    private val readUploadMedia: suspend (FileItem) -> UploadMedia = { it.uploadMedia() },
 ) : AccountProfileEditor {
     override suspend fun loadDraft(): AccountProfileDraft {
         val account = resources.verifyCredentials()
@@ -237,11 +235,11 @@ internal class MastodonAccountProfileEditor(
     ) {
         val avatarUpload =
             (submission.avatar as? ProfileImageChange.Upload)?.let { change ->
-                readUploadMedia(change.file).prepareProfileImage(imageCompressor, MASTODON_AVATAR_COMPRESSION)
+                change.file.uploadMedia().prepareProfileImage(imageCompressor, MASTODON_AVATAR_COMPRESSION)
             }
         val headerUpload =
             (submission.banner as? ProfileImageChange.Upload)?.let { change ->
-                readUploadMedia(change.file).prepareProfileImage(imageCompressor, MASTODON_BANNER_COMPRESSION)
+                change.file.uploadMedia().prepareProfileImage(imageCompressor, MASTODON_BANNER_COMPRESSION)
             }
 
         var updatedAccount: Account? = null
