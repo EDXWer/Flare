@@ -729,4 +729,55 @@ class AdaptiveComposeDialogTest {
         compose.onNodeWithText("Add poll option").assertIsDisplayed()
         compose.onNodeWithText("1 day").assertIsDisplayed()
     }
+
+    @Test
+    fun headerShowsSecondaryDraftsActionOnCompactAndExpandedLayouts() {
+        var isDialog by mutableStateOf(false)
+        var draftClicks = 0
+
+        compose.setContent {
+            MaterialExpressiveTheme {
+                AdaptiveFullScreenDialogScaffold(
+                    isDialog = isDialog,
+                    title = { Text("Compose") },
+                    onDismiss = {},
+                    secondaryAction = {
+                        TextButton(
+                            onClick = { draftClicks++ },
+                            modifier = Modifier.testTag("drafts_btn"),
+                        ) {
+                            Text("Drafts")
+                        }
+                    },
+                    primaryAction = {
+                        Button(
+                            onClick = {},
+                            modifier = Modifier.testTag("post_btn"),
+                        ) {
+                            Text("Post")
+                        }
+                    },
+                ) {
+                    Text("Body")
+                }
+            }
+        }
+
+        // Compact: Drafts appears in top header to the left of Post, above body
+        val draftsCompact = compose.onNodeWithTag("drafts_btn").getUnclippedBoundsInRoot()
+        val postCompact = compose.onNodeWithTag("post_btn").getUnclippedBoundsInRoot()
+        val bodyCompact = compose.onNodeWithTag(AdaptiveFullScreenDialogTags.BODY).getUnclippedBoundsInRoot()
+        assertTrue("Expected Drafts to the left of Post on Compact", draftsCompact.right <= postCompact.left + 4.dp)
+        assertTrue("Expected Drafts above body on Compact", draftsCompact.bottom <= bodyCompact.top + 4.dp)
+        compose.onNodeWithTag("drafts_btn").performClick()
+        compose.runOnIdle { assertEquals(1, draftClicks) }
+
+        // Expanded dialog: Drafts stays in top header above body while Post is in footer
+        compose.runOnIdle { isDialog = true }
+        val draftsDialog = compose.onNodeWithTag("drafts_btn").getUnclippedBoundsInRoot()
+        val bodyDialog = compose.onNodeWithTag(AdaptiveFullScreenDialogTags.BODY).getUnclippedBoundsInRoot()
+        assertTrue("Expected Drafts in top header above body on Dialog", draftsDialog.bottom <= bodyDialog.top + 4.dp)
+        compose.onNodeWithTag("drafts_btn").performClick()
+        compose.runOnIdle { assertEquals(2, draftClicks) }
+    }
 }

@@ -19,6 +19,9 @@ internal fun EntryProviderScope<NavKey>.composeEntryBuilder(
         ComposeScreen(
             onBack = onBack,
             accountType = null,
+            onOpenDraftBox = {
+                navigate(Route.DraftBox)
+            },
         )
     }
 
@@ -29,6 +32,9 @@ internal fun EntryProviderScope<NavKey>.composeEntryBuilder(
             onBack = onBack,
             accountType = null,
             draftGroupId = args.draftGroupId,
+            onOpenDraftBox = {
+                navigate(Route.DraftBox)
+            },
         )
     }
 
@@ -39,6 +45,9 @@ internal fun EntryProviderScope<NavKey>.composeEntryBuilder(
             onBack = onBack,
             status = ComposeStatus.Reply(args.statusKey),
             accountType = AccountType.Specific(accountKey = args.accountKey),
+            onOpenDraftBox = {
+                navigate(Route.DraftBox)
+            },
         )
     }
 
@@ -49,6 +58,9 @@ internal fun EntryProviderScope<NavKey>.composeEntryBuilder(
             onBack = onBack,
             status = ComposeStatus.Quote(args.statusKey),
             accountType = AccountType.Specific(accountKey = args.accountKey),
+            onOpenDraftBox = {
+                navigate(Route.DraftBox)
+            },
         )
     }
 
@@ -59,6 +71,9 @@ internal fun EntryProviderScope<NavKey>.composeEntryBuilder(
             onBack = onBack,
             accountType = AccountType.Specific(accountKey = args.accountKey),
             status = ComposeStatus.VVOComment(args.replyTo, args.rootId),
+            onOpenDraftBox = {
+                navigate(Route.DraftBox)
+            },
         )
     }
 

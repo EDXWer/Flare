@@ -189,6 +189,7 @@ internal fun ComposeScreen(
     modifier: Modifier = Modifier,
     status: ComposeStatus? = null,
     draftGroupId: String? = null,
+    onOpenDraftBox: (() -> Unit)? = null,
     initialText: String = "",
     initialCursorPosition: Int = initialText.length,
     initialMedias: ImmutableList<Uri> = persistentListOf(),
@@ -332,6 +333,20 @@ internal fun ComposeScreen(
             },
         subtitleContentDescription = if (canSwitchAccounts) accountSelectorDescription else null,
         onDismiss = handleDismiss,
+        secondaryAction = {
+            if (onOpenDraftBox != null && state.state.showDraft) {
+                TextButton(
+                    onClick = onOpenDraftBox,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                ) {
+                    Text(
+                        text = stringResource(id = R.string.draft_box_title),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        },
         primaryAction = {
             Button(
                 onClick = {

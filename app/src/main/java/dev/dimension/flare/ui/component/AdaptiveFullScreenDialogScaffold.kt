@@ -93,6 +93,7 @@ internal fun AdaptiveFullScreenDialogScaffold(
     subtitle: (@Composable () -> Unit)? = null,
     onSubtitleClick: (() -> Unit)? = null,
     subtitleContentDescription: String? = null,
+    secondaryAction: @Composable RowScope.() -> Unit = {},
     bottomBarLeading: @Composable RowScope.() -> Unit = {},
     bottomBarTrailing: @Composable RowScope.() -> Unit = {},
     containerColor: Color = adaptiveComposeContainerColor(isDialog),
@@ -151,6 +152,7 @@ internal fun AdaptiveFullScreenDialogScaffold(
                 subtitleContentDescription = subtitleContentDescription,
                 onDismiss = onDismiss,
                 dismissContentDescription = dismissContentDescription,
+                secondaryAction = secondaryAction,
                 primaryAction = primaryAction,
             )
 
@@ -237,44 +239,48 @@ private fun AdaptiveFullScreenDialogHeader(
     subtitleContentDescription: String?,
     onDismiss: () -> Unit,
     dismissContentDescription: String,
+    secondaryAction: @Composable RowScope.() -> Unit,
     primaryAction: @Composable () -> Unit,
 ) {
     val headerModifier =
         if (isDialog) {
             Modifier
                 .fillMaxWidth()
-                .padding(start = 24.dp, end = 12.dp, top = 18.dp, bottom = 10.dp)
+                .padding(start = 24.dp, end = 12.dp, top = 14.dp, bottom = 10.dp)
         } else {
             Modifier
                 .fillMaxWidth()
                 .statusBarsPadding()
                 .heightIn(min = 64.dp)
-                .padding(start = 6.dp, end = 14.dp, top = 6.dp, bottom = 6.dp)
+                .padding(start = 6.dp, end = 14.dp, top = 6.dp, bottom = 8.dp)
         }
 
-    Row(
+    Column(
         modifier = headerModifier.testTag(AdaptiveFullScreenDialogTags.HEADER),
-        verticalAlignment = if (isDialog) Alignment.Top else Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(if (isDialog) 2.dp else 0.dp),
     ) {
-        if (!isDialog) {
-            IconButton(onClick = onDismiss) {
-                FAIcon(
-                    imageVector = FontAwesomeIcons.Solid.Xmark,
-                    contentDescription = dismissContentDescription,
-                    height = 18.dp,
-                )
-            }
-        }
-
-        Column(
-            modifier =
-                Modifier
-                    .weight(1f)
-                    .padding(horizontal = if (isDialog) 0.dp else 4.dp, vertical = 2.dp),
-            verticalArrangement = Arrangement.spacedBy(if (isDialog) 6.dp else 4.dp),
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Box(modifier = Modifier.semantics { heading() }) {
+            if (!isDialog) {
+                IconButton(onClick = onDismiss) {
+                    FAIcon(
+                        imageVector = FontAwesomeIcons.Solid.Xmark,
+                        contentDescription = dismissContentDescription,
+                        height = 18.dp,
+                    )
+                }
+            }
+
+            Box(
+                modifier =
+                    Modifier
+                        .weight(1f)
+                        .padding(horizontal = if (isDialog) 0.dp else 4.dp)
+                        .semantics { heading() },
+            ) {
                 CompositionLocalProvider(
                     LocalTextStyle provides
                         if (isDialog) {
@@ -287,7 +293,30 @@ private fun AdaptiveFullScreenDialogHeader(
                     title()
                 }
             }
-            if (subtitle != null) {
+
+            secondaryAction()
+
+            if (isDialog) {
+                IconButton(onClick = onDismiss) {
+                    FAIcon(
+                        imageVector = FontAwesomeIcons.Solid.Xmark,
+                        contentDescription = dismissContentDescription,
+                        height = 18.dp,
+                    )
+                }
+            } else {
+                primaryAction()
+            }
+        }
+
+        if (subtitle != null) {
+            Box(
+                modifier =
+                    Modifier.padding(
+                        start = if (isDialog) 0.dp else 56.dp,
+                        end = if (isDialog) 12.dp else 0.dp,
+                    ),
+            ) {
                 if (onSubtitleClick != null) {
                     val surfaceModifier =
                         Modifier
@@ -339,18 +368,6 @@ private fun AdaptiveFullScreenDialogHeader(
                     }
                 }
             }
-        }
-
-        if (isDialog) {
-            IconButton(onClick = onDismiss) {
-                FAIcon(
-                    imageVector = FontAwesomeIcons.Solid.Xmark,
-                    contentDescription = dismissContentDescription,
-                    height = 18.dp,
-                )
-            }
-        } else {
-            primaryAction()
         }
     }
 }
