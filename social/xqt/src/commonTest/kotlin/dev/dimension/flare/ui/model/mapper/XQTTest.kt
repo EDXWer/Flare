@@ -1,6 +1,7 @@
 package dev.dimension.flare.ui.model.mapper
 
 import dev.dimension.flare.common.isWebPlatform
+import dev.dimension.flare.data.model.PostMediaLayout
 import dev.dimension.flare.data.network.xqt.XQT_JSON
 import dev.dimension.flare.data.network.xqt.model.Admin
 import dev.dimension.flare.data.network.xqt.model.AudioSpace
@@ -150,6 +151,34 @@ class XQTTest {
         val parsed = parseXQTCustomDateTime("Wed Mar  4 14:17:49 +0000 2026")
 
         assertEquals(Instant.parse("2026-03-04T14:17:49Z"), parsed)
+    }
+
+    @Test
+    fun mappedTweetSetsCarouselPreferredMediaLayout() {
+        val tweet =
+            Tweet(
+                restId = "tweet-media-layout",
+                core = UserResultCore(UserResults(createUser())),
+                legacy =
+                    TweetLegacy(
+                        idStr = "tweet-media-layout",
+                        fullText = "Hello Carousel",
+                        displayTextRange = listOf(0, 14),
+                        entities = Entities(),
+                        createdAt = "Wed Oct 10 20:19:24 +0000 2018",
+                        favoriteCount = 0,
+                        favorited = false,
+                        isQuoteStatus = false,
+                        lang = "en",
+                        quoteCount = 0,
+                        replyCount = 0,
+                        retweetCount = 0,
+                        retweeted = false,
+                        userIdStr = "user-123",
+                    ),
+            )
+
+        assertEquals(PostMediaLayout.Carousel, tweet.renderStatus(accountKey).preferredMediaLayout)
     }
 
     @Test
