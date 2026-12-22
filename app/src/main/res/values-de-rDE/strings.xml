@@ -676,6 +676,8 @@
     <string name="clear_search">Suche löschen</string>
     <string name="collapsed">Eingeklappt</string>
     <string name="compose_add_media">Bild oder Video hinzufügen</string>
+    <string name="compose_media_picker_photos_and_videos">Fotos und Videos</string>
+    <string name="compose_media_picker_files">Dateien</string>
     <string name="compose_add_poll_option">Umfrageoption hinzufügen</string>
     <string name="compose_change_visibility">Beitragssichtbarkeit ändern. Aktuell: %1$s</string>
     <string name="compose_disable_content_warning">Inhaltswarnung entfernen</string>

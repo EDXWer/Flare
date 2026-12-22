@@ -3,8 +3,6 @@ package dev.dimension.flare.ui.screen.compose
 import android.content.Context
 import android.net.Uri
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -89,7 +87,6 @@ import compose.icons.fontawesomeicons.Solid
 import compose.icons.fontawesomeicons.solid.CaretDown
 import compose.icons.fontawesomeicons.solid.Check
 import compose.icons.fontawesomeicons.solid.FaceSmile
-import compose.icons.fontawesomeicons.solid.Image
 import compose.icons.fontawesomeicons.solid.SquarePollHorizontal
 import compose.icons.fontawesomeicons.solid.TriangleExclamation
 import dev.dimension.flare.R
@@ -213,13 +210,16 @@ internal fun ComposeScreen(
             emojiPickerState.reset()
         }
     }
-    val photoPickerLauncher =
-        rememberLauncherForActivityResult(
-            contract = ActivityResultContracts.OpenMultipleDocuments(),
-            onResult = { uris ->
+    val notification = koinInject<InAppNotification>()
+    val mediaPickerController =
+        rememberComposeMediaPickerController(
+            onAddMedia = { uris ->
                 state.mediaState.onSuccess {
                     it.addMedia(uris)
                 }
+            },
+            onError = { error ->
+                notification.onError(Message.Compose, error)
             },
         )
     val focusRequester = remember { FocusRequester() }
@@ -344,25 +344,13 @@ internal fun ComposeScreen(
             }
         },
         bottomBarLeading = {
-            state.mediaState.onSuccess {
-                if (it.enabled) {
-                    IconButton(
-                        onClick = {
-                            photoPickerLauncher.launch(
-                                arrayOf(
-                                    "image/*",
-                                    "video/*",
-                                ),
-                            )
-                        },
+            state.mediaState.onSuccess { mediaState ->
+                if (mediaState.enabled) {
+                    ComposeMediaPickerButton(
                         enabled = state.canMedia,
-                    ) {
-                        FAIcon(
-                            imageVector = FontAwesomeIcons.Solid.Image,
-                            contentDescription = stringResource(id = R.string.compose_add_media),
-                            height = 18.dp,
-                        )
-                    }
+                        remainingCount = mediaState.remainingCount,
+                        controller = mediaPickerController,
+                    )
                 }
             }
 

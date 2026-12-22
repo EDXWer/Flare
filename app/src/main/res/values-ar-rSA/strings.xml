@@ -680,6 +680,8 @@
     <string name="clear_search">مسح البحث</string>
     <string name="collapsed">مطوي</string>
     <string name="compose_add_media">إضافة صورة أو فيديو</string>
+    <string name="compose_media_picker_photos_and_videos">الصور والفيديوهات</string>
+    <string name="compose_media_picker_files">الملفات</string>
     <string name="compose_add_poll_option">إضافة خيار الاستطلاع</string>
     <string name="compose_change_visibility">تغيير رؤية المنشور. الحالي: %1$s</string>
     <string name="compose_disable_content_warning">إزالة تحذير المحتوى</string>

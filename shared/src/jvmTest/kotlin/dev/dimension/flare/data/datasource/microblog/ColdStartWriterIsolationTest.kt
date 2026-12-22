@@ -23,6 +23,9 @@ import dev.dimension.flare.data.database.cache.connect
 import dev.dimension.flare.data.database.cache.mapper.saveToDatabase
 import dev.dimension.flare.data.database.cache.mapper.toDbUser
 import dev.dimension.flare.data.database.cache.mapper.upsertUser
+import dev.dimension.flare.data.database.cache.model.DbList
+import dev.dimension.flare.data.database.cache.model.DbListPaging
+import dev.dimension.flare.data.database.cache.model.DbListWithContent
 import dev.dimension.flare.data.database.cache.model.DbMessageItem
 import dev.dimension.flare.data.database.cache.model.DbTranslation
 import dev.dimension.flare.data.database.cache.model.DbUserHistory
@@ -41,6 +44,9 @@ import dev.dimension.flare.data.datasource.microblog.loader.UserLoader
 import dev.dimension.flare.data.datasource.microblog.paging.DirectMessageItemDbPageLoader
 import dev.dimension.flare.data.datasource.microblog.paging.OffsetFromStartPagingKey
 import dev.dimension.flare.data.datasource.microblog.paging.OffsetFromStartPagingSource
+import dev.dimension.flare.data.datasource.microblog.paging.TimelineDbPageCache
+import dev.dimension.flare.data.datasource.microblog.paging.TimelineDbPageLoader
+import dev.dimension.flare.data.datasource.microblog.paging.TimelinePageItem
 import dev.dimension.flare.data.datasource.microblog.paging.TimelinePagingMapper
 import dev.dimension.flare.data.datastore.AppDataStore
 import dev.dimension.flare.data.datastore.model.AppSettings
@@ -70,9 +76,11 @@ import dev.dimension.flare.model.PlatformSpec
 import dev.dimension.flare.testPlatformRuntimeData
 import dev.dimension.flare.ui.humanizer.PlatformFormatter
 import dev.dimension.flare.ui.model.ClickEvent
+import dev.dimension.flare.ui.model.TranslationDisplayState
 import dev.dimension.flare.ui.model.UiAccount
 import dev.dimension.flare.ui.model.UiDMItem
 import dev.dimension.flare.ui.model.UiHandle
+import dev.dimension.flare.ui.model.UiList
 import dev.dimension.flare.ui.model.UiProfile
 import dev.dimension.flare.ui.model.UiState
 import dev.dimension.flare.ui.model.UiTimelineV2
@@ -98,6 +106,7 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -222,9 +231,14 @@ class ColdStartWriterIsolationTest {
                                 "Cached active user profile must emit on a reader without waiting for cache.db writer (autoTranslate=$autoTranslate)",
                             )
                             assertEquals(cached.key, first.key)
+                            assertEquals("Original bio", first.description?.raw)
                             assertEquals(
-                                if (autoTranslate) "Translated bio" else "Original bio",
-                                first.description?.raw,
+                                if (autoTranslate) "Translated bio" else null,
+                                first.descriptionTranslation?.raw,
+                            )
+                            assertEquals(
+                                if (autoTranslate) TranslationDisplayState.Translated else TranslationDisplayState.Hidden,
+                                first.translationDisplayState,
                             )
 
                             releaseWriter.complete(Unit)
@@ -990,6 +1004,89 @@ class ColdStartWriterIsolationTest {
                 cacheDb.close()
                 deleteDatabaseFiles(appPath)
                 deleteTestRootPath(root)
+            }
+        }
+
+    @Test
+    fun readerFirstPagingSourcesInvalidateSynchronouslyOnUnconfinedDatabase(): Unit =
+        runTest {
+            val db =
+                Room
+                    .memoryDatabaseBuilder<CacheDatabase>()
+                    .setDriver(createDatabaseDriver())
+                    .setQueryCoroutineContext(Dispatchers.Unconfined)
+                    .build()
+            try {
+                val accountType = AccountType.Specific(MicroBlogKey("alice", "test.social"))
+                val listPagingKey = "unconfined-lists"
+                val listSource = db.listDao().getPagingSource(listPagingKey)
+                val initialLists =
+                    listSource.load(PagingSource.LoadParams.Refresh(key = null, loadSize = 10, placeholdersEnabled = false))
+                val initialListPage = assertIs<PagingSource.LoadResult.Page<Int, DbListWithContent>>(initialLists)
+                assertTrue(initialListPage.data.isEmpty())
+
+                val listKey = MicroBlogKey("list-1", "test.social")
+                db.connect {
+                    db.listDao().insertAllList(
+                        listOf(
+                            DbList(
+                                listKey = listKey,
+                                accountType = accountType,
+                                content = DbList.ListContent(UiList.List(id = "list-1", title = "First")),
+                            ),
+                        ),
+                    )
+                    db.listDao().insertAllPaging(
+                        listOf(
+                            DbListPaging(
+                                accountType = accountType,
+                                pagingKey = listPagingKey,
+                                listKey = listKey,
+                            ),
+                        ),
+                    )
+                }
+                assertTrue(
+                    listSource.invalid,
+                    "ReaderFirstLimitOffsetPagingSource must invalidate synchronously on an Unconfined DB without racing IO threads",
+                )
+
+                val roomKey = MicroBlogKey("room-unconfined", "test.social")
+                val sender = createProfile(id = "alice", host = "test.social", bio = "Bio")
+                val dmSource = OffsetFromStartPagingSource(DirectMessageItemDbPageLoader(db, roomKey))
+                val initialMessages =
+                    dmSource.load(PagingSource.LoadParams.Refresh(key = null, loadSize = 10, placeholdersEnabled = false))
+                val initialMessagePage =
+                    assertIs<PagingSource.LoadResult.Page<OffsetFromStartPagingKey, DbMessageItem>>(initialMessages)
+                assertTrue(initialMessagePage.data.isEmpty())
+
+                db.messageDao().insertMessages(
+                    listOf(createDbMessage(roomKey = roomKey, sender = sender, id = "msg-1", timestamp = 100L)),
+                )
+                assertTrue(
+                    dmSource.invalid,
+                    "ReaderFirstTableDbPageLoader must invalidate synchronously on an Unconfined DB without racing IO threads",
+                )
+
+                val timelinePagingKey = "unconfined-timeline"
+                val timelineSource =
+                    OffsetFromStartPagingSource(TimelineDbPageLoader(db, timelinePagingKey, TimelineDbPageCache()))
+                val initialTimeline =
+                    timelineSource.load(PagingSource.LoadParams.Refresh(key = null, loadSize = 10, placeholdersEnabled = false))
+                val initialTimelinePage =
+                    assertIs<PagingSource.LoadResult.Page<OffsetFromStartPagingKey, TimelinePageItem>>(initialTimeline)
+                assertTrue(initialTimelinePage.data.isEmpty())
+
+                val post = createPost(statusKey = MicroBlogKey("post-unconfined-1", "test.social"), text = "Hello")
+                db.connect {
+                    saveToDatabase(db, listOf(TimelinePagingMapper.toDb(post, timelinePagingKey)))
+                }
+                assertTrue(
+                    timelineSource.invalid,
+                    "TimelineDbPageLoader must invalidate synchronously on an Unconfined DB without racing IO threads",
+                )
+            } finally {
+                db.close()
             }
         }
 

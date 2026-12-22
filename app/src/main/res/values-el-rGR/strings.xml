@@ -676,6 +676,8 @@
     <string name="clear_search">Εκκαθάριση αναζήτησης</string>
     <string name="collapsed">Συμπτυγμένο</string>
     <string name="compose_add_media">Προσθήκη εικόνας ή βίντεο</string>
+    <string name="compose_media_picker_photos_and_videos">Φωτογραφίες και βίντεο</string>
+    <string name="compose_media_picker_files">Αρχεία</string>
     <string name="compose_add_poll_option">Προσθήκη επιλογής δημοσκόπησης</string>
     <string name="compose_change_visibility">Αλλαγή ορατότητας δημοσίευσης. Τρέχον: %1$s</string>
     <string name="compose_disable_content_warning">Αφαίρεση προειδοποίησης περιεχομένου</string>
