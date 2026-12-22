@@ -3,12 +3,15 @@ package dev.dimension.flare.ui.screen.settings
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.toAwtImage
@@ -24,8 +27,10 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -44,6 +49,8 @@ import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import dev.dimension.flare.common.FileSystemUtilsExt
+import dev.dimension.flare.common.PagingState
+import dev.dimension.flare.common.collectPagingState
 import dev.dimension.flare.data.datastore.model.AppSettings
 import dev.dimension.flare.data.io.AppFileStore
 import dev.dimension.flare.data.model.appearance.TimelineAppearance
@@ -57,13 +64,14 @@ import dev.dimension.flare.di.koinGet
 import dev.dimension.flare.feature.plugin.PluginSubsystemV1
 import dev.dimension.flare.feature.plugin.github.GitHubPluginRepositoryV1
 import dev.dimension.flare.feature.plugin.github.GitHubPluginVersionV1
+import dev.dimension.flare.feature.plugin.management.PluginInstallReviewV1
 import dev.dimension.flare.feature.plugin.management.PluginManagementItemV1
 import dev.dimension.flare.feature.plugin.management.PluginManagementPresenterV1
 import dev.dimension.flare.feature.plugin.management.PluginManagementStateV1
+import dev.dimension.flare.feature.plugin.management.PluginMarketplacePresenter
 import dev.dimension.flare.feature.plugin.marketplace.PluginMarketplace
 import dev.dimension.flare.feature.plugin.marketplace.PluginMarketplaceCatalogV1
 import dev.dimension.flare.feature.plugin.marketplace.PluginMarketplaceEntryV1
-import dev.dimension.flare.feature.plugin.marketplace.PluginMarketplaceStateV1
 import dev.dimension.flare.ui.component.LocalExternalTextResolver
 import dev.dimension.flare.ui.component.LocalTimelineAppearance
 import dev.dimension.flare.ui.model.UiText
@@ -73,11 +81,21 @@ import dev.dimension.flare.ui.theme.FlareTheme
 import dev.dimension.flare.ui.theme.LocalComposeWindow
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
+import io.ktor.http.HttpStatusCode
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import org.junit.After
@@ -90,10 +108,13 @@ import org.koin.core.context.stopKoin
 import org.koin.plugin.module.dsl.startKoin
 import java.awt.Color
 import java.io.File
+import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicInteger
 import javax.imageio.ImageIO
+import kotlin.coroutines.ContinuationInterceptor
 import kotlin.math.abs
 
 class DesktopPluginManagementScreenTest {
@@ -157,94 +178,276 @@ class DesktopPluginManagementScreenTest {
         val catalog = File("../docs/plugins/index.json").readText()
         val seed = PluginMarketplace(koinGet<AppFileStore>(), MockEngine { respond(catalog) })
         try {
-            runBlocking { seed.load() }
+            runBlocking { seed.refresh() }
         } finally {
             seed.close()
         }
+        val refreshGate = CompletableDeferred<Unit>()
+        val refreshRequests = AtomicInteger(0)
+        val market =
+            PluginMarketplace(
+                koinGet<AppFileStore>(),
+                MockEngine { request ->
+                    if (request.url.encodedPath.endsWith("/index.json")) {
+                        refreshRequests.incrementAndGet()
+                        refreshGate.await()
+                        respond(catalog)
+                    } else {
+                        respond("", HttpStatusCode.NotFound)
+                    }
+                },
+            )
         var openedUrl: String? = null
         var marketplace by mutableStateOf(false)
-        compose.setContent {
-            if (visible) {
-                CompositionLocalProvider(
-                    LocalUriHandler provides
-                        object : UriHandler {
-                            override fun openUri(uri: String) {
-                                openedUrl = uri
-                            }
-                        },
-                    LocalComposeWindow provides null,
-                    LocalTimelineAppearance provides TimelineAppearance(),
-                ) {
-                    FlareTheme(isDarkTheme = false) {
-                        Box(Modifier.width(620.dp).height(660.dp)) {
-                            key(marketplace) {
-                                DesktopPluginManagementScreen(
-                                    onBack = { marketplace = false },
-                                    onOpenMarketplace = { marketplace = true },
-                                    marketplace = marketplace,
-                                )
+        try {
+            compose.setContent {
+                if (visible) {
+                    CompositionLocalProvider(
+                        LocalUriHandler provides
+                            object : UriHandler {
+                                override fun openUri(uri: String) {
+                                    openedUrl = uri
+                                }
+                            },
+                        LocalComposeWindow provides null,
+                        LocalTimelineAppearance provides TimelineAppearance(),
+                    ) {
+                        FlareTheme(isDarkTheme = false) {
+                            Box(Modifier.width(620.dp).height(660.dp)) {
+                                if (marketplace) {
+                                    WithComposeMain {
+                                        DesktopPluginMarketplaceScreen(
+                                            onBack = { marketplace = false },
+                                            presenterFactory = {
+                                                PluginMarketplacePresenter.create(
+                                                    subsystem = subsystem,
+                                                    appScope = scope,
+                                                    marketplace = market,
+                                                )
+                                            },
+                                        )
+                                    }
+                                } else {
+                                    DesktopPluginManagementScreen(
+                                        onBack = { marketplace = false },
+                                        onOpenMarketplace = { marketplace = true },
+                                    )
+                                }
                             }
                         }
                     }
                 }
             }
+            compose.onNodeWithText("No plugins installed").assertIsDisplayed()
+            compose.onNodeWithText("Installed").assertDoesNotExist()
+            screenshot("management")
+            compose.onNodeWithContentDescription("Marketplace").assertIsDisplayed().performClick()
+            compose.waitUntil(timeoutMillis = 5_000) {
+                compose.onAllNodes(hasText("知乎")).fetchSemanticsNodes().isNotEmpty() && refreshRequests.get() == 1
+            }
+            // Cached entries remain visible while the automatic refresh is still in flight.
+            compose.onNodeWithText("知乎").assertIsDisplayed()
+            refreshGate.complete(Unit)
+            compose.waitUntil(timeoutMillis = 5_000) {
+                compose.onAllNodes(hasContentDescription("Refresh") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("Unable to load the marketplace").assertDoesNotExist()
+            val menu =
+                compose
+                    .onNodeWithContentDescription("More: 知乎")
+                    .assertIsDisplayed()
+                    .fetchSemanticsNode()
+                    .boundsInRoot
+            val installNodes = compose.onAllNodes(hasText("Install")).fetchSemanticsNodes()
+            assertTrue(installNodes.isNotEmpty())
+            val installIndex =
+                installNodes
+                    .withIndex()
+                    .minBy { (_, node) -> abs(node.boundsInRoot.center.y - menu.center.y) }
+                    .index
+            val install =
+                compose
+                    .onAllNodes(hasText("Install"))[installIndex]
+                    .assertIsDisplayed()
+                    .fetchSemanticsNode()
+                    .boundsInRoot
+            assertTrue(install.right <= menu.left)
+            assertEquals(install.center.y, menu.center.y, 1f)
+            compose.onNodeWithText("anamaxlec/flare-zhihu-plugin").assertIsDisplayed().performFirstLinkClick()
+            compose.runOnIdle {
+                assertEquals("https://github.com/anamaxlec/flare-zhihu-plugin", openedUrl)
+                openedUrl = null
+            }
+            compose.onNodeWithText("View repository").assertDoesNotExist()
+            compose.onNodeWithContentDescription("More: 知乎").performClick()
+            compose.onNodeWithText("View repository").performClick()
+            compose.runOnIdle { assertEquals("https://github.com/anamaxlec/flare-zhihu-plugin", openedUrl) }
+            compose.onNodeWithContentDescription("Refresh").assertIsDisplayed()
+            compose.onNodeWithContentDescription("More").assertDoesNotExist()
+            screenshot("store")
+            val search = compose.onNode(hasSetTextAction())
+            search.performTextInput("知")
+            compose.waitUntil(timeoutMillis = 5_000) {
+                compose.onAllNodes(hasText("知乎")).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("知乎").assertIsDisplayed()
+            search.performTextReplacement("not-a-plugin")
+            compose.waitUntil(timeoutMillis = 5_000) {
+                compose.onAllNodes(hasText("No search results")).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("No search results").assertIsDisplayed()
+            compose.onNodeWithText("知乎").assertDoesNotExist()
+            search.performTextReplacement("推荐")
+            compose.waitUntil(timeoutMillis = 5_000) {
+                compose.onAllNodes(hasText("知乎")).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("知乎").assertIsDisplayed()
+            screenshot("store-search")
+            search.performTextClearance()
+            compose.waitUntil(timeoutMillis = 5_000) {
+                compose.onAllNodes(hasText("知乎")).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("知乎").assertIsDisplayed()
+            compose.onNodeWithText("Plugins (Beta)").assertDoesNotExist()
+            compose.onNodeWithText("Marketplace").assertIsDisplayed()
+            compose.onNodeWithContentDescription("Go back").performClick()
+            compose.onNodeWithText("No plugins installed").assertIsDisplayed()
+            compose.onNodeWithContentDescription("Marketplace").assertIsDisplayed()
+        } finally {
+            compose.runOnIdle { visible = false }
+            compose.waitForIdle()
+            market.close()
         }
-        compose.onNodeWithText("No plugins installed").assertIsDisplayed()
-        compose.onNodeWithText("Installed").assertDoesNotExist()
-        screenshot("management")
-        compose.onNodeWithContentDescription("Marketplace").assertIsDisplayed().performClick()
-        compose.waitUntil(timeoutMillis = 5_000) {
-            compose.onAllNodes(hasText("知乎")).fetchSemanticsNodes().isNotEmpty()
+    }
+
+    @Test
+    fun marketplaceShowsErrorAndRetryWhenCacheIsEmpty() {
+        val catalog = File("../docs/plugins/index.json").readText()
+        val attempts = AtomicInteger(0)
+        val market =
+            PluginMarketplace(
+                koinGet<AppFileStore>(),
+                MockEngine { request ->
+                    if (request.url.encodedPath.endsWith("/index.json")) {
+                        if (attempts.incrementAndGet() == 1) {
+                            throw IOException("offline")
+                        }
+                        respond(catalog)
+                    } else {
+                        respond("", HttpStatusCode.NotFound)
+                    }
+                },
+            )
+        try {
+            compose.setContent {
+                if (visible) {
+                    CompositionLocalProvider(
+                        LocalComposeWindow provides null,
+                        LocalTimelineAppearance provides TimelineAppearance(),
+                    ) {
+                        FlareTheme(isDarkTheme = false) {
+                            Box(Modifier.width(620.dp).height(660.dp)) {
+                                WithComposeMain {
+                                    DesktopPluginMarketplaceScreen(
+                                        onBack = {},
+                                        presenterFactory = {
+                                            PluginMarketplacePresenter.create(
+                                                subsystem = subsystem,
+                                                appScope = scope,
+                                                marketplace = market,
+                                            )
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            compose.waitUntil(timeoutMillis = 5_000) {
+                compose.onAllNodes(hasText("Unable to load the marketplace")).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("Unable to load the marketplace").assertIsDisplayed()
+            compose.onNodeWithText("Retry").assertIsDisplayed().performClick()
+            compose.waitUntil(timeoutMillis = 5_000) {
+                compose.onAllNodes(hasText("知乎")).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("Unable to load the marketplace").assertDoesNotExist()
+            compose.onNodeWithText("知乎").assertIsDisplayed()
+            assertEquals(2, attempts.get())
+        } finally {
+            compose.runOnIdle { visible = false }
+            compose.waitForIdle()
+            market.close()
         }
-        val menu =
-            compose
-                .onNodeWithContentDescription("More: 知乎")
-                .assertIsDisplayed()
-                .fetchSemanticsNode()
-                .boundsInRoot
-        val installNodes = compose.onAllNodes(hasText("Install")).fetchSemanticsNodes()
-        assertTrue(installNodes.isNotEmpty())
-        val installIndex =
-            installNodes
-                .withIndex()
-                .minBy { (_, node) -> abs(node.boundsInRoot.center.y - menu.center.y) }
-                .index
-        val install =
-            compose
-                .onAllNodes(hasText("Install"))[installIndex]
-                .assertIsDisplayed()
-                .fetchSemanticsNode()
-                .boundsInRoot
-        assertTrue(install.right <= menu.left)
-        assertEquals(install.center.y, menu.center.y, 1f)
-        compose.onNodeWithText("anamaxlec/flare-zhihu-plugin").assertIsDisplayed().performFirstLinkClick()
-        compose.runOnIdle {
-            assertEquals("https://github.com/anamaxlec/flare-zhihu-plugin", openedUrl)
-            openedUrl = null
+    }
+
+    @Test
+    fun marketplaceKeepsCachedEntriesWhenRefreshFails() {
+        val catalog = File("../docs/plugins/index.json").readText()
+        val seed = PluginMarketplace(koinGet<AppFileStore>(), MockEngine { respond(catalog) })
+        try {
+            runBlocking { seed.refresh() }
+        } finally {
+            seed.close()
         }
-        compose.onNodeWithText("View repository").assertDoesNotExist()
-        compose.onNodeWithContentDescription("More: 知乎").performClick()
-        compose.onNodeWithText("View repository").performClick()
-        compose.runOnIdle { assertEquals("https://github.com/anamaxlec/flare-zhihu-plugin", openedUrl) }
-        compose.onNodeWithContentDescription("Refresh").assertIsDisplayed()
-        compose.onNodeWithContentDescription("More").assertDoesNotExist()
-        screenshot("store")
-        val search = compose.onNode(hasSetTextAction())
-        search.performTextInput("知")
-        compose.onNodeWithText("知乎").assertIsDisplayed()
-        search.performTextReplacement("not-a-plugin")
-        compose.onNodeWithText("No search results").assertIsDisplayed()
-        compose.onNodeWithText("知乎").assertDoesNotExist()
-        search.performTextReplacement("推荐")
-        compose.onNodeWithText("知乎").assertIsDisplayed()
-        screenshot("store-search")
-        search.performTextClearance()
-        compose.onNodeWithText("知乎").assertIsDisplayed()
-        compose.onNodeWithText("Plugins (Beta)").assertDoesNotExist()
-        compose.onNodeWithText("Marketplace").assertIsDisplayed()
-        compose.onNodeWithContentDescription("Go back").performClick()
-        compose.onNodeWithText("No plugins installed").assertIsDisplayed()
-        compose.onNodeWithContentDescription("Marketplace").assertIsDisplayed()
+        val attempts = AtomicInteger(0)
+        val market =
+            PluginMarketplace(
+                koinGet<AppFileStore>(),
+                MockEngine { request ->
+                    if (request.url.encodedPath.endsWith("/index.json")) {
+                        attempts.incrementAndGet()
+                        throw IOException("offline")
+                    }
+                    respond("", HttpStatusCode.NotFound)
+                },
+            )
+        try {
+            compose.setContent {
+                if (visible) {
+                    CompositionLocalProvider(
+                        LocalComposeWindow provides null,
+                        LocalTimelineAppearance provides TimelineAppearance(),
+                    ) {
+                        FlareTheme(isDarkTheme = false) {
+                            Box(Modifier.width(620.dp).height(660.dp)) {
+                                WithComposeMain {
+                                    DesktopPluginMarketplaceScreen(
+                                        onBack = {},
+                                        presenterFactory = {
+                                            PluginMarketplacePresenter.create(
+                                                subsystem = subsystem,
+                                                appScope = scope,
+                                                marketplace = market,
+                                            )
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            compose.waitUntil(timeoutMillis = 5_000) {
+                attempts.get() >= 1 &&
+                    compose.onAllNodes(hasText("知乎")).fetchSemanticsNodes().isNotEmpty() &&
+                    compose.onAllNodes(hasContentDescription("Refresh") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("Unable to load the marketplace").assertDoesNotExist()
+            compose.onNodeWithText("知乎").assertIsDisplayed()
+            val search = compose.onNode(hasSetTextAction())
+            search.performTextInput("not-a-plugin")
+            compose.waitUntil(timeoutMillis = 5_000) {
+                compose.onAllNodes(hasText("No search results")).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("No search results").assertIsDisplayed()
+            compose.onNodeWithText("Unable to load the marketplace").assertDoesNotExist()
+        } finally {
+            compose.runOnIdle { visible = false }
+            compose.waitForIdle()
+            market.close()
+        }
     }
 
     @Test
@@ -274,8 +477,8 @@ class DesktopPluginManagementScreenTest {
         val oldLocale = Locale.getDefault()
         try {
             Locale.setDefault(Locale.SIMPLIFIED_CHINESE)
-            presenter.loadMarketplace()
-            val state = runBlocking { withTimeout(5_000) { presenter.state.first { it.marketplace.loaded } } }
+            runBlocking { market.refresh() }
+            val state = presenter.state.value
             val installed =
                 PluginManagementItemV1(
                     pluginId = latest.id,
@@ -286,7 +489,7 @@ class DesktopPluginManagementScreenTest {
                     sourceUrl = latest.repository,
                     sourceCommitSha = "557b6195db413fecc65468195c6646c668b64d64",
                     availableUpdate = GitHubPluginVersionV1("v0.1.11", "0.1.11", commit),
-                    iconPath = runBlocking { requireNotNull(presenter.marketplaceIcon(latest.id)) },
+                    iconPath = runBlocking { requireNotNull(market.icon(latest)) },
                 )
             val local =
                 PluginManagementItemV1(
@@ -302,25 +505,41 @@ class DesktopPluginManagementScreenTest {
             var marketplace by mutableStateOf(true)
             compose.setContent {
                 if (visible) {
+                    val items by remember { flowOf(listOf(latest)) }.collectPagingState()
+                    val marketplaceState =
+                        fakeMarketplaceState(
+                            items = items,
+                            management = screenState,
+                            onIcon = { entry -> market.icon(entry) },
+                        )
                     CompositionLocalProvider(
                         LocalComposeWindow provides null,
                         LocalTimelineAppearance provides TimelineAppearance.Default,
                     ) {
                         FlareTheme(isDarkTheme = false) {
                             Box(Modifier.width(660.dp).height(434.dp)) {
-                                DesktopPluginManagementContent(
-                                    screenState,
-                                    presenter,
-                                    subsystem,
-                                    onBack = { marketplace = false },
-                                    onCreateWithAI = {},
-                                    onOpenMarketplace = { marketplace = true },
-                                    marketplace = marketplace,
-                                )
+                                if (marketplace) {
+                                    DesktopPluginMarketplaceContent(
+                                        state = marketplaceState,
+                                        onBack = { marketplace = false },
+                                    )
+                                } else {
+                                    DesktopPluginManagementContent(
+                                        screenState,
+                                        presenter,
+                                        subsystem,
+                                        onBack = { marketplace = false },
+                                        onCreateWithAI = {},
+                                        onOpenMarketplace = { marketplace = true },
+                                    )
+                                }
                             }
                         }
                     }
                 }
+            }
+            compose.waitUntil(timeoutMillis = 5_000) {
+                compose.onAllNodes(hasText(latest.repositoryFullName)).fetchSemanticsNodes().isNotEmpty()
             }
             compose.onNodeWithText(latest.repositoryFullName).assertIsDisplayed()
             val release = compose.onNodeWithText("v0.1.11 · 更新于 2026年11月11日").assertIsDisplayed()
@@ -353,6 +572,7 @@ class DesktopPluginManagementScreenTest {
             screenshot("installed-release")
         } finally {
             compose.runOnIdle { visible = false }
+            compose.waitForIdle()
             presenter.close()
             market.close()
             Locale.setDefault(oldLocale)
@@ -384,27 +604,29 @@ class DesktopPluginManagementScreenTest {
                 repository = "https://github.com/bob-developer/super-long-plugin",
             )
         var query by mutableStateOf("")
-        var state by mutableStateOf(
-            PluginManagementStateV1(
-                authoredPlugins = listOf(AuthoredPlugin(first.id, first.name)),
-                marketplace =
-                    PluginMarketplaceStateV1(
-                        plugins = listOf(first, second, longNamed),
-                        loaded = true,
-                    ),
-            ),
-        )
+        val pluginsFlow = MutableStateFlow(listOf(first, second, longNamed))
+        val management = PluginManagementStateV1(authoredPlugins = listOf(AuthoredPlugin(first.id, first.name)))
         compose.setContent {
             if (visible) {
+                val items by remember {
+                    combine(pluginsFlow, snapshotFlow { query }) { plugins, q ->
+                        val term = q.trim()
+                        if (term.isEmpty()) plugins else plugins.filter { it.matchesQuery(term) }
+                    }
+                }.collectPagingState()
+                val marketplaceState =
+                    fakeMarketplaceState(
+                        items = items,
+                        management = management,
+                        query = query,
+                        onQuery = { query = it },
+                    )
                 FlareTheme(isDarkTheme = false) {
                     Box(Modifier.width(448.dp).height(700.dp)) {
                         PluginMarketplaceList(
-                            state = state,
+                            state = marketplaceState,
                             onInstall = {},
                             onManage = {},
-                            onRefresh = {},
-                            onIcon = { null },
-                            query = query,
                         )
                     }
                 }
@@ -426,18 +648,75 @@ class DesktopPluginManagementScreenTest {
 
         compose.runOnIdle {
             query = ""
-            state =
-                state.copy(
-                    marketplace =
-                        PluginMarketplaceStateV1(
-                            plugins = emptyList(),
-                            loaded = true,
-                        ),
-                )
+            pluginsFlow.value = emptyList()
         }
         compose.onNodeWithText(notice).assertDoesNotExist()
         compose.onNodeWithText("No plugins available yet").assertIsDisplayed()
     }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Composable
+    private fun WithComposeMain(content: @Composable () -> Unit) {
+        val dispatcher = rememberCoroutineScope().coroutineContext[ContinuationInterceptor] as? CoroutineDispatcher
+        // Keep PreCompose Molecule's Dispatchers.Main on the desktop Compose test thread.
+        remember(dispatcher) {
+            if (dispatcher != null) {
+                Dispatchers.setMain(dispatcher)
+            }
+        }
+        DisposableEffect(dispatcher) {
+            onDispose {
+                if (dispatcher != null) {
+                    Dispatchers.resetMain()
+                }
+            }
+        }
+        content()
+    }
+
+    private fun fakeMarketplaceState(
+        items: PagingState<PluginMarketplaceEntryV1>,
+        management: PluginManagementStateV1,
+        query: String = "",
+        onQuery: (String) -> Unit = {},
+        onRefresh: () -> Unit = {},
+        onInstall: (PluginMarketplaceEntryV1) -> Unit = {},
+        onIcon: suspend (PluginMarketplaceEntryV1) -> String? = { null },
+    ): PluginMarketplacePresenter.State =
+        object : PluginMarketplacePresenter.State {
+            override val items: PagingState<PluginMarketplaceEntryV1> = items
+            override val isRefreshing: Boolean = false
+            override val query: String = query
+            override val busy: Boolean = management.busy
+            override val error: String? = management.error
+            override val pendingInstall: PluginInstallReviewV1? = management.pendingInstall
+            override val needsRepositoryDownloadConfirmation: Boolean = management.needsRepositoryDownloadConfirmation
+            override val canInstall: Boolean = management.canInstallFromMarketplace
+
+            override fun isInstalled(pluginId: String): Boolean = management.isInstalled(pluginId)
+
+            override fun isManaged(pluginId: String): Boolean = management.isManaged(pluginId)
+
+            override fun setQuery(query: String) = onQuery(query)
+
+            override fun refresh() = onRefresh()
+
+            override fun refreshIfStale() = Unit
+
+            override suspend fun refreshSuspend() = onRefresh()
+
+            override suspend fun inspectMarketplace(entry: PluginMarketplaceEntryV1) = onInstall(entry)
+
+            override suspend fun confirmInstall(addDefaultTabs: Boolean) = Unit
+
+            override suspend fun cancelInstall() = Unit
+
+            override suspend fun confirmRepositoryDownload() = Unit
+
+            override suspend fun cancelRepositoryDownload() = Unit
+
+            override suspend fun icon(entry: PluginMarketplaceEntryV1): String? = onIcon(entry)
+        }
 
     @Test
     fun allPluginSourcesRemainTogetherAfterOperationNotices() {

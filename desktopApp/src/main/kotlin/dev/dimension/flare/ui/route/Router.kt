@@ -108,6 +108,7 @@ import dev.dimension.flare.ui.screen.settings.AgentChatScreen
 import dev.dimension.flare.ui.screen.settings.AgentHistoryScreen
 import dev.dimension.flare.ui.screen.settings.AppLoggingScreen
 import dev.dimension.flare.ui.screen.settings.DesktopPluginManagementScreen
+import dev.dimension.flare.ui.screen.settings.DesktopPluginMarketplaceScreen
 import dev.dimension.flare.ui.screen.settings.LocalCacheScreen
 import dev.dimension.flare.ui.screen.settings.LocalHistoryAgentScreen
 import dev.dimension.flare.ui.screen.settings.NostrRelaysScreen
@@ -832,7 +833,7 @@ internal fun Router(
                     )
                 }
                 entry<Route.PluginMarketplace> {
-                    DesktopPluginManagementScreen(onBack = onBack, marketplace = true)
+                    DesktopPluginMarketplaceScreen(onBack = onBack)
                 }
 
                 entry<Route.PostActionLayout> {
