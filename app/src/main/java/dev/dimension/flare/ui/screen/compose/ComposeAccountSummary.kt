@@ -1,10 +1,77 @@
 package dev.dimension.flare.ui.screen.compose
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SegmentedListItem
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import compose.icons.FontAwesomeIcons
+import compose.icons.fontawesomeicons.Solid
+import compose.icons.fontawesomeicons.solid.CaretDown
+import dev.dimension.flare.R
 import dev.dimension.flare.model.MicroBlogKey
+import dev.dimension.flare.ui.component.AvatarComponent
+import dev.dimension.flare.ui.component.FAIcon
+import dev.dimension.flare.ui.component.RichText
+import dev.dimension.flare.ui.component.TabIcon
 import dev.dimension.flare.ui.model.UiHandle
 import dev.dimension.flare.ui.model.UiProfile
+import dev.dimension.flare.ui.theme.segmentedShapes2
+import kotlinx.coroutines.launch
 
 internal const val MAX_VISIBLE_ACCOUNT_AVATARS = 3
+
+internal object ComposeAccountPickerTags {
+    const val PICKER_LIST = "compose_account_picker_list"
+    const val OVERFLOW_BADGE = "compose_account_overflow_badge"
+
+    fun rowTag(key: MicroBlogKey): String = "compose_account_row_$key"
+
+    fun checkboxTag(key: MicroBlogKey): String = "compose_account_checkbox_$key"
+}
 
 internal data class ComposeAccountSummary(
     val visibleAvatars: List<UiProfile>,
@@ -123,4 +190,343 @@ internal fun composeCharacterProgress(
 ): Float? {
     if (maxLength == null || maxLength <= 0) return null
     return ((maxLength - remaining).toFloat() / maxLength.toFloat()).coerceIn(0f, 1f)
+}
+
+@Composable
+internal fun ComposeAccountBadgeAvatar(
+    user: UiProfile,
+    size: Dp,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier.size(size),
+        contentAlignment = Alignment.BottomEnd,
+    ) {
+        AvatarComponent(user.avatar, size = size)
+        Box(
+            modifier =
+                Modifier
+                    .size(size * 0.42f)
+                    .background(MaterialTheme.colorScheme.surfaceContainerLowest, CircleShape)
+                    .padding(2.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            TabIcon(
+                icon = user.platformIcon,
+                contentDescription = null,
+                size = size * 0.24f,
+            )
+        }
+    }
+}
+
+@Composable
+internal fun ComposeCappedAvatarCluster(
+    visibleAvatars: List<UiProfile>,
+    overflowCount: Int,
+    ringColor: Color,
+    modifier: Modifier = Modifier,
+    avatarSize: Dp = 18.dp,
+) {
+    if (visibleAvatars.isEmpty()) return
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy((-6).dp),
+    ) {
+        visibleAvatars.forEach { user ->
+            Box(
+                modifier =
+                    Modifier
+                        .size(avatarSize)
+                        .border(1.5.dp, ringColor, CircleShape)
+                        .padding(1.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                AvatarComponent(user.avatar, size = avatarSize - 2.dp)
+            }
+        }
+        if (overflowCount > 0) {
+            Box(
+                modifier =
+                    Modifier
+                        .testTag(ComposeAccountPickerTags.OVERFLOW_BADGE)
+                        .size(avatarSize)
+                        .background(MaterialTheme.colorScheme.primaryContainer, CircleShape)
+                        .border(1.5.dp, ringColor, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "+$overflowCount",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun ComposeAccountSubtitle(
+    summary: ComposeAccountSummary,
+    showChevron: Boolean,
+    ringColor: Color,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        ComposeCappedAvatarCluster(
+            visibleAvatars = summary.visibleAvatars,
+            overflowCount = summary.overflowCount,
+            ringColor = ringColor,
+        )
+        Text(
+            text = summary.label,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
+        )
+        if (showChevron) {
+            FAIcon(
+                imageVector = FontAwesomeIcons.Solid.CaretDown,
+                contentDescription = null,
+                height = 12.dp,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun ComposeAccountPickerOverlay(
+    accounts: List<UiProfile>,
+    selectedKeys: Set<MicroBlogKey>,
+    isExpandedLayout: Boolean,
+    onSelectSingle: (MicroBlogKey) -> Unit,
+    onToggleAccount: (MicroBlogKey) -> Unit,
+    onSelectAll: () -> Unit,
+    onKeepFirstOnly: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    // Capture initial selected-first order once when the picker opens so toggling checkboxes never jumps rows.
+    val initialOrderedKeys =
+        remember {
+            orderAccountsForPicker(accounts, selectedKeys).map { it.key }
+        }
+    val orderedAccounts =
+        remember(accounts, initialOrderedKeys) {
+            val byKey = accounts.associateBy { it.key }
+            val pinned = initialOrderedKeys.mapNotNull { byKey[it] }
+            val extras = accounts.filterNot { it.key in initialOrderedKeys }
+            pinned + extras
+        }
+
+    if (isExpandedLayout) {
+        Dialog(
+            onDismissRequest = onDismiss,
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+        ) {
+            Box(modifier = Modifier.padding(24.dp).imePadding()) {
+                Surface(
+                    modifier =
+                        Modifier
+                            .widthIn(min = 280.dp, max = 420.dp)
+                            .heightIn(max = 520.dp)
+                            .fillMaxWidth(),
+                    shape = RoundedCornerShape(28.dp),
+                    color = MaterialTheme.colorScheme.background,
+                    contentColor = MaterialTheme.colorScheme.onBackground,
+                    shadowElevation = 6.dp,
+                ) {
+                    ComposeAccountPickerContent(
+                        orderedAccounts = orderedAccounts,
+                        selectedKeys = selectedKeys,
+                        onSelectSingle = { key ->
+                            onSelectSingle(key)
+                            onDismiss()
+                        },
+                        onToggleAccount = onToggleAccount,
+                        onSelectAll = onSelectAll,
+                        onKeepFirstOnly = onKeepFirstOnly,
+                        onDone = onDismiss,
+                        modifier = Modifier.padding(20.dp),
+                    )
+                }
+            }
+        }
+    } else {
+        val scope = rememberCoroutineScope()
+        val sheetState =
+            rememberBottomSheetState(
+                initialValue = SheetValue.Expanded,
+                enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+            )
+        val dismissSheet: () -> Unit = {
+            scope.launch {
+                try {
+                    sheetState.hide()
+                } finally {
+                    onDismiss()
+                }
+            }
+        }
+        ModalBottomSheet(
+            onDismissRequest = onDismiss,
+            sheetState = sheetState,
+            containerColor = MaterialTheme.colorScheme.background,
+            contentWindowInsets = { BottomSheetDefaults.modalWindowInsets.only(WindowInsetsSides.Top) },
+        ) {
+            ComposeAccountPickerContent(
+                orderedAccounts = orderedAccounts,
+                selectedKeys = selectedKeys,
+                onSelectSingle = { key ->
+                    onSelectSingle(key)
+                    dismissSheet()
+                },
+                onToggleAccount = onToggleAccount,
+                onSelectAll = onSelectAll,
+                onKeepFirstOnly = onKeepFirstOnly,
+                onDone = dismissSheet,
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .padding(horizontal = 16.dp)
+                        .padding(bottom = 16.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun ComposeAccountPickerContent(
+    orderedAccounts: List<UiProfile>,
+    selectedKeys: Set<MicroBlogKey>,
+    onSelectSingle: (MicroBlogKey) -> Unit,
+    onToggleAccount: (MicroBlogKey) -> Unit,
+    onSelectAll: () -> Unit,
+    onKeepFirstOnly: () -> Unit,
+    onDone: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(
+                modifier = Modifier.weight(1f).padding(end = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text =
+                        stringResource(
+                            id = R.string.compose_account_picker_title,
+                            selectedKeys.size,
+                            orderedAccounts.size,
+                        ),
+                    style = MaterialTheme.typography.titleMediumEmphasized,
+                )
+                Text(
+                    text = stringResource(id = R.string.compose_account_picker_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Button(
+                onClick = onDone,
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+            ) {
+                Text(text = stringResource(id = R.string.share_replies_done))
+            }
+        }
+
+        if (orderedAccounts.size > 2 || selectedKeys.size > 1) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                OutlinedButton(
+                    onClick = onKeepFirstOnly,
+                    enabled = selectedKeys.size > 1,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                ) {
+                    Text(
+                        text = stringResource(id = R.string.compose_accounts_single_only),
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                }
+                OutlinedButton(
+                    onClick = onSelectAll,
+                    enabled = selectedKeys.size < orderedAccounts.size,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                ) {
+                    Text(
+                        text = stringResource(id = R.string.compose_accounts_select_all, orderedAccounts.size),
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                }
+            }
+        }
+
+        LazyColumn(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .testTag(ComposeAccountPickerTags.PICKER_LIST),
+            verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
+        ) {
+            itemsIndexed(
+                items = orderedAccounts,
+                key = { _, user -> user.key.toString() },
+            ) { index, user ->
+                val isSelected = user.key in selectedKeys
+                val checkboxEnabled = !(isSelected && selectedKeys.size == 1)
+                SegmentedListItem(
+                    selected = isSelected,
+                    onClick = { onSelectSingle(user.key) },
+                    modifier = Modifier.testTag(ComposeAccountPickerTags.rowTag(user.key)),
+                    shapes = ListItemDefaults.segmentedShapes2(index = index, count = orderedAccounts.size),
+                    colors = ListItemDefaults.segmentedColors(),
+                    leadingContent = {
+                        ComposeAccountBadgeAvatar(user = user, size = 36.dp)
+                    },
+                    content = {
+                        RichText(text = user.name, maxLines = 1)
+                    },
+                    supportingContent = {
+                        Text(
+                            text = user.handle.display,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    },
+                    trailingContent = {
+                        Checkbox(
+                            checked = isSelected,
+                            enabled = checkboxEnabled,
+                            onCheckedChange = { onToggleAccount(user.key) },
+                            modifier =
+                                Modifier
+                                    .testTag(ComposeAccountPickerTags.checkboxTag(user.key))
+                                    .semantics {
+                                        contentDescription = user.handle.display
+                                    },
+                        )
+                    },
+                )
+            }
+        }
+    }
 }
