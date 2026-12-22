@@ -1124,6 +1124,9 @@ private struct MediaViewerDismissGestureHost: UIViewRepresentable {
                 return chromeTapEnabled && MediaViewerDismissGesturePolicy.touchesPager(touchedView)
             }
             guard enabled else { return false }
+            guard !MediaViewerDismissGesturePolicy.touchesInteractiveControl(touchedView) else {
+                return false
+            }
             let touchedScrollViews = ancestorScrollViews(from: touch.view)
             touchedZoomScrollView = touchedScrollViews.first {
                 $0.maximumZoomScale > $0.minimumZoomScale
