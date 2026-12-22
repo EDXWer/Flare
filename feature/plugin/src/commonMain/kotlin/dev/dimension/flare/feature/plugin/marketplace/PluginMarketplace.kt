@@ -12,13 +12,16 @@ import dev.dimension.flare.feature.plugin.installer.validatePluginIconImage
 import dev.dimension.flare.feature.plugin.manifest.PLUGIN_SEMVER
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.HttpClientEngine
+import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.header
 import io.ktor.client.request.prepareGet
+import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsChannel
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.URLProtocol
 import io.ktor.http.Url
+import io.ktor.utils.io.ByteReadChannel
 import io.ktor.utils.io.cancel
 import io.ktor.utils.io.readBuffer
 import kotlinx.coroutines.CancellationException
@@ -252,61 +255,72 @@ public class PluginMarketplace(
         etag: String?,
         lastModified: String?,
     ): CatalogResponse =
-        withTimeoutOrNull(20_000) {
-            client
-                .prepareGet(CATALOG_URL) {
-                    etag?.let { header(HttpHeaders.IfNoneMatch, it) }
-                    lastModified?.let { header(HttpHeaders.IfModifiedSince, it) }
-                }.execute { response ->
-                    val channel = response.bodyAsChannel()
-                    try {
-                        val nextEtag = sanitizeHeader(response.headers[HttpHeaders.ETag])
-                        val nextLastModified = sanitizeHeader(response.headers[HttpHeaders.LastModified])
-                        when (response.status) {
-                            HttpStatusCode.NotModified -> {
-                                CatalogResponse.NotModified(nextEtag, nextLastModified)
-                            }
-
-                            HttpStatusCode.OK -> {
-                                require(
-                                    (response.headers[HttpHeaders.ContentLength]?.toLongOrNull() ?: 0) <= MAX_CATALOG_BYTES,
-                                ) { "Marketplace resource is too large" }
-                                val buffer = channel.readBuffer(MAX_CATALOG_BYTES + 1)
-                                require(buffer.size <= MAX_CATALOG_BYTES) { "Marketplace resource is too large" }
-                                CatalogResponse.Updated(buffer.readByteArray(), nextEtag, nextLastModified)
-                            }
-
-                            else -> {
-                                error("Plugin marketplace returned HTTP ${response.status.value}")
-                            }
-                        }
-                    } finally {
-                        channel.cancel()
-                    }
+        executeRequest(
+            url = CATALOG_URL,
+            configure = {
+                etag?.let { header(HttpHeaders.IfNoneMatch, it) }
+                lastModified?.let { header(HttpHeaders.IfModifiedSince, it) }
+            },
+        ) { response, channel ->
+            val nextEtag = sanitizeHeader(response.headers[HttpHeaders.ETag])
+            val nextLastModified = sanitizeHeader(response.headers[HttpHeaders.LastModified])
+            when (response.status) {
+                HttpStatusCode.NotModified -> {
+                    CatalogResponse.NotModified(nextEtag, nextLastModified)
                 }
-        } ?: error("Plugin marketplace request timed out")
+
+                HttpStatusCode.OK -> {
+                    CatalogResponse.Updated(
+                        readBoundedBody(response, channel, MAX_CATALOG_BYTES),
+                        nextEtag,
+                        nextLastModified,
+                    )
+                }
+
+                else -> {
+                    error("Plugin marketplace returned HTTP ${response.status.value}")
+                }
+            }
+        }
 
     private suspend fun request(
         url: String,
         maxBytes: Long,
     ): ByteArray =
+        executeRequest(url) { response, channel ->
+            require(response.status.value == 200) { "Plugin marketplace returned HTTP ${response.status.value}" }
+            readBoundedBody(response, channel, maxBytes)
+        }
+
+    private suspend fun <T> executeRequest(
+        url: String,
+        configure: HttpRequestBuilder.() -> Unit = {},
+        block: suspend (HttpResponse, ByteReadChannel) -> T,
+    ): T =
         withTimeoutOrNull(20_000) {
             if (url != CATALOG_URL) requireValidIconUrl(url)
-            client.prepareGet(url).execute { response ->
+            client.prepareGet(url, configure).execute { response ->
                 val channel = response.bodyAsChannel()
                 try {
-                    require(response.status.value == 200) { "Plugin marketplace returned HTTP ${response.status.value}" }
-                    require(
-                        (response.headers[HttpHeaders.ContentLength]?.toLongOrNull() ?: 0) <= maxBytes,
-                    ) { "Marketplace resource is too large" }
-                    val buffer = channel.readBuffer(maxBytes + 1)
-                    require(buffer.size <= maxBytes) { "Marketplace resource is too large" }
-                    buffer.readByteArray()
+                    block(response, channel)
                 } finally {
                     channel.cancel()
                 }
             }
         } ?: error("Plugin marketplace request timed out")
+
+    private suspend fun readBoundedBody(
+        response: HttpResponse,
+        channel: ByteReadChannel,
+        maxBytes: Long,
+    ): ByteArray {
+        require(
+            (response.headers[HttpHeaders.ContentLength]?.toLongOrNull() ?: 0) <= maxBytes,
+        ) { "Marketplace resource is too large" }
+        val buffer = channel.readBuffer(maxBytes + 1)
+        require(buffer.size <= maxBytes) { "Marketplace resource is too large" }
+        return buffer.readByteArray()
+    }
 
     private fun read(
         path: Path,

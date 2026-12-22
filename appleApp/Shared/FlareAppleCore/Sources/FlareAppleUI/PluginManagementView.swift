@@ -856,7 +856,7 @@ public struct PluginMarketplaceView: View {
     private var marketplaceSections: some View {
         let state = presenter.state
         #if os(macOS)
-        if showsMarketplaceCommunityNotice(query: marketplaceQuery, hasPlugins: true) {
+        if showsMarketplaceCommunityNotice(query: state.query, hasPlugins: true) {
             Section {
                 GroupBox {
                     PluginMarketplaceCommunityNoticeView().padding(4)
@@ -871,7 +871,7 @@ public struct PluginMarketplaceView: View {
             Section { macPluginOperationNotice(error) }
         }
         #else
-        if showsMarketplaceCommunityNotice(query: marketplaceQuery, hasPlugins: isItemsSuccess) {
+        if showsMarketplaceCommunityNotice(query: state.query, hasPlugins: isItemsSuccess) {
             Section {
                 PluginMarketplaceCommunityNoticeView()
             }

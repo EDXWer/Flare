@@ -174,7 +174,10 @@ public class PluginMarketplacePresenter internal constructor(
                     if (!current.isRefreshing && !current.isLoading &&
                         withContext(operationDispatcher) { marketplace.isStale(WINDOW_REACTIVATE_COOLDOWN) }
                     ) {
-                        items.refreshSuspend()
+                        val afterCheck = latestListState.value
+                        if (!afterCheck.isRefreshing && !afterCheck.isLoading) {
+                            items.refreshSuspend()
+                        }
                     }
                 }
             }

@@ -89,6 +89,7 @@ class PluginMarketplaceScreenTest {
     private val pluginsFlow = MutableStateFlow(listOf(entry))
     private var marketplaceQuery by mutableStateOf("")
     private var marketplaceError by mutableStateOf(false)
+    private var marketplaceRefreshing by mutableStateOf(false)
     private var errorAttempts = 0
     private var installedId: String? = null
     private var openedUrl: String? = null
@@ -206,6 +207,29 @@ class PluginMarketplaceScreenTest {
         compose.runOnIdle { marketplaceError = false }
         compose.onNodeWithText(context.getString(R.string.plugin_marketplace_manage)).performClick()
         compose.runOnIdle { assertEquals(true, managed) }
+    }
+
+    @Test
+    fun cachedCatalogStaysDisplayedWhenRefreshFails() {
+        show()
+        compose.onNodeWithText(entry.name).assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.plugin_marketplace_cached)).assertDoesNotExist()
+        compose.onNodeWithText(context.getString(R.string.plugin_marketplace_failed)).assertDoesNotExist()
+
+        compose
+            .onNode(hasScrollAction() and !hasSetTextAction())
+            .performTouchInput { swipeDown(startY = height * 0.1f, endY = height * 0.9f) }
+        compose.runOnIdle {
+            assertEquals(true, refreshed)
+            marketplaceRefreshing = true
+        }
+        compose.onNodeWithText(entry.name).assertIsDisplayed()
+
+        // Under 2B semantics, a refresh failure with cached entries finishes refreshing without entering Error.
+        compose.runOnIdle { marketplaceRefreshing = false }
+        compose.onNodeWithText(entry.name).assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.plugin_marketplace_failed)).assertDoesNotExist()
+        compose.onNodeWithText(context.getString(R.string.plugin_marketplace_cached)).assertDoesNotExist()
     }
 
     @Test
@@ -363,6 +387,7 @@ class PluginMarketplaceScreenTest {
             val marketplaceState =
                 fakeMarketplaceState(
                     items = items,
+                    isRefreshing = marketplaceRefreshing,
                     management = state,
                     query = marketplaceQuery,
                     onQuery = { marketplaceQuery = it },
@@ -419,6 +444,7 @@ class PluginMarketplaceScreenTest {
 
     private fun fakeMarketplaceState(
         items: PagingState<PluginMarketplaceEntryV1>,
+        isRefreshing: Boolean = false,
         management: PluginManagementStateV1,
         query: String,
         onQuery: (String) -> Unit,
@@ -428,7 +454,7 @@ class PluginMarketplaceScreenTest {
     ): PluginMarketplacePresenter.State =
         object : PluginMarketplacePresenter.State {
             override val items: PagingState<PluginMarketplaceEntryV1> = items
-            override val isRefreshing: Boolean = false
+            override val isRefreshing: Boolean = isRefreshing
             override val query: String = query
             override val busy: Boolean = management.busy
             override val error: String? = management.error
