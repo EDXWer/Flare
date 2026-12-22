@@ -19,6 +19,7 @@ import coil3.network.NetworkResponseBody
 import coil3.network.httpHeaders
 import coil3.network.ktor3.asNetworkClient
 import coil3.request.ImageRequest
+import coil3.request.Options
 import coil3.request.crossfade
 import dev.dimension.flare.data.model.ProxyRef
 import dev.dimension.flare.data.network.ProxyNetwork
@@ -35,6 +36,14 @@ import okio.buffer
 
 private val imageProxy = Extras.Key<ProxyRef>(ProxyRef.Unbound)
 private val downloadProgressListener = Extras.Key<((Float?) -> Unit)?>(null)
+private val staticFirstFrameKey = Extras.Key(false)
+
+/** Opts a request into decoding only the first static frame (for picker thumbnails). */
+public fun ImageRequest.Builder.staticFirstFrame(enable: Boolean): ImageRequest.Builder =
+    apply { extras[staticFirstFrameKey] = enable }
+
+public val Options.staticFirstFrame: Boolean
+    get() = extras[staticFirstFrameKey] ?: false
 
 /** Reports the fraction of the response body received, or null until its size is known. */
 public fun ImageRequest.Builder.onMediaDownloadProgress(listener: (Float?) -> Unit): ImageRequest.Builder =
