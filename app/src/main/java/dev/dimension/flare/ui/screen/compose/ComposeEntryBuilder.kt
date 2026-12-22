@@ -1,11 +1,10 @@
 package dev.dimension.flare.ui.screen.compose
 
 import androidx.compose.animation.ExperimentalSharedTransitionApi
-import androidx.compose.ui.window.DialogProperties
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavKey
-import androidx.navigation3.scene.DialogSceneStrategy
 import dev.dimension.flare.model.AccountType
+import dev.dimension.flare.ui.component.FullScreenDialogSceneStrategy
 import dev.dimension.flare.ui.presenter.compose.ComposeStatus
 import dev.dimension.flare.ui.route.Route
 
@@ -15,86 +14,51 @@ internal fun EntryProviderScope<NavKey>.composeEntryBuilder(
     onBack: () -> Unit,
 ) {
     entry<Route.Compose.New>(
-        metadata = DialogSceneStrategy.dialog(
-            dialogProperties = DialogProperties(
-                dismissOnClickOutside = false,
-            )
-        )
+        metadata = FullScreenDialogSceneStrategy.fullScreenDialog(),
     ) {
         ComposeScreen(
             onBack = onBack,
             accountType = null,
-            onOpenDraftBox = {
-                navigate(Route.DraftBox)
-            },
         )
     }
 
     entry<Route.Compose.Draft>(
-        metadata = DialogSceneStrategy.dialog(
-            dialogProperties = DialogProperties(
-                dismissOnClickOutside = false,
-            )
-        )
+        metadata = FullScreenDialogSceneStrategy.fullScreenDialog(),
     ) { args ->
         ComposeScreen(
             onBack = onBack,
             accountType = null,
             draftGroupId = args.draftGroupId,
-            onOpenDraftBox = {
-                navigate(Route.DraftBox)
-            },
         )
     }
 
     entry<Route.Compose.Reply>(
-        metadata = DialogSceneStrategy.dialog(
-            dialogProperties = DialogProperties(
-                dismissOnClickOutside = false,
-            )
-        )
+        metadata = FullScreenDialogSceneStrategy.fullScreenDialog(),
     ) { args ->
         ComposeScreen(
             onBack = onBack,
             status = ComposeStatus.Reply(args.statusKey),
             accountType = AccountType.Specific(accountKey = args.accountKey),
-            onOpenDraftBox = {
-                navigate(Route.DraftBox)
-            },
         )
     }
 
     entry<Route.Compose.Quote>(
-        metadata = DialogSceneStrategy.dialog(
-            dialogProperties = DialogProperties(
-                dismissOnClickOutside = false,
-            )
-        )
+        metadata = FullScreenDialogSceneStrategy.fullScreenDialog(),
     ) { args ->
         ComposeScreen(
             onBack = onBack,
             status = ComposeStatus.Quote(args.statusKey),
             accountType = AccountType.Specific(accountKey = args.accountKey),
-            onOpenDraftBox = {
-                navigate(Route.DraftBox)
-            },
         )
     }
 
     entry<Route.Compose.VVOReplyComment>(
-        metadata = DialogSceneStrategy.dialog(
-            dialogProperties = DialogProperties(
-                dismissOnClickOutside = false,
-            )
-        )
+        metadata = FullScreenDialogSceneStrategy.fullScreenDialog(),
     ) { args ->
         ComposeScreen(
             onBack = onBack,
             accountType = AccountType.Specific(accountKey = args.accountKey),
             status = ComposeStatus.VVOComment(args.replyTo, args.rootId),
-            onOpenDraftBox = {
-                navigate(Route.DraftBox)
-            },
         )
     }
 

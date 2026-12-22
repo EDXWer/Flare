@@ -39,6 +39,9 @@ internal fun EntryProviderScope<NavKey>.homeEntryBuilder(
             toTabSettings = {
                 navigate(Route.TabSettings)
             },
+            toCompose = { route ->
+                navigate(route)
+            },
             uriHandler = uriHandler,
         )
     }

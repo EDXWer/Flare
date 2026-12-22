@@ -111,6 +111,7 @@ fun NavigationSuiteScaffold2(
     modifier: Modifier = Modifier,
     bottomBarAutoHideEnabled: Boolean = true,
     showFab: Boolean = true,
+    showNavigationChrome: Boolean = true,
     onFabClicked: () -> Unit = {},
     layoutType: NavigationSuiteType =
         NavigationSuiteScaffoldDefaults.calculateFromAdaptiveInfo(currentWindowAdaptiveInfoV2()),
@@ -280,12 +281,13 @@ fun NavigationSuiteScaffold2(
             Box {
                 CompositionLocalProvider(
                     LocalBottomBarHeight provides
-                        if (isPodcastShowing) {
+                        if (showNavigationChrome && isPodcastShowing) {
                             bottomBarHeight
                         } else {
                             0.dp
                         } +
                         if (
+                            showNavigationChrome &&
                             scope.itemList.any { item ->
                                 item is NavigationSuiteItem.DefaultItem && item.selected
                             } && layoutType == NavigationSuiteType.NavigationBar
@@ -297,14 +299,18 @@ fun NavigationSuiteScaffold2(
                         } else {
                             0.dp
                         } +
-                        with(LocalDensity.current) {
-                            WindowInsets.systemBars
-                                .only(
-                                    WindowInsetsSides.Bottom,
-                                ).getBottom(this)
-                                .toDp()
+                        if (showNavigationChrome) {
+                            with(LocalDensity.current) {
+                                WindowInsets.systemBars
+                                    .only(
+                                        WindowInsetsSides.Bottom,
+                                    ).getBottom(this)
+                                    .toDp()
+                            }
+                        } else {
+                            0.dp
                         },
-                    LocalBottomBarShowing provides (layoutType == NavigationSuiteType.NavigationBar),
+                    LocalBottomBarShowing provides (showNavigationChrome && layoutType == NavigationSuiteType.NavigationBar),
                 ) {
                     content.invoke()
                 }
@@ -329,51 +335,54 @@ fun NavigationSuiteScaffold2(
                             BottomBarState.ClassicHidden -> true
                         }
                     }
-                Column(
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .align(Alignment.BottomCenter)
-                            .windowInsetsPadding(
-                                WindowInsets.systemBars.only(
-                                    WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom,
-                                ),
-                            ).let {
-                                if (!isHidden) {
-                                    if (isFloating) {
-                                        it.padding(bottom = bottomBarHeight)
-                                    } else {
-                                        it.padding(bottom = bottomBarHeight + 24.dp, end = bottomBarHeight)
-                                    }
-                                } else {
-                                    it
-                                }
-                            }.animateContentSize(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Bottom,
-                ) {
-                    PodcastFAB(
-                        onVisibilityChanged = {
-                            isPodcastShowing = it
-                        },
+                if (showNavigationChrome) {
+                    Column(
                         modifier =
                             Modifier
-                                .let {
-                                    if (layoutType == NavigationSuiteType.NavigationBar) {
-                                        it
+                                .fillMaxWidth()
+                                .align(Alignment.BottomCenter)
+                                .windowInsetsPadding(
+                                    WindowInsets.systemBars.only(
+                                        WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom,
+                                    ),
+                                ).let {
+                                    if (!isHidden) {
+                                        if (isFloating) {
+                                            it.padding(bottom = bottomBarHeight)
+                                        } else {
+                                            it.padding(bottom = bottomBarHeight + 24.dp, end = bottomBarHeight)
+                                        }
                                     } else {
-                                        it.windowInsetsPadding(
-                                            WindowInsets.systemBars.only(
-                                                WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom,
-                                            ),
-                                        )
+                                        it
                                     }
-                                },
-                    )
+                                }.animateContentSize(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Bottom,
+                    ) {
+                        PodcastFAB(
+                            onVisibilityChanged = {
+                                isPodcastShowing = it
+                            },
+                            modifier =
+                                Modifier
+                                    .let {
+                                        if (layoutType == NavigationSuiteType.NavigationBar) {
+                                            it
+                                        } else {
+                                            it.windowInsetsPadding(
+                                                WindowInsets.systemBars.only(
+                                                    WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom,
+                                                ),
+                                            )
+                                        }
+                                    },
+                        )
+                    }
                 }
 
                 androidx.compose.animation.AnimatedVisibility(
-                    layoutType == NavigationSuiteType.NavigationBar &&
+                    showNavigationChrome &&
+                        layoutType == NavigationSuiteType.NavigationBar &&
                         scope.itemList.any { item -> item is NavigationSuiteItem.DefaultItem && item.selected } &&
                         (
                             bottomBarState != BottomBarState.FloatingHidden &&

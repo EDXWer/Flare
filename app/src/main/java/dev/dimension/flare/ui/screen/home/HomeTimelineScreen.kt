@@ -145,6 +145,7 @@ internal fun HomeTimelineScreen(
     toQuickMenu: () -> Unit,
     toLogin: () -> Unit,
     toTabSettings: () -> Unit,
+    toCompose: (Route.Compose) -> Unit = {},
     uriHandler: UriHandler,
 ) {
     val state by producePresenter(key = "home_timeline") {
@@ -222,6 +223,10 @@ internal fun HomeTimelineScreen(
 
                                         is Route.ServiceSelect.Selection -> {
                                             toLogin.invoke()
+                                        }
+
+                                        is Route.Compose -> {
+                                            toCompose.invoke(it)
                                         }
 
                                         else -> {

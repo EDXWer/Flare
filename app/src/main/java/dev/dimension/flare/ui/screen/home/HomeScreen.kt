@@ -71,6 +71,8 @@ import dev.dimension.flare.ui.component.NavigationSuiteScaffold2
 import dev.dimension.flare.ui.component.RichText
 import dev.dimension.flare.ui.component.TabIcon
 import dev.dimension.flare.ui.component.TopLevelBackStack
+import dev.dimension.flare.ui.component.platform.LocalWindowSizeClass
+import dev.dimension.flare.ui.component.platform.WindowSizeClass
 import dev.dimension.flare.ui.model.asText
 import dev.dimension.flare.ui.model.asType
 import dev.dimension.flare.ui.model.map
@@ -152,6 +154,9 @@ internal fun HomeScreen(afterInit: () -> Unit) {
                 NavigationSuiteScaffoldDefaults.calculateFromAdaptiveInfo(
                     currentWindowAdaptiveInfoV2(),
                 )
+            val isCompactFullScreenCompose =
+                LocalWindowSizeClass.current == WindowSizeClass.Compact &&
+                    state.topLevelBackStack.takeSuccess()?.currentKey is Route.Compose
             Box {
                 NavigationSuiteScaffold2(
                     wideNavigationRailState = state.wideNavigationRailState,
@@ -160,6 +165,7 @@ internal fun HomeScreen(afterInit: () -> Unit) {
                     showFab =
                         state.canComposeState.takeSuccess() == true &&
                             state.topLevelBackStack.takeSuccess()?.currentKey is Route.Home,
+                    showNavigationChrome = !isCompactFullScreenCompose,
                     onFabClicked = {
                         state.navigate(Route.Compose.New)
                     },

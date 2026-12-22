@@ -10,127 +10,97 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.content.contentReceiver
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.delete
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.BottomSheetDefaults
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilledTonalIconButton
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.SheetValue
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberBottomSheetState
-import androidx.compose.material3.surfaceColorAtElevation
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.PopupProperties
 import compose.icons.FontAwesomeIcons
 import compose.icons.fontawesomeicons.Solid
+import compose.icons.fontawesomeicons.solid.Check
 import compose.icons.fontawesomeicons.solid.FaceSmile
 import compose.icons.fontawesomeicons.solid.Image
-import compose.icons.fontawesomeicons.solid.PaperPlane
-import compose.icons.fontawesomeicons.solid.Plus
 import compose.icons.fontawesomeicons.solid.SquarePollHorizontal
 import compose.icons.fontawesomeicons.solid.TriangleExclamation
-import compose.icons.fontawesomeicons.solid.Xmark
 import dev.dimension.flare.R
 import dev.dimension.flare.common.FileItem
 import dev.dimension.flare.common.InAppNotification
 import dev.dimension.flare.common.Message
 import dev.dimension.flare.data.datasource.microblog.ComposeConfig
 import dev.dimension.flare.data.datasource.microblog.ComposeData
-import dev.dimension.flare.data.model.PostActionStyle
 import dev.dimension.flare.model.AccountType
-import dev.dimension.flare.ui.component.AvatarComponent
-import dev.dimension.flare.ui.component.ComposeReplyRestrictionMenu
+import dev.dimension.flare.ui.component.AdaptiveFullScreenDialogScaffold
 import dev.dimension.flare.ui.component.EmojiPicker
 import dev.dimension.flare.ui.component.EmojiPickerDismissAction
 import dev.dimension.flare.ui.component.FAIcon
 import dev.dimension.flare.ui.component.FlareDropdownMenu
-import dev.dimension.flare.ui.component.FlareTopAppBar
-import dev.dimension.flare.ui.component.LocalTimelineAppearance
-import dev.dimension.flare.ui.component.NetworkImage
-import dev.dimension.flare.ui.component.TabIcon
 import dev.dimension.flare.ui.component.platform.LocalWindowSizeClass
 import dev.dimension.flare.ui.component.platform.WindowSizeClass
-import dev.dimension.flare.ui.component.status.CommonStatusComponent
-import dev.dimension.flare.ui.component.status.LocalStatusBackgroundColor
-import dev.dimension.flare.ui.component.status.StatusComponentDefaults
 import dev.dimension.flare.ui.component.status.StatusVisibilityComponent
-import dev.dimension.flare.ui.component.toImageVector
 import dev.dimension.flare.ui.model.UiEmoji
-import dev.dimension.flare.ui.model.UiProfile
 import dev.dimension.flare.ui.model.UiState
 import dev.dimension.flare.ui.model.UiTimelineV2
 import dev.dimension.flare.ui.model.contentPostOrNull
@@ -139,12 +109,10 @@ import dev.dimension.flare.ui.model.mapNotNull
 import dev.dimension.flare.ui.model.onError
 import dev.dimension.flare.ui.model.onSuccess
 import dev.dimension.flare.ui.model.takeSuccess
-import dev.dimension.flare.ui.model.toUiImage
 import dev.dimension.flare.ui.presenter.compose.ComposePresenter
 import dev.dimension.flare.ui.presenter.compose.ComposeStatus
 import dev.dimension.flare.ui.presenter.invoke
 import dev.dimension.flare.ui.theme.FlareTheme
-import dev.dimension.flare.ui.theme.screenHorizontalPadding
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
@@ -165,16 +133,38 @@ fun ShortcutComposeRoute(
     initialMedias: ImmutableList<Uri> = persistentListOf(),
 ) {
     FlareTheme {
+        val isExpandedLayout = LocalWindowSizeClass.current != WindowSizeClass.Compact
         CompositionLocalProvider(
-            LocalContentColor provides MaterialTheme.colorScheme.onBackground,
+            LocalContentColor provides MaterialTheme.colorScheme.onSurface,
         ) {
-            ComposeScreen(
-                onBack = onBack,
-                accountType = null,
-                initialText = initialText,
-                initialCursorPosition = initialCursorPosition,
-                initialMedias = initialMedias,
-            )
+            if (isExpandedLayout) {
+                Box(
+                    modifier =
+                        Modifier
+                            .fillMaxSize()
+                            .background(Color.Black.copy(alpha = 0.32f))
+                            .safeDrawingPadding()
+                            .padding(24.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    ComposeScreen(
+                        onBack = onBack,
+                        accountType = null,
+                        initialText = initialText,
+                        initialCursorPosition = initialCursorPosition,
+                        initialMedias = initialMedias,
+                    )
+                }
+            } else {
+                ComposeScreen(
+                    onBack = onBack,
+                    accountType = null,
+                    initialText = initialText,
+                    initialCursorPosition = initialCursorPosition,
+                    initialMedias = initialMedias,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
         }
     }
 }
@@ -193,15 +183,13 @@ internal fun ComposeScreen(
     initialText: String = "",
     initialCursorPosition: Int = initialText.length,
     initialMedias: ImmutableList<Uri> = persistentListOf(),
-    onOpenDraftBox: (() -> Unit)? = null,
 ) {
-    val context = LocalContext.current
+    val appContext = LocalContext.current.applicationContext
     val keyboardController = LocalSoftwareKeyboardController.current
     val isExpandedLayout = LocalWindowSizeClass.current != WindowSizeClass.Compact
-    val editAltTextLabel = stringResource(R.string.compose_edit_alt_text)
     val state by producePresenter(key = "compose") {
         composePresenter(
-            context = context,
+            context = appContext,
             accountType = accountType,
             status = status,
             draftGroupId = draftGroupId,
@@ -210,7 +198,7 @@ internal fun ComposeScreen(
             initialMedias = initialMedias,
         )
     }
-    var showCloseConfirmDialog by remember { mutableStateOf(false) }
+    var showCloseConfirmDialog by rememberSaveable { mutableStateOf(false) }
     val photoPickerLauncher =
         rememberLauncherForActivityResult(
             contract = ActivityResultContracts.OpenMultipleDocuments(),
@@ -236,824 +224,499 @@ internal fun ComposeScreen(
                 focusRequester.requestFocus()
             }
         }
+
+    val handleDismiss: () -> Unit = {
+        if (state.hasTextContent) {
+            showCloseConfirmDialog = true
+        } else {
+            onBack()
+        }
+    }
     BackHandler(state.hasTextContent) {
         showCloseConfirmDialog = true
     }
-    Column(
-        modifier =
-            modifier
-                .background(
-                    MaterialTheme.colorScheme.surfaceColorAtElevation(3.dp),
-                    shape = MaterialTheme.shapes.large,
-                ).clip(MaterialTheme.shapes.large),
-    ) {
-        FlareTopAppBar(
-            colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
-            title = {
-                when (state.state.composeStatus) {
-                    is ComposeStatus.VVOComment -> {
-                        Text(text = stringResource(id = R.string.compose_vvo_comment_title))
-                    }
 
-                    is ComposeStatus.Quote -> {
-                        Text(text = stringResource(id = R.string.compose_quote_title))
-                    }
+    val selectedProfiles =
+        state.state.selectedUsers
+            .takeSuccess()
+            ?.mapNotNull { it.takeSuccess() }
+            .orEmpty()
+    val allAccounts =
+        state.state.accountUsers
+            .takeSuccess()
+            ?.mapNotNull { it.takeSuccess() }
+            .orEmpty()
+    val hasAccounts = allAccounts.isNotEmpty()
+    val canSwitchAccounts = allAccounts.size > 1
+    val selectAccountsFallback = stringResource(id = R.string.compose_select_accounts)
+    val multiSummaryPattern = stringResource(id = R.string.compose_accounts_summary_many)
+    val accountSummary =
+        remember(selectedProfiles, selectAccountsFallback, multiSummaryPattern) {
+            formatComposeAccountSummary(
+                selectedProfiles = selectedProfiles,
+                selectAccountsFallback = selectAccountsFallback,
+                multiSummaryFormat = { firstHandle, totalCount ->
+                    String.format(Locale.getDefault(), multiSummaryPattern, firstHandle, totalCount)
+                },
+            )
+        }
+    val accountSelectorDescription =
+        if (selectedProfiles.isEmpty()) {
+            selectAccountsFallback
+        } else {
+            stringResource(
+                id = R.string.compose_select_accounts_current,
+                selectedProfiles.joinToString { it.handle.display },
+            )
+        }
 
-                    is ComposeStatus.Reply -> {
-                        Text(text = stringResource(id = R.string.compose_reply_title))
-                    }
+    val containerColor = MaterialTheme.colorScheme.surfaceContainerLowest
 
-                    null -> {
-                        Text(text = stringResource(id = R.string.compose_title))
-                    }
-                }
-            },
-            navigationIcon = {
-                IconButton(
-                    onClick = {
-                        if (state.hasTextContent) {
-                            showCloseConfirmDialog = true
-                        } else {
-                            onBack()
-                        }
+    AdaptiveFullScreenDialogScaffold(
+        modifier = modifier,
+        isDialog = isExpandedLayout,
+        containerColor = containerColor,
+        title = {
+            Text(
+                text =
+                    when (state.state.composeStatus) {
+                        is ComposeStatus.VVOComment -> stringResource(id = R.string.compose_vvo_comment_title)
+                        is ComposeStatus.Quote -> stringResource(id = R.string.compose_quote_title)
+                        is ComposeStatus.Reply -> stringResource(id = R.string.compose_reply_title)
+                        null -> stringResource(id = R.string.compose_title)
                     },
-                ) {
-                    FAIcon(
-                        imageVector = FontAwesomeIcons.Solid.Xmark,
-                        contentDescription = stringResource(id = R.string.navigate_back),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        },
+        subtitle =
+            if (hasAccounts) {
+                {
+                    ComposeAccountSubtitle(
+                        summary = accountSummary,
+                        showChevron = canSwitchAccounts,
+                        ringColor = containerColor,
                     )
                 }
+            } else {
+                null
             },
-            actions = {
-                if (onOpenDraftBox != null && state.state.showDraft) {
-                    TextButton(
-                        onClick = onOpenDraftBox,
+        onSubtitleClick =
+            if (canSwitchAccounts) {
+                {
+                    if (!isExpandedLayout) {
+                        keyboardController?.hide()
+                    }
+                    state.setShowAccountSelectMenu(true)
+                }
+            } else {
+                null
+            },
+        subtitleContentDescription = if (canSwitchAccounts) accountSelectorDescription else null,
+        onDismiss = handleDismiss,
+        primaryAction = {
+            Button(
+                onClick = {
+                    state.send {
+                        onBack.invoke()
+                    }
+                },
+                enabled = state.canSend,
+                shape = CircleShape,
+                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
+                modifier = Modifier.heightIn(min = 40.dp),
+            ) {
+                Text(text = stringResource(id = R.string.compose_post))
+            }
+        },
+        bottomBarLeading = {
+            state.mediaState.onSuccess {
+                if (it.enabled) {
+                    ExpressiveToolToggleButton(
+                        checked = false,
+                        onClick = {
+                            photoPickerLauncher.launch(
+                                arrayOf(
+                                    "image/*",
+                                    "video/*",
+                                ),
+                            )
+                        },
+                        enabled = state.canMedia,
+                        contentDescription = stringResource(id = R.string.compose_add_media),
                     ) {
-                        Text(text = stringResource(id = R.string.draft_box_title))
+                        FAIcon(
+                            imageVector = FontAwesomeIcons.Solid.Image,
+                            contentDescription = null,
+                        )
                     }
                 }
-                IconButton(
-                    onClick = {
-                        state.send {
-                            onBack.invoke()
-                        }
-                    },
-                    enabled = state.canSend,
+            }
+
+            state.pollState.takeIf { it.isSupported || it.enabled }?.let { pollState ->
+                ExpressiveToolToggleButton(
+                    checked = pollState.enabled,
+                    onClick = { pollState.togglePoll() },
+                    enabled = state.canPoll,
+                    contentDescription =
+                        stringResource(
+                            id =
+                                if (pollState.enabled) {
+                                    R.string.compose_disable_poll
+                                } else {
+                                    R.string.compose_enable_poll
+                                },
+                        ),
                 ) {
                     FAIcon(
-                        imageVector = FontAwesomeIcons.Solid.PaperPlane,
-                        contentDescription = stringResource(id = R.string.compose_send),
+                        imageVector = FontAwesomeIcons.Solid.SquarePollHorizontal,
+                        contentDescription = null,
                     )
+                }
+            }
+
+            state.state.visibilityState.onSuccess { visibilityState ->
+                val visibilityName = stringResource(id = visibilityState.visibility.localName)
+                val changeVisibilityLabel = stringResource(R.string.compose_change_visibility, visibilityName)
+                val isNonDefaultVisibility =
+                    visibilityState.visibility != UiTimelineV2.Post.Visibility.Public ||
+                        visibilityState.showVisibilityMenu
+                Box {
+                    ExpressiveToolToggleButton(
+                        checked = isNonDefaultVisibility,
+                        onClick = { visibilityState.showVisibilityMenu() },
+                        contentDescription = changeVisibilityLabel,
+                        stateDescription = visibilityName,
+                    ) {
+                        StatusVisibilityComponent(visibility = visibilityState.visibility)
+                    }
+                    FlareDropdownMenu(
+                        expanded = visibilityState.showVisibilityMenu,
+                        onDismissRequest = { visibilityState.hideVisibilityMenu() },
+                        properties = PopupProperties(focusable = false),
+                    ) {
+                        visibilityState.allVisibilities.forEach { visibility ->
+                            val isSelected = visibility == visibilityState.visibility
+                            DropdownMenuItem(
+                                onClick = {
+                                    visibilityState.setVisibility(visibility)
+                                    visibilityState.hideVisibilityMenu()
+                                },
+                                modifier = Modifier.semantics { selected = isSelected },
+                                text = {
+                                    Column(
+                                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                                        horizontalAlignment = Alignment.Start,
+                                    ) {
+                                        Text(
+                                            text = stringResource(id = visibility.localName),
+                                            style = MaterialTheme.typography.bodyLarge,
+                                        )
+                                        Text(
+                                            text = stringResource(id = visibility.localDescription),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                },
+                                leadingIcon = {
+                                    StatusVisibilityComponent(visibility = visibility)
+                                },
+                                trailingIcon =
+                                    if (isSelected) {
+                                        {
+                                            FAIcon(
+                                                imageVector = FontAwesomeIcons.Solid.Check,
+                                                contentDescription = null,
+                                                height = 14.dp,
+                                            )
+                                        }
+                                    } else {
+                                        null
+                                    },
+                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                            )
+                        }
+                    }
+                }
+            }
+
+            state.state.replyRestriction?.let { restriction ->
+                ComposeReplyRestrictionTool(
+                    restriction = restriction,
+                    onSelect = state.state::setReplyRestriction,
+                )
+            }
+
+            state.contentWarningState.onSuccess { cwState ->
+                ExpressiveToolToggleButton(
+                    checked = cwState.enabled,
+                    onClick = { cwState.toggle() },
+                    checkedContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                    checkedContentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                    contentDescription =
+                        stringResource(
+                            id =
+                                if (cwState.enabled) {
+                                    R.string.compose_disable_content_warning
+                                } else {
+                                    R.string.compose_enable_content_warning
+                                },
+                        ),
+                ) {
+                    FAIcon(
+                        imageVector = FontAwesomeIcons.Solid.TriangleExclamation,
+                        contentDescription = null,
+                    )
+                }
+            }
+
+            state.state.emojiState.onSuccess { emojis ->
+                AnimatedVisibility(emojis.size > 0) {
+                    ExpressiveToolToggleButton(
+                        checked = state.showEmojiMenu,
+                        onClick = {
+                            val nextVisible = !state.showEmojiMenu
+                            if (nextVisible && !isExpandedLayout) {
+                                keyboardController?.hide()
+                            }
+                            state.setShowEmojiMenu(nextVisible)
+                        },
+                        contentDescription =
+                            stringResource(
+                                id =
+                                    if (state.showEmojiMenu) {
+                                        R.string.compose_hide_emoji_picker
+                                    } else {
+                                        R.string.compose_show_emoji_picker
+                                    },
+                            ),
+                    ) {
+                        FAIcon(
+                            imageVector = FontAwesomeIcons.Solid.FaceSmile,
+                            contentDescription = null,
+                        )
+                    }
+                }
+            }
+
+            state.languageState.onSuccess { languageState ->
+                val languageLabel =
+                    languageState.selectedLanguageName
+                        .takeIf { it.isNotBlank() }
+                        ?: stringResource(id = R.string.compose_language_fallback)
+                TextButton(
+                    onClick = { languageState.setShowLanguagePicker(true) },
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                ) {
+                    Text(
+                        text = languageLabel,
+                        style = MaterialTheme.typography.labelLargeEmphasized,
+                        maxLines = 1,
+                    )
+                }
+            }
+        },
+        bottomBarTrailing = {
+            state.remainingLength.onSuccess { remaining ->
+                ComposeCharacterCounter(
+                    remaining = remaining,
+                    maxLength = state.maxTextLength,
+                )
+            }
+        },
+    ) {
+        state.contentWarningState.onSuccess { cwState ->
+            ComposeCwCard(
+                visible = cwState.enabled,
+                textFieldState = cwState.textFieldState,
+                keyboardOptions = composeKeyboardOptions,
+                focusRequester = contentWarningFocusRequester,
+            )
+        }
+
+        TextField(
+            state = state.textFieldState,
+            keyboardOptions = composeKeyboardOptions,
+            lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 4),
+            contentPadding = PaddingValues(0.dp),
+            textStyle = MaterialTheme.typography.bodyLarge,
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .focusRequester(focusRequester = focusRequester)
+                    .contentReceiver(state.imageReceiver),
+            colors =
+                TextFieldDefaults.colors(
+                    focusedContainerColor = Color.Transparent,
+                    unfocusedContainerColor = Color.Transparent,
+                    disabledIndicatorColor = Color.Transparent,
+                    errorIndicatorColor = Color.Transparent,
+                    focusedIndicatorColor = Color.Transparent,
+                    unfocusedIndicatorColor = Color.Transparent,
+                ),
+            placeholder = {
+                Text(
+                    text = stringResource(id = R.string.compose_hint),
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+            },
+        )
+
+        state.mediaState.onSuccess { mediaState ->
+            ComposeMediaStrip(
+                medias = mediaState.medias,
+                enableAltText = mediaState.enableAltText,
+                altTextMaxLength = mediaState.altTextMaxLength,
+                canSensitive = mediaState.canSensitive,
+                isMediaSensitive = mediaState.isMediaSensitive,
+                keyboardOptions = composeKeyboardOptions,
+                attachmentReceiver = state.attachmentReceiver,
+                onRemoveMedia = mediaState::removeMedia,
+                onSensitiveChanged = mediaState::setMediaSensitive,
+            )
+        }
+
+        state.pollState.let { pollState ->
+            ComposePollCard(
+                visible = pollState.enabled,
+                allowsMultiple = pollState.allowsMultiple,
+                pollSingleChoice = pollState.pollSingleChoice,
+                isSupported = pollState.isSupported,
+                maxOptions = pollState.maxOptions,
+                maxOptionLength = pollState.maxOptionLength,
+                canAddPollOption = pollState.canAddPollOption,
+                options = pollState.options,
+                expiredAt = pollState.expiredAt,
+                showExpirationMenu = pollState.showExpirationMenu,
+                keyboardOptions = composeKeyboardOptions,
+                onSelectSingleChoice = pollState::setPollSingleChoice,
+                onAddOption = pollState::addPollOption,
+                onRemoveOption = pollState::removePollOption,
+                onShowExpirationMenu = pollState::setShowExpirationMenu,
+                onSelectExpiration = pollState::setExpiredAt,
+            )
+        }
+
+        state.state.replyState?.let { replyState ->
+            replyState.onSuccess { replyPost ->
+                val content = replyPost.contentPostOrNull()
+                if (content != null) {
+                    ComposeReplyCard(post = content)
+                }
+            }
+        }
+    }
+
+    if (showCloseConfirmDialog) {
+        AlertDialog(
+            onDismissRequest = { showCloseConfirmDialog = false },
+            title = {
+                Text(text = stringResource(id = R.string.compose_close_confirm_title))
+            },
+            text = {
+                Text(text = stringResource(id = R.string.compose_close_confirm_message))
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        state.saveDraft { dispatched ->
+                            if (dispatched) {
+                                showCloseConfirmDialog = false
+                                onBack()
+                            }
+                        }
+                    },
+                ) {
+                    Text(text = stringResource(id = R.string.compose_save_draft))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        showCloseConfirmDialog = false
+                        onBack()
+                    },
+                ) {
+                    Text(text = stringResource(id = R.string.compose_close_discard))
                 }
             },
         )
-        if (showCloseConfirmDialog) {
+    }
+
+    if (state.showAccountSelectMenu && canSwitchAccounts) {
+        val selectedKeys = remember(selectedProfiles) { selectedProfiles.map { it.key }.toSet() }
+        val selectedKeyList = remember(selectedProfiles) { selectedProfiles.map { it.key } }
+        ComposeAccountPickerOverlay(
+            accounts = allAccounts,
+            selectedKeys = selectedKeys,
+            isExpandedLayout = isExpandedLayout,
+            onSelectSingle = { targetKey ->
+                applySingleAccountSelection(
+                    targetKey = targetKey,
+                    currentSelectedKeys = selectedKeys,
+                    toggleAccount = state.state::selectAccount,
+                )
+            },
+            onToggleAccount = state.state::selectAccount,
+            onSelectAll = {
+                applySelectAllAccounts(
+                    allKeys = allAccounts.map { it.key },
+                    currentSelectedKeys = selectedKeys,
+                    toggleAccount = state.state::selectAccount,
+                )
+            },
+            onKeepFirstOnly = {
+                applyKeepFirstAccount(
+                    currentSelectedKeys = selectedKeyList,
+                    toggleAccount = state.state::selectAccount,
+                )
+            },
+            onDismiss = { state.setShowAccountSelectMenu(false) },
+        )
+    }
+
+    state.languageState.onSuccess { languageState ->
+        if (languageState.showLanguagePicker) {
             AlertDialog(
-                onDismissRequest = {
-                    showCloseConfirmDialog = false
-                },
-                title = {
-                    Text(text = stringResource(id = R.string.compose_close_confirm_title))
-                },
+                onDismissRequest = { languageState.setShowLanguagePicker(false) },
                 text = {
-                    Text(text = stringResource(id = R.string.compose_close_confirm_message))
-                },
-                confirmButton = {
-                    TextButton(
-                        onClick = {
-                            state.saveDraft { dispatched ->
-                                if (dispatched) {
-                                    showCloseConfirmDialog = false
-                                    onBack()
-                                }
-                            }
-                        },
-                    ) {
-                        Text(text = stringResource(id = R.string.compose_save_draft))
+                    LazyColumn {
+                        items(languageState.allLanguage) { (locale, tag) ->
+                            ListItem(
+                                modifier = Modifier.clickable { languageState.selectLanguage(tag) },
+                                trailingContent = {
+                                    if (languageState.allowMultiple) {
+                                        Checkbox(
+                                            checked = languageState.selectedLanguage.contains(tag),
+                                            onCheckedChange = { languageState.selectLanguage(tag) },
+                                            enabled =
+                                                languageState.canSelect ||
+                                                    languageState.selectedLanguage.contains(tag),
+                                        )
+                                    } else {
+                                        RadioButton(
+                                            selected = languageState.selectedLanguage.contains(tag),
+                                            onClick = { languageState.selectLanguage(tag) },
+                                        )
+                                    }
+                                },
+                                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                                elevation = ListItemDefaults.elevation(),
+                                content = { Text(locale.displayName) },
+                            )
+                        }
                     }
                 },
-                dismissButton = {
-                    TextButton(
-                        onClick = {
-                            showCloseConfirmDialog = false
-                            onBack()
-                        },
-                    ) {
-                        Text(text = stringResource(android.R.string.cancel))
+                confirmButton = {
+                    TextButton(onClick = { languageState.setShowLanguagePicker(false) }) {
+                        Text(stringResource(android.R.string.ok))
                     }
                 },
             )
         }
-        Column(
-            modifier =
-                Modifier
-                    .weight(1f, fill = false)
-                    .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Row(
-                modifier =
-                    Modifier
-                        .padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                state.state.selectedUsers.onSuccess { selectedUsers ->
-                    state.state.accountUsers.onSuccess { accountUsers ->
-                        val selectedProfiles = selectedUsers.mapNotNull { it.takeSuccess() }
-                        val accounts = accountUsers.mapNotNull { it.takeSuccess() }
-                        if (accounts.isNotEmpty()) {
-                            val accountSelectorDescription =
-                                if (selectedProfiles.isEmpty()) {
-                                    stringResource(R.string.compose_select_accounts)
-                                } else {
-                                    stringResource(
-                                        R.string.compose_select_accounts_current,
-                                        selectedProfiles.joinToString { it.handle.display },
-                                    )
-                                }
-                            Box {
-                                Surface(
-                                    onClick = {
-                                        state.setShowAccountSelectMenu(true)
-                                    },
-                                    modifier =
-                                        Modifier.semantics {
-                                            contentDescription = accountSelectorDescription
-                                        },
-                                    shape = RoundedCornerShape(100),
-                                    color = MaterialTheme.colorScheme.secondaryContainer,
-                                ) {
-                                    ComposeAccountSelector(
-                                        selectedProfiles = selectedProfiles,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
-                                    )
-                                }
-                                FlareDropdownMenu(
-                                    expanded = state.showAccountSelectMenu,
-                                    onDismissRequest = {
-                                        state.setShowAccountSelectMenu(false)
-                                    },
-                                    properties = PopupProperties(focusable = false),
-                                ) {
-                                    accounts.forEach { user ->
-                                        val selected = selectedProfiles.any { it.key == user.key }
-                                        DropdownMenuItem(
-                                            text = {
-                                                Column {
-                                                    Text(text = user.handle.display)
-                                                    Text(
-                                                        text = user.key.host,
-                                                        style = MaterialTheme.typography.bodySmall,
-                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    )
-                                                }
-                                            },
-                                            onClick = {
-                                                state.state.selectAccount(user.key)
-                                            },
-                                            leadingIcon = {
-                                                ComposeAccountAvatar(user = user, size = 24.dp)
-                                            },
-                                            trailingIcon = {
-                                                Checkbox(
-                                                    checked = selected,
-                                                    onCheckedChange = {
-                                                        state.state.selectAccount(user.key)
-                                                    },
-                                                )
-                                            },
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            state.contentWarningState.onSuccess {
-                AnimatedVisibility(it.enabled) {
-                    Column(
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        TextField(
-                            state = it.textFieldState,
-                            keyboardOptions = composeKeyboardOptions,
-                            modifier =
-                                Modifier
-                                    .fillMaxWidth()
-                                    .focusRequester(
-                                        focusRequester = contentWarningFocusRequester,
-                                    ),
-                            colors =
-                                TextFieldDefaults.colors(
-                                    focusedContainerColor = Color.Transparent,
-                                    unfocusedContainerColor = Color.Transparent,
-                                    disabledIndicatorColor = Color.Transparent,
-                                    errorIndicatorColor = Color.Transparent,
-                                    focusedIndicatorColor = Color.Transparent,
-                                    unfocusedIndicatorColor = Color.Transparent,
-                                ),
-                            placeholder = {
-                                Text(text = stringResource(id = R.string.compose_content_warning_hint))
-                            },
-                        )
-                        HorizontalDivider()
-                    }
-                }
-            }
-            Box(
-                modifier =
-                    Modifier
-                        .fillMaxWidth(),
-            ) {
-                TextField(
-                    state = state.textFieldState,
-                    keyboardOptions = composeKeyboardOptions,
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .focusRequester(
-                                focusRequester = focusRequester,
-                            ).contentReceiver(state.imageReceiver),
-                    colors =
-                        TextFieldDefaults.colors(
-                            focusedContainerColor = Color.Transparent,
-                            unfocusedContainerColor = Color.Transparent,
-                            disabledIndicatorColor = Color.Transparent,
-                            errorIndicatorColor = Color.Transparent,
-                            focusedIndicatorColor = Color.Transparent,
-                            unfocusedIndicatorColor = Color.Transparent,
-                        ),
-                    placeholder = {
-                        Text(text = stringResource(id = R.string.compose_hint))
-                    },
-                )
-
-                state.remainingLength.onSuccess {
-                    Text(
-                        it,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier =
-                            Modifier
-                                .align(Alignment.BottomEnd)
-                                .padding(horizontal = screenHorizontalPadding),
-                    )
-                }
-            }
-            state.mediaState.onSuccess { mediaState ->
-                AnimatedVisibility(mediaState.medias.isNotEmpty()) {
-                    Column(
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Row(
-                            modifier =
-                                Modifier
-                                    .padding(horizontal = screenHorizontalPadding)
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState())
-                                    .contentReceiver(state.attachmentReceiver),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            mediaState.medias.forEach { media ->
-                                val mediaDescription =
-                                    media.textState.text
-                                        .toString()
-                                        .takeIf { it.isNotBlank() }
-                                        ?: stringResource(
-                                            id =
-                                                if (media.isVideo) {
-                                                    R.string.compose_video_no_alt
-                                                } else {
-                                                    R.string.compose_image_no_alt
-                                                },
-                                        )
-                                Box {
-                                    NetworkImage(
-                                        model = media.url.toUiImage(),
-                                        contentDescription = mediaDescription,
-                                        modifier =
-                                            Modifier
-                                                .size(128.dp)
-                                                .clip(RoundedCornerShape(8.dp)),
-                                    )
-                                    Row(
-                                        modifier =
-                                            Modifier
-                                                .matchParentSize(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.Top,
-                                    ) {
-                                        if (mediaState.enableAltText) {
-                                            Box {
-                                                var showEditDialog by remember {
-                                                    mutableStateOf(false)
-                                                }
-                                                TextButton(
-                                                    onClick = {
-                                                        showEditDialog = true
-                                                    },
-                                                    modifier =
-                                                        Modifier.semantics {
-                                                            contentDescription = editAltTextLabel
-                                                        },
-                                                    colors =
-                                                        ButtonDefaults.textButtonColors(
-                                                            containerColor = Color.Black.copy(alpha = 0.8f),
-                                                            contentColor = Color.White,
-                                                        ),
-                                                ) {
-                                                    Text("ALT")
-                                                }
-                                                if (showEditDialog) {
-                                                    AlertDialog(
-                                                        containerColor = MaterialTheme.colorScheme.surfaceColorAtElevation(3.dp),
-                                                        onDismissRequest = {
-                                                            showEditDialog = false
-                                                        },
-                                                        confirmButton = {
-                                                            TextButton(
-                                                                onClick = {
-                                                                    showEditDialog = false
-                                                                },
-                                                            ) {
-                                                                Text(stringResource(android.R.string.ok))
-                                                            }
-                                                        },
-                                                        icon = {
-                                                            NetworkImage(
-                                                                model = media.url.toUiImage(),
-                                                                contentDescription = mediaDescription,
-                                                                modifier =
-                                                                    Modifier
-                                                                        .size(128.dp)
-                                                                        .clip(RoundedCornerShape(8.dp)),
-                                                            )
-                                                        },
-                                                        title = {
-                                                            Text(text = stringResource(id = R.string.media_alt_text))
-                                                        },
-                                                        text = {
-                                                            OutlinedTextField(
-                                                                media.textState,
-                                                                keyboardOptions = composeKeyboardOptions,
-                                                                trailingIcon = {
-                                                                    val remainingLength =
-                                                                        mediaState.altTextMaxLength - media.textState.text.length
-                                                                    Text(
-                                                                        remainingLength.toString(),
-                                                                        color =
-                                                                            if (remainingLength > 10) {
-                                                                                MaterialTheme.colorScheme.onSurfaceVariant
-                                                                            } else {
-                                                                                MaterialTheme.colorScheme.error
-                                                                            },
-                                                                    )
-                                                                },
-                                                            )
-                                                        },
-                                                    )
-                                                }
-                                            }
-                                        }
-                                        IconButton(
-                                            onClick = {
-                                                mediaState.removeMedia(media.uri)
-                                            },
-                                            colors =
-                                                IconButtonDefaults.iconButtonColors(
-                                                    containerColor = Color.Black.copy(alpha = 0.8f),
-                                                    contentColor = Color.White,
-                                                ),
-                                        ) {
-                                            FAIcon(
-                                                imageVector = FontAwesomeIcons.Solid.Xmark,
-                                                contentDescription = stringResource(id = R.string.compose_remove_media),
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        if (mediaState.canSensitive) {
-                            val sensitiveInteractionSource = remember { MutableInteractionSource() }
-                            Row(
-                                modifier =
-                                    Modifier
-                                        .padding(horizontal = screenHorizontalPadding)
-                                        .fillMaxWidth()
-                                        .clickable(
-                                            interactionSource = sensitiveInteractionSource,
-                                            indication = null,
-                                        ) {
-                                            mediaState.setMediaSensitive(!mediaState.isMediaSensitive)
-                                        },
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Checkbox(
-                                    checked = mediaState.isMediaSensitive,
-                                    onCheckedChange = { mediaState.setMediaSensitive(it) },
-                                    interactionSource = sensitiveInteractionSource,
-                                )
-                                Text(text = stringResource(id = R.string.compose_media_sensitive))
-                            }
-                        }
-                    }
-                }
-            }
-            state.pollState.let { pollState ->
-                AnimatedVisibility(pollState.enabled) {
-                    Column(
-                        modifier =
-                            Modifier
-                                .padding(horizontal = screenHorizontalPadding)
-                                .fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            val items =
-                                if (pollState.allowsMultiple) {
-                                    mapOf(
-                                        true to stringResource(id = R.string.compose_poll_single_choice),
-                                        false to stringResource(id = R.string.compose_poll_multiple_choice),
-                                    )
-                                } else {
-                                    emptyMap()
-                                }
-                            Row(
-                                modifier =
-                                    Modifier
-                                        .weight(1f),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                items.forEach { (singleChoice, label) ->
-                                    FilterChip(
-                                        selected = pollState.pollSingleChoice == singleChoice,
-                                        onClick = {
-                                            pollState.setPollSingleChoice(singleChoice)
-                                        },
-                                        label = {
-                                            Text(label)
-                                        },
-                                    )
-                                }
-                            }
-                            FilledTonalIconButton(
-                                onClick = {
-                                    pollState.addPollOption()
-                                },
-                                enabled = pollState.canAddPollOption,
-                            ) {
-                                FAIcon(
-                                    imageVector = FontAwesomeIcons.Solid.Plus,
-                                    contentDescription = stringResource(id = R.string.compose_add_poll_option),
-                                    modifier = Modifier.size(16.dp),
-                                )
-                            }
-                        }
-                        if (!pollState.isSupported) {
-                            Text(
-                                text = stringResource(R.string.compose_poll_unsupported_accounts),
-                                style = MaterialTheme.typography.bodySmall,
-                            )
-                        }
-                        pollState.maxOptionLength?.let { limit ->
-                            Text(
-                                text = stringResource(R.string.compose_poll_option_limits, pollState.maxOptions, limit),
-                                style = MaterialTheme.typography.bodySmall,
-                            )
-                        }
-                        pollState.options.forEachIndexed { index, textFieldState ->
-                            PollOption(
-                                textFieldState = textFieldState,
-                                index = index,
-                                onRemove = {
-                                    pollState.removePollOption(index)
-                                },
-                            )
-                        }
-                        FilledTonalButton(
-                            onClick = {
-                                pollState.setShowExpirationMenu(true)
-                            },
-                            modifier =
-                                Modifier
-                                    .align(Alignment.End),
-                        ) {
-                            Text(
-                                text =
-                                    stringResource(
-                                        id = R.string.compose_poll_expiration_at,
-                                        stringResource(id = pollState.expiredAt.textId),
-                                    ),
-                            )
-                            FlareDropdownMenu(
-                                expanded = pollState.showExpirationMenu,
-                                onDismissRequest = {
-                                    pollState.setShowExpirationMenu(false)
-                                },
-                                properties = PopupProperties(focusable = false),
-                            ) {
-                                PollExpiration.entries.forEach { expiration ->
-                                    DropdownMenuItem(
-                                        onClick = {
-                                            pollState.setExpiredAt(expiration)
-                                            pollState.setShowExpirationMenu(false)
-                                        },
-                                        text = {
-                                            Text(text = stringResource(id = expiration.textId))
-                                        },
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            state.state.replyState?.let { replyState ->
-                replyState.onSuccess { state ->
-                    val content = state.contentPostOrNull()
-                    if (content != null) {
-                        Card(
-                            modifier = Modifier.padding(horizontal = screenHorizontalPadding),
-                        ) {
-                            CompositionLocalProvider(
-                                LocalStatusBackgroundColor provides CardDefaults.cardColors().containerColor,
-                                LocalTimelineAppearance provides
-                                    LocalTimelineAppearance.current.copy(
-                                        showMedia = false,
-                                        expandMediaSize = false,
-                                        showLinkPreview = false,
-                                        postActionStyle = PostActionStyle.Hidden,
-                                    ),
-                            ) {
-                                CommonStatusComponent(
-                                    item = content,
-                                    modifier =
-                                        Modifier
-                                            .padding(StatusComponentDefaults.quotePadding)
-                                            .fillMaxWidth(),
-                                    isQuote = true,
-                                    isClickable = false,
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        Surface(
-            modifier =
-                Modifier
-                    .heightIn(min = 16.dp)
-                    .fillMaxWidth(),
-            tonalElevation = 8.dp,
-        ) {
-            Row {
-                state.mediaState.onSuccess {
-                    if (it.enabled) {
-                        IconButton(
-                            onClick = {
-                                photoPickerLauncher.launch(
-                                    arrayOf(
-                                        "image/*",
-                                        "video/*",
-                                    ),
-                                )
-                            },
-                            enabled = state.canMedia,
-                        ) {
-                            FAIcon(
-                                imageVector = FontAwesomeIcons.Solid.Image,
-                                contentDescription = stringResource(id = R.string.compose_add_media),
-                            )
-                        }
-                    }
-                }
-                state.pollState.takeIf { it.isSupported || it.enabled }?.let {
-                    IconButton(
-                        onClick = {
-                            it.togglePoll()
-                        },
-                        enabled = state.canPoll,
-                    ) {
-                        FAIcon(
-                            imageVector = FontAwesomeIcons.Solid.SquarePollHorizontal,
-                            contentDescription =
-                                stringResource(
-                                    id =
-                                        if (it.enabled) {
-                                            R.string.compose_disable_poll
-                                        } else {
-                                            R.string.compose_enable_poll
-                                        },
-                                ),
-                        )
-                    }
-                }
-                state.state.visibilityState.onSuccess { visibilityState ->
-                    val visibilityName = stringResource(id = visibilityState.visibility.localName)
-                    val changeVisibilityLabel =
-                        stringResource(R.string.compose_change_visibility, visibilityName)
-                    IconButton(
-                        onClick = {
-                            visibilityState.showVisibilityMenu()
-                        },
-                    ) {
-                        StatusVisibilityComponent(
-                            visibility = visibilityState.visibility,
-                            modifier =
-                                Modifier.semantics {
-                                    contentDescription = changeVisibilityLabel
-                                },
-                        )
-                        FlareDropdownMenu(
-                            expanded = visibilityState.showVisibilityMenu,
-                            onDismissRequest = {
-                                visibilityState.hideVisibilityMenu()
-                            },
-                            properties = PopupProperties(focusable = false),
-                        ) {
-                            visibilityState.allVisibilities.forEach { visibility ->
-                                DropdownMenuItem(
-                                    onClick = {
-                                        visibilityState.setVisibility(visibility)
-                                        visibilityState.hideVisibilityMenu()
-                                    },
-                                    text = {
-                                        Column(
-                                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                                            horizontalAlignment = Alignment.Start,
-                                        ) {
-                                            Text(
-                                                text = stringResource(id = visibility.localName),
-                                                style = MaterialTheme.typography.bodyLarge,
-                                            )
-                                            Text(
-                                                text = stringResource(id = visibility.localDescription),
-                                                style = MaterialTheme.typography.bodySmall,
-                                            )
-                                        }
-                                    },
-                                    leadingIcon = {
-                                        StatusVisibilityComponent(visibility = visibility)
-                                    },
-                                    contentPadding =
-                                        PaddingValues(
-                                            horizontal = 16.dp,
-                                            vertical = 8.dp,
-                                        ),
-                                )
-                            }
-                        }
-                    }
-                }
-                state.state.replyRestriction?.let { restriction ->
-                    ComposeReplyRestrictionMenu(
-                        restriction = restriction,
-                        onSelect = state.state::setReplyRestriction,
-                    )
-                }
-                state.contentWarningState.onSuccess {
-                    IconButton(
-                        onClick = {
-                            it.toggle()
-                        },
-                    ) {
-                        FAIcon(
-                            imageVector = FontAwesomeIcons.Solid.TriangleExclamation,
-                            contentDescription =
-                                stringResource(
-                                    id =
-                                        if (it.enabled) {
-                                            R.string.compose_disable_content_warning
-                                        } else {
-                                            R.string.compose_enable_content_warning
-                                        },
-                                ),
-                        )
-                    }
-                }
-                state.state.emojiState.onSuccess { emojis ->
-                    AnimatedVisibility(emojis.size > 0) {
-                        IconButton(
-                            onClick = {
-                                val nextVisible = !state.showEmojiMenu
-                                if (nextVisible && !isExpandedLayout) {
-                                    keyboardController?.hide()
-                                }
-                                state.setShowEmojiMenu(nextVisible)
-                            },
-                        ) {
-                            FAIcon(
-                                imageVector = FontAwesomeIcons.Solid.FaceSmile,
-                                contentDescription =
-                                    stringResource(
-                                        id =
-                                            if (state.showEmojiMenu) {
-                                                R.string.compose_hide_emoji_picker
-                                            } else {
-                                                R.string.compose_show_emoji_picker
-                                            },
-                                    ),
-                            )
-                        }
-                    }
-                }
-                state.languageState.onSuccess { languageState ->
-                    Box {
-                        TextButton(
-                            onClick = {
-                                languageState.setShowLanguagePicker(true)
-                            },
-                        ) {
-                            Text(languageState.selectedLanguageName)
-                        }
-                        if (languageState.showLanguagePicker) {
-                            AlertDialog(
-                                containerColor = MaterialTheme.colorScheme.surfaceColorAtElevation(3.dp),
-                                onDismissRequest = {
-                                    languageState.setShowLanguagePicker(false)
-                                },
-                                text = {
-                                    LazyColumn {
-                                        items(languageState.allLanguage) { (locale, tag) ->
-                                            ListItem(
-                                                modifier =
-                                                    Modifier
-                                                        .clickable {
-                                                            languageState.selectLanguage(tag)
-                                                        },
-                                                trailingContent = {
-                                                    if (languageState.allowMultiple) {
-                                                        Checkbox(
-                                                            checked =
-                                                                languageState.selectedLanguage
-                                                                    .contains(
-                                                                        tag,
-                                                                    ),
-                                                            onCheckedChange = {
-                                                                languageState.selectLanguage(
-                                                                    tag,
-                                                                )
-                                                            },
-                                                            enabled =
-                                                                languageState.canSelect ||
-                                                                    languageState.selectedLanguage.contains(
-                                                                        tag,
-                                                                    ),
-                                                        )
-                                                    } else {
-                                                        RadioButton(
-                                                            selected =
-                                                                languageState.selectedLanguage
-                                                                    .contains(
-                                                                        tag,
-                                                                    ),
-                                                            onClick = {
-                                                                languageState.selectLanguage(
-                                                                    tag,
-                                                                )
-                                                            },
-                                                        )
-                                                    }
-                                                },
-                                                colors =
-                                                    ListItemDefaults.colors(
-                                                        containerColor = Color.Transparent,
-                                                    ),
-                                                elevation = ListItemDefaults.elevation(),
-                                                content = {
-                                                    Text(locale.displayName)
-                                                },
-                                            )
-                                        }
-                                    }
-                                },
-                                confirmButton = {
-                                    TextButton(
-                                        onClick = {
-                                            languageState.setShowLanguagePicker(false)
-                                        },
-                                    ) {
-                                        Text(stringResource(android.R.string.ok))
-                                    }
-                                },
-                            )
-                        }
-                    }
-                }
-            }
-        }
     }
+
     if (state.showEmojiMenu) {
         state.state.emojiState.onSuccess { emojis ->
             ComposeEmojiPickerOverlay(
@@ -1129,99 +792,6 @@ private fun ComposeEmojiPickerOverlay(
     }
 }
 
-@Composable
-private fun ComposeAccountSelector(
-    selectedProfiles: List<UiProfile>,
-    modifier: Modifier = Modifier,
-) {
-    Row(
-        modifier = modifier,
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        if (selectedProfiles.isNotEmpty()) {
-            Row(horizontalArrangement = Arrangement.spacedBy((-8).dp)) {
-                selectedProfiles.forEach { user ->
-                    ComposeAccountAvatar(user = user, size = 34.dp)
-                }
-            }
-        }
-        Box(
-            modifier =
-                Modifier
-                    .size(32.dp)
-                    .background(
-                        MaterialTheme.colorScheme.surfaceColorAtElevation(2.dp),
-                        CircleShape,
-                    ),
-            contentAlignment = Alignment.Center,
-        ) {
-            FAIcon(FontAwesomeIcons.Solid.Plus, contentDescription = null)
-        }
-    }
-}
-
-@Composable
-private fun ComposeAccountAvatar(
-    user: UiProfile,
-    size: Dp,
-) {
-    Box(
-        modifier = Modifier.size(size),
-        contentAlignment = Alignment.BottomEnd,
-    ) {
-        AvatarComponent(user.avatar, size = size)
-        Box(
-            modifier =
-                Modifier
-                    .size(size * 0.4f)
-                    .background(MaterialTheme.colorScheme.surface, CircleShape)
-                    .padding(2.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            TabIcon(
-                icon = user.platformIcon,
-                contentDescription = null,
-                size = size * 0.24f,
-            )
-        }
-    }
-}
-
-@Composable
-private fun PollOption(
-    textFieldState: TextFieldState,
-    index: Int,
-    onRemove: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    OutlinedTextField(
-        state = textFieldState,
-        keyboardOptions = composeKeyboardOptions,
-        modifier =
-            modifier
-                .fillMaxWidth(),
-        placeholder = {
-            Text(text = stringResource(id = R.string.compose_poll_option_hint, index + 1))
-        },
-        trailingIcon = {
-            IconButton(
-                onClick = onRemove,
-                enabled = index > 1,
-            ) {
-                FAIcon(
-                    imageVector = FontAwesomeIcons.Solid.Xmark,
-                    contentDescription =
-                        stringResource(
-                            id = R.string.compose_remove_poll_option,
-                            index + 1,
-                        ),
-                )
-            }
-        },
-    )
-}
-
 private val composeKeyboardOptions =
     KeyboardOptions(
         capitalization = KeyboardCapitalization.Sentences,
@@ -1263,6 +833,15 @@ private fun composePresenter(
         state.remainingLength
             ?.let { UiState.Success(it) }
             ?: UiState.Loading()
+    val textConfig = state.composeConfig.takeSuccess()?.text
+    val maxTextLength by
+        produceState<Int?>(initialValue = null, key1 = textConfig) {
+            if (textConfig == null) {
+                value = null
+            } else {
+                textConfig.maxLength.collect { value = it }
+            }
+        }
 
     val pollState = pollPresenter(state.pollConfig)
 
@@ -1405,10 +984,8 @@ private fun composePresenter(
     }
     val currentState by rememberUpdatedState(state)
     object {
-        val remainingLength =
-            remainingLength.map {
-                it.toString()
-            }
+        val remainingLength = remainingLength
+        val maxTextLength = maxTextLength
         val textFieldState = textFieldState
         val canSend = state.canSend && pollState.canSend && !hasPollMediaConflict
         val canPoll = canPoll
@@ -1652,7 +1229,6 @@ internal enum class PollExpiration(
     Days1(R.string.compose_poll_expiration_1_day, 1.days),
     Days3(R.string.compose_poll_expiration_3_days, 3.days),
     Days7(R.string.compose_poll_expiration_7_days, 7.days),
-
     ;
 
     companion object {
@@ -1666,63 +1242,23 @@ internal enum class PollExpiration(
 internal val UiTimelineV2.Post.Visibility.localName: Int
     get() =
         when (this) {
-            UiTimelineV2.Post.Visibility.Public -> {
-                R.string.misskey_visibility_public
-            }
-
-            UiTimelineV2.Post.Visibility.Home -> {
-                R.string.misskey_visibility_home
-            }
-
-            UiTimelineV2.Post.Visibility.Followers -> {
-                R.string.misskey_visibility_followers
-            }
-
-            UiTimelineV2.Post.Visibility.Specified -> {
-                R.string.misskey_visibility_specified
-            }
-
-            UiTimelineV2.Post.Visibility.Friends -> {
-                R.string.visibility_friends
-            }
-
-            UiTimelineV2.Post.Visibility.SelfOnly -> {
-                R.string.visibility_self
-            }
-
-            UiTimelineV2.Post.Visibility.Channel -> {
-                R.string.misskey_visibility_public
-            }
+            UiTimelineV2.Post.Visibility.Public -> R.string.misskey_visibility_public
+            UiTimelineV2.Post.Visibility.Home -> R.string.misskey_visibility_home
+            UiTimelineV2.Post.Visibility.Followers -> R.string.misskey_visibility_followers
+            UiTimelineV2.Post.Visibility.Specified -> R.string.misskey_visibility_specified
+            UiTimelineV2.Post.Visibility.Friends -> R.string.visibility_friends
+            UiTimelineV2.Post.Visibility.SelfOnly -> R.string.visibility_self
+            UiTimelineV2.Post.Visibility.Channel -> R.string.misskey_visibility_public
         }
 
 internal val UiTimelineV2.Post.Visibility.localDescription: Int
     get() =
         when (this) {
-            UiTimelineV2.Post.Visibility.Public -> {
-                R.string.misskey_visibility_public_description
-            }
-
-            UiTimelineV2.Post.Visibility.Home -> {
-                R.string.misskey_visibility_home_description
-            }
-
-            UiTimelineV2.Post.Visibility.Followers -> {
-                R.string.misskey_visibility_followers_description
-            }
-
-            UiTimelineV2.Post.Visibility.Specified -> {
-                R.string.misskey_visibility_specified_description
-            }
-
-            UiTimelineV2.Post.Visibility.Friends -> {
-                R.string.visibility_friends_description
-            }
-
-            UiTimelineV2.Post.Visibility.SelfOnly -> {
-                R.string.visibility_self_description
-            }
-
-            UiTimelineV2.Post.Visibility.Channel -> {
-                R.string.misskey_visibility_public_description
-            }
+            UiTimelineV2.Post.Visibility.Public -> R.string.misskey_visibility_public_description
+            UiTimelineV2.Post.Visibility.Home -> R.string.misskey_visibility_home_description
+            UiTimelineV2.Post.Visibility.Followers -> R.string.misskey_visibility_followers_description
+            UiTimelineV2.Post.Visibility.Specified -> R.string.misskey_visibility_specified_description
+            UiTimelineV2.Post.Visibility.Friends -> R.string.visibility_friends_description
+            UiTimelineV2.Post.Visibility.SelfOnly -> R.string.visibility_self_description
+            UiTimelineV2.Post.Visibility.Channel -> R.string.misskey_visibility_public_description
         }
