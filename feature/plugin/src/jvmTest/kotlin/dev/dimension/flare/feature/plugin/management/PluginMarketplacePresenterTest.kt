@@ -462,7 +462,7 @@ private class PresenterFixture(
         )
 
     val presenter: PluginMarketplacePresenter by lazy {
-        PluginMarketplacePresenter(
+        PluginMarketplacePresenter.create(
             subsystem = subsystem,
             appScope = appScope,
             operationDispatcher = dispatcher,

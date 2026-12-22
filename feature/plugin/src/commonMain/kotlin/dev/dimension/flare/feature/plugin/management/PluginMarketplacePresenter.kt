@@ -38,9 +38,10 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.koin.mp.KoinPlatformTools
+import kotlin.native.HiddenFromObjC
 import kotlin.time.Duration.Companion.seconds
 
-public class PluginMarketplacePresenter(
+public class PluginMarketplacePresenter internal constructor(
     private val subsystem: PluginSubsystemV1,
     private val appScope: CoroutineScope,
     private val operationDispatcher: CoroutineDispatcher = PlatformDispatchers.IO,
@@ -48,13 +49,7 @@ public class PluginMarketplacePresenter(
     private val marketplace: PluginMarketplace = subsystem.marketplace,
     private val registry: () -> PlatformRegistry = { koinGet() },
     private val accounts: () -> AccountService = { koinGet() },
-    private val addGuestPluginDefaultTabs: suspend (String) -> Unit = { platformId ->
-        KoinPlatformTools
-            .defaultContext()
-            .getOrNull()
-            ?.getOrNull<AccountTabSyncCoordinator>()
-            ?.addGuestPluginDefaultTabs(platformId)
-    },
+    private val addGuestPluginDefaultTabs: suspend (String) -> Unit = defaultAddGuestPluginDefaultTabs,
 ) : PresenterBase<PluginMarketplacePresenter.State>() {
     public constructor() : this(
         subsystem = koinGet<PluginSubsystemV1>(),
@@ -210,7 +205,36 @@ public class PluginMarketplacePresenter(
         }
     }
 
-    private companion object {
-        val WINDOW_REACTIVATE_COOLDOWN = 30.seconds
+    public companion object {
+        private val WINDOW_REACTIVATE_COOLDOWN = 30.seconds
+        private val defaultAddGuestPluginDefaultTabs: suspend (String) -> Unit = { platformId ->
+            KoinPlatformTools
+                .defaultContext()
+                .getOrNull()
+                ?.getOrNull<AccountTabSyncCoordinator>()
+                ?.addGuestPluginDefaultTabs(platformId)
+        }
+
+        @HiddenFromObjC
+        public fun create(
+            subsystem: PluginSubsystemV1,
+            appScope: CoroutineScope,
+            operationDispatcher: CoroutineDispatcher = PlatformDispatchers.IO,
+            github: GitHubPluginClient = subsystem.github,
+            marketplace: PluginMarketplace = subsystem.marketplace,
+            registry: () -> PlatformRegistry = { koinGet() },
+            accounts: () -> AccountService = { koinGet() },
+            addGuestPluginDefaultTabs: suspend (String) -> Unit = defaultAddGuestPluginDefaultTabs,
+        ): PluginMarketplacePresenter =
+            PluginMarketplacePresenter(
+                subsystem = subsystem,
+                appScope = appScope,
+                operationDispatcher = operationDispatcher,
+                github = github,
+                marketplace = marketplace,
+                registry = registry,
+                accounts = accounts,
+                addGuestPluginDefaultTabs = addGuestPluginDefaultTabs,
+            )
     }
 }
