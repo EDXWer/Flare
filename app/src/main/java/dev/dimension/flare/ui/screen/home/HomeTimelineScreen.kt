@@ -178,11 +178,15 @@ internal fun HomeTimelineScreen(
                             remember {
                                 mutableStateListOf<Route>(Route.DeckTimeline(tab.id))
                             }
+                        val routeHandler =
+                            remember {
+                                mutableStateOf<(Route) -> Unit>({ route -> backStack.add(route) })
+                            }
                         val state =
                             DeepLinkPresenter(
                                 onRoute = {
                                     Route.from(it)?.let { route ->
-                                        backStack.add(route)
+                                        routeHandler.value.invoke(route)
                                     }
                                 },
                                 onLink = {
@@ -191,7 +195,30 @@ internal fun HomeTimelineScreen(
                             ).invoke()
                         object : DeepLinkPresenter.State by state {
                             val backStack = backStack
+                            val routeHandler = routeHandler
                         }
+                    }
+                    val navigateFromDeck: (Route) -> Unit = { route ->
+                        when (route) {
+                            is Route.TabSettings -> {
+                                toTabSettings.invoke()
+                            }
+
+                            is Route.ServiceSelect.Selection -> {
+                                toLogin.invoke()
+                            }
+
+                            is Route.Compose -> {
+                                toCompose.invoke(route)
+                            }
+
+                            else -> {
+                                tabItemState.backStack.add(route)
+                            }
+                        }
+                    }
+                    androidx.compose.runtime.SideEffect {
+                        tabItemState.routeHandler.value = navigateFromDeck
                     }
                     CompositionLocalProvider(
                         LocalUriHandler provides
@@ -215,25 +242,7 @@ internal fun HomeTimelineScreen(
                                 openDrawer = {
                                     toQuickMenu.invoke()
                                 },
-                                navigate = {
-                                    when (it) {
-                                        is Route.TabSettings -> {
-                                            toTabSettings.invoke()
-                                        }
-
-                                        is Route.ServiceSelect.Selection -> {
-                                            toLogin.invoke()
-                                        }
-
-                                        is Route.Compose -> {
-                                            toCompose.invoke(it)
-                                        }
-
-                                        else -> {
-                                            tabItemState.backStack.add(it)
-                                        }
-                                    }
-                                },
+                                navigate = navigateFromDeck,
                                 onBack = {
                                     if (tabItemState.backStack.size > 1) {
                                         tabItemState.backStack.removeAt(tabItemState.backStack.lastIndex)

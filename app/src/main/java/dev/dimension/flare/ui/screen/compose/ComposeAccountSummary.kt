@@ -1,5 +1,6 @@
 package dev.dimension.flare.ui.screen.compose
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -34,14 +35,18 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -223,7 +228,8 @@ internal fun ComposeAccountBadgeAvatar(
                 Modifier
                     .size(size)
                     .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primaryContainer),
+                    .background(MaterialTheme.colorScheme.primaryContainer)
+                    .clearAndSetSemantics {},
             contentAlignment = Alignment.Center,
         ) {
             if (user.avatar != null) {
@@ -289,7 +295,8 @@ internal fun ComposeCappedAvatarCluster(
                         .clip(CircleShape)
                         .background(MaterialTheme.colorScheme.secondaryContainer)
                         .border(1.5.dp, ringColor, CircleShape)
-                        .padding(1.dp),
+                        .padding(1.dp)
+                        .clearAndSetSemantics {},
                 contentAlignment = Alignment.Center,
             ) {
                 if (user.avatar != null) {
@@ -314,7 +321,8 @@ internal fun ComposeCappedAvatarCluster(
                         .size(avatarSize)
                         .clip(CircleShape)
                         .background(MaterialTheme.colorScheme.primaryContainer)
-                        .border(1.5.dp, ringColor, CircleShape),
+                        .border(1.5.dp, ringColor, CircleShape)
+                        .clearAndSetSemantics {},
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
@@ -391,9 +399,16 @@ internal fun ComposeAccountPickerOverlay(
             pinned + extras
         }
 
+    var isDismissing by remember { mutableStateOf(false) }
+
     if (isExpandedLayout) {
         Dialog(
-            onDismissRequest = onDismiss,
+            onDismissRequest = {
+                if (!isDismissing) {
+                    isDismissing = true
+                    onDismiss()
+                }
+            },
             properties = DialogProperties(usePlatformDefaultWidth = false),
         ) {
             Box(modifier = Modifier.padding(24.dp).imePadding()) {
@@ -407,18 +422,33 @@ internal fun ComposeAccountPickerOverlay(
                     color = MaterialTheme.colorScheme.background,
                     contentColor = MaterialTheme.colorScheme.onBackground,
                     shadowElevation = 6.dp,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
                 ) {
                     ComposeAccountPickerContent(
                         orderedAccounts = orderedAccounts,
                         selectedKeys = selectedKeys,
                         onSelectSingle = { key ->
-                            onSelectSingle(key)
-                            onDismiss()
+                            if (!isDismissing) {
+                                isDismissing = true
+                                onSelectSingle(key)
+                                onDismiss()
+                            }
                         },
-                        onToggleAccount = onToggleAccount,
-                        onSelectAll = onSelectAll,
-                        onKeepFirstOnly = onKeepFirstOnly,
-                        onDone = onDismiss,
+                        onToggleAccount = { key ->
+                            if (!isDismissing) onToggleAccount(key)
+                        },
+                        onSelectAll = {
+                            if (!isDismissing) onSelectAll()
+                        },
+                        onKeepFirstOnly = {
+                            if (!isDismissing) onKeepFirstOnly()
+                        },
+                        onDone = {
+                            if (!isDismissing) {
+                                isDismissing = true
+                                onDismiss()
+                            }
+                        },
                         modifier = Modifier.padding(20.dp),
                     )
                 }
@@ -432,16 +462,24 @@ internal fun ComposeAccountPickerOverlay(
                 enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
             )
         val dismissSheet: () -> Unit = {
-            scope.launch {
-                try {
-                    sheetState.hide()
-                } finally {
-                    onDismiss()
+            if (!isDismissing) {
+                isDismissing = true
+                scope.launch {
+                    try {
+                        sheetState.hide()
+                    } finally {
+                        onDismiss()
+                    }
                 }
             }
         }
         ModalBottomSheet(
-            onDismissRequest = onDismiss,
+            onDismissRequest = {
+                if (!isDismissing) {
+                    isDismissing = true
+                    onDismiss()
+                }
+            },
             sheetState = sheetState,
             containerColor = MaterialTheme.colorScheme.background,
             contentWindowInsets = { BottomSheetDefaults.modalWindowInsets.only(WindowInsetsSides.Top) },
@@ -450,12 +488,20 @@ internal fun ComposeAccountPickerOverlay(
                 orderedAccounts = orderedAccounts,
                 selectedKeys = selectedKeys,
                 onSelectSingle = { key ->
-                    onSelectSingle(key)
-                    dismissSheet()
+                    if (!isDismissing) {
+                        onSelectSingle(key)
+                        dismissSheet()
+                    }
                 },
-                onToggleAccount = onToggleAccount,
-                onSelectAll = onSelectAll,
-                onKeepFirstOnly = onKeepFirstOnly,
+                onToggleAccount = { key ->
+                    if (!isDismissing) onToggleAccount(key)
+                },
+                onSelectAll = {
+                    if (!isDismissing) onSelectAll()
+                },
+                onKeepFirstOnly = {
+                    if (!isDismissing) onKeepFirstOnly()
+                },
                 onDone = dismissSheet,
                 modifier =
                     Modifier
@@ -528,6 +574,8 @@ private fun ComposeAccountPickerContent(
                     Text(
                         text = stringResource(id = R.string.compose_accounts_single_only),
                         style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
                 OutlinedButton(
@@ -538,6 +586,8 @@ private fun ComposeAccountPickerContent(
                     Text(
                         text = stringResource(id = R.string.compose_accounts_select_all, orderedAccounts.size),
                         style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }

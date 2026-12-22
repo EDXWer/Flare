@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -17,7 +16,6 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -39,6 +37,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import compose.icons.FontAwesomeIcons
@@ -190,7 +189,7 @@ private fun AdaptiveFullScreenDialogHeader(
         if (isDialog) {
             Modifier
                 .fillMaxWidth()
-                .padding(start = 24.dp, end = 12.dp, top = 14.dp, bottom = 12.dp)
+                .padding(start = 24.dp, end = 12.dp, top = 16.dp, bottom = 12.dp)
         } else {
             Modifier
                 .fillMaxWidth()
@@ -213,49 +212,50 @@ private fun AdaptiveFullScreenDialogHeader(
             }
         }
 
-        val titleBlockModifier =
-            Modifier
-                .weight(1f)
-                .heightIn(min = 48.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .let { base ->
-                    if (subtitle != null && onSubtitleClick != null) {
-                        base
-                            .clickable(
-                                role = Role.Button,
-                                onClick = onSubtitleClick,
-                            ).let { clickableMod ->
-                                if (subtitleContentDescription != null) {
-                                    clickableMod.semantics {
-                                        contentDescription = subtitleContentDescription
-                                    }
-                                } else {
-                                    clickableMod
-                                }
-                            }.testTag(AdaptiveFullScreenDialogTags.SUBTITLE)
-                    } else {
-                        base
-                    }
-                }.padding(horizontal = if (isDialog) 0.dp else 4.dp, vertical = 4.dp)
-
         Column(
-            modifier = titleBlockModifier,
+            modifier =
+                Modifier
+                    .weight(1f)
+                    .padding(horizontal = if (isDialog) 0.dp else 4.dp, vertical = 2.dp),
             verticalArrangement = Arrangement.Center,
         ) {
-            CompositionLocalProvider(
-                LocalTextStyle provides
-                    if (isDialog) {
-                        MaterialTheme.typography.headlineSmallEmphasized
-                    } else {
-                        MaterialTheme.typography.titleLargeEmphasized
-                    },
-                LocalContentColor provides MaterialTheme.colorScheme.onSurface,
-            ) {
-                title()
+            Box(modifier = Modifier.semantics { heading() }) {
+                CompositionLocalProvider(
+                    LocalTextStyle provides
+                        if (isDialog) {
+                            MaterialTheme.typography.headlineSmallEmphasized
+                        } else {
+                            MaterialTheme.typography.titleLargeEmphasized
+                        },
+                    LocalContentColor provides MaterialTheme.colorScheme.onSurface,
+                ) {
+                    title()
+                }
             }
             if (subtitle != null) {
-                Spacer(modifier = Modifier.width(0.dp))
-                Box(modifier = Modifier.padding(top = 2.dp)) {
+                val subtitleModifier =
+                    Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .let { base ->
+                            if (onSubtitleClick != null) {
+                                base
+                                    .clickable(
+                                        role = Role.Button,
+                                        onClick = onSubtitleClick,
+                                    ).let { clickableMod ->
+                                        if (subtitleContentDescription != null) {
+                                            clickableMod.semantics {
+                                                contentDescription = subtitleContentDescription
+                                            }
+                                        } else {
+                                            clickableMod
+                                        }
+                                    }.testTag(AdaptiveFullScreenDialogTags.SUBTITLE)
+                            } else {
+                                base
+                            }
+                        }.padding(vertical = 4.dp, horizontal = 2.dp)
+                Box(modifier = subtitleModifier) {
                     CompositionLocalProvider(
                         LocalTextStyle provides MaterialTheme.typography.labelMedium,
                         LocalContentColor provides MaterialTheme.colorScheme.onSurfaceVariant,

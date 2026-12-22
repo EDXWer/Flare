@@ -1,6 +1,7 @@
 package dev.dimension.flare.ui.screen.compose
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -21,6 +22,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.adaptive.navigationsuite.ExperimentalMaterial3AdaptiveNavigationSuiteApi
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
+import androidx.compose.material3.rememberWideNavigationRailState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -46,12 +50,16 @@ import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.rememberDecoratedNavEntries
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
+import dev.dimension.flare.data.model.appearance.GlobalAppearance
 import dev.dimension.flare.data.model.appearance.TimelineAppearance
 import dev.dimension.flare.model.MicroBlogKey
 import dev.dimension.flare.ui.component.AdaptiveFullScreenDialogScaffold
 import dev.dimension.flare.ui.component.AdaptiveFullScreenDialogTags
 import dev.dimension.flare.ui.component.FullScreenDialogSceneStrategy
+import dev.dimension.flare.ui.component.LocalBottomBarShowing
+import dev.dimension.flare.ui.component.LocalGlobalAppearance
 import dev.dimension.flare.ui.component.LocalTimelineAppearance
+import dev.dimension.flare.ui.component.NavigationSuiteScaffold2
 import dev.dimension.flare.ui.component.platform.LocalWindowSizeClass
 import dev.dimension.flare.ui.component.platform.WindowSizeClass
 import dev.dimension.flare.ui.component.status.StatusVisibilityComponent
@@ -363,9 +371,8 @@ class AdaptiveComposeDialogTest {
             }
         }
 
-        // Verify capped 3 + (+3) badge and formatted label
+        // Verify capped 3 + (+3) badge (decorative semantics cleared) and formatted label
         compose.onNodeWithTag(ComposeAccountPickerTags.OVERFLOW_BADGE, useUnmergedTree = true).assertIsDisplayed()
-        compose.onNodeWithText("+3", useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithText("@tlaster (6 accounts)", useUnmergedTree = true).assertIsDisplayed()
 
         // Open picker
@@ -464,5 +471,210 @@ class AdaptiveComposeDialogTest {
         compose.onNodeWithText("Discard").assertIsDisplayed()
         compose.onNodeWithText("Discard").performClick()
         compose.runOnIdle { assertTrue(dismissed) }
+    }
+
+    @Test
+    fun mediumModalDialogBackPressInterceptsUnsavedAndDismissesWhenEmpty() {
+        val backStack = mutableStateListOf<NavKey>(HomeKey, ComposeKey)
+        var hasUnsaved by mutableStateOf(true)
+        var dialogBackDispatcher: androidx.activity.OnBackPressedDispatcher? = null
+
+        compose.setContent {
+            MaterialExpressiveTheme {
+                CompositionLocalProvider(LocalWindowSizeClass provides WindowSizeClass.Expanded) {
+                    val strategy = remember { FullScreenDialogSceneStrategy<NavKey>(isCompact = false) }
+                    val provider =
+                        remember {
+                            { key: NavKey ->
+                                when (key) {
+                                    HomeKey -> {
+                                        NavEntry(key) {
+                                            Box(Modifier.fillMaxSize().testTag("home_backdrop"))
+                                        }
+                                    }
+
+                                    ComposeKey -> {
+                                        NavEntry(
+                                            key,
+                                            metadata = FullScreenDialogSceneStrategy.fullScreenDialog(),
+                                        ) {
+                                            dialogBackDispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
+                                            var showConfirm by rememberSaveable { mutableStateOf(false) }
+                                            BackHandler(enabled = hasUnsaved) { showConfirm = true }
+                                            AdaptiveFullScreenDialogScaffold(
+                                                isDialog = true,
+                                                title = { Text("Compose") },
+                                                onDismiss = {
+                                                    if (hasUnsaved) showConfirm = true else backStack.removeLastOrNull()
+                                                },
+                                                primaryAction = { Button(onClick = {}) { Text("Post") } },
+                                            ) {
+                                                Text("Dialog editor")
+                                            }
+                                            if (showConfirm) {
+                                                AlertDialog(
+                                                    onDismissRequest = { showConfirm = false },
+                                                    title = { Text("Save draft?") },
+                                                    confirmButton = {
+                                                        Button(onClick = { showConfirm = false }) { Text("Save") }
+                                                    },
+                                                    dismissButton = {
+                                                        TextButton(
+                                                            onClick = {
+                                                                showConfirm = false
+                                                                backStack.removeLastOrNull()
+                                                            },
+                                                        ) {
+                                                            Text("Discard")
+                                                        }
+                                                    },
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    else -> {
+                                        error("Unexpected key: $key")
+                                    }
+                                }
+                            }
+                        }
+
+                    AndroidNavDisplay(
+                        entries =
+                            rememberDecoratedNavEntries(
+                                backStack = backStack,
+                                entryDecorators = listOf(rememberSaveableStateHolderNavEntryDecorator()),
+                                entryProvider = provider,
+                            ),
+                        sceneStrategies = remember(strategy) { listOf(strategy) },
+                        cornerShape = null,
+                        transitionSpec = { fadeIn() togetherWith fadeOut() },
+                        popTransitionSpec = { fadeIn() togetherWith fadeOut() },
+                        onBack = { backStack.removeLastOrNull() },
+                    )
+                }
+            }
+        }
+
+        // Unsaved Back press inside Dialog must trigger child BackHandler -> "Save draft?"
+        compose.runOnIdle { dialogBackDispatcher?.onBackPressed() }
+        compose.onNodeWithText("Save draft?").assertIsDisplayed()
+        compose.onNodeWithText("Save").performClick()
+        compose.onNodeWithText("Save draft?").assertDoesNotExist()
+        compose.onNodeWithText("Dialog editor").assertIsDisplayed()
+
+        // Empty Back press inside Dialog must fall through to FullScreenDialogScene's outer BackHandler -> dismiss
+        compose.runOnIdle {
+            hasUnsaved = false
+        }
+        compose.runOnIdle { dialogBackDispatcher?.onBackPressed() }
+        compose.onNodeWithText("Dialog editor").assertDoesNotExist()
+        compose.onNodeWithTag("home_backdrop").assertIsDisplayed()
+    }
+
+    @Test
+    fun expandedAccountPickerDialogSwitchesSingleAccountAndDismisses() {
+        val accounts =
+            listOf(
+                sampleProfile("1", "tlaster", "misskey.io", displayName = "Tlaster"),
+                sampleProfile("2", "shinobu_dev", "mastodon.social", displayName = "Shinobu K."),
+                sampleProfile(
+                    "3",
+                    "flareapp.bsky.social",
+                    "bsky.social",
+                    displayOverride = "@flareapp.bsky.social",
+                    displayName = "Flare App",
+                ),
+            )
+
+        compose.setContent {
+            MaterialExpressiveTheme {
+                CompositionLocalProvider(LocalTimelineAppearance provides TimelineAppearance()) {
+                    var selectedKeys by remember { mutableStateOf(setOf(accounts[0].key, accounts[1].key)) }
+                    var showPicker by remember { mutableStateOf(true) }
+                    val toggleAccount: (MicroBlogKey) -> Unit = { key ->
+                        if (key in selectedKeys) {
+                            if (selectedKeys.size > 1) selectedKeys = selectedKeys - key
+                        } else {
+                            selectedKeys = selectedKeys + key
+                        }
+                    }
+
+                    Text(
+                        text = selectedKeys.joinToString { it.toString() },
+                        modifier = Modifier.testTag("selected_keys_readout"),
+                    )
+
+                    if (showPicker) {
+                        ComposeAccountPickerOverlay(
+                            accounts = accounts,
+                            selectedKeys = selectedKeys,
+                            isExpandedLayout = true,
+                            onSelectSingle = { target ->
+                                applySingleAccountSelection(target, selectedKeys, toggleAccount)
+                            },
+                            onToggleAccount = toggleAccount,
+                            onSelectAll = {
+                                applySelectAllAccounts(accounts.map { it.key }, selectedKeys, toggleAccount)
+                            },
+                            onKeepFirstOnly = {
+                                applyKeepFirstAccount(accounts.filter { it.key in selectedKeys }.map { it.key }, toggleAccount)
+                            },
+                            onDismiss = { showPicker = false },
+                        )
+                    }
+                }
+            }
+        }
+
+        compose.onNodeWithTag(ComposeAccountPickerTags.PICKER_LIST).assertIsDisplayed()
+        compose.onNodeWithTag(ComposeAccountPickerTags.rowTag(accounts[2].key)).performClick()
+        compose.onNodeWithTag(ComposeAccountPickerTags.PICKER_LIST).assertDoesNotExist()
+        compose.onNodeWithText(accounts[2].key.toString()).assertIsDisplayed()
+    }
+
+    @OptIn(ExperimentalMaterial3AdaptiveNavigationSuiteApi::class)
+    @Test
+    fun navigationSuiteScaffoldHidesBottomChromeWhenShowNavigationChromeIsFalse() {
+        var showChrome by mutableStateOf(true)
+
+        compose.setContent {
+            MaterialExpressiveTheme {
+                CompositionLocalProvider(
+                    LocalGlobalAppearance provides GlobalAppearance(),
+                    LocalTimelineAppearance provides TimelineAppearance(),
+                ) {
+                    val railState = rememberWideNavigationRailState()
+                    NavigationSuiteScaffold2(
+                        wideNavigationRailState = railState,
+                        layoutType = NavigationSuiteType.NavigationBar,
+                        showFab = false,
+                        showNavigationChrome = showChrome,
+                        navigationSuiteItems = {
+                            item(
+                                selected = true,
+                                onClick = {},
+                                icon = { Text("HomeTabIcon") },
+                                label = { Text("HomeTab") },
+                            )
+                        },
+                        secondaryItems = {},
+                    ) {
+                        Text(
+                            text = "BottomBarShowing=${LocalBottomBarShowing.current}",
+                            modifier = Modifier.testTag("bottom_bar_showing"),
+                        )
+                    }
+                }
+            }
+        }
+
+        compose.onNodeWithText("BottomBarShowing=true").assertIsDisplayed()
+        compose.onNodeWithText("HomeTabIcon").assertIsDisplayed()
+
+        compose.runOnIdle { showChrome = false }
+        compose.onNodeWithText("BottomBarShowing=false").assertIsDisplayed()
+        compose.onNodeWithText("HomeTabIcon").assertDoesNotExist()
     }
 }

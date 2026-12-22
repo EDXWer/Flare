@@ -299,16 +299,12 @@ fun NavigationSuiteScaffold2(
                         } else {
                             0.dp
                         } +
-                        if (showNavigationChrome) {
-                            with(LocalDensity.current) {
-                                WindowInsets.systemBars
-                                    .only(
-                                        WindowInsetsSides.Bottom,
-                                    ).getBottom(this)
-                                    .toDp()
-                            }
-                        } else {
-                            0.dp
+                        with(LocalDensity.current) {
+                            WindowInsets.systemBars
+                                .only(
+                                    WindowInsetsSides.Bottom,
+                                ).getBottom(this)
+                                .toDp()
                         },
                     LocalBottomBarShowing provides (showNavigationChrome && layoutType == NavigationSuiteType.NavigationBar),
                 ) {

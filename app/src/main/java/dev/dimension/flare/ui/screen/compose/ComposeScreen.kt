@@ -68,6 +68,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
@@ -247,7 +248,7 @@ internal fun ComposeScreen(
             ?.mapNotNull { it.takeSuccess() }
             .orEmpty()
     val hasAccounts = allAccounts.isNotEmpty()
-    val canSwitchAccounts = allAccounts.size > 1
+    val canSwitchAccounts = allAccounts.size > 1 || (hasAccounts && selectedProfiles.isEmpty())
     val selectAccountsFallback = stringResource(id = R.string.compose_select_accounts)
     val multiSummaryPattern = stringResource(id = R.string.compose_accounts_summary_many)
     val accountSummary =
@@ -334,6 +335,7 @@ internal fun ComposeScreen(
                 if (it.enabled) {
                     ExpressiveToolToggleButton(
                         checked = false,
+                        selectable = false,
                         onClick = {
                             photoPickerLauncher.launch(
                                 arrayOf(
@@ -388,7 +390,9 @@ internal fun ComposeScreen(
                         contentDescription = changeVisibilityLabel,
                         stateDescription = visibilityName,
                     ) {
-                        StatusVisibilityComponent(visibility = visibilityState.visibility)
+                        Box(modifier = Modifier.clearAndSetSemantics {}) {
+                            StatusVisibilityComponent(visibility = visibilityState.visibility)
+                        }
                     }
                     FlareDropdownMenu(
                         expanded = visibilityState.showVisibilityMenu,

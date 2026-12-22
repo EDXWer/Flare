@@ -50,14 +50,17 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -67,6 +70,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupProperties
 import compose.icons.FontAwesomeIcons
@@ -99,6 +103,7 @@ internal fun ExpressiveToolToggleButton(
     contentDescription: String,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    selectable: Boolean = true,
     stateDescription: String? = null,
     checkedContainerColor: Color = MaterialTheme.colorScheme.secondaryContainer,
     checkedContentColor: Color = MaterialTheme.colorScheme.onSecondaryContainer,
@@ -130,7 +135,9 @@ internal fun ExpressiveToolToggleButton(
                     onClick = onClick,
                 ).semantics {
                     this.contentDescription = contentDescription
-                    this.selected = checked
+                    if (selectable) {
+                        this.selected = checked
+                    }
                     if (stateDescription != null) {
                         this.stateDescription = stateDescription
                     }
@@ -172,21 +179,31 @@ internal fun ComposeCharacterCounter(
     ) {
         if (progress != null) {
             Canvas(modifier = Modifier.size(22.dp)) {
-                val stroke = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round)
+                val strokeWidthPx = 2.5.dp.toPx()
+                val inset = strokeWidthPx / 2f
+                val arcTopLeft = Offset(inset, inset)
+                val arcSize = Size(size.width - strokeWidthPx, size.height - strokeWidthPx)
+                val stroke = Stroke(width = strokeWidthPx, cap = StrokeCap.Round)
                 drawArc(
                     color = trackColor,
                     startAngle = 0f,
                     sweepAngle = 360f,
                     useCenter = false,
+                    topLeft = arcTopLeft,
+                    size = arcSize,
                     style = stroke,
                 )
-                drawArc(
-                    color = arcColor,
-                    startAngle = -90f,
-                    sweepAngle = 360f * progress,
-                    useCenter = false,
-                    style = stroke,
-                )
+                if (progress > 0f) {
+                    drawArc(
+                        color = arcColor,
+                        startAngle = -90f,
+                        sweepAngle = 360f * progress,
+                        useCenter = false,
+                        topLeft = arcTopLeft,
+                        size = arcSize,
+                        style = stroke,
+                    )
+                }
             }
         }
         Text(
@@ -281,134 +298,137 @@ internal fun ComposeMediaStrip(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 medias.forEach { media ->
-                    val hasAltText = media.textState.text.isNotBlank()
-                    val mediaDescription =
-                        media.textState.text
-                            .toString()
-                            .takeIf { it.isNotBlank() }
-                            ?: stringResource(
-                                id =
-                                    if (media.isVideo) {
-                                        R.string.compose_video_no_alt
-                                    } else {
-                                        R.string.compose_image_no_alt
-                                    },
-                            )
-                    var showEditDialog by remember(media.uri) { mutableStateOf(false) }
+                    key(media.uri) {
+                        val hasAltText = media.textState.text.isNotBlank()
+                        val mediaDescription =
+                            media.textState.text
+                                .toString()
+                                .takeIf { it.isNotBlank() }
+                                ?: stringResource(
+                                    id =
+                                        if (media.isVideo) {
+                                            R.string.compose_video_no_alt
+                                        } else {
+                                            R.string.compose_image_no_alt
+                                        },
+                                )
+                        var showEditDialog by rememberSaveable(media.uri.toString()) { mutableStateOf(false) }
 
-                    Box(
-                        modifier =
-                            Modifier
-                                .size(width = 128.dp, height = 112.dp)
-                                .clip(RoundedCornerShape(20.dp)),
-                    ) {
-                        NetworkImage(
-                            model = media.url.toUiImage(),
-                            contentDescription = mediaDescription,
-                            modifier = Modifier.matchParentSize(),
-                        )
-                        if (enableAltText) {
-                            Surface(
-                                onClick = { showEditDialog = true },
-                                modifier =
-                                    Modifier
-                                        .align(Alignment.BottomStart)
-                                        .padding(8.dp)
-                                        .semantics { contentDescription = editAltTextLabel },
-                                shape = CircleShape,
-                                color =
-                                    if (hasAltText) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        Color.Black.copy(alpha = 0.78f)
-                                    },
-                                contentColor =
-                                    if (hasAltText) {
-                                        MaterialTheme.colorScheme.onPrimary
-                                    } else {
-                                        Color.White
-                                    },
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        Box(
+                            modifier =
+                                Modifier
+                                    .size(width = 128.dp, height = 112.dp)
+                                    .clip(RoundedCornerShape(20.dp)),
+                        ) {
+                            NetworkImage(
+                                model = media.url.toUiImage(),
+                                contentDescription = mediaDescription,
+                                modifier = Modifier.matchParentSize(),
+                            )
+                            if (enableAltText) {
+                                Surface(
+                                    onClick = { showEditDialog = true },
+                                    modifier =
+                                        Modifier
+                                            .align(Alignment.BottomStart)
+                                            .padding(8.dp)
+                                            .semantics { contentDescription = editAltTextLabel },
+                                    shape = CircleShape,
+                                    color =
+                                        if (hasAltText) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            Color.Black.copy(alpha = 0.78f)
+                                        },
+                                    contentColor =
+                                        if (hasAltText) {
+                                            MaterialTheme.colorScheme.onPrimary
+                                        } else {
+                                            Color.White
+                                        },
                                 ) {
-                                    if (hasAltText) {
-                                        FAIcon(
-                                            imageVector = FontAwesomeIcons.Solid.Check,
-                                            contentDescription = null,
-                                            height = 10.dp,
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        if (hasAltText) {
+                                            FAIcon(
+                                                imageVector = FontAwesomeIcons.Solid.Check,
+                                                contentDescription = null,
+                                                height = 10.dp,
+                                            )
+                                        }
+                                        Text(
+                                            text = if (hasAltText) "ALT" else stringResource(id = R.string.compose_alt_add),
+                                            style = MaterialTheme.typography.labelSmallEmphasized,
                                         )
                                     }
-                                    Text(
-                                        text = if (hasAltText) "ALT" else stringResource(id = R.string.compose_alt_add),
-                                        style = MaterialTheme.typography.labelSmallEmphasized,
+                                }
+                            }
+                            IconButton(
+                                onClick = { onRemoveMedia(media.uri) },
+                                modifier = Modifier.align(Alignment.TopEnd),
+                            ) {
+                                Box(
+                                    modifier =
+                                        Modifier
+                                            .size(28.dp)
+                                            .clip(CircleShape)
+                                            .background(Color.Black.copy(alpha = 0.68f)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    FAIcon(
+                                        imageVector = FontAwesomeIcons.Solid.Xmark,
+                                        contentDescription = stringResource(id = R.string.compose_remove_media),
+                                        height = 12.dp,
+                                        tint = Color.White,
                                     )
                                 }
                             }
                         }
-                        IconButton(
-                            onClick = { onRemoveMedia(media.uri) },
-                            modifier =
-                                Modifier
-                                    .align(Alignment.TopEnd)
-                                    .padding(6.dp)
-                                    .size(28.dp),
-                            colors =
-                                IconButtonDefaults.iconButtonColors(
-                                    containerColor = Color.Black.copy(alpha = 0.68f),
-                                    contentColor = Color.White,
-                                ),
-                        ) {
-                            FAIcon(
-                                imageVector = FontAwesomeIcons.Solid.Xmark,
-                                contentDescription = stringResource(id = R.string.compose_remove_media),
-                                height = 12.dp,
+
+                        if (showEditDialog) {
+                            AlertDialog(
+                                onDismissRequest = { showEditDialog = false },
+                                confirmButton = {
+                                    TextButton(onClick = { showEditDialog = false }) {
+                                        Text(stringResource(android.R.string.ok))
+                                    }
+                                },
+                                icon = {
+                                    NetworkImage(
+                                        model = media.url.toUiImage(),
+                                        contentDescription = mediaDescription,
+                                        modifier =
+                                            Modifier
+                                                .size(128.dp)
+                                                .clip(RoundedCornerShape(16.dp)),
+                                    )
+                                },
+                                title = {
+                                    Text(text = stringResource(id = R.string.media_alt_text))
+                                },
+                                text = {
+                                    OutlinedTextField(
+                                        state = media.textState,
+                                        keyboardOptions = keyboardOptions,
+                                        trailingIcon = {
+                                            val remainingLength = altTextMaxLength - media.textState.text.length
+                                            Text(
+                                                text = remainingLength.toString(),
+                                                color =
+                                                    if (remainingLength > 10) {
+                                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                                    } else {
+                                                        MaterialTheme.colorScheme.error
+                                                    },
+                                            )
+                                        },
+                                    )
+                                },
                             )
                         }
-                    }
-
-                    if (showEditDialog) {
-                        AlertDialog(
-                            onDismissRequest = { showEditDialog = false },
-                            confirmButton = {
-                                TextButton(onClick = { showEditDialog = false }) {
-                                    Text(stringResource(android.R.string.ok))
-                                }
-                            },
-                            icon = {
-                                NetworkImage(
-                                    model = media.url.toUiImage(),
-                                    contentDescription = mediaDescription,
-                                    modifier =
-                                        Modifier
-                                            .size(128.dp)
-                                            .clip(RoundedCornerShape(16.dp)),
-                                )
-                            },
-                            title = {
-                                Text(text = stringResource(id = R.string.media_alt_text))
-                            },
-                            text = {
-                                OutlinedTextField(
-                                    state = media.textState,
-                                    keyboardOptions = keyboardOptions,
-                                    trailingIcon = {
-                                        val remainingLength = altTextMaxLength - media.textState.text.length
-                                        Text(
-                                            text = remainingLength.toString(),
-                                            color =
-                                                if (remainingLength > 10) {
-                                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                                } else {
-                                                    MaterialTheme.colorScheme.error
-                                                },
-                                        )
-                                    },
-                                )
-                            },
-                        )
                     }
                 }
             }
@@ -497,6 +517,7 @@ internal fun ComposePollCard(
                 ) {
                     if (allowsMultiple) {
                         Row(
+                            modifier = Modifier.weight(1f, fill = false).padding(end = 8.dp),
                             horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
                         ) {
                             ToggleButton(
@@ -508,6 +529,8 @@ internal fun ComposePollCard(
                                 Text(
                                     text = stringResource(id = R.string.compose_poll_single_choice),
                                     style = MaterialTheme.typography.labelLarge,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                             ToggleButton(
@@ -519,6 +542,8 @@ internal fun ComposePollCard(
                                 Text(
                                     text = stringResource(id = R.string.compose_poll_multiple_choice),
                                     style = MaterialTheme.typography.labelLarge,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                         }

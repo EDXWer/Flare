@@ -1,9 +1,12 @@
 package dev.dimension.flare.ui.component
 
+import androidx.compose.ui.window.DialogProperties
 import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.scene.OverlayScene
 import androidx.navigation3.scene.SceneStrategyScope
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -93,5 +96,66 @@ class FullScreenDialogSceneStrategyTest {
 
         assertEquals(firstScene, secondScene)
         assertEquals(firstScene.hashCode(), secondScene.hashCode())
+    }
+
+    @Test
+    fun defaultPropertiesDisablePlatformWidthOutsideClickAndRawBackBypass() {
+        val metadata = FullScreenDialogSceneStrategy.fullScreenDialog()
+        val properties = metadata[FullScreenDialogSceneStrategy.FULL_SCREEN_DIALOG_KEY] as FullScreenDialogProperties
+
+        assertFalse(properties.dialogProperties.dismissOnBackPress)
+        assertFalse(properties.dialogProperties.dismissOnClickOutside)
+        assertFalse(properties.dialogProperties.usePlatformDefaultWidth)
+    }
+
+    @Test
+    fun scenesDifferWhenPropertiesOverlaidEntriesOrContentKeyChange() {
+        val strategy = FullScreenDialogSceneStrategy<String>(isCompact = false)
+        val base =
+            with(strategy) {
+                SceneStrategyScope<String>().calculateScene(
+                    listOf(
+                        entry("home"),
+                        entry("compose", metadata = FullScreenDialogSceneStrategy.fullScreenDialog()),
+                    ),
+                )
+            }
+        val differentProps =
+            with(strategy) {
+                SceneStrategyScope<String>().calculateScene(
+                    listOf(
+                        entry("home"),
+                        entry(
+                            "compose",
+                            metadata =
+                                FullScreenDialogSceneStrategy.fullScreenDialog(
+                                    dialogProperties = DialogProperties(dismissOnClickOutside = true),
+                                ),
+                        ),
+                    ),
+                )
+            }
+        val differentUnderlying =
+            with(strategy) {
+                SceneStrategyScope<String>().calculateScene(
+                    listOf(
+                        entry("notifications"),
+                        entry("compose", metadata = FullScreenDialogSceneStrategy.fullScreenDialog()),
+                    ),
+                )
+            }
+        val differentKey =
+            with(strategy) {
+                SceneStrategyScope<String>().calculateScene(
+                    listOf(
+                        entry("home"),
+                        entry("compose_reply", metadata = FullScreenDialogSceneStrategy.fullScreenDialog()),
+                    ),
+                )
+            }
+
+        assertNotEquals(base, differentProps)
+        assertNotEquals(base, differentUnderlying)
+        assertNotEquals(base, differentKey)
     }
 }
