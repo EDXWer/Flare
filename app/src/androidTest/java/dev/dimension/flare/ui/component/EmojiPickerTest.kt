@@ -1,0 +1,204 @@
+package dev.dimension.flare.ui.component
+
+import androidx.compose.material3.MaterialExpressiveTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextReplacement
+import androidx.test.platform.app.InstrumentationRegistry
+import dev.dimension.flare.R
+import dev.dimension.flare.data.model.appearance.GlobalAppearance
+import dev.dimension.flare.data.model.appearance.TimelineAppearance
+import dev.dimension.flare.model.AccountType
+import dev.dimension.flare.ui.model.UiEmoji
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.ImmutableMap
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.persistentMapOf
+import kotlinx.collections.immutable.toImmutableList
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+
+class EmojiPickerTest {
+    @get:Rule
+    val compose = createComposeRule()
+
+    private fun emoji(
+        code: String,
+        category: String,
+        keywords: List<String> = listOf(code),
+    ) = UiEmoji(
+        shortcode = code,
+        url = "https://example.test/$code.png",
+        category = category,
+        searchKeywords = keywords.toImmutableList(),
+        insertText = " :$code: ",
+    )
+
+    private fun sampleCatalog(): ImmutableMap<String, ImmutableList<UiEmoji>> =
+        persistentMapOf(
+            "Cats" to persistentListOf(emoji("blobcat", "Cats", listOf("blobcat", "meow"))),
+            "Memes" to persistentListOf(emoji("doge_yay", "Memes", listOf("doge_yay", "wow"))),
+        )
+
+    @Test
+    fun compactShowsAllCategoriesImmediatelyAndFiltersByShapeMorphingChip() {
+        compose.setContent {
+            TestTheme {
+                EmojiPicker(
+                    data = sampleCatalog(),
+                    onEmojiSelected = {},
+                    accountType = AccountType.Guest,
+                    isExpandedLayout = false,
+                )
+            }
+        }
+        compose.onNodeWithContentDescription("blobcat").assertIsDisplayed()
+        compose.onNodeWithContentDescription("doge_yay").assertIsDisplayed()
+
+        compose.onNodeWithTag("emoji_chip_Memes").performClick()
+
+        compose.onNodeWithContentDescription("doge_yay").assertIsDisplayed()
+        compose.onNodeWithContentDescription("blobcat").assertDoesNotExist()
+    }
+
+    @Test
+    fun compactSearchFocusCallsOnRequestExpandAndHidesChips() {
+        var expandedRequested = false
+        compose.setContent {
+            TestTheme {
+                EmojiPicker(
+                    data = sampleCatalog(),
+                    onEmojiSelected = {},
+                    accountType = AccountType.Guest,
+                    isExpandedLayout = false,
+                    onRequestExpand = { expandedRequested = true },
+                )
+            }
+        }
+        compose.onNode(hasSetTextAction()).performClick()
+        compose.runOnIdle { assertTrue(expandedRequested) }
+
+        compose.onNode(hasSetTextAction()).performTextReplacement("meow")
+        compose.onNodeWithContentDescription("blobcat").assertIsDisplayed()
+        compose.onNodeWithTag("emoji_chip_Memes").assertDoesNotExist()
+    }
+
+    @Test
+    fun expandedTwoPaneSwitchesCategoryAndClearsActiveSearchOnSidebarTap() {
+        var closed = false
+        compose.setContent {
+            TestTheme {
+                EmojiPicker(
+                    data = sampleCatalog(),
+                    onEmojiSelected = {},
+                    accountType = AccountType.Guest,
+                    dismissAction = EmojiPickerDismissAction.Close { closed = true },
+                    isExpandedLayout = true,
+                )
+            }
+        }
+        compose.onNode(hasSetTextAction()).performTextReplacement("meow")
+        compose.onNodeWithContentDescription("blobcat").assertIsDisplayed()
+        compose.onNodeWithContentDescription("doge_yay").assertDoesNotExist()
+
+        compose.onNodeWithTag("emoji_sidebar_Memes").performClick()
+
+        compose.onNodeWithContentDescription("doge_yay").assertIsDisplayed()
+        compose.onNodeWithContentDescription("blobcat").assertDoesNotExist()
+        compose.onNodeWithContentDescription(label(R.string.session_challenge_close)).performClick()
+        compose.runOnIdle { assertTrue(closed) }
+    }
+
+    @Test
+    fun expandedCollapsesSidebarWhenSingleSection() {
+        compose.setContent {
+            TestTheme {
+                EmojiPicker(
+                    data = persistentMapOf("Only" to persistentListOf(emoji("solo", "Only"))),
+                    onEmojiSelected = {},
+                    accountType = AccountType.Guest,
+                    isExpandedLayout = true,
+                )
+            }
+        }
+        compose.onNodeWithTag("emoji_sidebar_Only").assertDoesNotExist()
+        compose.onNodeWithContentDescription("solo").assertIsDisplayed()
+    }
+
+    @Test
+    fun duplicateShortcodesAndStaleFilterDoNotCrash() {
+        val shared = emoji("shared_cat", "Cats")
+        var data by mutableStateOf<ImmutableMap<String, ImmutableList<UiEmoji>>>(
+            persistentMapOf(
+                "Cats" to persistentListOf(shared, emoji("only_cat", "Cats")),
+                "Extra" to persistentListOf(shared, emoji("extra_emoji", "Extra")),
+            ),
+        )
+        compose.setContent {
+            TestTheme {
+                EmojiPicker(
+                    data = data,
+                    onEmojiSelected = {},
+                    accountType = AccountType.Guest,
+                    isExpandedLayout = false,
+                )
+            }
+        }
+        compose.onNodeWithTag("emoji_chip_Extra").performClick()
+        compose.onNodeWithContentDescription("extra_emoji").assertIsDisplayed()
+
+        compose.runOnIdle {
+            data = persistentMapOf("Cats" to persistentListOf(shared, emoji("only_cat", "Cats")))
+        }
+        compose.onNodeWithContentDescription("only_cat").assertIsDisplayed()
+    }
+
+    @Test
+    fun composeDoneActionInvokesDismissWithoutDismissingOnEmojiTap() {
+        val picked = mutableListOf<String>()
+        var doneCount = 0
+        compose.setContent {
+            TestTheme {
+                EmojiPicker(
+                    data = sampleCatalog(),
+                    onEmojiSelected = { picked += it.shortcode },
+                    accountType = AccountType.Guest,
+                    dismissAction = EmojiPickerDismissAction.Done { doneCount++ },
+                    isExpandedLayout = false,
+                )
+            }
+        }
+        compose.onNodeWithContentDescription("blobcat").performClick()
+        compose.onNodeWithContentDescription("doge_yay").performClick()
+        compose.runOnIdle {
+            assertEquals(listOf("blobcat", "doge_yay"), picked)
+            assertEquals(0, doneCount)
+        }
+        compose.onNodeWithText(label(R.string.share_replies_done)).performClick()
+        compose.runOnIdle { assertEquals(1, doneCount) }
+    }
+
+    @Composable
+    private fun TestTheme(content: @Composable () -> Unit) {
+        CompositionLocalProvider(
+            LocalGlobalAppearance provides GlobalAppearance(),
+            LocalTimelineAppearance provides TimelineAppearance(),
+        ) {
+            MaterialExpressiveTheme(content = content)
+        }
+    }
+
+    private fun label(id: Int) = InstrumentationRegistry.getInstrumentation().targetContext.getString(id)
+}

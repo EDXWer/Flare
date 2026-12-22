@@ -698,6 +698,8 @@
 
     <string name="emoji_picker_recent">Recent</string>
     <string name="emoji_picker_search">Search</string>
+    <string name="emoji_picker_category_all">All</string>
+    <string name="emoji_picker_category_other">Other</string>
 
     <string name="podcast_host">Host</string>
     <string name="podcast_title">Podcast</string>
