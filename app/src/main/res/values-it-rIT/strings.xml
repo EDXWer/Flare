@@ -676,6 +676,8 @@
     <string name="clear_search">Cancella ricerca</string>
     <string name="collapsed">Compresso</string>
     <string name="compose_add_media">Aggiungi immagine o video</string>
+    <string name="compose_media_picker_photos_and_videos">Foto e video</string>
+    <string name="compose_media_picker_files">File</string>
     <string name="compose_add_poll_option">Aggiungi opzione sondaggio</string>
     <string name="compose_change_visibility">Cambia visibilità post. Attuale: %1$s</string>
     <string name="compose_disable_content_warning">Rimuovi avviso contenuto</string>

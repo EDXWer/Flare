@@ -680,6 +680,8 @@
     <string name="clear_search">Esborra la cerca</string>
     <string name="collapsed">Reduït</string>
     <string name="compose_add_media">Afegeix una imatge o un vídeo</string>
+    <string name="compose_media_picker_photos_and_videos">Fotos i vídeos</string>
+    <string name="compose_media_picker_files">Fitxers</string>
     <string name="compose_add_poll_option">Afegeix una opció de l\'enquesta</string>
     <string name="compose_change_visibility">Canvia la visibilitat de la publicació. Actual: %1$s</string>
     <string name="compose_disable_content_warning">Elimina l\'avís de contingut</string>
