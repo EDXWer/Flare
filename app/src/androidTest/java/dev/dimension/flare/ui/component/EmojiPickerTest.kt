@@ -1,12 +1,18 @@
 package dev.dimension.flare.ui.component
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -14,6 +20,9 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.dimension.flare.R
 import dev.dimension.flare.data.model.appearance.GlobalAppearance
@@ -96,7 +105,7 @@ class EmojiPickerTest {
     }
 
     @Test
-    fun expandedTwoPaneSwitchesCategoryAndClearsActiveSearchOnSidebarTap() {
+    fun expandedSinglePaneCapsWidthAt400dpFiltersByChipAndInvokesClose() {
         var closed = false
         compose.setContent {
             TestTheme {
@@ -109,20 +118,24 @@ class EmojiPickerTest {
                 )
             }
         }
-        compose.onNode(hasSetTextAction()).performTextReplacement("meow")
-        compose.onNodeWithContentDescription("blobcat").assertIsDisplayed()
-        compose.onNodeWithContentDescription("doge_yay").assertDoesNotExist()
+        val bounds = compose.onNodeWithTag(EmojiPickerTags.EXPANDED_CONTAINER).getUnclippedBoundsInRoot()
+        assertTrue("Expected compact dialog width <= 402.dp, got ${bounds.right - bounds.left}", bounds.right - bounds.left <= 402.dp)
+        compose.onNodeWithTag("emoji_sidebar_cat_Memes").assertDoesNotExist()
 
-        compose.onNodeWithTag("emoji_sidebar_cat_Memes").performClick()
-
+        compose.onNodeWithTag("emoji_chip_cat_Memes").performClick()
         compose.onNodeWithContentDescription("doge_yay").assertIsDisplayed()
         compose.onNodeWithContentDescription("blobcat").assertDoesNotExist()
+
+        compose.onNode(hasSetTextAction()).performTextReplacement("meow")
+        compose.onNodeWithContentDescription("blobcat").assertIsDisplayed()
+        compose.onNodeWithTag("emoji_chip_cat_Memes").assertDoesNotExist()
+
         compose.onNodeWithContentDescription(label(R.string.session_challenge_close)).performClick()
         compose.runOnIdle { assertTrue(closed) }
     }
 
     @Test
-    fun expandedCollapsesSidebarWhenSingleSection() {
+    fun expandedPopoverCapsWidthAt360dpAndHidesChipsWhenSingleSection() {
         compose.setContent {
             TestTheme {
                 EmojiPicker(
@@ -130,10 +143,13 @@ class EmojiPickerTest {
                     onEmojiSelected = {},
                     accountType = AccountType.Guest,
                     isExpandedLayout = true,
+                    expandedStyle = EmojiPickerExpandedStyle.Popover,
                 )
             }
         }
-        compose.onNodeWithTag("emoji_sidebar_cat_Only").assertDoesNotExist()
+        val bounds = compose.onNodeWithTag(EmojiPickerTags.EXPANDED_CONTAINER).getUnclippedBoundsInRoot()
+        assertTrue("Expected popover width <= 362.dp, got ${bounds.right - bounds.left}", bounds.right - bounds.left <= 362.dp)
+        compose.onNodeWithTag("emoji_chip_cat_Only").assertDoesNotExist()
         compose.onNodeWithContentDescription("solo").assertIsDisplayed()
     }
 
@@ -159,7 +175,7 @@ class EmojiPickerTest {
         compose.onNodeWithContentDescription("cat_all").assertIsDisplayed()
 
         compose.runOnIdle { expanded = true }
-        compose.onNodeWithTag("emoji_sidebar_cat_recent").performClick()
+        compose.onNodeWithTag("emoji_chip_cat_recent").performClick()
         compose.onNodeWithContentDescription("cat_recent").assertIsDisplayed()
     }
 
@@ -219,6 +235,81 @@ class EmojiPickerTest {
         }
         compose.onNodeWithText(label(R.string.share_replies_done)).performClick()
         compose.runOnIdle { assertEquals(1, doneCount) }
+    }
+
+    @Test
+    fun composeAnchoredPopoverPreservesSearchAcrossFoldAndAllowsContinuousInsert() {
+        val picked = mutableListOf<String>()
+        var expanded by mutableStateOf(true)
+        var showPicker by mutableStateOf(true)
+
+        compose.setContent {
+            TestTheme {
+                val pickerState = rememberEmojiPickerState()
+                Box(modifier = Modifier.fillMaxSize()) {
+                    if (showPicker && expanded) {
+                        Box(modifier = Modifier.align(Alignment.BottomStart)) {
+                            Popup(
+                                popupPositionProvider = remember { AboveAnchorPopupPositionProvider(8, 12) },
+                                onDismissRequest = { showPicker = false },
+                                properties =
+                                    PopupProperties(
+                                        focusable = true,
+                                        dismissOnBackPress = true,
+                                        dismissOnClickOutside = true,
+                                    ),
+                            ) {
+                                EmojiPicker(
+                                    data = sampleCatalog(),
+                                    onEmojiSelected = { picked += it.shortcode },
+                                    accountType = AccountType.Guest,
+                                    pickerState = pickerState,
+                                    dismissAction = EmojiPickerDismissAction.Done { showPicker = false },
+                                    isExpandedLayout = true,
+                                    expandedStyle = EmojiPickerExpandedStyle.Popover,
+                                )
+                            }
+                        }
+                    } else if (showPicker) {
+                        EmojiPicker(
+                            data = sampleCatalog(),
+                            onEmojiSelected = { picked += it.shortcode },
+                            accountType = AccountType.Guest,
+                            pickerState = pickerState,
+                            dismissAction = EmojiPickerDismissAction.Done { showPicker = false },
+                            isExpandedLayout = false,
+                        )
+                    }
+                }
+            }
+        }
+
+        // Select Memes category in expanded Popover, then fold -> category survives via hoisted EmojiPickerState
+        compose.onNodeWithTag("emoji_chip_cat_Memes").performClick()
+        compose.onNodeWithContentDescription("doge_yay").assertIsDisplayed()
+        compose.onNodeWithContentDescription("blobcat").assertDoesNotExist()
+        compose.runOnIdle { expanded = false }
+        compose.onNodeWithContentDescription("doge_yay").assertIsDisplayed()
+        compose.onNodeWithContentDescription("blobcat").assertDoesNotExist()
+
+        // Unfold back to Popover, search "meow" and insert continuously
+        compose.runOnIdle { expanded = true }
+        compose.onNode(hasSetTextAction()).performTextReplacement("meow")
+        compose.onNodeWithContentDescription("blobcat").performClick()
+        compose.onNodeWithContentDescription("blobcat").performClick()
+        compose.runOnIdle {
+            assertEquals(listOf("blobcat", "blobcat"), picked)
+            assertTrue(showPicker)
+        }
+
+        // Fold to Compact -> search query ("meow") also survives via hoisted EmojiPickerState
+        compose.runOnIdle { expanded = false }
+        compose.onNodeWithContentDescription("blobcat").assertIsDisplayed()
+        compose.onNodeWithContentDescription("doge_yay").assertDoesNotExist()
+
+        // Done dismisses picker cleanly
+        compose.onNodeWithText(label(R.string.share_replies_done)).performClick()
+        compose.runOnIdle { assertTrue(!showPicker) }
     }
 
     @Composable

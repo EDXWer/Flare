@@ -1,7 +1,7 @@
 package dev.dimension.flare.ui.component
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.exclude
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -17,7 +16,6 @@ import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -37,17 +35,21 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import compose.icons.FontAwesomeIcons
 import compose.icons.fontawesomeicons.Solid
@@ -68,6 +70,33 @@ import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import moe.tlaster.precompose.molecule.producePresenter
 
+internal object EmojiPickerTags {
+    const val EXPANDED_CONTAINER = "emoji_picker_expanded_container"
+}
+
+internal enum class EmojiPickerExpandedStyle(
+    val maxWidth: Dp,
+    val minHeight: Dp,
+    val maxHeight: Dp,
+    val cornerRadius: Dp,
+    val shadowElevation: Dp,
+) {
+    Dialog(
+        maxWidth = 400.dp,
+        minHeight = 280.dp,
+        maxHeight = 420.dp,
+        cornerRadius = 24.dp,
+        shadowElevation = 6.dp,
+    ),
+    Popover(
+        maxWidth = 360.dp,
+        minHeight = 180.dp,
+        maxHeight = 380.dp,
+        cornerRadius = 22.dp,
+        shadowElevation = 8.dp,
+    ),
+}
+
 @Immutable
 internal sealed interface EmojiPickerDismissAction {
     data object None : EmojiPickerDismissAction
@@ -81,14 +110,47 @@ internal sealed interface EmojiPickerDismissAction {
     ) : EmojiPickerDismissAction
 }
 
+@Stable
+internal class EmojiPickerState(
+    val searchTextState: TextFieldState,
+    private val filterState: MutableState<EmojiPickerFilter>,
+) {
+    var selectedFilter: EmojiPickerFilter
+        get() = filterState.value
+        set(value) {
+            filterState.value = value
+        }
+
+    fun reset() {
+        if (searchTextState.text.isNotEmpty()) {
+            searchTextState.clearText()
+        }
+        selectedFilter = EmojiPickerFilter.All
+    }
+}
+
+@Composable
+internal fun rememberEmojiPickerState(): EmojiPickerState {
+    val searchTextState = rememberTextFieldState()
+    val filterState =
+        rememberSaveable(stateSaver = EmojiPickerFilterSaver) {
+            mutableStateOf<EmojiPickerFilter>(EmojiPickerFilter.All)
+        }
+    return remember(searchTextState, filterState) {
+        EmojiPickerState(searchTextState = searchTextState, filterState = filterState)
+    }
+}
+
 @Composable
 internal fun EmojiPicker(
     data: ImmutableMap<String, ImmutableList<UiEmoji>>,
     onEmojiSelected: (UiEmoji) -> Unit,
     accountType: AccountType,
     modifier: Modifier = Modifier,
+    pickerState: EmojiPickerState = rememberEmojiPickerState(),
     dismissAction: EmojiPickerDismissAction = EmojiPickerDismissAction.None,
     isExpandedLayout: Boolean = LocalWindowSizeClass.current != WindowSizeClass.Compact,
+    expandedStyle: EmojiPickerExpandedStyle = EmojiPickerExpandedStyle.Dialog,
     onRequestExpand: () -> Unit = {},
 ) {
     val state by producePresenter("EmojiPicker_$accountType") {
@@ -97,7 +159,7 @@ internal fun EmojiPicker(
             data = data,
         )
     }
-    val searchTextState = rememberTextFieldState()
+    val searchTextState = pickerState.searchTextState
     val query = searchTextState.text.toString()
     val otherLabel = stringResource(R.string.emoji_picker_category_other)
     val history = state.history.takeSuccess() ?: persistentListOf()
@@ -111,14 +173,10 @@ internal fun EmojiPicker(
             )
         }
 
-    var selectedFilter by
-        rememberSaveable(stateSaver = EmojiPickerFilterSaver) {
-            mutableStateOf<EmojiPickerFilter>(EmojiPickerFilter.All)
-        }
-    val effectiveFilter = resolveEmojiPickerFilter(snapshot, selectedFilter)
-    LaunchedEffect(effectiveFilter) {
-        if (selectedFilter != effectiveFilter) {
-            selectedFilter = effectiveFilter
+    val effectiveFilter = resolveEmojiPickerFilter(snapshot, pickerState.selectedFilter)
+    LaunchedEffect(pickerState, pickerState.selectedFilter, effectiveFilter) {
+        if (pickerState.selectedFilter != effectiveFilter) {
+            pickerState.selectedFilter = effectiveFilter
         }
     }
     val isSearching = query.isNotBlank()
@@ -154,12 +212,8 @@ internal fun EmojiPicker(
             proxySnapshot = proxySnapshot,
             isProxyReady = isProxyReady,
             dismissAction = dismissAction,
-            onSelectFilter = { filter ->
-                if (searchTextState.text.isNotEmpty()) {
-                    searchTextState.clearText()
-                }
-                selectedFilter = filter
-            },
+            expandedStyle = expandedStyle,
+            onSelectFilter = { pickerState.selectedFilter = it },
             onEmojiPick = handleEmojiPick,
             modifier = modifier,
         )
@@ -175,7 +229,7 @@ internal fun EmojiPicker(
             isProxyReady = isProxyReady,
             dismissAction = dismissAction,
             onRequestExpand = onRequestExpand,
-            onSelectFilter = { selectedFilter = it },
+            onSelectFilter = { pickerState.selectedFilter = it },
             onEmojiPick = handleEmojiPick,
             modifier = modifier,
         )
@@ -285,6 +339,7 @@ private fun ExpandedEmojiPicker(
     proxySnapshot: ProxySnapshot?,
     isProxyReady: Boolean,
     dismissAction: EmojiPickerDismissAction,
+    expandedStyle: EmojiPickerExpandedStyle,
     onSelectFilter: (EmojiPickerFilter) -> Unit,
     onEmojiPick: (UiEmoji) -> Unit,
     modifier: Modifier = Modifier,
@@ -293,152 +348,83 @@ private fun ExpandedEmojiPicker(
     LaunchedEffect(selectedFilter, query) {
         gridState.scrollToItem(0)
     }
-
-    val allLabel = stringResource(R.string.emoji_picker_category_all)
-    val recentLabel = stringResource(R.string.emoji_picker_recent)
-    val searchLabel = stringResource(R.string.emoji_picker_search)
-    val (headerTitle, headerCount) =
-        when {
-            isSearching -> {
-                "$searchLabel \"${query.trim()}\"" to searchResults.size
-            }
-
-            selectedFilter == EmojiPickerFilter.All -> {
-                allLabel to snapshot.totalEmojiCount
-            }
-
-            selectedFilter == EmojiPickerFilter.Recent -> {
-                recentLabel to snapshot.recent.size
-            }
-
-            selectedFilter is EmojiPickerFilter.Category -> {
-                val category = snapshot.categories.firstOrNull { it.id == selectedFilter.id }
-                (category?.displayName ?: allLabel) to (category?.emojis?.size ?: 0)
-            }
-
-            else -> {
-                allLabel to snapshot.totalEmojiCount
-            }
+    val hasScrolled by remember {
+        derivedStateOf {
+            gridState.firstVisibleItemIndex > 0 || gridState.firstVisibleItemScrollOffset > 0
         }
+    }
+    val dividerAlpha by animateFloatAsState(
+        targetValue = if (hasScrolled) 0.32f else 0f,
+        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+        label = "EmojiExpandedDividerAlpha",
+    )
 
-    val outerShape = RoundedCornerShape(28.dp)
-    val outerBorder = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
+    val hasDismissButton = dismissAction != EmojiPickerDismissAction.None
 
-    if (snapshot.isMultiSection) {
-        Surface(
-            modifier =
-                modifier
-                    .widthIn(max = 680.dp)
-                    .fillMaxWidth()
-                    .heightIn(min = 340.dp, max = 500.dp),
-            shape = outerShape,
-            color = MaterialTheme.colorScheme.background,
-            border = outerBorder,
-            shadowElevation = 6.dp,
-        ) {
+    EmojiExpandedCardSurface(
+        cornerRadius = expandedStyle.cornerRadius,
+        shadowElevation = expandedStyle.shadowElevation,
+        modifier =
+            modifier
+                .widthIn(max = expandedStyle.maxWidth)
+                .fillMaxWidth()
+                .heightIn(min = expandedStyle.minHeight, max = expandedStyle.maxHeight)
+                .testTag(EmojiPickerTags.EXPANDED_CONTAINER),
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
             Row(
-                modifier = Modifier.fillMaxSize().padding(12.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(
+                            start = 12.dp,
+                            end = if (hasDismissButton) 6.dp else 12.dp,
+                            top = 10.dp,
+                            bottom = 6.dp,
+                        ),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Column(
-                    modifier = Modifier.width(204.dp).fillMaxHeight(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    EmojiSearchPill(
-                        state = searchTextState,
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
-                        onFocus = {},
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    EmojiCategorySidebar(
-                        snapshot = snapshot,
-                        selectedFilter = selectedFilter,
-                        isSearching = isSearching,
-                        proxySnapshot = proxySnapshot,
-                        isProxyReady = isProxyReady,
-                        onSelectFilter = onSelectFilter,
-                        modifier = Modifier.weight(1f).fillMaxWidth(),
-                    )
-                }
+                EmojiSearchPill(
+                    state = searchTextState,
+                    containerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f),
+                    onFocus = {},
+                    minHeight = 40.dp,
+                    modifier = Modifier.weight(1f),
+                )
+                EmojiDismissButton(dismissAction = dismissAction)
+            }
 
-                Surface(
-                    modifier = Modifier.weight(1f).fillMaxHeight(),
-                    shape = RoundedCornerShape(24.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLowest,
-                ) {
-                    Column(modifier = Modifier.fillMaxSize()) {
-                        EmojiExpandedHeader(
-                            title = headerTitle,
-                            count = headerCount,
-                            dismissAction = dismissAction,
-                        )
-                        HorizontalDivider(
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
-                        )
-                        EmojiGridContent(
-                            snapshot = snapshot,
-                            selectedFilter = selectedFilter,
-                            isSearching = isSearching,
-                            searchResults = searchResults,
-                            proxySnapshot = proxySnapshot,
-                            isProxyReady = isProxyReady,
-                            gridState = gridState,
-                            contentPadding = PaddingValues(12.dp),
-                            onEmojiPick = onEmojiPick,
-                            modifier = Modifier.weight(1f).fillMaxWidth(),
-                        )
-                    }
-                }
+            AnimatedVisibility(visible = !isSearching && snapshot.isMultiSection) {
+                EmojiCategoryChipRow(
+                    snapshot = snapshot,
+                    selectedFilter = selectedFilter,
+                    proxySnapshot = proxySnapshot,
+                    isProxyReady = isProxyReady,
+                    onSelectFilter = onSelectFilter,
+                    unselectedContainerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f),
+                    horizontalPadding = 12.dp,
+                    modifier = Modifier.padding(bottom = 6.dp),
+                )
             }
-        }
-    } else {
-        Surface(
-            modifier =
-                modifier
-                    .widthIn(max = 520.dp)
-                    .fillMaxWidth()
-                    .heightIn(min = 320.dp, max = 460.dp),
-            shape = outerShape,
-            color = MaterialTheme.colorScheme.background,
-            border = outerBorder,
-            shadowElevation = 6.dp,
-        ) {
-            Column(
-                modifier = Modifier.fillMaxSize().padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    EmojiSearchPill(
-                        state = searchTextState,
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
-                        onFocus = {},
-                        modifier = Modifier.weight(1f),
-                    )
-                    EmojiDismissButton(dismissAction = dismissAction)
-                }
-                Surface(
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                    shape = RoundedCornerShape(24.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLowest,
-                ) {
-                    EmojiGridContent(
-                        snapshot = snapshot,
-                        selectedFilter = selectedFilter,
-                        isSearching = isSearching,
-                        searchResults = searchResults,
-                        proxySnapshot = proxySnapshot,
-                        isProxyReady = isProxyReady,
-                        gridState = gridState,
-                        contentPadding = PaddingValues(12.dp),
-                        onEmojiPick = onEmojiPick,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                }
-            }
+
+            HorizontalDivider(
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = dividerAlpha),
+            )
+
+            EmojiGridContent(
+                snapshot = snapshot,
+                selectedFilter = selectedFilter,
+                isSearching = isSearching,
+                searchResults = searchResults,
+                proxySnapshot = proxySnapshot,
+                isProxyReady = isProxyReady,
+                gridState = gridState,
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                onEmojiPick = onEmojiPick,
+                enableTooltip = expandedStyle != EmojiPickerExpandedStyle.Popover,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+            )
         }
     }
 }
@@ -455,6 +441,7 @@ private fun EmojiGridContent(
     contentPadding: PaddingValues,
     onEmojiPick: (UiEmoji) -> Unit,
     modifier: Modifier = Modifier,
+    enableTooltip: Boolean = true,
 ) {
     val recentTitle = stringResource(R.string.emoji_picker_recent)
     val emptyCatalogText = stringResource(R.string.empty_emojis)
@@ -478,6 +465,7 @@ private fun EmojiGridContent(
                     proxySnapshot = proxySnapshot,
                     isProxyReady = isProxyReady,
                     onEmojiPick = onEmojiPick,
+                    enableTooltip = enableTooltip,
                 )
             }
         } else if (snapshot.totalEmojiCount == 0 && snapshot.recent.isEmpty()) {
@@ -491,6 +479,7 @@ private fun EmojiGridContent(
                         proxySnapshot = proxySnapshot,
                         isProxyReady = isProxyReady,
                         onEmojiPick = onEmojiPick,
+                        enableTooltip = enableTooltip,
                     )
                 }
 
@@ -503,6 +492,7 @@ private fun EmojiGridContent(
                             proxySnapshot = proxySnapshot,
                             isProxyReady = isProxyReady,
                             onEmojiPick = onEmojiPick,
+                            enableTooltip = enableTooltip,
                         )
                     } else {
                         emptyGridItem(text = emptyCatalogText)
@@ -522,6 +512,7 @@ private fun EmojiGridContent(
                             proxySnapshot = proxySnapshot,
                             isProxyReady = isProxyReady,
                             onEmojiPick = onEmojiPick,
+                            enableTooltip = enableTooltip,
                         )
                     }
                     val showCategoryHeaders = snapshot.categories.size > 1 || snapshot.recent.isNotEmpty()
@@ -539,6 +530,7 @@ private fun EmojiGridContent(
                             proxySnapshot = proxySnapshot,
                             isProxyReady = isProxyReady,
                             onEmojiPick = onEmojiPick,
+                            enableTooltip = enableTooltip,
                         )
                     }
                 }
@@ -600,6 +592,7 @@ private fun LazyGridScope.emojiSectionTiles(
     proxySnapshot: ProxySnapshot?,
     isProxyReady: Boolean,
     onEmojiPick: (UiEmoji) -> Unit,
+    enableTooltip: Boolean,
 ) {
     itemsIndexed(
         items = emojis,
@@ -611,6 +604,7 @@ private fun LazyGridScope.emojiSectionTiles(
             proxySnapshot = proxySnapshot,
             isProxyReady = isProxyReady,
             onClick = { onEmojiPick(emoji) },
+            enableTooltip = enableTooltip,
         )
     }
 }

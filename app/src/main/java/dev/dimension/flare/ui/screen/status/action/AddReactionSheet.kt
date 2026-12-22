@@ -1,16 +1,12 @@
 package dev.dimension.flare.ui.screen.status.action
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ContainedLoadingIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -25,8 +21,10 @@ import dev.dimension.flare.R
 import dev.dimension.flare.model.AccountType
 import dev.dimension.flare.model.MicroBlogKey
 import dev.dimension.flare.ui.component.EmojiDismissButton
+import dev.dimension.flare.ui.component.EmojiExpandedCardSurface
 import dev.dimension.flare.ui.component.EmojiPicker
 import dev.dimension.flare.ui.component.EmojiPickerDismissAction
+import dev.dimension.flare.ui.component.EmojiPickerExpandedStyle
 import dev.dimension.flare.ui.component.LocalBottomSheetExpandRequest
 import dev.dimension.flare.ui.component.platform.LocalWindowSizeClass
 import dev.dimension.flare.ui.component.platform.WindowSizeClass
@@ -107,14 +105,12 @@ private fun ReactionStateContainer(
     content: @Composable () -> Unit,
 ) {
     if (isExpandedLayout) {
-        Surface(
-            modifier = modifier.widthIn(max = 520.dp).fillMaxWidth().height(320.dp),
-            shape = RoundedCornerShape(28.dp),
-            color = MaterialTheme.colorScheme.background,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
-            shadowElevation = 6.dp,
+        EmojiExpandedCardSurface(
+            cornerRadius = EmojiPickerExpandedStyle.Dialog.cornerRadius,
+            shadowElevation = EmojiPickerExpandedStyle.Dialog.shadowElevation,
+            modifier = modifier.widthIn(max = EmojiPickerExpandedStyle.Dialog.maxWidth).fillMaxWidth().height(260.dp),
         ) {
-            Box(modifier = Modifier.fillMaxSize().padding(12.dp)) {
+            Box(modifier = Modifier.fillMaxSize().padding(8.dp)) {
                 Box(modifier = Modifier.align(Alignment.Center)) {
                     content()
                 }

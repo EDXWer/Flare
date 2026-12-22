@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -62,7 +61,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -70,6 +68,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -83,8 +82,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import compose.icons.FontAwesomeIcons
 import compose.icons.fontawesomeicons.Solid
@@ -101,15 +99,19 @@ import dev.dimension.flare.common.Message
 import dev.dimension.flare.data.datasource.microblog.ComposeConfig
 import dev.dimension.flare.data.datasource.microblog.ComposeData
 import dev.dimension.flare.model.AccountType
+import dev.dimension.flare.ui.component.AboveAnchorPopupPositionProvider
 import dev.dimension.flare.ui.component.AdaptiveFullScreenDialogScaffold
 import dev.dimension.flare.ui.component.ComposeReplyRestrictionMenu
 import dev.dimension.flare.ui.component.EmojiPicker
 import dev.dimension.flare.ui.component.EmojiPickerDismissAction
+import dev.dimension.flare.ui.component.EmojiPickerExpandedStyle
+import dev.dimension.flare.ui.component.EmojiPickerState
 import dev.dimension.flare.ui.component.FAIcon
 import dev.dimension.flare.ui.component.FlareDropdownMenu
 import dev.dimension.flare.ui.component.adaptiveComposeContainerColor
 import dev.dimension.flare.ui.component.platform.LocalWindowSizeClass
 import dev.dimension.flare.ui.component.platform.WindowSizeClass
+import dev.dimension.flare.ui.component.rememberEmojiPickerState
 import dev.dimension.flare.ui.component.status.StatusVisibilityComponent
 import dev.dimension.flare.ui.model.UiEmoji
 import dev.dimension.flare.ui.model.UiState
@@ -205,6 +207,12 @@ internal fun ComposeScreen(
         )
     }
     var showCloseConfirmDialog by rememberSaveable { mutableStateOf(false) }
+    val emojiPickerState = rememberEmojiPickerState()
+    LaunchedEffect(state.showEmojiMenu) {
+        if (!state.showEmojiMenu) {
+            emojiPickerState.reset()
+        }
+    }
     val photoPickerLauncher =
         rememberLauncherForActivityResult(
             contract = ActivityResultContracts.OpenMultipleDocuments(),
@@ -478,28 +486,63 @@ internal fun ComposeScreen(
 
             state.state.emojiState.onSuccess { emojis ->
                 AnimatedVisibility(emojis.size > 0) {
-                    IconButton(
-                        onClick = {
-                            val nextVisible = !state.showEmojiMenu
-                            if (nextVisible && !isExpandedLayout) {
-                                keyboardController?.hide()
-                            }
-                            state.setShowEmojiMenu(nextVisible)
-                        },
-                    ) {
-                        FAIcon(
-                            imageVector = FontAwesomeIcons.Solid.FaceSmile,
-                            contentDescription =
-                                stringResource(
-                                    id =
-                                        if (state.showEmojiMenu) {
-                                            R.string.compose_hide_emoji_picker
-                                        } else {
-                                            R.string.compose_show_emoji_picker
+                    Box {
+                        IconButton(
+                            onClick = {
+                                val nextVisible = !state.showEmojiMenu
+                                if (nextVisible && !isExpandedLayout) {
+                                    keyboardController?.hide()
+                                }
+                                state.setShowEmojiMenu(nextVisible)
+                            },
+                        ) {
+                            FAIcon(
+                                imageVector = FontAwesomeIcons.Solid.FaceSmile,
+                                contentDescription =
+                                    stringResource(
+                                        id =
+                                            if (state.showEmojiMenu) {
+                                                R.string.compose_hide_emoji_picker
+                                            } else {
+                                                R.string.compose_show_emoji_picker
+                                            },
+                                    ),
+                                height = 18.dp,
+                            )
+                        }
+                        if (state.showEmojiMenu && isExpandedLayout) {
+                            val density = LocalDensity.current
+                            val positionProvider =
+                                remember(density) {
+                                    AboveAnchorPopupPositionProvider(
+                                        verticalGapPx = with(density) { 8.dp.roundToPx() },
+                                        windowMarginPx = with(density) { 12.dp.roundToPx() },
+                                    )
+                                }
+                            Popup(
+                                popupPositionProvider = positionProvider,
+                                onDismissRequest = { state.setShowEmojiMenu(false) },
+                                properties =
+                                    PopupProperties(
+                                        focusable = true,
+                                        dismissOnBackPress = true,
+                                        dismissOnClickOutside = true,
+                                    ),
+                            ) {
+                                EmojiPicker(
+                                    data = emojis.data,
+                                    onEmojiSelected = state::selectEmoji,
+                                    accountType = emojis.accountType,
+                                    pickerState = emojiPickerState,
+                                    dismissAction =
+                                        EmojiPickerDismissAction.Done {
+                                            state.setShowEmojiMenu(false)
                                         },
-                                ),
-                            height = 18.dp,
-                        )
+                                    isExpandedLayout = true,
+                                    expandedStyle = EmojiPickerExpandedStyle.Popover,
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -726,11 +769,11 @@ internal fun ComposeScreen(
         }
     }
 
-    if (state.showEmojiMenu) {
+    if (state.showEmojiMenu && !isExpandedLayout) {
         state.state.emojiState.onSuccess { emojis ->
-            ComposeEmojiPickerOverlay(
+            ComposeEmojiPickerSheet(
                 emojis = emojis,
-                isExpandedLayout = isExpandedLayout,
+                pickerState = emojiPickerState,
                 onEmojiSelected = state::selectEmoji,
                 onDismiss = { state.setShowEmojiMenu(false) },
             )
@@ -740,64 +783,43 @@ internal fun ComposeScreen(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ComposeEmojiPickerOverlay(
+private fun ComposeEmojiPickerSheet(
     emojis: dev.dimension.flare.ui.model.EmojiData,
-    isExpandedLayout: Boolean,
+    pickerState: EmojiPickerState,
     onEmojiSelected: (UiEmoji) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val stateHolder = rememberSaveableStateHolder()
-    if (isExpandedLayout) {
-        Dialog(
-            onDismissRequest = onDismiss,
-            properties = DialogProperties(usePlatformDefaultWidth = false),
-        ) {
-            Box(modifier = Modifier.padding(24.dp).imePadding()) {
-                stateHolder.SaveableStateProvider("compose_emoji_picker") {
-                    EmojiPicker(
-                        data = emojis.data,
-                        onEmojiSelected = onEmojiSelected,
-                        accountType = emojis.accountType,
-                        dismissAction = EmojiPickerDismissAction.Done(onDismiss),
-                        isExpandedLayout = true,
-                    )
-                }
-            }
-        }
-    } else {
-        val scope = rememberCoroutineScope()
-        val sheetState =
-            rememberBottomSheetState(
-                initialValue = SheetValue.PartiallyExpanded,
-                enabledValues = setOf(SheetValue.Hidden, SheetValue.PartiallyExpanded, SheetValue.Expanded),
-            )
-        ModalBottomSheet(
-            onDismissRequest = onDismiss,
-            sheetState = sheetState,
-            contentWindowInsets = { BottomSheetDefaults.modalWindowInsets.only(WindowInsetsSides.Top) },
-        ) {
-            stateHolder.SaveableStateProvider("compose_emoji_picker") {
-                EmojiPicker(
-                    data = emojis.data,
-                    onEmojiSelected = onEmojiSelected,
-                    accountType = emojis.accountType,
-                    dismissAction =
-                        EmojiPickerDismissAction.Done {
-                            scope.launch {
-                                try {
-                                    sheetState.hide()
-                                } finally {
-                                    onDismiss()
-                                }
-                            }
-                        },
-                    isExpandedLayout = false,
-                    onRequestExpand = {
-                        scope.launch { sheetState.expand() }
-                    },
-                )
-            }
-        }
+    val scope = rememberCoroutineScope()
+    val sheetState =
+        rememberBottomSheetState(
+            initialValue = SheetValue.PartiallyExpanded,
+            enabledValues = setOf(SheetValue.Hidden, SheetValue.PartiallyExpanded, SheetValue.Expanded),
+        )
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        contentWindowInsets = { BottomSheetDefaults.modalWindowInsets.only(WindowInsetsSides.Top) },
+    ) {
+        EmojiPicker(
+            data = emojis.data,
+            onEmojiSelected = onEmojiSelected,
+            accountType = emojis.accountType,
+            pickerState = pickerState,
+            dismissAction =
+                EmojiPickerDismissAction.Done {
+                    scope.launch {
+                        try {
+                            sheetState.hide()
+                        } finally {
+                            onDismiss()
+                        }
+                    }
+                },
+            isExpandedLayout = false,
+            onRequestExpand = {
+                scope.launch { sheetState.expand() }
+            },
+        )
     }
 }
 
