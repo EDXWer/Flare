@@ -769,6 +769,48 @@ class SyncPluginCatalogPrTest(unittest.TestCase):
             self.assertEqual(entry["commitSha"], "b" * 40)
             self.assertEqual(entry["localizations"], {"en": {"name": "Master EN"}})
 
+    def test_failed_refresh_rejects_merged_catalog_exceeding_one_mib(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            remote, repo = init_repo_with_remote(
+                Path(tmp),
+                [make_plugin("dev.maxlec.zhihu", "知乎", "0.3.0", "2026-12-12", "a" * 40)],
+            )
+            oversized_locs = {f"en-{i:03d}": {"description": "x" * 4096} for i in range(260)}
+            write_catalog(
+                repo,
+                [
+                    {
+                        **make_plugin("dev.maxlec.zhihu", "知乎", "0.4.0", "2026-12-20", "b" * 40),
+                        "localizations": oversized_locs,
+                    }
+                ],
+            )
+            first_gh = FakeGh()
+            self.assertEqual(
+                sync_pr(repo, "docs/plugins/index.json", "master", "chore/update-plugin-catalog", "tok", gh_runner=first_gh),
+                "created_pr",
+            )
+            pr_oid_before = git("rev-parse", "refs/heads/chore/update-plugin-catalog", cwd=remote)
+
+            # Working tree matches master's small catalog; merging PR's oversized localizations must fail before writing.
+            small_catalog = [make_plugin("dev.maxlec.zhihu", "知乎", "0.3.0", "2026-12-12", "a" * 40)]
+            write_catalog(repo, small_catalog)
+            original_text = (repo / "docs" / "plugins" / "index.json").read_text(encoding="utf-8")
+            second_gh = FakeGh(open_prs=[make_pr(42, first_gh.create_url, auto_merge={"merge_method": "merge"})])
+            with self.assertRaisesRegex(ValueError, "1 MiB"):
+                sync_pr(
+                    repo,
+                    "docs/plugins/index.json",
+                    "master",
+                    "chore/update-plugin-catalog",
+                    "tok",
+                    gh_runner=second_gh,
+                    failed_plugins=["dev.maxlec.zhihu"],
+                )
+            self.assertEqual((repo / "docs" / "plugins" / "index.json").read_text(encoding="utf-8"), original_text)
+            self.assertEqual(git("rev-parse", "refs/heads/chore/update-plugin-catalog", cwd=remote), pr_oid_before)
+            self.assertEqual([c for c in second_gh.calls if c[:2] in (["pr", "edit"], ["pr", "create"])], [])
+
     def test_main_forwards_overrides_flag_to_sync_pr(self):
         with patch("sync_plugin_catalog_pr.sync_pr", return_value="noop") as sync_mock:
             code = main([

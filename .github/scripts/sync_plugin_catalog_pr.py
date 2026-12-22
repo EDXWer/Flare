@@ -19,6 +19,7 @@ if _SCRIPT_DIR not in sys.path:
 
 from update_plugin_catalog import (  # noqa: E402
     LOCALIZATION_FIELDS,
+    MAX_CATALOG_BYTES,
     apply_overrides_to_entry,
     load_overrides,
 )
@@ -344,6 +345,8 @@ def _preserve_pending_failed_entries(
         return current_bytes
 
     serialized = (json.dumps(current_catalog, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+    if len(serialized) > MAX_CATALOG_BYTES:
+        raise ValueError("Merged plugin catalog exceeds 1 MiB")
     (repo / rel_path).write_bytes(serialized)
     return serialized
 
