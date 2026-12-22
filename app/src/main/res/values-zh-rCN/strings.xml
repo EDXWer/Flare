@@ -740,6 +740,8 @@
     <string name="clear_search">清除搜索</string>
     <string name="collapsed">已折叠</string>
     <string name="compose_add_media">添加图像或视频</string>
+    <string name="compose_media_picker_photos_and_videos">照片和视频</string>
+    <string name="compose_media_picker_files">文件</string>
     <string name="compose_add_poll_option">添加投票选项</string>
     <string name="compose_change_visibility">更改帖子可见性。当前： %1$s</string>
     <string name="compose_disable_content_warning">删除内容警告</string>
