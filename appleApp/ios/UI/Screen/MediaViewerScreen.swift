@@ -48,6 +48,7 @@ struct MediaViewerScreen: View {
     @State private var playbackRate: Float = 1
     @State private var isFastPlayback = false
     @State private var isLandscapeViewing = false
+    @State private var landscapeTransition = MediaViewerLandscapeTransitionState()
     @State private var postSheetPresented = false
     @State private var postSummary = MediaViewerPostSummaryState()
     @State private var postDetent: PresentationDetent = .height(120)
@@ -230,20 +231,48 @@ struct MediaViewerScreen: View {
             isFastPlayback = false
         }
         .onChange(of: isLandscapeViewing) { _, newValue in
-            MediaOrientationController.setLandscape(newValue)
+            applyOrientationAction(
+                landscapeTransition.requestLandscape(
+                    newValue,
+                    isCurrentlyLandscape: MediaOrientationController.isLandscape
+                )
+            )
         }
         .onDisappear {
             imageTranslation.presenter.close()
-            if isLandscapeViewing {
-                MediaOrientationController.setLandscape(false)
-            }
+            applyOrientationAction(landscapeTransition.disappear(isLandscapeViewing: isLandscapeViewing))
         }
         .onChange(of: shouldShowPostSheet) { _, visible in
             guard !visible else { return }
-            postSheetPresented = false
+            if postSheetPresented {
+                landscapeTransition.beginPostSheetDismissal()
+                postSheetPresented = false
+            }
             postSummary.reset()
             postSummaryMeasureGeneration = 0
             postSheetSettleGeneration = 0
+        }
+        .onGeometryChange(for: Bool.self) { proxy in
+            proxy.size.width > proxy.size.height
+        } action: { isWide in
+            guard !isWide, let generation = landscapeTransition.portraitWaitGeneration else { return }
+            MediaOrientationController.whenRotationCompletes {
+                landscapeTransition.portraitRotationDidSettle(generation: generation)
+            }
+        }
+        // Fallback if UIKit/SwiftUI cancels an unpresented sheet without firing onDismiss.
+        .task(id: landscapeTransition.isDismissingPostSheet) {
+            guard landscapeTransition.isDismissingPostSheet else { return }
+            try? await Task.sleep(for: .milliseconds(750))
+            guard !Task.isCancelled else { return }
+            applyOrientationAction(landscapeTransition.postSheetDidDismiss())
+        }
+        // Fallback when the scene stays wide after requesting portrait (e.g., iPad multitasking).
+        .task(id: landscapeTransition.portraitWaitGeneration) {
+            guard let generation = landscapeTransition.portraitWaitGeneration else { return }
+            try? await Task.sleep(for: .milliseconds(600))
+            guard !Task.isCancelled else { return }
+            landscapeTransition.portraitRotationDidSettle(generation: generation)
         }
         .task(id: postSummaryMeasureGeneration) {
             guard postSummaryMeasureGeneration > 0 else { return }
@@ -274,8 +303,13 @@ struct MediaViewerScreen: View {
                     .accessibilityHidden(true)
             }
         }
-        .sheet(isPresented: $postSheetPresented) {
+        .sheet(isPresented: $postSheetPresented, onDismiss: {
+            applyOrientationAction(landscapeTransition.postSheetDidDismiss())
+        }) {
             mediaPostSheet
+                .onAppear {
+                    landscapeTransition.postSheetDidAppear(isPresented: postSheetPresented)
+                }
                 .imageTranslationErrorAlert(state: imageTranslation.state, media: selectedMedia, enabled: postSheetPresented)
         }
         .imageTranslationErrorAlert(state: imageTranslation.state, media: selectedMedia, enabled: !postSheetPresented)
@@ -332,7 +366,12 @@ struct MediaViewerScreen: View {
     private var topOverlay: some View {
         HStack(spacing: 8) {
             topOverlayButton(width: 44, action: {
-                if postExpanded { collapsePost() } else { dismiss() }
+                if postExpanded {
+                    collapsePost()
+                } else {
+                    landscapeTransition.beginViewerDismissal()
+                    dismiss()
+                }
             }) {
                 Image(fontAwesome: .xmark)
             }
@@ -467,7 +506,23 @@ struct MediaViewerScreen: View {
     }
 
     private var shouldShowPostSheet: Bool {
-        reservesPostSheet && showData
+        reservesPostSheet && showData && !landscapeTransition.blocksPostSheetPresentation
+    }
+
+    private func applyOrientationAction(_ action: MediaViewerOrientationAction) {
+        switch action {
+        case .none:
+            return
+        case .setLandscape(true):
+            MediaOrientationController.setLandscape(true)
+        case .setLandscape(false):
+            let generation = landscapeTransition.portraitWaitGeneration
+            MediaOrientationController.setLandscape(false) {
+                if let generation {
+                    landscapeTransition.portraitRotationDidSettle(generation: generation)
+                }
+            }
+        }
     }
 
     private var postExpanded: Bool {
@@ -499,6 +554,7 @@ struct MediaViewerScreen: View {
     private func presentPostSheet() {
         guard postSummary.hasMeasurement, shouldShowPostSheet, !postSheetPresented else { return }
         postDetent = .height(postSummary.height)
+        landscapeTransition.postSheetWillPresent()
         postSheetPresented = true
         postSummary.beginPresentation()
         postSheetSettleGeneration += 1
@@ -721,6 +777,7 @@ struct MediaViewerScreen: View {
         }
 
         isDismissing = true
+        landscapeTransition.beginViewerDismissal()
         let direction = pan.overscrollEdge ?? MediaViewerDismissGesturePolicy.dismissDirection(
             translationY: pan.translation.y,
             velocityY: pan.velocity.y

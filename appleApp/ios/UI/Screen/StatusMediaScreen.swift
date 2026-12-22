@@ -116,29 +116,6 @@ extension StatusMediaScreen {
     }
 }
 
-@MainActor
-enum MediaOrientationController {
-    static func setLandscape(_ enabled: Bool) {
-        guard let scene = UIApplication.shared.connectedScenes
-            .compactMap({ $0 as? UIWindowScene })
-            .first(where: { $0.activationState == .foregroundActive }) else {
-            return
-        }
-
-        scene.mediaKeyWindow?.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
-        let orientations: UIInterfaceOrientationMask = enabled ? .landscapeRight : .portrait
-        scene.requestGeometryUpdate(.iOS(interfaceOrientations: orientations)) { error in
-            print("Media orientation request failed: \(error)")
-        }
-    }
-}
-
-private extension UIWindowScene {
-    var mediaKeyWindow: UIWindow? {
-        windows.first { $0.isKeyWindow }
-    }
-}
-
 struct AdaptiveKFImage: View {
     let data: any UiMedia
     let placeholder: UiMedia?
