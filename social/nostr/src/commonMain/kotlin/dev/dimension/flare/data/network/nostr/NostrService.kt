@@ -65,6 +65,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlin.time.Clock
@@ -82,6 +83,21 @@ internal val defaultNostrRelays: List<String> =
         "wss://nostr.bitcoiner.social",
     )
 
+internal sealed interface NostrMetadataFetchResult {
+    data class Found(
+        val event: MetadataEvent,
+    ) : NostrMetadataFetchResult
+
+    data object ConfirmedEmpty : NostrMetadataFetchResult
+
+    data class Failed(
+        val message: String,
+    ) : NostrMetadataFetchResult
+}
+
+internal fun MetadataEvent.parseContentJsonObject(): JsonObject? =
+    runCatching { JSON.parseToJsonElement(content) as? JsonObject }.getOrNull()
+
 internal class NostrService(
     private val cache: NostrCache,
     private val accountKey: MicroBlogKey,
@@ -91,6 +107,7 @@ internal class NostrService(
     private val suppliedClient: INostrClient? = null,
     private val relayInfoClient: HttpClient = ktorClient(ProxyRef.System) { expectSuccess = true },
     private val publicEventCache: NostrPublicEventCache = NostrPublicEventCache(),
+    private val suppliedBlossomClient: HttpClient? = null,
 ) : AutoCloseable {
     companion object {
         private val HEX_KEY_REGEX = Regex("^[0-9a-fA-F]{64}\$")
@@ -260,11 +277,20 @@ internal class NostrService(
     private val client get() = suppliedClient ?: relayClient.client
     internal val canSign: Boolean get() = signerHandle.canSign
     private val blossomUploader by lazy {
-        NostrBlossomUploader(
-            buildAuthHeader = { sha256 ->
-                buildBlossomAuthorizationHeader(buildBlossomUploadAuthEvent(sha256))
-            },
-        )
+        if (suppliedBlossomClient != null) {
+            NostrBlossomUploader(
+                buildAuthHeader = { sha256 ->
+                    buildBlossomAuthorizationHeader(buildBlossomUploadAuthEvent(sha256))
+                },
+                httpClient = suppliedBlossomClient,
+            )
+        } else {
+            NostrBlossomUploader(
+                buildAuthHeader = { sha256 ->
+                    buildBlossomAuthorizationHeader(buildBlossomUploadAuthEvent(sha256))
+                },
+            )
+        }
     }
 
     override fun close() {
@@ -668,6 +694,64 @@ internal class NostrService(
         sendEventBuilder(eventTemplate(MuteListEvent.KIND, tags = users.map(::pTag)))
     }
 
+    internal suspend fun fetchLatestMetadataEventResult(pubKeyHex: String): NostrMetadataFetchResult {
+        val fetchResult =
+            try {
+                client.fetchNostrEventsResult(
+                    relays = currentRelays.value,
+                    filters =
+                        listOf(
+                            Filter(
+                                authors = listOf(pubKeyHex),
+                                kinds = listOf(MetadataEvent.KIND),
+                                limit = MIN_METADATA_EVENT_LIMIT,
+                            ),
+                        ),
+                )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                return NostrMetadataFetchResult.Failed(
+                    error.message?.takeIf { it.isNotBlank() } ?: "Failed to fetch Nostr profile metadata",
+                )
+            }
+        if (!fetchResult.anyRelayServed) {
+            return NostrMetadataFetchResult.Failed(
+                fetchResult.detail ?: "Failed to fetch Nostr profile metadata from relays",
+            )
+        }
+        val metadataEvents =
+            fetchResult.events
+                .map { it.toCompatEvent() }
+                .filterIsInstance<MetadataEvent>()
+        if (metadataEvents.isEmpty()) {
+            return NostrMetadataFetchResult.ConfirmedEmpty
+        }
+        val validEvent =
+            metadataEvents
+                .sortedWith(compareByDescending<MetadataEvent> { it.createdAt }.thenBy { it.id })
+                .firstOrNull { it.parseContentJsonObject() != null }
+                ?: return NostrMetadataFetchResult.Failed("Failed to parse kind-0 profile metadata JSON from relays")
+        return NostrMetadataFetchResult.Found(validEvent)
+    }
+
+    internal suspend fun publishMetadata(contentJson: JsonObject): UiProfile {
+        val signedEvent =
+            sendEventTemplate(
+                eventTemplate(
+                    kind = MetadataEvent.KIND,
+                    content = contentJson.toString(),
+                ),
+            )
+        val metadata = (signedEvent.toCompatEvent() as? MetadataEvent)?.contactMetaData()
+        val cachedProfile = if (metadata == null) cache.getProfiles(listOf(pubKeyHex))[pubKeyHex] else null
+        return profileOf(
+            pubKey = pubKeyHex,
+            metadata = metadata,
+            cachedProfile = cachedProfile,
+        )
+    }
+
     internal suspend fun uploadMedia(
         serverUrl: String,
         media: UploadMedia,
@@ -962,7 +1046,9 @@ internal class NostrService(
         return limits
     }
 
-    private suspend fun sendEventBuilder(builder: EventTemplate<out QuartzEvent>): String {
+    private suspend fun sendEventBuilder(builder: EventTemplate<out QuartzEvent>): String = sendEventTemplate(builder).id
+
+    private suspend fun sendEventTemplate(builder: EventTemplate<out QuartzEvent>): QuartzEvent {
         requireWritable()
         val relays = currentRelays.value
         val required = minOf(3, relays.size)
@@ -977,7 +1063,8 @@ internal class NostrService(
         require(eligible.size >= required) {
             checks.mapNotNull { (relay, error) -> error?.let { "${relay.url}: $it" } }.joinToString("; ")
         }
-        return client.publishNostrEvent(event, eligible)
+        client.publishNostrEvent(event, eligible)
+        return event
     }
 
     private fun requireWritable() {
