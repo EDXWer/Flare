@@ -1,11 +1,19 @@
 package dev.dimension.flare.ui.screen.settings
 
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import dev.dimension.flare.data.datasource.microblog.account.AccountSettingDestination
 import dev.dimension.flare.data.datasource.microblog.account.AccountSettingEntry
 import dev.dimension.flare.data.datasource.microblog.account.AccountSettingsAvailability
@@ -22,7 +30,9 @@ import dev.dimension.flare.ui.presenter.settings.AccountsState
 import dev.dimension.flare.ui.route.Route
 import dev.dimension.flare.ui.theme.FlareTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
@@ -276,6 +286,100 @@ class DesktopAccountEditMenuTest {
         compose.onNodeWithText("Edit profile").assertIsDisplayed().performClick()
         compose.runOnIdle {
             assertEquals(listOf(profile.key), clickedAccounts)
+        }
+    }
+
+    @Test
+    fun echoTrackerHandlesRapidEditsCoalescedEchoesAndExternalUpdates() {
+        val tracker = TextFieldEchoTracker("a")
+
+        // Rapid edits before any echo arrives must all be dispatched.
+        assertTrue(tracker.onUserTextChanged("ab"))
+        assertTrue(tracker.onUserTextChanged("abc"))
+        assertFalse(tracker.onUserTextChanged("abc"))
+
+        // Initial external value arriving late must not clobber user input.
+        assertFalse(tracker.onExternalValue("a"))
+
+        // Delayed sequential echoes are ignored without overwriting local text.
+        assertFalse(tracker.onExternalValue("ab"))
+        assertFalse(tracker.onExternalValue("abc"))
+
+        // Coalesced echo consumes intermediate pending entries.
+        assertTrue(tracker.onUserTextChanged("abcd"))
+        assertTrue(tracker.onUserTextChanged("abcde"))
+        assertFalse(tracker.onExternalValue("abcde"))
+
+        // Backspace back to an earlier value echoes in FIFO order.
+        assertTrue(tracker.onUserTextChanged("abcd"))
+        assertTrue(tracker.onUserTextChanged("abc"))
+        assertTrue(tracker.onUserTextChanged("abcd"))
+        assertFalse(tracker.onExternalValue("abcd"))
+        assertFalse(tracker.onExternalValue("abc"))
+        assertFalse(tracker.onExternalValue("abcd"))
+
+        // Genuine external update while idle replaces local text and suppresses re-dispatch.
+        assertTrue(tracker.onExternalValue("reset"))
+        assertFalse(tracker.onUserTextChanged("reset"))
+
+        // Genuine external update while edits are in flight replaces local text.
+        assertTrue(tracker.onUserTextChanged("reset!"))
+        assertTrue(tracker.onExternalValue("reloaded"))
+        assertFalse(tracker.onUserTextChanged("reloaded"))
+    }
+
+    @Test
+    fun controlledTextFieldPreservesRapidEditsAcrossDelayedEchoAndAppliesExternalUpdates() {
+        var externalValue by mutableStateOf("a")
+        val dispatched = mutableListOf<String>()
+
+        compose.setContent {
+            FlareTheme(isDarkTheme = false) {
+                CompositionLocalProvider(LocalTimelineAppearance provides TimelineAppearance()) {
+                    FluentControlledTextField(
+                        value = externalValue,
+                        onValueChange = { dispatched += it },
+                        modifier = Modifier.semantics { contentDescription = "Display name" },
+                    )
+                }
+            }
+        }
+
+        val field = compose.onNodeWithContentDescription("Display name")
+        field.performClick()
+        // Rapid edits while externalValue lags at "a" (simulating Molecule recomposition lag).
+        field.performTextInput("b")
+        field.performTextInput("c")
+        compose.runOnIdle {
+            assertEquals(listOf("ab", "abc"), dispatched)
+        }
+        field.assertTextEquals("abc")
+
+        // Stale intermediate echo must not erase "c".
+        compose.runOnIdle {
+            externalValue = "ab"
+        }
+        compose.waitForIdle()
+        field.assertTextEquals("abc")
+
+        // Final echo completes without re-dispatching.
+        compose.runOnIdle {
+            externalValue = "abc"
+        }
+        compose.waitForIdle()
+        field.assertTextEquals("abc")
+        compose.runOnIdle {
+            assertEquals(listOf("ab", "abc"), dispatched)
+        }
+
+        // Genuine external update replaces the field without echoing back to onValueChange.
+        compose.runOnIdle {
+            externalValue = "reset"
+        }
+        compose.waitForIdle()
+        field.assertTextEquals("reset")
+        compose.runOnIdle {
+            assertEquals(listOf("ab", "abc"), dispatched)
         }
     }
 }

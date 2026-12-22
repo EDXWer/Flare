@@ -1256,8 +1256,45 @@ private fun DesktopFieldSupportingRow(
     }
 }
 
+internal class TextFieldEchoTracker(
+    initialValue: String,
+) {
+    private val pendingDispatches = ArrayDeque<String>()
+    private var lastObservedText: String = initialValue
+    private var lastExternalValue: String = initialValue
+
+    fun onUserTextChanged(currentText: String): Boolean {
+        if (currentText == lastObservedText) {
+            return false
+        }
+        lastObservedText = currentText
+        pendingDispatches.addLast(currentText)
+        return true
+    }
+
+    fun onExternalValue(value: String): Boolean {
+        if (value == lastExternalValue) {
+            return false
+        }
+        lastExternalValue = value
+        val matchIndex = pendingDispatches.indexOf(value)
+        if (matchIndex >= 0) {
+            repeat(matchIndex + 1) {
+                pendingDispatches.removeFirst()
+            }
+            return false
+        }
+        pendingDispatches.clear()
+        if (value == lastObservedText) {
+            return false
+        }
+        lastObservedText = value
+        return true
+    }
+}
+
 @Composable
-private fun FluentControlledTextField(
+internal fun FluentControlledTextField(
     value: String,
     onValueChange: (String) -> Unit,
     modifier: Modifier = Modifier,
@@ -1268,21 +1305,17 @@ private fun FluentControlledTextField(
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
 ) {
     val textFieldState = rememberTextFieldState(initialText = value)
-    val latestValue by rememberUpdatedState(value)
     val latestOnValueChange by rememberUpdatedState(onValueChange)
-    val lastDispatched = remember { mutableStateOf(value) }
+    val echoTracker = remember { TextFieldEchoTracker(value) }
     LaunchedEffect(value) {
-        if (textFieldState.text.toString() != value) {
+        if (echoTracker.onExternalValue(value) && textFieldState.text.toString() != value) {
             textFieldState.edit { replace(0, length, value) }
         }
-        lastDispatched.value = value
     }
     LaunchedEffect(textFieldState) {
         snapshotFlow { textFieldState.text.toString() }
             .collect { current ->
-                // Ignore stale snapshots emitted before LaunchedEffect(value) applies external updates.
-                if (current != lastDispatched.value && lastDispatched.value == latestValue) {
-                    lastDispatched.value = current
+                if (echoTracker.onUserTextChanged(current)) {
                     latestOnValueChange(current)
                 }
             }
