@@ -15,6 +15,40 @@ final class AccountEditViewTests: XCTestCase {
             AccountEditView.init
     }
 
+    func testProfileHeaderAccessorySignatureTracksMyAccountKeyTransitions() {
+        func signature(myAccountKey: UiState<MicroBlogKey>) -> ProfileHeaderAccessorySignature {
+            ProfileHeaderAccessorySignature(
+                userState: UiStateLoading(),
+                relationState: UiStateLoading(),
+                followButtonState: UiStateLoading(),
+                isMe: UiStateSuccess(data: KotlinBoolean(bool: true)),
+                myAccountKey: myAccountKey,
+                accountSettingsAvailability: AccountSettingsAvailability(
+                    canEditProfile: true,
+                    hasAccountSettings: true
+                ),
+                timelineAppearance: TimelineAppearance.companion.Default,
+                dynamicTypeSize: .medium,
+                horizontalSizeClass: .compact,
+                showsTimelineDivider: false
+            )
+        }
+
+        let loading = signature(myAccountKey: UiStateLoading())
+        let error = signature(myAccountKey: UiStateError(throwable: KotlinThrowable(message: "offline")))
+        let aliceExample = signature(myAccountKey: UiStateSuccess(data: MicroBlogKey(id: "alice", host: "example.org")))
+        let aliceExampleAgain = signature(myAccountKey: UiStateSuccess(data: MicroBlogKey(id: "alice", host: "example.org")))
+        let aliceOtherHost = signature(myAccountKey: UiStateSuccess(data: MicroBlogKey(id: "alice", host: "other.org")))
+        let bobExample = signature(myAccountKey: UiStateSuccess(data: MicroBlogKey(id: "bob", host: "example.org")))
+
+        XCTAssertNotEqual(loading, error)
+        XCTAssertNotEqual(loading, aliceExample)
+        XCTAssertNotEqual(error, aliceExample)
+        XCTAssertEqual(aliceExample, aliceExampleAgain)
+        XCTAssertNotEqual(aliceExample, aliceOtherHost)
+        XCTAssertNotEqual(aliceExample, bobExample)
+    }
+
     func testSettingsOnlyModeHidesSaveButtonAndRendersSettingRows() async throws {
         let state = FakeAccountEditState(
             account: UiStateSuccess(data: makeAccount(platformId: "Nostr")),

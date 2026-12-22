@@ -273,6 +273,8 @@ targets:
       - path: ios/UI/Component/Status/StatusMediaCarouselLayout.swift
       - path: ios/UI/Component/TimelineLayoutPolicy.swift
       - path: ios/UI/Component/TimelineHostedAccessoryView.swift
+      - path: ios/UI/Component/ProfileHeaderAccessorySignature.swift
+      - path: ios/UI/Component/UIKitAppearance.swift
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES
