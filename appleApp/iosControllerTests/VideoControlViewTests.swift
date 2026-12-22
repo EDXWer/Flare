@@ -261,6 +261,16 @@ final class VideoControlViewTests: XCTestCase {
 
         let scrubberFrameAfter = try fixture.scrubber().convert(try fixture.scrubber().bounds, to: fixture.window)
         XCTAssertEqual(scrubberFrameAfter.width, scrubberFrameBefore.width, accuracy: 1.0)
+
+        // Verify stability for a wider speed label (0.75×) as well.
+        fixture.state.selectedSpeed = .threeQuarters
+        try await fixture.settle()
+        let widerBefore = try fixture.scrubber().convert(try fixture.scrubber().bounds, to: fixture.window)
+        fixture.state.isFastPlayback = true
+        fixture.state.playbackRateOverride = 2
+        try await fixture.settle()
+        let widerDuringFast = try fixture.scrubber().convert(try fixture.scrubber().bounds, to: fixture.window)
+        XCTAssertEqual(widerDuringFast.width, widerBefore.width, accuracy: 1.0)
     }
 
     func testLeadingTimeLabelWidthRemainsStableAcrossTenMinuteBoundary() async throws {

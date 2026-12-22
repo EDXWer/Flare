@@ -1114,22 +1114,45 @@ private const val SEEK_END_LOOP_POSITION_MS = 500L
 private const val SEEK_SETTLE_TIMEOUT_MS = 350L
 private val SPEED_SLOT_MIN_WIDTH = 64.dp
 
+internal data class PendingVideoSeek(
+    val targetPositionMs: Long,
+    val previousPositionMs: Long,
+    val startedAtMs: Long,
+    val isPlaying: Boolean,
+)
+
 internal fun hasPendingVideoSeekSettled(
     playerPositionMs: Long,
-    targetPositionMs: Long,
+    pendingSeek: PendingVideoSeek,
     durationMs: Long,
-    elapsedMs: Long,
+    nowMs: Long,
 ): Boolean {
-    if (elapsedMs >= SEEK_SETTLE_TIMEOUT_MS) return true
-    if (abs(playerPositionMs - targetPositionMs) <= SEEK_SETTLE_TOLERANCE_MS) return true
+    if (nowMs - pendingSeek.startedAtMs >= SEEK_SETTLE_TIMEOUT_MS) return true
+    if (abs(playerPositionMs - pendingSeek.targetPositionMs) <= SEEK_SETTLE_TOLERANCE_MS) return true
     if (
-        durationMs > 0 &&
-        targetPositionMs >= durationMs - SEEK_SETTLE_TOLERANCE_MS &&
+        pendingSeek.isPlaying &&
+        durationMs > SEEK_END_LOOP_POSITION_MS &&
+        pendingSeek.previousPositionMs > SEEK_END_LOOP_POSITION_MS &&
+        pendingSeek.targetPositionMs >= durationMs - SEEK_SETTLE_TOLERANCE_MS &&
         playerPositionMs <= SEEK_END_LOOP_POSITION_MS
     ) {
         return true
     }
     return false
+}
+
+private fun formatPlayerTime(
+    positionMs: Long,
+    durationMs: Long,
+): Pair<String, String> {
+    val formattedDuration = durationMs.milliseconds.humanize()
+    val formattedTime =
+        buildString {
+            append(positionMs.milliseconds.humanize())
+            append(" / ")
+            append(formattedDuration)
+        }
+    return formattedTime to formattedDuration
 }
 
 @androidx.annotation.OptIn(UnstableApi::class)
@@ -1144,7 +1167,6 @@ private fun PlayerControl(
 ) {
     val playPauseButtonState = rememberPlayPauseButtonState(player)
     val playbackPositionLabel = stringResource(R.string.media_playback_position)
-    val motionScheme = MaterialTheme.motionScheme
     var isLoaded by remember { mutableStateOf(false) }
     LaunchedEffect(player) {
         while (!isLoaded) {
@@ -1164,17 +1186,7 @@ private fun PlayerControl(
                         .weight(1f)
                         .padding(16.dp),
             )
-            AnimatedVisibility(
-                visible = isFastPlayback,
-                enter =
-                    fadeIn(motionScheme.fastEffectsSpec()) +
-                        expandHorizontally(motionScheme.fastSpatialSpec(), expandFrom = Alignment.End) +
-                        scaleIn(initialScale = 0.88f, animationSpec = motionScheme.fastSpatialSpec()),
-                exit =
-                    fadeOut(motionScheme.fastEffectsSpec()) +
-                        shrinkHorizontally(motionScheme.fastSpatialSpec(), shrinkTowards = Alignment.End) +
-                        scaleOut(targetScale = 0.88f, animationSpec = motionScheme.fastSpatialSpec()),
-            ) {
+            AnimatedFastPlaybackBadge(visible = isFastPlayback) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     FastPlaybackBadge(label = VideoPlaybackSpeed.DOUBLE.label)
                     Spacer(Modifier.width(screenHorizontalPadding))
@@ -1184,37 +1196,37 @@ private fun PlayerControl(
             var time by remember { mutableStateOf("") }
             var durationText by remember { mutableStateOf("") }
             var isSliderChanging by remember { mutableStateOf(false) }
-            var pendingSeekTargetMs by remember { mutableStateOf<Long?>(null) }
-            var pendingSeekStartedAtMs by remember { mutableStateOf(0L) }
+            var pendingSeek by remember { mutableStateOf<PendingVideoSeek?>(null) }
             val sliderState = rememberSliderState()
             if (!isSliderChanging) {
-                LaunchedEffect(player, playPauseButtonState.showPlay) {
+                LaunchedEffect(player, playPauseButtonState.showPlay, pendingSeek) {
                     while (true) {
                         val duration = player.duration.coerceAtLeast(0)
                         val playerPosition = player.currentPosition.coerceIn(0, duration)
-                        val pendingTarget = pendingSeekTargetMs
+                        val activePending = pendingSeek
                         val displayedPosition =
-                            if (pendingTarget != null) {
-                                val elapsed = SystemClock.elapsedRealtime() - pendingSeekStartedAtMs
-                                if (hasPendingVideoSeekSettled(playerPosition, pendingTarget, duration, elapsed)) {
-                                    pendingSeekTargetMs = null
+                            if (activePending != null) {
+                                if (
+                                    hasPendingVideoSeekSettled(
+                                        playerPositionMs = playerPosition,
+                                        pendingSeek = activePending,
+                                        durationMs = duration,
+                                        nowMs = SystemClock.elapsedRealtime(),
+                                    )
+                                ) {
+                                    pendingSeek = null
                                     playerPosition
                                 } else {
-                                    pendingTarget.coerceIn(0, duration)
+                                    activePending.targetPositionMs.coerceIn(0, duration)
                                 }
                             } else {
                                 playerPosition
                             }
                         sliderState.value = if (duration > 0) displayedPosition.toFloat() / duration else 0f
-                        val formattedDuration = duration.milliseconds.humanize()
+                        val (formattedTime, formattedDuration) = formatPlayerTime(displayedPosition, duration)
                         durationText = formattedDuration
-                        time =
-                            buildString {
-                                append(displayedPosition.milliseconds.humanize())
-                                append(" / ")
-                                append(formattedDuration)
-                            }
-                        if (playPauseButtonState.showPlay && pendingSeekTargetMs == null) break
+                        time = formattedTime
+                        if (playPauseButtonState.showPlay && pendingSeek == null) break
                         delay(50)
                     }
                 }
@@ -1247,22 +1259,23 @@ private fun PlayerControl(
                 onValueChange = {
                     val duration = player.duration.coerceAtLeast(0)
                     isSliderChanging = true
-                    pendingSeekTargetMs = null
+                    pendingSeek = null
                     sliderState.value = it
-                    val formattedDuration = duration.milliseconds.humanize()
+                    val (formattedTime, formattedDuration) =
+                        formatPlayerTime((duration * it).toLong().coerceIn(0, duration), duration)
                     durationText = formattedDuration
-                    time =
-                        buildString {
-                            append((duration * it).toLong().milliseconds.humanize())
-                            append(" / ")
-                            append(formattedDuration)
-                        }
+                    time = formattedTime
                 },
                 onValueChangeFinished = {
                     val duration = player.duration.coerceAtLeast(0)
                     val targetMs = (duration * sliderState.value).toLong().coerceIn(0, duration)
-                    pendingSeekTargetMs = targetMs
-                    pendingSeekStartedAtMs = SystemClock.elapsedRealtime()
+                    pendingSeek =
+                        PendingVideoSeek(
+                            targetPositionMs = targetMs,
+                            previousPositionMs = player.currentPosition.coerceIn(0, duration),
+                            startedAtMs = SystemClock.elapsedRealtime(),
+                            isPlaying = !playPauseButtonState.showPlay,
+                        )
                     player.seekTo(targetMs)
                     isSliderChanging = false
                 },
@@ -1301,6 +1314,28 @@ private fun PlayerControl(
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
+private fun AnimatedFastPlaybackBadge(
+    visible: Boolean,
+    content: @Composable () -> Unit,
+) {
+    val motionScheme = MaterialTheme.motionScheme
+    AnimatedVisibility(
+        visible = visible,
+        enter =
+            fadeIn(motionScheme.fastEffectsSpec()) +
+                expandHorizontally(motionScheme.fastSpatialSpec(), expandFrom = Alignment.End) +
+                scaleIn(initialScale = 0.88f, animationSpec = motionScheme.fastSpatialSpec()),
+        exit =
+            fadeOut(motionScheme.fastEffectsSpec()) +
+                shrinkHorizontally(motionScheme.fastSpatialSpec(), shrinkTowards = Alignment.End) +
+                scaleOut(targetScale = 0.88f, animationSpec = motionScheme.fastSpatialSpec()),
+    ) {
+        content()
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
 private fun PlayerSpeedSlot(
     isFastPlayback: Boolean,
     selectedSpeed: VideoPlaybackSpeed,
@@ -1309,53 +1344,63 @@ private fun PlayerSpeedSlot(
     val motionScheme = MaterialTheme.motionScheme
     val density = LocalDensity.current
     var measuredMenuWidthPx by remember { mutableIntStateOf(0) }
-    val matchedWidth = maxOf(SPEED_SLOT_MIN_WIDTH, with(density) { measuredMenuWidthPx.toDp() })
+    var measuredBadgeWidthPx by remember { mutableIntStateOf(0) }
+    val matchedWidth =
+        maxOf(
+            SPEED_SLOT_MIN_WIDTH,
+            with(density) { maxOf(measuredMenuWidthPx, measuredBadgeWidthPx).toDp() },
+        )
 
     if (onSpeedSelected != null) {
-        AnimatedContent(
-            targetState = isFastPlayback,
-            transitionSpec = {
-                (
-                    fadeIn(motionScheme.fastEffectsSpec()) +
-                        scaleIn(initialScale = 0.88f, animationSpec = motionScheme.fastSpatialSpec())
-                ) togetherWith (
-                    fadeOut(motionScheme.fastEffectsSpec()) +
-                        scaleOut(targetScale = 0.88f, animationSpec = motionScheme.fastSpatialSpec())
-                ) using SizeTransform(clip = false)
-            },
-            contentAlignment = Alignment.Center,
-            label = "PlayerSpeedSlot",
-        ) { fast ->
-            if (fast) {
-                FastPlaybackBadge(
-                    label = VideoPlaybackSpeed.DOUBLE.label,
-                    minWidth = matchedWidth,
-                )
-            } else {
-                PlaybackSpeedMenu(
-                    selectedSpeed = selectedSpeed,
-                    onSpeedSelected = onSpeedSelected,
-                    minWidth = SPEED_SLOT_MIN_WIDTH,
-                    onMeasuredWidth = { width ->
-                        if (width > 0 && width != measuredMenuWidthPx) {
-                            measuredMenuWidthPx = width
-                        }
-                    },
-                )
+        Box(contentAlignment = Alignment.Center) {
+            FastPlaybackBadge(
+                label = VideoPlaybackSpeed.DOUBLE.label,
+                minWidth = SPEED_SLOT_MIN_WIDTH,
+                modifier =
+                    Modifier
+                        .alpha(0f)
+                        .clearAndSetSemantics {}
+                        .onSizeChanged { size ->
+                            if (size.width > 0 && size.width != measuredBadgeWidthPx) {
+                                measuredBadgeWidthPx = size.width
+                            }
+                        },
+            )
+            AnimatedContent(
+                targetState = isFastPlayback,
+                transitionSpec = {
+                    (
+                        fadeIn(motionScheme.fastEffectsSpec()) +
+                            scaleIn(initialScale = 0.88f, animationSpec = motionScheme.fastSpatialSpec())
+                    ) togetherWith (
+                        fadeOut(motionScheme.fastEffectsSpec()) +
+                            scaleOut(targetScale = 0.88f, animationSpec = motionScheme.fastSpatialSpec())
+                    ) using SizeTransform(clip = false)
+                },
+                contentAlignment = Alignment.Center,
+                label = "PlayerSpeedSlot",
+            ) { fast ->
+                if (fast) {
+                    FastPlaybackBadge(
+                        label = VideoPlaybackSpeed.DOUBLE.label,
+                        minWidth = matchedWidth,
+                    )
+                } else {
+                    PlaybackSpeedMenu(
+                        selectedSpeed = selectedSpeed,
+                        onSpeedSelected = onSpeedSelected,
+                        minWidth = matchedWidth,
+                        onMeasuredWidth = { width ->
+                            if (width > 0 && width != measuredMenuWidthPx) {
+                                measuredMenuWidthPx = width
+                            }
+                        },
+                    )
+                }
             }
         }
     } else {
-        AnimatedVisibility(
-            visible = isFastPlayback,
-            enter =
-                fadeIn(motionScheme.fastEffectsSpec()) +
-                    expandHorizontally(motionScheme.fastSpatialSpec(), expandFrom = Alignment.End) +
-                    scaleIn(initialScale = 0.88f, animationSpec = motionScheme.fastSpatialSpec()),
-            exit =
-                fadeOut(motionScheme.fastEffectsSpec()) +
-                    shrinkHorizontally(motionScheme.fastSpatialSpec(), shrinkTowards = Alignment.End) +
-                    scaleOut(targetScale = 0.88f, animationSpec = motionScheme.fastSpatialSpec()),
-        ) {
+        AnimatedFastPlaybackBadge(visible = isFastPlayback) {
             FastPlaybackBadge(
                 label = VideoPlaybackSpeed.DOUBLE.label,
                 minWidth = SPEED_SLOT_MIN_WIDTH,

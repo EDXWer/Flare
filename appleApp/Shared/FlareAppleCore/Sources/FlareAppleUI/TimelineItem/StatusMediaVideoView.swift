@@ -73,8 +73,10 @@ public struct VideoControlView: View {
     private let isFastPlayback: Bool
     private let onSpeedSelected: ((VideoPlaybackSpeed) -> Void)?
     @State private var speedSelectionHandler = VideoSpeedSelectionHandler()
+    #if os(iOS)
     @State private var speedMenuCapsuleSize: CGSize = .zero
     @Namespace private var speedSlotNamespace
+    #endif
 
     private init(
         isPlaying: Binding<Bool>,
@@ -174,34 +176,41 @@ public struct VideoControlView: View {
                 playbackRate: playbackRate
             )
 
-            if isFastPlayback || onSpeedSelected != nil {
-                trailingSpeedControl
+            if let onSpeedSelected {
+                trailingSpeedMorphSlot(onSpeedSelected: onSpeedSelected)
+            } else if isFastPlayback {
+                VideoFastPlaybackBadge(
+                    label: VideoPlaybackSpeed.companion.fromRate(rate: playbackRate).label,
+                    matchedSize: .zero
+                )
+                .equatable()
+                .transition(.opacity.combined(with: .scale(scale: 0.9)))
             }
         }
     }
 
     @ViewBuilder
-    private var trailingSpeedControl: some View {
+    private func trailingSpeedMorphSlot(onSpeedSelected: @escaping (VideoPlaybackSpeed) -> Void) -> some View {
         if #available(iOS 26.0, *) {
             GlassEffectContainer {
-                trailingSpeedSlotContent
+                trailingSpeedSlotContent(onSpeedSelected: onSpeedSelected)
             }
         } else {
-            trailingSpeedSlotContent
+            trailingSpeedSlotContent(onSpeedSelected: onSpeedSelected)
         }
     }
 
     @ViewBuilder
-    private var trailingSpeedSlotContent: some View {
+    private func trailingSpeedSlotContent(onSpeedSelected: @escaping (VideoPlaybackSpeed) -> Void) -> some View {
         if isFastPlayback {
             VideoFastPlaybackBadge(
                 label: VideoPlaybackSpeed.companion.fromRate(rate: playbackRate).label,
-                matchedSize: onSpeedSelected != nil ? speedMenuCapsuleSize : .zero
+                matchedSize: speedMenuCapsuleSize
             )
             .equatable()
             .modifier(SpeedSlotGlassEffectID(id: "video-speed-control", namespace: speedSlotNamespace))
             .transition(.opacity.combined(with: .scale(scale: 0.9)))
-        } else if let onSpeedSelected {
+        } else {
             speedMenu(onSpeedSelected: onSpeedSelected)
                 .modifier(SpeedSlotGlassEffectID(id: "video-speed-control", namespace: speedSlotNamespace))
                 .transition(.opacity.combined(with: .scale(scale: 0.9)))
@@ -243,6 +252,13 @@ private struct VideoFastPlaybackBadge: View, Equatable {
     let label: String
     let matchedSize: CGSize
 
+    private static var labelMinWidth: CGFloat {
+        if #available(iOS 26.0, macOS 26.0, *) {
+            return 44
+        }
+        return 60
+    }
+
     var body: some View {
         HStack(spacing: 4) {
             Image(systemName: "forward.fill")
@@ -282,6 +298,13 @@ private struct VideoPlaybackSpeedMenu: View, Equatable {
         lhs.selectedSpeed == rhs.selectedSpeed && lhs.selectionHandler === rhs.selectionHandler
     }
 
+    private static var labelMinWidth: CGFloat {
+        if #available(iOS 26.0, macOS 26.0, *) {
+            return 44
+        }
+        return 60
+    }
+
     var body: some View {
         Menu {
             Picker(
@@ -302,7 +325,7 @@ private struct VideoPlaybackSpeedMenu: View, Equatable {
                 .monospacedDigit()
                 .lineLimit(1)
                 .fixedSize(horizontal: true, vertical: false)
-                .frame(minWidth: 44)
+                .frame(minWidth: Self.labelMinWidth)
                 .frame(height: 24)
                 .contentShape(Rectangle())
         }
