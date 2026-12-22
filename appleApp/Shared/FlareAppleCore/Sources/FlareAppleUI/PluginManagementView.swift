@@ -1348,7 +1348,28 @@ struct PluginMarketplaceCommunityNoticeView: View {
     }
 }
 
+private func isUsableLocaleIdentifier(_ id: String) -> Bool {
+    let base = id
+        .split(separator: "@", maxSplits: 1, omittingEmptySubsequences: false)[0]
+        .split(separator: ".", maxSplits: 1, omittingEmptySubsequences: false)[0]
+        .trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !base.isEmpty else { return false }
+    let normalized = base.lowercased()
+    return normalized != "c" && !normalized.hasPrefix("posix")
+}
+
+internal func marketplaceLocaleIdentifier(
+    environmentIdentifier: String,
+    preferredLanguages: [String] = Foundation.Locale.preferredLanguages
+) -> String {
+    if isUsableLocaleIdentifier(environmentIdentifier) {
+        return environmentIdentifier
+    }
+    return preferredLanguages.first(where: isUsableLocaleIdentifier) ?? "en"
+}
+
 struct PluginMarketplaceRow: View {
+    @Environment(\.locale) private var locale
     let entry: PluginMarketplaceEntryV1
     let installed: Bool
     let managed: Bool
@@ -1358,11 +1379,23 @@ struct PluginMarketplaceRow: View {
     var onIcon: () async -> String? = { nil }
     @State private var iconPath: String?
 
+    private var localeIdentifier: String {
+        marketplaceLocaleIdentifier(environmentIdentifier: locale.identifier)
+    }
+
+    private var displayName: String {
+        entry.localizedName(locale: localeIdentifier)
+    }
+
+    private var displayDescription: String {
+        entry.localizedDescription(locale: localeIdentifier)
+    }
+
     var body: some View {
-        pluginListRow(name: entry.name, iconPath: iconPath ?? "") {
+        pluginListRow(name: displayName, iconPath: iconPath ?? "") {
             pluginRepositoryLink(name: entry.repositoryFullName, address: entry.repositoryWebUrl)
-            if !entry.description_.isEmpty {
-                Text(verbatim: entry.description_)
+            if !displayDescription.isEmpty {
+                Text(verbatim: displayDescription)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             }
@@ -1399,7 +1432,7 @@ struct PluginMarketplaceRow: View {
         }
         .labelStyle(.iconOnly)
         .buttonStyle(.borderless)
-        .accessibilityLabel(Text(verbatim: "\(String(localized: "more")): \(entry.name)"))
+        .accessibilityLabel(Text(verbatim: "\(String(localized: "more")): \(displayName)"))
         #if os(macOS)
         .menuIndicator(.hidden)
         #endif

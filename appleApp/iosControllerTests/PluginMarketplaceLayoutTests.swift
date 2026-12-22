@@ -87,7 +87,8 @@ final class PluginMarketplaceLayoutTests: XCTestCase {
             id: "dev.example.reader", name: "Community Timeline Reader",
             description: "Read timelines and saved posts.",
             repository: "https://github.com/example/community-plugins?path=/social/timeline-reader",
-            icon: "", version: "0.1.11", updatedAt: "2026-11-11", commitSha: nil
+            icon: "", version: "0.1.11", updatedAt: "2026-11-11", commitSha: nil,
+            defaultLocale: nil, localizations: [:]
         )
         func rowSize(at textSize: DynamicTypeSize) -> CGSize {
             let row = PluginMarketplaceRow(entry: entry, installed: true, managed: true, canInstall: true, onInstall: {}, onManage: {})
@@ -100,6 +101,34 @@ final class PluginMarketplaceLayoutTests: XCTestCase {
         XCTAssertEqual(normal.width, 290, accuracy: 1)
         XCTAssertEqual(accessible.width, 290, accuracy: 1)
         XCTAssertGreaterThan(accessible.height, normal.height)
+    }
+
+    func testMarketplaceRowUsesLocalizedEntryTextForEnvironmentLocale() {
+        let entry = PluginMarketplaceEntryV1(
+            id: "dev.maxlec.zhihu",
+            name: "知乎",
+            description: "中文简介",
+            repository: "https://github.com/anamaxlec/flare-zhihu-plugin",
+            icon: "",
+            version: nil,
+            updatedAt: nil,
+            commitSha: nil,
+            defaultLocale: "zh-Hans",
+            localizations: [
+                "en": PluginMarketplaceLocalizationV1(name: "Zhihu", description: "English summary"),
+                "zh-Hans": PluginMarketplaceLocalizationV1(name: "知乎", description: "中文简介"),
+                "zh-Hant": PluginMarketplaceLocalizationV1(name: "知乎（繁體）", description: "繁體簡介"),
+            ]
+        )
+
+        XCTAssertEqual(entry.localizedName(locale: "en_US"), "Zhihu")
+        XCTAssertEqual(entry.localizedDescription(locale: "en_US"), "English summary")
+        XCTAssertEqual(entry.localizedName(locale: "zh_Hans_CN"), "知乎")
+        XCTAssertEqual(entry.localizedDescription(locale: "zh_Hans_CN"), "中文简介")
+        XCTAssertEqual(entry.localizedName(locale: "zh_Hant_TW"), "知乎（繁體）")
+        XCTAssertEqual(entry.localizedDescription(locale: "zh_Hant_TW"), "繁體簡介")
+        XCTAssertEqual(entry.localizedName(locale: "ja_JP"), "Zhihu")
+        XCTAssertEqual(entry.localizedDescription(locale: "ja_JP"), "English summary")
     }
 
     func testPluginManagementAndMarketplaceUseDistinctRouteAndViewTypes() async throws {
