@@ -27,6 +27,7 @@ import dev.dimension.flare.data.datasource.microblog.account.ProfileTextSlot
 import dev.dimension.flare.data.datasource.microblog.account.TextLengthMode
 import dev.dimension.flare.data.datasource.microblog.account.countTextLength
 import dev.dimension.flare.data.datasource.microblog.capabilities
+import dev.dimension.flare.data.model.ProxyRef
 import dev.dimension.flare.data.repository.AccountRepository
 import dev.dimension.flare.data.repository.accountProvider
 import dev.dimension.flare.data.repository.accountServiceProvider
@@ -36,8 +37,10 @@ import dev.dimension.flare.model.MicroBlogKey
 import dev.dimension.flare.ui.model.UiAccount
 import dev.dimension.flare.ui.model.UiMedia
 import dev.dimension.flare.ui.model.UiState
+import dev.dimension.flare.ui.model.UiStrings
 import dev.dimension.flare.ui.model.UiText
 import dev.dimension.flare.ui.model.takeSuccess
+import dev.dimension.flare.ui.model.toUiImage
 import dev.dimension.flare.ui.presenter.PresenterBase
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
@@ -133,8 +136,8 @@ public class AccountEditPresenter(
         }
 
         val currentFormState =
-            remember(formSession) {
-                formSession?.toFormState()
+            remember(formSession, accountKey) {
+                formSession?.toFormState(accountKey)
             }
         val profileDraftState: UiState<AccountEditFormState>? =
             when {
@@ -239,13 +242,20 @@ public class AccountEditPresenter(
                 updateSession { it.updateToggleField(fieldId, value) }
             }
 
-            override fun updateKeyValueItem(
+            override fun updateKeyValueKey(
                 fieldId: String,
-                index: Int,
+                rowId: Long,
                 key: String,
+            ) {
+                updateSession { it.updateKeyValueKey(fieldId, rowId, key) }
+            }
+
+            override fun updateKeyValueValue(
+                fieldId: String,
+                rowId: Long,
                 value: String,
             ) {
-                updateSession { it.updateKeyValueItem(fieldId, index, key, value) }
+                updateSession { it.updateKeyValueValue(fieldId, rowId, value) }
             }
 
             override fun addKeyValueItem(fieldId: String) {
@@ -254,9 +264,9 @@ public class AccountEditPresenter(
 
             override fun removeKeyValueItem(
                 fieldId: String,
-                index: Int,
+                rowId: Long,
             ) {
-                updateSession { it.removeKeyValueItem(fieldId, index) }
+                updateSession { it.removeKeyValueItem(fieldId, rowId) }
             }
 
             override fun updateSingleSelectField(
@@ -274,7 +284,7 @@ public class AccountEditPresenter(
                 if (isSaving || !availability.canEditProfile) return
                 val editor = profileEditor ?: return
                 val currentSession = formSession ?: return
-                val formState = currentSession.toFormState()
+                val formState = currentSession.toFormState(accountKey)
                 if (!currentSession.hasUnsavedChanges || formState.hasValidationErrors()) return
 
                 val submission = currentSession.toSubmission()
@@ -352,10 +362,15 @@ public interface AccountEditState {
         value: Boolean,
     )
 
-    public fun updateKeyValueItem(
+    public fun updateKeyValueKey(
         fieldId: String,
-        index: Int,
+        rowId: Long,
         key: String,
+    )
+
+    public fun updateKeyValueValue(
+        fieldId: String,
+        rowId: Long,
         value: String,
     )
 
@@ -363,7 +378,7 @@ public interface AccountEditState {
 
     public fun removeKeyValueItem(
         fieldId: String,
-        index: Int,
+        rowId: Long,
     )
 
     public fun updateSingleSelectField(
@@ -389,6 +404,7 @@ public data class AccountEditFormState(
 public data class EditableImageState(
     public val currentImage: UiMedia.Image?,
     public val currentUrl: String?,
+    public val proxy: ProxyRef,
     public val supportsUpload: Boolean,
     public val supportsUrlInput: Boolean,
     public val canRemove: Boolean,
@@ -396,6 +412,13 @@ public data class EditableImageState(
     public val maxSizeBytes: Long?,
     public val change: ProfileImageChange,
     public val error: AccountEditValidationError?,
+)
+
+@Immutable
+public data class EditableKeyValueRow(
+    public val id: Long,
+    public val key: String,
+    public val value: String,
 )
 
 @Immutable
@@ -452,7 +475,7 @@ public sealed interface EditableFieldState {
         override val id: String,
         override val label: UiText,
         override val description: UiText?,
-        public val items: ImmutableList<AccountEditField.KeyValueList.Entry>,
+        public val items: ImmutableList<EditableKeyValueRow>,
         public val maxItems: Int,
         public val maxKeyLength: Int?,
         public val maxValueLength: Int?,
@@ -480,6 +503,8 @@ internal data class AccountEditFormSession(
     val displayName: String? = initialDraft.displayName?.value,
     val bio: String? = initialDraft.bio?.value,
     val fieldValues: Map<String, AccountEditFieldValue> = initialDraft.initialFieldValues(),
+    val keyValueRows: Map<String, List<EditableKeyValueRow>> = initialDraft.initialKeyValueRows(),
+    val nextKeyValueRowId: Long = keyValueRows.nextRowId(),
 ) {
     private val baselineFieldValues: Map<String, AccountEditFieldValue> = initialDraft.initialFieldValues()
 
@@ -569,43 +594,67 @@ internal data class AccountEditFormSession(
         return copy(fieldValues = fieldValues + (fieldId to next))
     }
 
-    fun updateKeyValueItem(
+    fun updateKeyValueKey(
         fieldId: String,
-        index: Int,
+        rowId: Long,
         key: String,
+    ): AccountEditFormSession {
+        if (findField(fieldId) !is AccountEditField.KeyValueList) return this
+        val currentRows = keyValueRows[fieldId] ?: return this
+        val index = currentRows.indexOfFirst { it.id == rowId }
+        if (index < 0 || currentRows[index].key == key) return this
+        val updatedRows = currentRows.toMutableList()
+        updatedRows[index] = updatedRows[index].copy(key = key)
+        val nextValue = updatedRows.toFieldValue()
+        return copy(
+            fieldValues = fieldValues + (fieldId to nextValue),
+            keyValueRows = keyValueRows + (fieldId to updatedRows),
+        )
+    }
+
+    fun updateKeyValueValue(
+        fieldId: String,
+        rowId: Long,
         value: String,
     ): AccountEditFormSession {
-        val field = findField(fieldId) as? AccountEditField.KeyValueList ?: return this
-        val currentItems = (fieldValues[fieldId] as? AccountEditFieldValue.KeyValueList)?.items ?: field.items
-        if (index !in currentItems.indices) return this
-        val updatedItems = currentItems.toMutableList()
-        updatedItems[index] = AccountEditField.KeyValueList.Entry(key = key, value = value)
-        val next = AccountEditFieldValue.KeyValueList(updatedItems)
-        if (fieldValues[fieldId] == next) return this
-        return copy(fieldValues = fieldValues + (fieldId to next))
+        if (findField(fieldId) !is AccountEditField.KeyValueList) return this
+        val currentRows = keyValueRows[fieldId] ?: return this
+        val index = currentRows.indexOfFirst { it.id == rowId }
+        if (index < 0 || currentRows[index].value == value) return this
+        val updatedRows = currentRows.toMutableList()
+        updatedRows[index] = updatedRows[index].copy(value = value)
+        val nextValue = updatedRows.toFieldValue()
+        return copy(
+            fieldValues = fieldValues + (fieldId to nextValue),
+            keyValueRows = keyValueRows + (fieldId to updatedRows),
+        )
     }
 
     fun addKeyValueItem(fieldId: String): AccountEditFormSession {
         val field = findField(fieldId) as? AccountEditField.KeyValueList ?: return this
-        val currentItems = (fieldValues[fieldId] as? AccountEditFieldValue.KeyValueList)?.items ?: field.items
-        if (currentItems.size >= field.maxItems) return this
-        val next =
-            AccountEditFieldValue.KeyValueList(
-                currentItems + AccountEditField.KeyValueList.Entry(key = "", value = ""),
-            )
-        return copy(fieldValues = fieldValues + (fieldId to next))
+        val currentRows = keyValueRows[fieldId].orEmpty()
+        if (currentRows.size >= field.maxItems) return this
+        val rowId = nextKeyValueRowId
+        val updatedRows = currentRows + EditableKeyValueRow(id = rowId, key = "", value = "")
+        return copy(
+            fieldValues = fieldValues + (fieldId to updatedRows.toFieldValue()),
+            keyValueRows = keyValueRows + (fieldId to updatedRows),
+            nextKeyValueRowId = rowId + 1L,
+        )
     }
 
     fun removeKeyValueItem(
         fieldId: String,
-        index: Int,
+        rowId: Long,
     ): AccountEditFormSession {
-        val field = findField(fieldId) as? AccountEditField.KeyValueList ?: return this
-        val currentItems = (fieldValues[fieldId] as? AccountEditFieldValue.KeyValueList)?.items ?: field.items
-        if (index !in currentItems.indices) return this
-        val updatedItems = currentItems.toMutableList()
-        updatedItems.removeAt(index)
-        return copy(fieldValues = fieldValues + (fieldId to AccountEditFieldValue.KeyValueList(updatedItems)))
+        if (findField(fieldId) !is AccountEditField.KeyValueList) return this
+        val currentRows = keyValueRows[fieldId] ?: return this
+        val updatedRows = currentRows.filterNot { it.id == rowId }
+        if (updatedRows.size == currentRows.size) return this
+        return copy(
+            fieldValues = fieldValues + (fieldId to updatedRows.toFieldValue()),
+            keyValueRows = keyValueRows + (fieldId to updatedRows),
+        )
     }
 
     fun updateSingleSelectField(
@@ -619,10 +668,10 @@ internal data class AccountEditFormSession(
         return copy(fieldValues = fieldValues + (fieldId to next))
     }
 
-    fun toFormState(): AccountEditFormState =
+    fun toFormState(accountKey: MicroBlogKey): AccountEditFormState =
         AccountEditFormState(
-            banner = initialDraft.banner?.toEditableImageState(banner),
-            avatar = initialDraft.avatar?.toEditableImageState(avatar),
+            banner = initialDraft.banner?.toEditableImageState(banner, accountKey),
+            avatar = initialDraft.avatar?.toEditableImageState(avatar, accountKey),
             displayName = initialDraft.displayName?.toEditableTextState(displayName),
             bio = initialDraft.bio?.toEditableTextState(bio),
             sections =
@@ -631,7 +680,7 @@ internal data class AccountEditFormSession(
                         EditableSectionState(
                             id = section.id,
                             title = section.title,
-                            fields = section.fields.map { it.toEditableFieldState(fieldValues) }.toImmutableList(),
+                            fields = section.fields.map { it.toEditableFieldState(fieldValues, keyValueRows) }.toImmutableList(),
                         )
                     }.toImmutableList(),
         )
@@ -685,7 +734,11 @@ internal data class AccountEditFormSession(
                 bio = initialDraft.bio?.let { slot -> slot.copy(value = submission.bio ?: slot.value) },
                 sections = updatedSections,
             )
-        return AccountEditFormSession(initialDraft = updatedDraft)
+        return AccountEditFormSession(
+            initialDraft = updatedDraft,
+            keyValueRows = keyValueRows,
+            nextKeyValueRowId = nextKeyValueRowId,
+        )
     }
 
     private fun findField(fieldId: String): AccountEditField? {
@@ -715,17 +768,51 @@ private fun AccountProfileDraft.initialFieldValues(): Map<String, AccountEditFie
         }
     }
 
-private fun ProfileImageSlot.toEditableImageState(change: ProfileImageChange): EditableImageState =
+private fun AccountProfileDraft.initialKeyValueRows(): Map<String, List<EditableKeyValueRow>> {
+    var nextId = 1L
+    return buildMap {
+        for (section in sections) {
+            for (field in section.fields) {
+                if (field is AccountEditField.KeyValueList) {
+                    put(
+                        field.id,
+                        field.items.map { entry ->
+                            EditableKeyValueRow(
+                                id = nextId++,
+                                key = entry.key,
+                                value = entry.value,
+                            )
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun Map<String, List<EditableKeyValueRow>>.nextRowId(): Long =
+    (values.asSequence().flatten().maxOfOrNull { it.id } ?: 0L) + 1L
+
+private fun List<EditableKeyValueRow>.toFieldValue(): AccountEditFieldValue.KeyValueList =
+    AccountEditFieldValue.KeyValueList(
+        map { AccountEditField.KeyValueList.Entry(key = it.key, value = it.value) },
+    )
+
+private fun ProfileImageSlot.toEditableImageState(
+    change: ProfileImageChange,
+    accountKey: MicroBlogKey,
+): EditableImageState =
     EditableImageState(
         currentImage = currentImage,
         currentUrl = currentUrl,
+        proxy = currentImage?.proxy ?: ProxyRef.forAccount(accountKey),
         supportsUpload = supportsUpload,
         supportsUrlInput = supportsUrlInput,
         canRemove = canRemove,
         supportedMimeTypes = supportedMimeTypes?.toImmutableList(),
         maxSizeBytes = maxSizeBytes,
         change = change,
-        error = validateImageChange(change),
+        error = validateImageChange(change, requireHttpsUrl = requireHttpsUrl),
     )
 
 private fun ProfileTextSlot.toEditableTextState(currentValue: String?): EditableTextState {
@@ -741,7 +828,10 @@ private fun ProfileTextSlot.toEditableTextState(currentValue: String?): Editable
     )
 }
 
-private fun AccountEditField.toEditableFieldState(fieldValues: Map<String, AccountEditFieldValue>): EditableFieldState =
+private fun AccountEditField.toEditableFieldState(
+    fieldValues: Map<String, AccountEditFieldValue>,
+    keyValueRows: Map<String, List<EditableKeyValueRow>>,
+): EditableFieldState =
     when (this) {
         is AccountEditField.Text -> {
             val fieldValue = (fieldValues[id] as? AccountEditFieldValue.Text) ?: AccountEditFieldValue.Text(value)
@@ -774,11 +864,16 @@ private fun AccountEditField.toEditableFieldState(fieldValues: Map<String, Accou
         is AccountEditField.KeyValueList -> {
             val fieldValue =
                 (fieldValues[id] as? AccountEditFieldValue.KeyValueList) ?: AccountEditFieldValue.KeyValueList(items)
+            val rows =
+                keyValueRows[id]
+                    ?: fieldValue.items.mapIndexed { index, entry ->
+                        EditableKeyValueRow(id = -(index + 1L), key = entry.key, value = entry.value)
+                    }
             EditableFieldState.KeyValueList(
                 id = id,
                 label = label,
                 description = description,
-                items = fieldValue.items.toImmutableList(),
+                items = rows.toImmutableList(),
                 maxItems = maxItems,
                 maxKeyLength = maxKeyLength,
                 maxValueLength = maxValueLength,
@@ -803,10 +898,13 @@ private fun AccountEditField.toEditableFieldState(fieldValues: Map<String, Accou
         }
     }
 
-private fun validateImageChange(change: ProfileImageChange): AccountEditValidationError? =
+private fun validateImageChange(
+    change: ProfileImageChange,
+    requireHttpsUrl: Boolean,
+): AccountEditValidationError? =
     when (change) {
         is ProfileImageChange.SetUrl ->
-            if (change.url.isBlank() || !AccountEditValidation.validateHttpUrl(change.url)) {
+            if (!AccountEditValidation.validateImageUrl(change.url, requireHttps = requireHttpsUrl)) {
                 AccountEditValidationError.InvalidUrl
             } else {
                 null
@@ -833,7 +931,11 @@ private fun ProfileImageSlot.afterSave(change: ProfileImageChange): ProfileImage
         is ProfileImageChange.Upload,
         -> this
 
-        is ProfileImageChange.SetUrl -> copy(currentImage = null, currentUrl = change.url)
+        is ProfileImageChange.SetUrl ->
+            copy(
+                currentImage = currentImage?.let { change.url.toUiImage(proxy = it.proxy) },
+                currentUrl = change.url,
+            )
         ProfileImageChange.Remove -> copy(currentImage = null, currentUrl = null)
     }
 
@@ -865,4 +967,5 @@ private fun mergeSettingEntries(
 }
 
 private fun Throwable.toUiErrorText(): UiText =
-    UiText.Raw(message?.takeIf { it.isNotBlank() } ?: this::class.simpleName ?: "Failed to save profile")
+    message?.takeIf { it.isNotBlank() }?.let(UiText::Raw)
+        ?: UiText.Localized(UiStrings.AccountEditSaveFailed)

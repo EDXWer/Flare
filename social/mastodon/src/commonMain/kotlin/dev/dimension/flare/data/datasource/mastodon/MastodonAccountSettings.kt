@@ -110,6 +110,8 @@ internal class MastodonAccountProfileEditor(
                         value = stripHtml(field.value.orEmpty()),
                     )
                 }.orEmpty()
+        val sourcePrivacy = account.source?.privacy?.takeIf { it.isNotBlank() }
+        val hasUnknownPrivacy = sourcePrivacy != null && sourcePrivacy !in PRIVACY_OPTION_IDS
 
         return AccountProfileDraft(
             banner =
@@ -200,7 +202,7 @@ internal class MastodonAccountProfileEditor(
                                 AccountEditField.SingleSelect(
                                     id = FIELD_DEFAULT_PRIVACY,
                                     label = UiStrings.AccountEditFieldDefaultPrivacy.asText(),
-                                    selectedId = account.source?.privacy?.takeIf { it in PRIVACY_OPTION_IDS } ?: PRIVACY_PUBLIC,
+                                    selectedId = if (hasUnknownPrivacy) null else (sourcePrivacy ?: PRIVACY_PUBLIC),
                                     options =
                                         persistentListOf(
                                             AccountEditField.SingleSelect.Option(
@@ -216,7 +218,7 @@ internal class MastodonAccountProfileEditor(
                                                 label = UiStrings.AccountEditPrivacyPrivate.asText(),
                                             ),
                                         ),
-                                    allowNone = false,
+                                    allowNone = hasUnknownPrivacy,
                                 ),
                                 AccountEditField.Toggle(
                                     id = FIELD_DEFAULT_SENSITIVE,

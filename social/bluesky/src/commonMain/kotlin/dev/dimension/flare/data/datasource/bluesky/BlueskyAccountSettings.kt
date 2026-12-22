@@ -48,6 +48,12 @@ private const val MAX_DESCRIPTION_GRAPHEMES = 256
 
 internal const val BLUESKY_PROFILE_IMAGE_MAX_BYTES = 950L * 1024
 
+internal val BLUESKY_SUPPORTED_IMAGE_INPUT_MIME_TYPES =
+    setOf("image/jpeg", "image/png", "image/webp", "image/heic", "image/heif")
+
+private val BLUESKY_UPLOAD_IMAGE_MIME_TYPES =
+    setOf("image/jpeg", "image/png")
+
 internal val BLUESKY_PROFILE_IMAGE_COMPRESSION =
     ComposeConfig.Media.Compression(
         maxSizeBytes = BLUESKY_PROFILE_IMAGE_MAX_BYTES,
@@ -128,6 +134,7 @@ internal class BlueskyAccountProfileEditor(
                     supportsUpload = true,
                     supportsUrlInput = false,
                     canRemove = true,
+                    supportedMimeTypes = BLUESKY_SUPPORTED_IMAGE_INPUT_MIME_TYPES,
                     maxSizeBytes = BLUESKY_PROFILE_IMAGE_MAX_BYTES,
                     compression = BLUESKY_PROFILE_IMAGE_COMPRESSION,
                 ),
@@ -137,6 +144,7 @@ internal class BlueskyAccountProfileEditor(
                     supportsUpload = true,
                     supportsUrlInput = false,
                     canRemove = true,
+                    supportedMimeTypes = BLUESKY_SUPPORTED_IMAGE_INPUT_MIME_TYPES,
                     maxSizeBytes = BLUESKY_PROFILE_IMAGE_MAX_BYTES,
                     compression = BLUESKY_PROFILE_IMAGE_COMPRESSION,
                 ),
@@ -260,10 +268,21 @@ internal class BlueskyAccountProfileEditor(
 }
 
 internal suspend fun UploadMedia.prepareBlueskyProfileImage(imageCompressor: ImageCompressor): UploadMedia {
-    require(!isVideo && !isGif) { "Bluesky profile images do not support $mimeType: $name" }
-    require(size > 0 && mimeType.startsWith("image/")) { "Bluesky profile images require a non-empty image file: $name" }
-    return compressImage(imageCompressor, BLUESKY_PROFILE_IMAGE_COMPRESSION).also {
-        it.validate("Bluesky", maxBytes = BLUESKY_PROFILE_IMAGE_MAX_BYTES)
+    val normalizedInputMime = mimeType.substringBefore(';').trim().lowercase()
+    require(!isVideo && !isGif && normalizedInputMime in BLUESKY_SUPPORTED_IMAGE_INPUT_MIME_TYPES) {
+        "Bluesky profile images do not support $mimeType: $name"
+    }
+    require(size > 0) { "Bluesky profile images require a non-empty image file: $name" }
+    return compressImage(imageCompressor, BLUESKY_PROFILE_IMAGE_COMPRESSION).also { compressed ->
+        val compressedMime = compressed.mimeType.substringBefore(';').trim().lowercase()
+        require(!compressed.isGif && !compressedMime.equals("image/gif", ignoreCase = true) && compressedMime in BLUESKY_UPLOAD_IMAGE_MIME_TYPES) {
+            "Bluesky profile images must be JPEG or PNG after compression, got ${compressed.mimeType}: ${compressed.name}"
+        }
+        compressed.validate(
+            platform = "Bluesky",
+            acceptedTypes = BLUESKY_UPLOAD_IMAGE_MIME_TYPES,
+            maxBytes = BLUESKY_PROFILE_IMAGE_MAX_BYTES,
+        )
     }
 }
 

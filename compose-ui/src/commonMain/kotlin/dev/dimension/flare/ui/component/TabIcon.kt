@@ -41,6 +41,10 @@ import dev.dimension.flare.compose.ui.account_edit_error_blank
 import dev.dimension.flare.compose.ui.account_edit_error_invalid_date
 import dev.dimension.flare.compose.ui.account_edit_error_invalid_url
 import dev.dimension.flare.compose.ui.account_edit_error_too_long
+import dev.dimension.flare.compose.ui.account_edit_none
+import dev.dimension.flare.compose.ui.account_edit_reset
+import dev.dimension.flare.compose.ui.account_edit_retry
+import dev.dimension.flare.compose.ui.account_edit_save_failed
 import dev.dimension.flare.compose.ui.account_edit_field_always_mark_nsfw
 import dev.dimension.flare.compose.ui.account_edit_field_birthday
 import dev.dimension.flare.compose.ui.account_edit_field_bot
@@ -712,4 +716,12 @@ internal val UiStrings.res: StringResource
             UiStrings.AccountEditErrorInvalidUrl -> Res.string.account_edit_error_invalid_url
 
             UiStrings.AccountEditErrorInvalidDate -> Res.string.account_edit_error_invalid_date
+
+            UiStrings.AccountEditReset -> Res.string.account_edit_reset
+
+            UiStrings.AccountEditNone -> Res.string.account_edit_none
+
+            UiStrings.AccountEditRetry -> Res.string.account_edit_retry
+
+            UiStrings.AccountEditSaveFailed -> Res.string.account_edit_save_failed
         }

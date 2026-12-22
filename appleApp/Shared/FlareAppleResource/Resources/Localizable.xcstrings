@@ -228974,8 +228974,8 @@
   },
   "account_edit_title": {
     "localizations": {
-      "en": { "stringUnit": { "state": "translated", "value": "Edit profile" } },
-      "zh-Hans": { "stringUnit": { "state": "translated", "value": "编辑资料" } }
+      "en": { "stringUnit": { "state": "translated", "value": "Edit account" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "编辑账号" } }
     }
   },
   "account_settings_title": {
@@ -229270,6 +229270,30 @@
     "localizations": {
       "en": { "stringUnit": { "state": "translated", "value": "Invalid date (YYYY-MM-DD)" } },
       "zh-Hans": { "stringUnit": { "state": "translated", "value": "无效的日期（YYYY-MM-DD）" } }
+    }
+  },
+  "account_edit_reset": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Reset" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "重置" } }
+    }
+  },
+  "account_edit_none": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "None" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "无" } }
+    }
+  },
+  "account_edit_retry": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Retry" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "重试" } }
+    }
+  },
+  "account_edit_save_failed": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Failed to save profile" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "保存资料失败" } }
     }
   }
 

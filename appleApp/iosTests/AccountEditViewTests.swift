@@ -146,7 +146,11 @@ final class AccountEditViewTests: XCTestCase {
         try await cleanFixture.settle()
 
         let labels = cleanFixture.visibleLabels()
-        XCTAssertTrue(labels.contains("Edit profile"))
+        XCTAssertTrue(labels.contains("Edit account"), "Expected 'Edit account' title in labels: \(labels)")
+        XCTAssertEqual(UiStrings.accountEditReset.text, "Reset")
+        XCTAssertEqual(UiStrings.accountEditNone.text, "None")
+        XCTAssertEqual(UiStrings.accountEditRetry.text, "Retry")
+        XCTAssertEqual(UiStrings.accountEditSaveFailed.text, "Failed to save profile")
         XCTAssertTrue(labels.contains("Public"), "Expected single-select current option in labels: \(labels)")
         XCTAssertTrue(cleanFixture.hasTextField(containing: "Alice"))
         XCTAssertTrue(cleanFixture.hasSwitch())
@@ -234,6 +238,7 @@ final class AccountEditViewTests: XCTestCase {
             banner: EditableImageState(
                 currentImage: nil,
                 currentUrl: nil,
+                proxy: ProxyRef.Account(accountKey: accountKey),
                 supportsUpload: true,
                 supportsUrlInput: true,
                 canRemove: true,
@@ -245,6 +250,7 @@ final class AccountEditViewTests: XCTestCase {
             avatar: EditableImageState(
                 currentImage: nil,
                 currentUrl: nil,
+                proxy: ProxyRef.Account(accountKey: accountKey),
                 supportsUpload: true,
                 supportsUrlInput: true,
                 canRemove: true,
@@ -300,7 +306,7 @@ final class AccountEditViewTests: XCTestCase {
                             id: "fields",
                             label: UiTextRaw(string: "Links"),
                             description: nil,
-                            items: [AccountEditFieldKeyValueList.Entry(key: "Blog", value: "https://example.org")],
+                            items: [EditableKeyValueRow(id: 1, key: "Blog", value: "https://example.org")],
                             maxItems: 4,
                             maxKeyLength: KotlinInt(int: 64),
                             maxValueLength: KotlinInt(int: 128),
@@ -448,7 +454,7 @@ private final class FakeAccountEditState: AccountEditState {
     func clearSaveError() { saveError = nil }
     func removeAvatar() {}
     func removeBanner() {}
-    func removeKeyValueItem(fieldId: String, index: Int32) {}
+    func removeKeyValueItem(fieldId: String, rowId: Int64) {}
     func resetAvatar() {}
     func resetBanner() {}
     func retryLoad() {}
@@ -459,7 +465,8 @@ private final class FakeAccountEditState: AccountEditState {
     func setBannerUrl(url: String) {}
     func updateBio(value: String) {}
     func updateDisplayName(value: String) {}
-    func updateKeyValueItem(fieldId: String, index: Int32, key: String, value: String) {}
+    func updateKeyValueKey(fieldId: String, rowId: Int64, key: String) {}
+    func updateKeyValueValue(fieldId: String, rowId: Int64, value: String) {}
     func updateSingleSelectField(fieldId: String, selectedId: String?) {}
     func updateTextField(fieldId: String, value: String) {}
     func updateToggleField(fieldId: String, value: Bool) {}

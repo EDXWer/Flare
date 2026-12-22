@@ -337,6 +337,7 @@ private val UiStrings.desktopStringResource: StringResource
             UiStrings.AccountEditAddField, UiStrings.AccountEditPrivacyPublic, UiStrings.AccountEditPrivacyUnlisted,
             UiStrings.AccountEditPrivacyPrivate, UiStrings.NostrManageRelays, UiStrings.AccountEditErrorTooLong,
             UiStrings.AccountEditErrorBlank, UiStrings.AccountEditErrorInvalidUrl, UiStrings.AccountEditErrorInvalidDate,
+            UiStrings.AccountEditReset, UiStrings.AccountEditNone, UiStrings.AccountEditRetry, UiStrings.AccountEditSaveFailed,
             -> Res.string.ok
 
             UiStrings.CredentialImport -> Res.string.ok

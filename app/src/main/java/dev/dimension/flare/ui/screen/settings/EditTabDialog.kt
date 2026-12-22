@@ -277,6 +277,7 @@ private val UiStrings.androidStringRes: Int
             UiStrings.AccountEditAddField, UiStrings.AccountEditPrivacyPublic, UiStrings.AccountEditPrivacyUnlisted,
             UiStrings.AccountEditPrivacyPrivate, UiStrings.NostrManageRelays, UiStrings.AccountEditErrorTooLong,
             UiStrings.AccountEditErrorBlank, UiStrings.AccountEditErrorInvalidUrl, UiStrings.AccountEditErrorInvalidDate,
+            UiStrings.AccountEditReset, UiStrings.AccountEditNone, UiStrings.AccountEditRetry, UiStrings.AccountEditSaveFailed,
             -> R.string.login_button
 
             UiStrings.CredentialImport -> R.string.login_button

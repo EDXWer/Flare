@@ -43,6 +43,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -703,7 +704,7 @@ private fun EditableImagePreview(
             val trimmed = change.url.trim()
             if (trimmed.isNotEmpty() && imageState.error == null) {
                 NetworkImage(
-                    model = trimmed.toUiImage(),
+                    model = trimmed.toUiImage(proxy = imageState.proxy),
                     contentDescription = contentDescription,
                     contentScale = ContentScale.Crop,
                     modifier = modifier,
@@ -718,7 +719,9 @@ private fun EditableImagePreview(
         }
 
         ProfileImageChange.Unchanged -> {
-            val media = imageState.currentImage ?: imageState.currentUrl?.takeIf { it.isNotBlank() }?.toUiImage()
+            val media =
+                imageState.currentImage
+                    ?: imageState.currentUrl?.takeIf { it.isNotBlank() }?.toUiImage(proxy = imageState.proxy)
             if (media != null) {
                 NetworkImage(
                     model = media,
@@ -831,7 +834,7 @@ private fun ImageActionMenu(
         }
         if (imageState.change != ProfileImageChange.Unchanged) {
             DropdownMenuItem(
-                text = { Text(text = "Reset") },
+                text = { Text(text = UiText.Localized(UiStrings.AccountEditReset).resolveText()) },
                 leadingIcon = {
                     FAIcon(
                         imageVector = FontAwesomeIcons.Solid.RotateLeft,
@@ -967,11 +970,14 @@ private fun EditableSectionBlock(
                     EditableKeyValueListField(
                         field = field,
                         enabled = enabled,
-                        onUpdateItem = { index, key, value ->
-                            state.updateKeyValueItem(field.id, index, key, value)
+                        onUpdateKey = { rowId, key ->
+                            state.updateKeyValueKey(field.id, rowId, key)
+                        },
+                        onUpdateValue = { rowId, value ->
+                            state.updateKeyValueValue(field.id, rowId, value)
                         },
                         onAddItem = { state.addKeyValueItem(field.id) },
-                        onRemoveItem = { index -> state.removeKeyValueItem(field.id, index) },
+                        onRemoveItem = { rowId -> state.removeKeyValueItem(field.id, rowId) },
                     )
                 }
 
@@ -1029,9 +1035,10 @@ private fun EditableSectionTextField(
 private fun EditableKeyValueListField(
     field: EditableFieldState.KeyValueList,
     enabled: Boolean,
-    onUpdateItem: (index: Int, key: String, value: String) -> Unit,
+    onUpdateKey: (rowId: Long, key: String) -> Unit,
+    onUpdateValue: (rowId: Long, value: String) -> Unit,
     onAddItem: () -> Unit,
-    onRemoveItem: (index: Int) -> Unit,
+    onRemoveItem: (rowId: Long) -> Unit,
 ) {
     val keyPlaceholder =
         field.keyPlaceholder?.resolveText()
@@ -1054,38 +1061,40 @@ private fun EditableKeyValueListField(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        field.items.forEachIndexed { index, entry ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                OutlinedTextField(
-                    value = entry.key,
-                    onValueChange = { newKey -> onUpdateItem(index, newKey, entry.value) },
-                    label = { Text(text = keyPlaceholder) },
-                    enabled = enabled,
-                    singleLine = true,
-                    modifier = Modifier.weight(1f),
-                )
-                OutlinedTextField(
-                    value = entry.value,
-                    onValueChange = { newValue -> onUpdateItem(index, entry.key, newValue) },
-                    label = { Text(text = valuePlaceholder) },
-                    enabled = enabled,
-                    singleLine = true,
-                    modifier = Modifier.weight(1.3f),
-                )
-                IconButton(
-                    onClick = { onRemoveItem(index) },
-                    enabled = enabled,
+        field.items.forEach { entry ->
+            key(entry.id) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    FAIcon(
-                        imageVector = FontAwesomeIcons.Solid.Trash,
-                        contentDescription = stringResource(id = R.string.delete),
-                        modifier = Modifier.size(16.dp),
-                        tint = MaterialTheme.colorScheme.error,
+                    OutlinedTextField(
+                        value = entry.key,
+                        onValueChange = { newKey -> onUpdateKey(entry.id, newKey) },
+                        label = { Text(text = keyPlaceholder) },
+                        enabled = enabled,
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
                     )
+                    OutlinedTextField(
+                        value = entry.value,
+                        onValueChange = { newValue -> onUpdateValue(entry.id, newValue) },
+                        label = { Text(text = valuePlaceholder) },
+                        enabled = enabled,
+                        singleLine = true,
+                        modifier = Modifier.weight(1.3f),
+                    )
+                    IconButton(
+                        onClick = { onRemoveItem(entry.id) },
+                        enabled = enabled,
+                    ) {
+                        FAIcon(
+                            imageVector = FontAwesomeIcons.Solid.Trash,
+                            contentDescription = stringResource(id = R.string.delete),
+                            modifier = Modifier.size(16.dp),
+                            tint = MaterialTheme.colorScheme.error,
+                        )
+                    }
                 }
             }
         }
@@ -1121,10 +1130,11 @@ private fun EditableSingleSelectField(
     onSelect: (String?) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
+    val noneLabel = UiText.Localized(UiStrings.AccountEditNone).resolveText()
     val selectedOptionLabel =
         field.selectedId
             ?.let { id -> field.options.firstOrNull { it.id == id }?.label?.resolveText() }
-            ?: "None"
+            ?: noneLabel
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         SegmentedListItem(
             onClick = {
@@ -1150,7 +1160,7 @@ private fun EditableSingleSelectField(
                     ) {
                         if (field.allowNone) {
                             DropdownMenuItem(
-                                text = { Text(text = "None") },
+                                text = { Text(text = noneLabel) },
                                 onClick = {
                                     expanded = false
                                     onSelect(null)

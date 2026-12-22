@@ -205,6 +205,8 @@ class PluginAccountEditIntegrationTest {
             assertEquals("rev-1", draft.revision)
             assertEquals("Alice", draft.displayName?.value)
             assertEquals("Bio text", draft.bio?.value)
+            assertTrue(assertNotNull(draft.avatar).requireHttpsUrl)
+            assertNull(draft.banner)
             assertEquals(1, draft.sections.size)
             assertEquals(
                 UiText.ExternalRef(PLUGIN_ID, "edit.section.profile", "Profile"),

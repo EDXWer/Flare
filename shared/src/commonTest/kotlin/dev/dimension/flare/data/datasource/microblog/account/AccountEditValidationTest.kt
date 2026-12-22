@@ -44,6 +44,18 @@ class AccountEditValidationTest {
         assertTrue(AccountEditValidation.validateHttpUrl("http://example.com"))
         assertFalse(AccountEditValidation.validateHttpUrl("javascript:alert(1)"))
         assertFalse(AccountEditValidation.validateHttpUrl("not a url"))
+
+        assertFalse(AccountEditValidation.validateImageUrl("", requireHttps = false))
+        assertFalse(AccountEditValidation.validateImageUrl("   ", requireHttps = true))
+        assertTrue(AccountEditValidation.validateImageUrl("http://cdn.example.com/a.png", requireHttps = false))
+        assertTrue(AccountEditValidation.validateImageUrl("https://user:pass@cdn.example.com/a.png", requireHttps = false))
+        assertTrue(AccountEditValidation.validateImageUrl("https://cdn.example.com/a.png#frag", requireHttps = false))
+        assertFalse(AccountEditValidation.validateImageUrl("http://cdn.example.com/a.png", requireHttps = true))
+        assertFalse(AccountEditValidation.validateImageUrl("https://user:pass@cdn.example.com/a.png", requireHttps = true))
+        assertFalse(AccountEditValidation.validateImageUrl("https://user@cdn.example.com/a.png", requireHttps = true))
+        assertFalse(AccountEditValidation.validateImageUrl("https://cdn.example.com/a.png#frag", requireHttps = true))
+        assertFalse(AccountEditValidation.validateImageUrl("https://cdn.example.com/${"a".repeat(8_200)}", requireHttps = true))
+        assertTrue(AccountEditValidation.validateImageUrl("https://cdn.example.com/a.png", requireHttps = true))
     }
 
     @Test

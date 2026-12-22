@@ -375,7 +375,7 @@ public extension UiStrings {
         case .media:
             localizedPresentationString("appearance_media_group_title", fallback: "Media")
         case .accountEditTitle:
-            localizedPresentationString("account_edit_title", fallback: "Edit profile")
+            localizedPresentationString("account_edit_title", fallback: "Edit account")
         case .accountSettingsTitle:
             localizedPresentationString("account_settings_title", fallback: "Account settings")
         case .accountEditProfile:
@@ -474,6 +474,14 @@ public extension UiStrings {
             localizedPresentationString("account_edit_error_invalid_url", fallback: "Invalid URL")
         case .accountEditErrorInvalidDate:
             localizedPresentationString("account_edit_error_invalid_date", fallback: "Invalid date (YYYY-MM-DD)")
+        case .accountEditReset:
+            localizedPresentationString("account_edit_reset", fallback: "Reset")
+        case .accountEditNone:
+            localizedPresentationString("account_edit_none", fallback: "None")
+        case .accountEditRetry:
+            localizedPresentationString("account_edit_retry", fallback: "Retry")
+        case .accountEditSaveFailed:
+            localizedPresentationString("account_edit_save_failed", fallback: "Failed to save profile")
         }
     }
 }

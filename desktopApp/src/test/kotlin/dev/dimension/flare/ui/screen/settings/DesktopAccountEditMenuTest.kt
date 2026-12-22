@@ -280,7 +280,7 @@ class DesktopAccountEditMenuTest {
         }
 
         compose.onNodeWithContentDescription("More").performClick()
-        compose.onNodeWithText("Edit profile").assertIsDisplayed().performClick()
+        compose.onNodeWithText("Edit account").assertIsDisplayed().performClick()
         compose.runOnIdle {
             assertEquals(listOf(profile.key), clickedAccounts)
         }
@@ -378,5 +378,23 @@ class DesktopAccountEditMenuTest {
         compose.runOnIdle {
             assertEquals(listOf("ab", "abc"), dispatched)
         }
+    }
+
+    @Test
+    fun isMimeTypeAllowedMatchesExactWildcardParametersAndCaseInsensitively() {
+        assertTrue(isMimeTypeAllowed("image/png", null))
+        assertTrue(isMimeTypeAllowed("IMAGE/JPEG; charset=binary", null))
+        assertFalse(isMimeTypeAllowed("video/mp4", null))
+        assertFalse(isMimeTypeAllowed("", null))
+
+        val strict = listOf("image/jpeg", "IMAGE/PNG")
+        assertTrue(isMimeTypeAllowed("image/png", strict))
+        assertTrue(isMimeTypeAllowed("image/jpeg; quality=90", strict))
+        assertFalse(isMimeTypeAllowed("image/gif", strict))
+        assertFalse(isMimeTypeAllowed("image/svg+xml", strict))
+
+        assertTrue(isMimeTypeAllowed("image/webp", listOf("image/*")))
+        assertFalse(isMimeTypeAllowed("video/webm", listOf("image/*")))
+        assertFalse(isMimeTypeAllowed("image/png", emptyList()))
     }
 }

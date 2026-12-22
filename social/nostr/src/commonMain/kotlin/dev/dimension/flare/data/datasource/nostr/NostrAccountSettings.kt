@@ -77,6 +77,7 @@ private const val FIELD_BOT = "bot"
 
 internal class NostrProfileDraftState(
     initialJson: JsonObject,
+    val initialTags: List<Array<String>> = emptyList(),
 ) {
     var latestJson: JsonObject = initialJson
         private set
@@ -138,15 +139,15 @@ internal class NostrAccountProfileEditor(
     override suspend fun loadDraft(): AccountProfileDraft {
         val credential = requireWritableCredential()
         val pubKeyHex = credential.effectivePubkeyHex(accountKey)
-        val (rawJson, revision) =
+        val (rawJson, revision, initialTags) =
             when (val result = serviceManager.withService { it.fetchLatestMetadataEventResult(pubKeyHex) }) {
                 is NostrMetadataFetchResult.Failed -> throw IllegalStateException(result.message)
-                NostrMetadataFetchResult.ConfirmedEmpty -> JsonObject(emptyMap()) to null
+                NostrMetadataFetchResult.ConfirmedEmpty -> Triple(JsonObject(emptyMap()), null, emptyList())
                 is NostrMetadataFetchResult.Found -> {
                     val json =
                         result.event.parseContentJsonObject()
                             ?: throw IllegalStateException("Failed to parse kind-0 profile metadata JSON")
-                    json to result.event.id
+                    Triple(json, result.event.id, result.event.tags.map { it.copyOf() })
                 }
             }
 
@@ -242,7 +243,7 @@ internal class NostrAccountProfileEditor(
                     ),
                 ),
             revision = revision,
-            opaqueState = NostrProfileDraftState(rawJson),
+            opaqueState = NostrProfileDraftState(rawJson, initialTags),
         )
     }
 
@@ -294,7 +295,10 @@ internal class NostrAccountProfileEditor(
 
         val updatedProfile =
             serviceManager.withService { service ->
-                service.publishMetadata(updatedJson)
+                service.publishMetadata(
+                    contentJson = updatedJson,
+                    tags = state.initialTags.map { it.copyOf() },
+                )
             }
         state.recordSaved(updatedJson)
         onProfileUpdated(updatedProfile)
@@ -362,7 +366,9 @@ internal class NostrAccountProfileEditor(
     ) {
         if (submitted == null) return
         if (submitted.isBlank()) {
-            remove(key)
+            if (!baseline.isNullOrBlank()) {
+                remove(key)
+            }
         } else if (submitted != baseline) {
             put(key, JsonPrimitive(submitted))
         }

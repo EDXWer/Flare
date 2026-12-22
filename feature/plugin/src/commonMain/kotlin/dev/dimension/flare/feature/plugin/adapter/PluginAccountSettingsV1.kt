@@ -310,6 +310,7 @@ private fun ProfileImageSlotV1.toHost(proxy: ProxyRef): ProfileImageSlot =
         supportedMimeTypes = supportedMimeTypes,
         maxSizeBytes = maxBytes,
         compression = null,
+        requireHttpsUrl = true,
     )
 
 private fun ProfileTextSlotV1.toHost(pluginId: String): ProfileTextSlot =

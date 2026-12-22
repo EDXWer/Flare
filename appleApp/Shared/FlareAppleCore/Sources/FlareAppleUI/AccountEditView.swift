@@ -75,6 +75,10 @@ struct AccountEditContentView: View {
     @State private var bannerLocalFile: ComposeMediaFile?
     @State private var avatarLocalFile: ComposeMediaFile?
     @State private var imageImportError: String?
+    @State private var bannerImportTask: Task<Void, Never>?
+    @State private var avatarImportTask: Task<Void, Never>?
+    @State private var bannerImportGeneration: UInt64 = 0
+    @State private var avatarImportGeneration: UInt64 = 0
 
     #if os(iOS)
     @State private var activePhotoPickerTarget: AccountEditImageTarget?
@@ -84,8 +88,6 @@ struct AccountEditContentView: View {
     @State private var activeFileImporterTarget: AccountEditImageTarget?
     @State private var pendingFileImporterTarget: AccountEditImageTarget?
     #endif
-
-    private static let singleSelectNoneTag = "__flare_account_edit_none__"
 
     private var presentation: AccountEditPresentation {
         AccountEditPresentation(state: state)
@@ -114,6 +116,7 @@ struct AccountEditContentView: View {
                 activeUrlTarget = target
             },
             onRemoveImage: { target in
+                cancelImageImport(for: target)
                 switch target {
                 case .banner:
                     bannerLocalFile = nil
@@ -124,6 +127,7 @@ struct AccountEditContentView: View {
                 }
             },
             onResetImage: { target in
+                cancelImageImport(for: target)
                 switch target {
                 case .banner:
                     bannerLocalFile = nil
@@ -229,6 +233,7 @@ struct AccountEditContentView: View {
                 let trimmed = urlDraft.trimmingCharacters(in: .whitespacesAndNewlines)
                 activeUrlTarget = nil
                 guard let target else { return }
+                cancelImageImport(for: target)
                 switch target {
                 case .banner:
                     bannerLocalFile = nil
@@ -258,9 +263,7 @@ struct AccountEditContentView: View {
             pendingPhotoPickerTarget = nil
             pickedPhotoItem = nil
             guard let target else { return }
-            Task {
-                await importPickedPhoto(newItem, for: target)
-            }
+            startPhotoImport(newItem, for: target)
         }
         #elseif os(macOS)
         .fileImporter(
@@ -282,14 +285,48 @@ struct AccountEditContentView: View {
             switch result {
             case .success(let urls):
                 guard let url = urls.first else { return }
-                Task {
-                    await importFile(from: url, for: target)
-                }
+                startFileImport(from: url, for: target)
             case .failure(let error):
                 imageImportError = error.localizedDescription
             }
         }
         #endif
+        .onDisappear {
+            cancelImageImport(for: .banner)
+            cancelImageImport(for: .avatar)
+        }
+    }
+
+    private func cancelImageImport(for target: AccountEditImageTarget) {
+        switch target {
+        case .banner:
+            bannerImportGeneration &+= 1
+            bannerImportTask?.cancel()
+            bannerImportTask = nil
+        case .avatar:
+            avatarImportGeneration &+= 1
+            avatarImportTask?.cancel()
+            avatarImportTask = nil
+        }
+    }
+
+    private func currentImportGeneration(for target: AccountEditImageTarget) -> UInt64 {
+        switch target {
+        case .banner: bannerImportGeneration
+        case .avatar: avatarImportGeneration
+        }
+    }
+
+    private func setImportTask(_ task: Task<Void, Never>?, for target: AccountEditImageTarget) {
+        switch target {
+        case .banner: bannerImportTask = task
+        case .avatar: avatarImportTask = task
+        }
+    }
+
+    private func finishImportTask(for target: AccountEditImageTarget, generation: UInt64) {
+        guard currentImportGeneration(for: target) == generation else { return }
+        setImportTask(nil, for: target)
     }
 
     private func requestDismiss() {
@@ -312,23 +349,60 @@ struct AccountEditContentView: View {
     }
 
     #if os(iOS)
-    private func importPickedPhoto(_ item: PhotosPickerItem, for target: AccountEditImageTarget) async {
+    private func startPhotoImport(_ item: PhotosPickerItem, for target: AccountEditImageTarget) {
+        cancelImageImport(for: target)
+        let generation = currentImportGeneration(for: target)
+        let task = Task { @MainActor in
+            await importPickedPhoto(item, for: target, generation: generation)
+        }
+        setImportTask(task, for: target)
+    }
+
+    private func importPickedPhoto(
+        _ item: PhotosPickerItem,
+        for target: AccountEditImageTarget,
+        generation: UInt64
+    ) async {
+        defer { finishImportTask(for: target, generation: generation) }
         do {
-            guard let picked = try await item.loadTransferable(type: PickedAccountImage.self) else {
+            let picked = try await item.loadTransferable(type: PickedAccountImage.self)
+            guard !Task.isCancelled, currentImportGeneration(for: target) == generation else { return }
+            guard let picked else {
                 imageImportError = FlareAppleUILocalization.string("import_error", fallback: "Failed to import image")
                 return
             }
             applyImportedImage(file: picked.file, mimeType: picked.mimeType, for: target)
+        } catch is CancellationError {
+            return
         } catch {
+            guard !Task.isCancelled, currentImportGeneration(for: target) == generation else { return }
             imageImportError = error.localizedDescription
         }
     }
     #elseif os(macOS)
-    private func importFile(from url: URL, for target: AccountEditImageTarget) async {
+    private func startFileImport(from url: URL, for target: AccountEditImageTarget) {
+        cancelImageImport(for: target)
+        let generation = currentImportGeneration(for: target)
+        let task = Task { @MainActor in
+            await importFile(from: url, for: target, generation: generation)
+        }
+        setImportTask(task, for: target)
+    }
+
+    private func importFile(
+        from url: URL,
+        for target: AccountEditImageTarget,
+        generation: UInt64
+    ) async {
+        defer { finishImportTask(for: target, generation: generation) }
         do {
             let copied = try await Self.copyImage(from: url)
+            guard !Task.isCancelled, currentImportGeneration(for: target) == generation else { return }
             applyImportedImage(file: copied.file, mimeType: copied.mimeType, for: target)
+        } catch is CancellationError {
+            return
         } catch {
+            guard !Task.isCancelled, currentImportGeneration(for: target) == generation else { return }
             imageImportError = error.localizedDescription
         }
     }
@@ -415,7 +489,7 @@ struct AccountEditFormContentView: View {
                 VStack(alignment: .leading, spacing: 12) {
                     Text(verbatim: error.throwable.message ?? FlareAppleUILocalization.string("error", fallback: "Error"))
                         .foregroundStyle(.red)
-                    Button(FlareAppleUILocalization.string("retry", fallback: "Retry")) {
+                    Button(UiStrings.accountEditRetry.text) {
                         state.retryLoad()
                     }
                     .buttonStyle(.bordered)
@@ -439,17 +513,21 @@ struct AccountEditFormContentView: View {
                     )
                     .listRowInsets(EdgeInsets())
                     .listRowBackground(Color.clear)
-                }
-
-                if let bannerError = form.banner?.error {
-                    Text("\(UiStrings.accountEditBanner.text): \(validationErrorMessage(bannerError))")
-                        .font(.caption)
-                        .foregroundStyle(.red)
-                }
-                if let avatarError = form.avatar?.error {
-                    Text("\(UiStrings.accountEditAvatar.text): \(validationErrorMessage(avatarError))")
-                        .font(.caption)
-                        .foregroundStyle(.red)
+                } footer: {
+                    if form.banner?.error != nil || form.avatar?.error != nil {
+                        VStack(alignment: .leading, spacing: 4) {
+                            if let bannerError = form.banner?.error {
+                                Text("\(UiStrings.accountEditBanner.text): \(validationErrorMessage(bannerError))")
+                                    .font(.caption)
+                                    .foregroundStyle(.red)
+                            }
+                            if let avatarError = form.avatar?.error {
+                                Text("\(UiStrings.accountEditAvatar.text): \(validationErrorMessage(avatarError))")
+                                    .font(.caption)
+                                    .foregroundStyle(.red)
+                            }
+                        }
+                    }
                 }
             }
 
@@ -589,7 +667,7 @@ struct AccountEditFormContentView: View {
                         .font(.caption)
                         .flareSecondaryText()
                 }
-                ForEach(Array(kvField.items.enumerated()), id: \.offset) { index, entry in
+                ForEach(kvField.items, id: \.id) { entry in
                     HStack(alignment: .center, spacing: 8) {
                         AccountEditControlledTextField(
                             value: entry.key,
@@ -597,11 +675,10 @@ struct AccountEditFormContentView: View {
                             singleLine: true,
                             inputKind: .plain,
                             onValueChange: { newKey in
-                                state.updateKeyValueItem(
+                                state.updateKeyValueKey(
                                     fieldId: kvField.id,
-                                    index: Int32(index),
-                                    key: newKey,
-                                    value: entry.value
+                                    rowId: entry.id,
+                                    key: newKey
                                 )
                             }
                         )
@@ -612,17 +689,16 @@ struct AccountEditFormContentView: View {
                             singleLine: true,
                             inputKind: .plain,
                             onValueChange: { newValue in
-                                state.updateKeyValueItem(
+                                state.updateKeyValueValue(
                                     fieldId: kvField.id,
-                                    index: Int32(index),
-                                    key: entry.key,
+                                    rowId: entry.id,
                                     value: newValue
                                 )
                             }
                         )
                         .frame(maxWidth: .infinity)
                         Button(role: .destructive) {
-                            state.removeKeyValueItem(fieldId: kvField.id, index: Int32(index))
+                            state.removeKeyValueItem(fieldId: kvField.id, rowId: entry.id)
                         } label: {
                             Image(fontAwesome: .xmark)
                         }
@@ -664,7 +740,7 @@ struct AccountEditFormContentView: View {
                     )
                 ) {
                     if selectField.allowNone || selectField.selectedId == nil {
-                        Text(FlareAppleUILocalization.string("Default", fallback: "None"))
+                        Text(UiStrings.accountEditNone.text)
                             .tag(Self.singleSelectNoneTag)
                     }
                     ForEach(selectField.options, id: \.id) { option in
@@ -869,34 +945,17 @@ struct AccountEditHeaderPreview: View {
                 placeholderView(isAvatar: isAvatar, isRemoved: false)
             }
         case .setUrl(let change):
-            if let url = URL(string: change.url), !change.url.isEmpty {
-                AsyncImage(url: url) { phase in
-                    switch phase {
-                    case .success(let image):
-                        image
-                            .resizable()
-                            .scaledToFill()
-                    default:
-                        placeholderView(isAvatar: isAvatar, isRemoved: false)
-                    }
-                }
+            let trimmed = change.url.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty, slot.error == nil {
+                NetworkImage(data: UiMediaImage(url: trimmed, proxy: slot.proxy), contentMode: .fill)
             } else {
                 placeholderView(isAvatar: isAvatar, isRemoved: false)
             }
         case .unchanged:
             if let currentImage = slot.currentImage {
                 NetworkImage(data: currentImage, contentMode: .fill)
-            } else if let rawUrl = slot.currentUrl, let url = URL(string: rawUrl), !rawUrl.isEmpty {
-                AsyncImage(url: url) { phase in
-                    switch phase {
-                    case .success(let image):
-                        image
-                            .resizable()
-                            .scaledToFill()
-                    default:
-                        placeholderView(isAvatar: isAvatar, isRemoved: false)
-                    }
-                }
+            } else if let rawUrl = slot.currentUrl?.trimmingCharacters(in: .whitespacesAndNewlines), !rawUrl.isEmpty {
+                NetworkImage(data: UiMediaImage(url: rawUrl, proxy: slot.proxy), contentMode: .fill)
             } else {
                 placeholderView(isAvatar: isAvatar, isRemoved: false)
             }
@@ -931,6 +990,14 @@ struct AccountEditHeaderPreview: View {
         case .unchanged: false
         case .upload, .setUrl, .remove: true
         }
+        let hasImage: Bool = switch onEnum(of: slot.change) {
+        case .remove:
+            false
+        case .upload, .setUrl:
+            true
+        case .unchanged:
+            slot.currentImage != nil || !(slot.currentUrl?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+        }
         Menu {
             if slot.supportsUpload {
                 Button {
@@ -958,7 +1025,7 @@ struct AccountEditHeaderPreview: View {
                     }
                 }
             }
-            if slot.canRemove {
+            if slot.canRemove && hasImage {
                 Button(role: .destructive) {
                     onRemove(target)
                 } label: {
@@ -974,7 +1041,7 @@ struct AccountEditHeaderPreview: View {
                     onReset(target)
                 } label: {
                     Label {
-                        Text(FlareAppleUILocalization.string("reset", fallback: "Reset"))
+                        Text(UiStrings.accountEditReset.text)
                     } icon: {
                         Image(systemName: "arrow.counterclockwise")
                     }

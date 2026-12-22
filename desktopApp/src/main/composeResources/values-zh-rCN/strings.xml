@@ -954,4 +954,5 @@
     <string name="session_challenge_expired">当前验证会话已过期或失效，请关闭后重试。</string>
     <string name="session_challenge_relogin_title">需要重新登录</string>
     <string name="session_challenge_relogin_message">当前登录状态已失效，请重新登录以继续使用。</string>
+    <string name="account_edit_unsupported_image_type">不支持的图片格式（%1$s）</string>
 </resources>

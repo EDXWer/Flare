@@ -1004,4 +1004,5 @@
     <string name="session_challenge_expired">This verification session has expired or is no longer valid. Close this window and retry.</string>
     <string name="session_challenge_relogin_title">Login required</string>
     <string name="session_challenge_relogin_message">Your session is no longer valid. Please log in again to continue.</string>
+    <string name="account_edit_unsupported_image_type">Unsupported image format (%1$s)</string>
 </resources>

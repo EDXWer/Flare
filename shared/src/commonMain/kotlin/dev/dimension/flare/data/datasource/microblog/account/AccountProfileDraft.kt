@@ -35,6 +35,7 @@ public data class ProfileImageSlot(
     public val supportedMimeTypes: Set<String>? = null,
     public val maxSizeBytes: Long? = null,
     public val compression: ComposeConfig.Media.Compression? = null,
+    public val requireHttpsUrl: Boolean = false,
 )
 
 @Immutable

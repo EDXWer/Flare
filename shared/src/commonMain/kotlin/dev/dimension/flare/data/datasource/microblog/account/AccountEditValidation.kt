@@ -2,6 +2,8 @@ package dev.dimension.flare.data.datasource.microblog.account
 
 import androidx.compose.runtime.Immutable
 import dev.dimension.flare.common.ShareUrlPolicy
+import io.ktor.http.URLProtocol
+import io.ktor.http.Url
 
 @Immutable
 public sealed interface AccountEditValidationError {
@@ -46,6 +48,25 @@ public object AccountEditValidation {
         if (trimmed.isEmpty()) return true
         return ShareUrlPolicy.normalize(trimmed) != null
     }
+
+    public fun validateImageUrl(
+        value: String,
+        requireHttps: Boolean,
+    ): Boolean {
+        val trimmed = value.trim()
+        if (trimmed.isEmpty()) return false
+        val normalized = ShareUrlPolicy.normalize(trimmed) ?: return false
+        if (!requireHttps) return true
+        if (normalized.length > MAX_IMAGE_URL_LENGTH) return false
+        val parsed = runCatching { Url(normalized) }.getOrNull() ?: return false
+        return parsed.protocol == URLProtocol.HTTPS &&
+            parsed.host.isNotBlank() &&
+            parsed.user == null &&
+            parsed.password == null &&
+            parsed.fragment.isEmpty()
+    }
+
+    private const val MAX_IMAGE_URL_LENGTH = 8_192
 
     public fun validateTextSlot(
         slot: ProfileTextSlot,

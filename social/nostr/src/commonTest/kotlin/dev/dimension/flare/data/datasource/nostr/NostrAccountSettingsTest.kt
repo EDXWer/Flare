@@ -387,6 +387,47 @@ class NostrAccountSettingsTest {
         }
 
     @Test
+    fun saveProfilePreservesPreExistingBlankAndNonStringKeysAndEventTags() =
+        runTest {
+            withEditor(signableCredential) { capability, _, network, _ ->
+                val rawContent =
+                    """{"name":"","website":123,"nip05":"   ","display_name":"Alice","about":"hi"}"""
+                val existingTags = listOf(listOf("client", "flare-other"), listOf("t", "profile"))
+                network.storedEvents += nostrTestEvent(content = rawContent, kind = 0, time = 100, tags = existingTags)
+
+                val editor = assertNotNull(capability.profileEditor)
+                val draft = editor.loadDraft()
+                assertEquals("", draft.textField("name")?.value)
+                assertEquals("", draft.textField("website")?.value)
+                assertEquals("   ", draft.textField("nip05")?.value)
+
+                editor.saveProfile(
+                    draft = draft,
+                    submission =
+                        AccountProfileSubmission(
+                            displayName = "Alice Updated",
+                            bio = "hi",
+                            fieldValues =
+                                mapOf(
+                                    "name" to AccountEditFieldValue.Text(""),
+                                    "website" to AccountEditFieldValue.Text(""),
+                                    "nip05" to AccountEditFieldValue.Text(""),
+                                ),
+                        ),
+                )
+
+                val published = network.published.filter { it.kind == 0 }.distinctBy { it.id }.single()
+                assertTrue(published.verify())
+                val json = JSON.parseToJsonElement(published.content).jsonObject
+                assertEquals("Alice Updated", json["display_name"]?.jsonPrimitive?.content)
+                assertEquals("", json["name"]?.jsonPrimitive?.content)
+                assertEquals(123, json["website"]?.jsonPrimitive?.int)
+                assertEquals("   ", json["nip05"]?.jsonPrimitive?.content)
+                assertEquals(existingTags, published.tags.map { it.toList() })
+            }
+        }
+
+    @Test
     fun saveProfileLeavesBotAbsentWhenInitiallyAbsentAndFalse() =
         runTest {
             withEditor(signableCredential) { capability, _, network, _ ->

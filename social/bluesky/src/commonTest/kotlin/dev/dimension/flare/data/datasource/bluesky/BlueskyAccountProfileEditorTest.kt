@@ -168,6 +168,7 @@ class BlueskyAccountProfileEditorTest {
             assertTrue(avatar.supportsUpload)
             assertFalse(avatar.supportsUrlInput)
             assertTrue(avatar.canRemove)
+            assertEquals(BLUESKY_SUPPORTED_IMAGE_INPUT_MIME_TYPES, avatar.supportedMimeTypes)
             assertEquals(950L * 1024, avatar.maxSizeBytes)
             assertEquals(expectedCompression, avatar.compression)
 
@@ -177,6 +178,7 @@ class BlueskyAccountProfileEditorTest {
             assertTrue(banner.supportsUpload)
             assertFalse(banner.supportsUrlInput)
             assertTrue(banner.canRemove)
+            assertEquals(BLUESKY_SUPPORTED_IMAGE_INPUT_MIME_TYPES, banner.supportedMimeTypes)
             assertEquals(950L * 1024, banner.maxSizeBytes)
             assertEquals(expectedCompression, banner.compression)
         }
@@ -556,6 +558,69 @@ class BlueskyAccountProfileEditorTest {
             }
             assertEquals(0, putCalls)
             assertEquals(0, refreshCalls)
+        }
+
+    @Test
+    fun prepareBlueskyProfileImageRejectsUnsupportedInputsAndNonJpegPngCompressedOutputs() =
+        runTest {
+            val pngBytes =
+                byteArrayOf(
+                    0x89.toByte(),
+                    0x50,
+                    0x4E,
+                    0x47,
+                    0x0D,
+                    0x0A,
+                    0x1A,
+                    0x0A,
+                    0x00,
+                    0x00,
+                    0x00,
+                    0x0D,
+                )
+            val jpegBytes = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte(), 0x00, 0x10)
+            val gifBytes = "GIF89a\u0001\u0000\u0001\u0000\u0000\u0000\u0000;".encodeToByteArray()
+            val webpBytes = "RIFF\u0010\u0000\u0000\u0000WEBP".encodeToByteArray()
+            val svgBytes = "<svg xmlns=\"http://www.w3.org/2000/svg\"></svg>".encodeToByteArray()
+
+            val svgMedia = dev.dimension.flare.common.UploadMedia.fromBytes("avatar.svg", svgBytes, "image/svg+xml")
+            assertFailsWith<IllegalArgumentException> {
+                svgMedia.prepareBlueskyProfileImage(noOpCompressor)
+            }
+
+            val gifMedia = dev.dimension.flare.common.UploadMedia.fromBytes("avatar.gif", gifBytes, "image/gif")
+            assertFailsWith<IllegalArgumentException> {
+                gifMedia.prepareBlueskyProfileImage(noOpCompressor)
+            }
+
+            val gifOutputCompressor =
+                object : ImageCompressor {
+                    override suspend fun compress(
+                        imageBytes: ByteArray,
+                        maxSize: Long,
+                        maxDimensions: Pair<Int, Int>,
+                    ): ByteArray = gifBytes
+                }
+            val pngMedia = dev.dimension.flare.common.UploadMedia.fromBytes("avatar.png", pngBytes, "image/png")
+            assertFailsWith<IllegalArgumentException> {
+                pngMedia.prepareBlueskyProfileImage(gifOutputCompressor)
+            }
+
+            val webpMedia = dev.dimension.flare.common.UploadMedia.fromBytes("avatar.webp", webpBytes, "image/webp")
+            assertFailsWith<IllegalArgumentException> {
+                webpMedia.prepareBlueskyProfileImage(noOpCompressor)
+            }
+
+            val jpegOutputCompressor =
+                object : ImageCompressor {
+                    override suspend fun compress(
+                        imageBytes: ByteArray,
+                        maxSize: Long,
+                        maxDimensions: Pair<Int, Int>,
+                    ): ByteArray = jpegBytes
+                }
+            val prepared = webpMedia.prepareBlueskyProfileImage(jpegOutputCompressor)
+            assertEquals("image/jpeg", prepared.mimeType)
         }
 
     @Test

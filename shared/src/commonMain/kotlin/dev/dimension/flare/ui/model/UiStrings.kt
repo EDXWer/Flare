@@ -136,6 +136,10 @@ public enum class UiStrings {
     AccountEditErrorBlank,
     AccountEditErrorInvalidUrl,
     AccountEditErrorInvalidDate,
+    AccountEditReset,
+    AccountEditNone,
+    AccountEditRetry,
+    AccountEditSaveFailed,
 }
 
 public fun UiStrings.asText(): UiText = UiText.Localized(this)

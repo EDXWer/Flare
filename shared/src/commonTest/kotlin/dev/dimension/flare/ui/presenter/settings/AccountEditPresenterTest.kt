@@ -30,6 +30,7 @@ import dev.dimension.flare.data.datasource.microblog.account.ProfileImageChange
 import dev.dimension.flare.data.datasource.microblog.account.ProfileImageSlot
 import dev.dimension.flare.data.datasource.microblog.account.ProfileTextSlot
 import dev.dimension.flare.data.datasource.microblog.account.TextLengthMode
+import dev.dimension.flare.data.model.ProxyRef
 import dev.dimension.flare.data.datastore.AppDataStore
 import dev.dimension.flare.data.io.OkioFileStorage
 import dev.dimension.flare.data.model.tab.TimelineSpec
@@ -366,10 +367,12 @@ class AccountEditPresenterTest : RobolectricTest() {
                 states.current().addKeyValueItem("fields")
                 val addedKv = states.await { it.kvField("fields")?.items?.size == 2 }
                 assertTrue(addedKv.hasUnsavedChanges)
-                addedKv.updateKeyValueItem("fields", 1, "toolong", "val")
+                val addedRowId = addedKv.kvField("fields")!!.items[1].id
+                addedKv.updateKeyValueKey("fields", addedRowId, "toolong")
+                addedKv.updateKeyValueValue("fields", addedRowId, "val")
                 val badKv = states.await { it.kvField("fields")?.error == AccountEditValidationError.TooLong(5) }
                 assertFalse(badKv.canSave)
-                badKv.removeKeyValueItem("fields", 1)
+                badKv.removeKeyValueItem("fields", addedRowId)
                 val revertedKv = states.await { it.kvField("fields")?.items?.size == 1 }
                 assertFalse(revertedKv.hasUnsavedChanges)
 
@@ -637,6 +640,156 @@ class AccountEditPresenterTest : RobolectricTest() {
                 assertFalse(editedAgain.saveSucceeded)
                 assertTrue(editedAgain.hasUnsavedChanges)
                 assertTrue(editedAgain.canSave)
+                states.cancel()
+            }
+        }
+
+    @Test
+    fun requireHttpsImageUrlValidationAndProxyPropagationWorkCorrectly() =
+        runTest {
+            withContext(Dispatchers.Default) {
+                val explicitProxy = ProxyRef.System
+                val draft =
+                    sampleDraft(
+                        avatar =
+                            ProfileImageSlot(
+                                currentImage =
+                                    dev.dimension.flare.ui.model.UiMedia.Image(
+                                        url = "https://cdn.example.org/avatar.png",
+                                        previewUrl = "https://cdn.example.org/avatar.png",
+                                        description = null,
+                                        height = 0f,
+                                        width = 0f,
+                                        sensitive = false,
+                                        proxy = explicitProxy,
+                                    ),
+                                supportsUpload = true,
+                                supportsUrlInput = true,
+                                canRemove = true,
+                                requireHttpsUrl = true,
+                            ),
+                        banner =
+                            ProfileImageSlot(
+                                currentImage = null,
+                                currentUrl = "https://cdn.example.org/banner.png",
+                                supportsUpload = true,
+                                supportsUrlInput = true,
+                                canRemove = true,
+                                requireHttpsUrl = false,
+                            ),
+                    )
+                val capability =
+                    FakeAccountSettingsCapability(
+                        availability = AccountSettingsAvailability(canEditProfile = true, hasAccountSettings = false),
+                        entries = persistentListOf(),
+                        profileEditor = FakeProfileEditor(onLoad = { draft }),
+                    )
+                attachAccount(capability)
+
+                val states = observePresenter()
+                val loaded = states.await { it.profileDraftState is UiState.Success }
+                assertEquals(explicitProxy, loaded.form()?.avatar?.proxy)
+                assertEquals(ProxyRef.forAccount(accountKey), loaded.form()?.banner?.proxy)
+
+                // Plugin HTTPS-only slot rejects http://, user:pass@, and fragments immediately.
+                for (badUrl in listOf("http://cdn.example.org/a.png", "https://user:pass@cdn.example.org/a.png", "https://cdn.example.org/a.png#frag")) {
+                    states.current().setAvatarUrl(badUrl)
+                    val invalid = states.await { it.form()?.avatar?.change == ProfileImageChange.SetUrl(badUrl) }
+                    assertEquals(AccountEditValidationError.InvalidUrl, invalid.form()?.avatar?.error, "Expected rejection for $badUrl")
+                    assertFalse(invalid.canSave)
+                }
+
+                // Non-HTTPS slot allows http:// and credentialed URLs.
+                states.current().setBannerUrl("http://cdn.example.org/b.png")
+                val httpBanner = states.await { it.form()?.banner?.change == ProfileImageChange.SetUrl("http://cdn.example.org/b.png") }
+                assertNull(httpBanner.form()?.banner?.error)
+
+                // Saving preserves explicit proxy on avatar currentImage.
+                states.current().setAvatarUrl("https://cdn.example.org/new.png")
+                val validAvatar = states.await { it.form()?.avatar?.change == ProfileImageChange.SetUrl("https://cdn.example.org/new.png") }
+                assertNull(validAvatar.form()?.avatar?.error)
+                assertTrue(validAvatar.canSave)
+                validAvatar.save()
+                val saved = states.await { it.saveSucceeded }
+                assertEquals(explicitProxy, saved.form()?.avatar?.proxy)
+                assertEquals("https://cdn.example.org/new.png", saved.form()?.avatar?.currentUrl)
+                states.cancel()
+            }
+        }
+
+    @Test
+    fun keyValueStableRowIdsSupportConcurrentSingleColumnEditsAndSafeDoubleDelete() =
+        runTest {
+            withContext(Dispatchers.Default) {
+                val draft = sampleDraft()
+                val capability =
+                    FakeAccountSettingsCapability(
+                        availability = AccountSettingsAvailability(canEditProfile = true, hasAccountSettings = false),
+                        entries = persistentListOf(),
+                        profileEditor = FakeProfileEditor { draft },
+                    )
+                attachAccount(capability)
+
+                val states = observePresenter()
+                val loaded = states.await { it.profileDraftState is UiState.Success }
+                val initialRow = loaded.kvField("fields")!!.items.single()
+                loaded.addKeyValueItem("fields")
+                val twoRows = states.await { it.kvField("fields")?.items?.size == 2 }
+                val secondRow = twoRows.kvField("fields")!!.items[1]
+                assertTrue(initialRow.id != secondRow.id)
+
+                // Rapid independent key/value edits on the same row must not overwrite the sibling column.
+                twoRows.updateKeyValueKey("fields", secondRow.id, "Docs")
+                twoRows.updateKeyValueValue("fields", secondRow.id, "https://docs.example")
+                val editedRow =
+                    states.await {
+                        val item = it.kvField("fields")?.items?.firstOrNull { row -> row.id == secondRow.id }
+                        item?.key == "Docs" && item.value == "https://docs.example"
+                    }
+
+                // Removing row 0 keeps row 1's stable ID; double-deleting row 0 is a safe no-op.
+                editedRow.removeKeyValueItem("fields", initialRow.id)
+                val afterFirstDelete = states.await { it.kvField("fields")?.items?.size == 1 }
+                assertEquals(secondRow.id, afterFirstDelete.kvField("fields")!!.items.single().id)
+                afterFirstDelete.removeKeyValueItem("fields", initialRow.id)
+                afterFirstDelete.updateKeyValueKey("fields", initialRow.id, "Stale")
+                assertEquals(
+                    listOf(EditableKeyValueRow(id = secondRow.id, key = "Docs", value = "https://docs.example")),
+                    afterFirstDelete.kvField("fields")!!.items,
+                )
+
+                // Saving preserves row ID stability.
+                afterFirstDelete.save()
+                val saved = states.await { it.saveSucceeded }
+                assertEquals(secondRow.id, saved.kvField("fields")!!.items.single().id)
+                states.cancel()
+            }
+        }
+
+    @Test
+    fun saveErrorFallsBackToLocalizedResourceWhenExceptionMessageIsBlank() =
+        runTest {
+            withContext(Dispatchers.Default) {
+                val draft = sampleDraft()
+                val capability =
+                    FakeAccountSettingsCapability(
+                        availability = AccountSettingsAvailability(canEditProfile = true, hasAccountSettings = false),
+                        entries = persistentListOf(),
+                        profileEditor =
+                            FakeProfileEditor(
+                                onLoad = { draft },
+                                onSave = { _, _ -> throw IllegalStateException("   ") },
+                            ),
+                    )
+                attachAccount(capability)
+
+                val states = observePresenter()
+                val loaded = states.await { it.profileDraftState is UiState.Success }
+                loaded.updateDisplayName("Alice 2")
+                val edited = states.await { it.canSave }
+                edited.save()
+                val failed = states.await { !it.isSaving && it.saveError != null }
+                assertEquals(UiText.Localized(UiStrings.AccountEditSaveFailed), failed.saveError)
                 states.cancel()
             }
         }

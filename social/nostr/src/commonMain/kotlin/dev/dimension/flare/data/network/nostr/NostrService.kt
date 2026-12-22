@@ -735,12 +735,16 @@ internal class NostrService(
         return NostrMetadataFetchResult.Found(validEvent)
     }
 
-    internal suspend fun publishMetadata(contentJson: JsonObject): UiProfile {
+    internal suspend fun publishMetadata(
+        contentJson: JsonObject,
+        tags: List<Array<String>> = emptyList(),
+    ): UiProfile {
         val signedEvent =
             sendEventTemplate(
                 eventTemplate(
                     kind = MetadataEvent.KIND,
                     content = contentJson.toString(),
+                    tags = tags,
                 ),
             )
         val metadata = (signedEvent.toCompatEvent() as? MetadataEvent)?.contactMetaData()

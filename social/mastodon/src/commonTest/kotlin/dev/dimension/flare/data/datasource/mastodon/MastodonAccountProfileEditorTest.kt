@@ -223,6 +223,82 @@ class MastodonAccountProfileEditorTest {
         }
 
     @Test
+    fun loadDraftPreservesUnknownSourcePrivacyAndOmitsItOnPatchUntilChanged() =
+        runTest {
+            for (unknownPrivacy in listOf("direct", "local")) {
+                var capturedParts: List<MultipartPart> = emptyList()
+                val engine =
+                    MockEngine { request ->
+                        when (request.url.encodedPath) {
+                            "/api/v1/accounts/verify_credentials" -> {
+                                respondJson(
+                                    """
+                                    {
+                                      "id": "42",
+                                      "username": "alice",
+                                      "display_name": "Alice",
+                                      "source": {
+                                        "privacy": "$unknownPrivacy",
+                                        "sensitive": false,
+                                        "note": "Hello"
+                                      }
+                                    }
+                                    """.trimIndent(),
+                                )
+                            }
+
+                            "/api/v1/accounts/update_credentials" -> {
+                                capturedParts = request.multipartParts()
+                                respondJson("""{"id": "42", "username": "alice", "display_name": "Alice 2"}""")
+                            }
+
+                            else -> {
+                                error("Unexpected path: ${request.url.encodedPath}")
+                            }
+                        }
+                    }
+
+                newClient(engine).use { client ->
+                    val editor = editor(client)
+                    val draft = editor.loadDraft()
+                    val privacy = assertIs<AccountEditField.SingleSelect>(draft.findField("default_privacy"))
+                    assertNull(privacy.selectedId)
+                    assertTrue(privacy.allowNone)
+
+                    // Saving unrelated edits leaves source[privacy] omitted so the server preserves unknown privacy.
+                    editor.saveProfile(
+                        draft = draft,
+                        submission =
+                            AccountProfileSubmission(
+                                displayName = "Alice 2",
+                                bio = "Hello",
+                                fieldValues =
+                                    mapOf(
+                                        "default_privacy" to AccountEditFieldValue.SingleSelect(null),
+                                    ),
+                            ),
+                    )
+                    assertNull(capturedParts.firstOrNull { it.name == "source[privacy]" })
+
+                    // Explicitly selecting a known option sends source[privacy].
+                    editor.saveProfile(
+                        draft = draft,
+                        submission =
+                            AccountProfileSubmission(
+                                displayName = "Alice 2",
+                                bio = "Hello",
+                                fieldValues =
+                                    mapOf(
+                                        "default_privacy" to AccountEditFieldValue.SingleSelect("unlisted"),
+                                    ),
+                            ),
+                    )
+                    assertEquals("unlisted", capturedParts.firstOrNull { it.name == "source[privacy]" }?.text)
+                }
+            }
+        }
+
+    @Test
     fun loadDraftUsesSafeDefaultsWhenSourceIsAbsent() =
         runTest {
             val engine =

@@ -58,6 +58,7 @@ import compose.icons.fontawesomeicons.solid.User
 import compose.icons.fontawesomeicons.solid.Xmark
 import dev.dimension.flare.LocalWindowPadding
 import dev.dimension.flare.Res
+import dev.dimension.flare.account_edit_unsupported_image_type
 import dev.dimension.flare.account_item_error_message
 import dev.dimension.flare.cancel
 import dev.dimension.flare.common.FileItem
@@ -168,6 +169,7 @@ internal fun AccountEditScreen(
 
     var showDiscardDialog by remember(accountKey) { mutableStateOf(false) }
     var activeUrlDialogTarget by remember(accountKey) { mutableStateOf<DesktopImagePickerTarget?>(null) }
+    var imagePickErrorMime by remember(accountKey) { mutableStateOf<String?>(null) }
 
     val shouldConfirmDiscard = state.hasUnsavedChanges && !state.saveSucceeded
     val requestBack: () -> Unit = {
@@ -288,6 +290,30 @@ internal fun AccountEditScreen(
                         )
                     }
 
+                    imagePickErrorMime?.let { rejectedMime ->
+                        InfoBar(
+                            title = { Text(titleText) },
+                            message = { Text(stringResource(Res.string.account_edit_unsupported_image_type, rejectedMime)) },
+                            severity = InfoBarSeverity.Critical,
+                            action = {
+                                SubtleButton(
+                                    onClick = { imagePickErrorMime = null },
+                                    iconOnly = true,
+                                ) {
+                                    FAIcon(
+                                        imageVector = FontAwesomeIcons.Solid.Xmark,
+                                        contentDescription = stringResource(Res.string.cancel),
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                }
+                            },
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = screenHorizontalPadding),
+                        )
+                    }
+
                     if (state.availability.canEditProfile) {
                         when (val draftState = state.profileDraftState) {
                             is UiState.Loading -> {
@@ -315,10 +341,30 @@ internal fun AccountEditScreen(
                                     form = draftState.data,
                                     state = state,
                                     onPickBanner = {
-                                        pickImage(window, draftState.data.banner?.supportedMimeTypes)?.let(state::setBannerFile)
+                                        when (val result = pickImage(window, draftState.data.banner?.supportedMimeTypes)) {
+                                            DesktopPickImageResult.Cancelled -> Unit
+                                            is DesktopPickImageResult.Selected -> {
+                                                imagePickErrorMime = null
+                                                state.setBannerFile(result.file)
+                                            }
+
+                                            is DesktopPickImageResult.Rejected -> {
+                                                imagePickErrorMime = result.mimeType ?: result.fileName
+                                            }
+                                        }
                                     },
                                     onPickAvatar = {
-                                        pickImage(window, draftState.data.avatar?.supportedMimeTypes)?.let(state::setAvatarFile)
+                                        when (val result = pickImage(window, draftState.data.avatar?.supportedMimeTypes)) {
+                                            DesktopPickImageResult.Cancelled -> Unit
+                                            is DesktopPickImageResult.Selected -> {
+                                                imagePickErrorMime = null
+                                                state.setAvatarFile(result.file)
+                                            }
+
+                                            is DesktopPickImageResult.Rejected -> {
+                                                imagePickErrorMime = result.mimeType ?: result.fileName
+                                            }
+                                        }
                                     },
                                     onEnterBannerUrl = { activeUrlDialogTarget = DesktopImagePickerTarget.Banner },
                                     onEnterAvatarUrl = { activeUrlDialogTarget = DesktopImagePickerTarget.Avatar },
@@ -683,7 +729,7 @@ private fun DesktopEditableImagePreview(
             val trimmed = change.url.trim()
             if (trimmed.isNotEmpty() && imageState.error == null) {
                 NetworkImage(
-                    model = trimmed.toUiImage(),
+                    model = trimmed.toUiImage(proxy = imageState.proxy),
                     contentDescription = contentDescription,
                     contentScale = ContentScale.Crop,
                     modifier = modifier,
@@ -698,7 +744,9 @@ private fun DesktopEditableImagePreview(
         }
 
         ProfileImageChange.Unchanged -> {
-            val media = imageState.currentImage ?: imageState.currentUrl?.takeIf { it.isNotBlank() }?.toUiImage()
+            val media =
+                imageState.currentImage
+                    ?: imageState.currentUrl?.takeIf { it.isNotBlank() }?.toUiImage(proxy = imageState.proxy)
             if (media != null) {
                 NetworkImage(
                     model = media,
@@ -803,7 +851,7 @@ private fun MenuFlyoutScope.DesktopImageActionMenuItems(
     }
     if (imageState.change != ProfileImageChange.Unchanged) {
         MenuFlyoutItem(
-            text = { Text("Reset") },
+            text = { Text(UiText.Localized(UiStrings.AccountEditReset).resolveText()) },
             icon = {
                 FAIcon(
                     imageVector = FontAwesomeIcons.Solid.RotateLeft,
@@ -939,11 +987,14 @@ private fun DesktopEditableSectionBlock(
                     DesktopEditableKeyValueListField(
                         field = field,
                         enabled = enabled,
-                        onUpdateItem = { index, key, value ->
-                            state.updateKeyValueItem(field.id, index, key, value)
+                        onUpdateKey = { rowId, key ->
+                            state.updateKeyValueKey(field.id, rowId, key)
+                        },
+                        onUpdateValue = { rowId, value ->
+                            state.updateKeyValueValue(field.id, rowId, value)
                         },
                         onAddItem = { state.addKeyValueItem(field.id) },
-                        onRemoveItem = { index -> state.removeKeyValueItem(field.id, index) },
+                        onRemoveItem = { rowId -> state.removeKeyValueItem(field.id, rowId) },
                     )
                 }
 
@@ -996,38 +1047,14 @@ private fun DesktopEditableSectionTextField(
     }
 }
 
-private class KeyValueRowIdTracker {
-    private var nextId = 0
-    private val ids = mutableListOf<Int>()
-
-    fun syncSize(size: Int): List<Int> {
-        while (ids.size < size) {
-            ids.add(nextId++)
-        }
-        while (ids.size > size) {
-            ids.removeAt(ids.lastIndex)
-        }
-        return ids.toList()
-    }
-
-    fun add() {
-        ids.add(nextId++)
-    }
-
-    fun removeAt(index: Int) {
-        if (index in ids.indices) {
-            ids.removeAt(index)
-        }
-    }
-}
-
 @Composable
 private fun DesktopEditableKeyValueListField(
     field: EditableFieldState.KeyValueList,
     enabled: Boolean,
-    onUpdateItem: (index: Int, key: String, value: String) -> Unit,
+    onUpdateKey: (rowId: Long, key: String) -> Unit,
+    onUpdateValue: (rowId: Long, value: String) -> Unit,
     onAddItem: () -> Unit,
-    onRemoveItem: (index: Int) -> Unit,
+    onRemoveItem: (rowId: Long) -> Unit,
 ) {
     val keyPlaceholder =
         field.keyPlaceholder?.resolveText()
@@ -1035,8 +1062,6 @@ private fun DesktopEditableKeyValueListField(
     val valuePlaceholder =
         field.valuePlaceholder?.resolveText()
             ?: UiText.Localized(UiStrings.AccountEditFieldValuePlaceholder).resolveText()
-    val rowIdTracker = remember(field.id) { KeyValueRowIdTracker() }
-    val rowIds = rowIdTracker.syncSize(field.items.size)
 
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -1053,8 +1078,8 @@ private fun DesktopEditableKeyValueListField(
                 color = FluentTheme.colors.text.text.secondary,
             )
         }
-        field.items.forEachIndexed { index, entry ->
-            androidx.compose.runtime.key(rowIds[index]) {
+        field.items.forEach { entry ->
+            androidx.compose.runtime.key(entry.id) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -1062,7 +1087,7 @@ private fun DesktopEditableKeyValueListField(
                 ) {
                     FluentControlledTextField(
                         value = entry.key,
-                        onValueChange = { newKey -> onUpdateItem(index, newKey, entry.value) },
+                        onValueChange = { newKey -> onUpdateKey(entry.id, newKey) },
                         placeholder = { Text(keyPlaceholder) },
                         enabled = enabled,
                         singleLine = true,
@@ -1070,17 +1095,14 @@ private fun DesktopEditableKeyValueListField(
                     )
                     FluentControlledTextField(
                         value = entry.value,
-                        onValueChange = { newValue -> onUpdateItem(index, entry.key, newValue) },
+                        onValueChange = { newValue -> onUpdateValue(entry.id, newValue) },
                         placeholder = { Text(valuePlaceholder) },
                         enabled = enabled,
                         singleLine = true,
                         modifier = Modifier.weight(1.3f),
                     )
                     SubtleButton(
-                        onClick = {
-                            rowIdTracker.removeAt(index)
-                            onRemoveItem(index)
-                        },
+                        onClick = { onRemoveItem(entry.id) },
                         disabled = !enabled,
                         iconOnly = true,
                     ) {
@@ -1103,10 +1125,7 @@ private fun DesktopEditableKeyValueListField(
         }
         if (field.items.size < field.maxItems) {
             Button(
-                onClick = {
-                    rowIdTracker.add()
-                    onAddItem()
-                },
+                onClick = onAddItem,
                 disabled = !enabled,
             ) {
                 Row(
@@ -1131,9 +1150,10 @@ private fun DesktopEditableSingleSelectField(
     enabled: Boolean,
     onSelect: (String?) -> Unit,
 ) {
+    val noneLabel = UiText.Localized(UiStrings.AccountEditNone).resolveText()
     val optionLabels =
         field.options.map { it.label.resolveText() }.let { labels ->
-            if (field.allowNone) listOf("None") + labels else labels
+            if (field.allowNone) listOf(noneLabel) + labels else labels
         }
     val selectedIndex: Int? =
         if (field.allowNone) {
@@ -1346,26 +1366,55 @@ private fun AccountEditValidationError.toDisplayText(): String =
         AccountEditValidationError.InvalidDate -> UiText.Localized(UiStrings.AccountEditErrorInvalidDate).resolveText()
     }
 
+internal fun isMimeTypeAllowed(
+    mimeType: String,
+    allowedMimeTypes: Collection<String>?,
+): Boolean {
+    val normalized = mimeType.substringBefore(';').trim().lowercase()
+    if (normalized.isEmpty()) return false
+    if (allowedMimeTypes == null) return normalized.startsWith("image/")
+    return allowedMimeTypes.any { pattern ->
+        val normalizedPattern = pattern.substringBefore(';').trim().lowercase()
+        when {
+            normalizedPattern.isEmpty() -> false
+            normalizedPattern == normalized -> true
+            normalizedPattern.endsWith("/*") -> normalized.startsWith(normalizedPattern.removeSuffix("*"))
+            else -> false
+        }
+    }
+}
+
+private sealed interface DesktopPickImageResult {
+    data object Cancelled : DesktopPickImageResult
+
+    data class Selected(
+        val file: FileItem,
+    ) : DesktopPickImageResult
+
+    data class Rejected(
+        val mimeType: String?,
+        val fileName: String,
+    ) : DesktopPickImageResult
+}
+
 private fun pickImage(
     window: ComposeWindow?,
     supportedMimeTypes: List<String>?,
-): FileItem? {
-    val allowedMimeTypes = supportedMimeTypes?.map(String::lowercase)?.toSet()
+): DesktopPickImageResult {
     val file =
         FileDialog(window)
             .apply {
                 filenameFilter =
                     FilenameFilter { _, name ->
-                        val mimeType = MimeTypes.fromFileName(name)?.lowercase() ?: return@FilenameFilter false
-                        if (allowedMimeTypes != null) {
-                            mimeType in allowedMimeTypes
-                        } else {
-                            mimeType.startsWith("image/")
-                        }
+                        val mimeType = MimeTypes.fromFileName(name) ?: return@FilenameFilter false
+                        isMimeTypeAllowed(mimeType, supportedMimeTypes)
                     }
                 isVisible = true
             }.files
-            .firstOrNull() ?: return null
-    val mimeType = MimeTypes.fromFileName(file.name)?.takeIf { it.startsWith("image/") } ?: return null
-    return FileItem(file, mimeType = mimeType)
+            .firstOrNull() ?: return DesktopPickImageResult.Cancelled
+    val mimeType = MimeTypes.fromFileName(file.name)
+    if (mimeType == null || !isMimeTypeAllowed(mimeType, supportedMimeTypes)) {
+        return DesktopPickImageResult.Rejected(mimeType = mimeType, fileName = file.name)
+    }
+    return DesktopPickImageResult.Selected(FileItem(file, mimeType = mimeType.lowercase()))
 }
