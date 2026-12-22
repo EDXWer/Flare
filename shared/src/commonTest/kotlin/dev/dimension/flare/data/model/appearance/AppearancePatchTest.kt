@@ -122,8 +122,10 @@ class AppearancePatchTest {
     fun mediaLayoutResolutionAndAllowsGridCoverAllCombinations() {
         assertEquals(PostMediaLayout.Grid, TimelineMediaLayout.Auto.resolve(PostMediaLayout.Grid))
         assertEquals(PostMediaLayout.Carousel, TimelineMediaLayout.Auto.resolve(PostMediaLayout.Carousel))
+        assertEquals(PostMediaLayout.Grid, TimelineMediaLayout.Grid.resolve(PostMediaLayout.Grid))
         assertEquals(PostMediaLayout.Grid, TimelineMediaLayout.Grid.resolve(PostMediaLayout.Carousel))
         assertEquals(PostMediaLayout.Carousel, TimelineMediaLayout.Carousel.resolve(PostMediaLayout.Grid))
+        assertEquals(PostMediaLayout.Carousel, TimelineMediaLayout.Carousel.resolve(PostMediaLayout.Carousel))
         assertTrue(TimelineMediaLayout.Auto.allowsGrid)
         assertTrue(TimelineMediaLayout.Grid.allowsGrid)
         assertFalse(TimelineMediaLayout.Carousel.allowsGrid)
@@ -134,6 +136,7 @@ class AppearancePatchTest {
     fun legacyMediaLayoutProtoBufOrdinalsRemainCompatible() {
         val gridHex = ProtoBuf.encodeToHexString(Int.serializer(), 0)
         val carouselHex = ProtoBuf.encodeToHexString(Int.serializer(), 1)
+        val autoHex = ProtoBuf.encodeToHexString(Int.serializer(), 2)
 
         assertEquals(
             TimelineMediaLayout.Grid,
@@ -145,6 +148,13 @@ class AppearancePatchTest {
         assertEquals(
             TimelineMediaLayout.Carousel,
             AppearanceBag(entries = mapOf(AppearanceKeys.MediaLayout.id to carouselHex))
+                .toPatch()
+                .toTimelineAppearance()
+                .mediaLayout,
+        )
+        assertEquals(
+            TimelineMediaLayout.Auto,
+            AppearanceBag(entries = mapOf(AppearanceKeys.MediaLayout.id to autoHex))
                 .toPatch()
                 .toTimelineAppearance()
                 .mediaLayout,

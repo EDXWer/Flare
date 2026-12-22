@@ -28,11 +28,13 @@ import dev.dimension.flare.ui.component.LocalTimelineAppearance
 import dev.dimension.flare.ui.humanizer.PlatformFormatter
 import dev.dimension.flare.ui.model.UiHandle
 import dev.dimension.flare.ui.model.UiMedia
+import dev.dimension.flare.ui.model.UiState
 import dev.dimension.flare.ui.model.UiTimelineV2
 import dev.dimension.flare.ui.model.UiTranslatableText
 import dev.dimension.flare.ui.model.createSampleStatus
 import dev.dimension.flare.ui.model.createSampleUser
 import dev.dimension.flare.ui.model.toUiImage
+import dev.dimension.flare.ui.presenter.status.StatusSharePresenter
 import dev.dimension.flare.ui.render.toUiPlainText
 import io.github.composefluent.FluentTheme
 import kotlinx.collections.immutable.persistentListOf
@@ -179,10 +181,6 @@ class AutoMediaLayoutTest {
         val container = compose.onNodeWithTag("override-container").fetchSemanticsNode().boundsInRoot
 
         // 1. Auto + Grid -> Grid
-        compose.runOnIdle {
-            mediaLayout = TimelineMediaLayout.Auto
-            preferredLayout = PostMediaLayout.Grid
-        }
         assertRendersAsGrid("Override image 1", "Override image 2", container.right, "Auto + Grid")
 
         // 2. Grid + Carousel -> Grid
@@ -197,7 +195,13 @@ class AutoMediaLayoutTest {
             mediaLayout = TimelineMediaLayout.Carousel
             preferredLayout = PostMediaLayout.Grid
         }
-        assertRendersAsCarousel("Override image 1", container.left, container.right, "Carousel + Grid")
+        assertRendersAsCarousel(
+            firstDescription = "Override image 1",
+            expectedEdgeLeft = container.left,
+            expectedEdgeRight = container.right,
+            trailingPadding = 0f,
+            context = "Carousel + Grid",
+        )
     }
 
     @Test
@@ -264,7 +268,13 @@ class AutoMediaLayoutTest {
             generateSequence(quoteText.layoutInfo.coordinates.parentLayoutCoordinates) { it.parentLayoutCoordinates }
                 .map { it.boundsInRoot() }
                 .first { it.width >= (container.right - outerBounds.left) - 1f }
-        assertRendersAsCarousel("Quoted image 1", quoteFrame.left, quoteFrame.right, "Quoted Carousel under Auto")
+        assertRendersAsCarousel(
+            firstDescription = "Quoted image 1",
+            expectedEdgeLeft = quoteFrame.left,
+            expectedEdgeRight = quoteFrame.right,
+            trailingPadding = StatusComponentDefaults.quotePadding.value,
+            context = "Quoted Carousel under Auto",
+        )
     }
 
     @Test
@@ -312,6 +322,74 @@ class AutoMediaLayoutTest {
         assertRendersAsGrid("Share image 1", "Share image 2", expectedGridRight, "StatusShareContent under Carousel")
     }
 
+    @Test
+    fun statusShareReplyListForcesGridEvenUnderAutoAndCarouselPreference() {
+        var mediaLayout by mutableStateOf(TimelineMediaLayout.Auto)
+        val carouselReply =
+            samplePost(
+                id = "share-reply-carousel",
+                preferredMediaLayout = PostMediaLayout.Carousel,
+                firstDescription = "Reply image 1",
+                secondDescription = "Reply image 2",
+            )
+        val state =
+            object : StatusSharePresenter.State {
+                override val status = UiState.Success<UiTimelineV2>(carouselReply)
+                override val replies = persistentListOf<UiTimelineV2>(carouselReply)
+                override val selectedReplies = persistentListOf<UiTimelineV2>()
+                override val expandableReplies = persistentListOf<MicroBlogKey>()
+                override val selecting = true
+                override val selectedCount = 0
+                override val loading = false
+                override val error: Throwable? = null
+                override val hasMore = false
+
+                override fun isSelected(key: MicroBlogKey) = false
+
+                override fun toggleReply(key: MicroBlogKey) {}
+
+                override fun selectReplies() {}
+
+                override fun clearSelection() {}
+
+                override fun cancelSelection() {}
+
+                override fun confirmSelection() {}
+
+                override fun loadMore() {}
+
+                override fun loadReplyChildren(key: MicroBlogKey) {}
+            }
+
+        compose.setContent {
+            FluentTheme {
+                CompositionLocalProvider(
+                    LocalTimelineAppearance provides
+                        TimelineAppearance(
+                            fullWidthPost = false,
+                            mediaLayout = mediaLayout,
+                            showPlatformLogo = false,
+                            videoAutoplay = VideoAutoplay.NEVER,
+                        ),
+                    LocalNetworkImageAllowHardware provides false,
+                    LocalDensity provides Density(1f, fontScale = 0.75f),
+                ) {
+                    Box(Modifier.width(360.dp).testTag("share-reply-container")) {
+                        StatusShareReplyList(state)
+                    }
+                }
+            }
+        }
+
+        val container = compose.onNodeWithTag("share-reply-container").fetchSemanticsNode().boundsInRoot
+        val expectedGridRight = container.right - StatusComponentDefaults.horizontalPadding.value
+
+        assertRendersAsGrid("Reply image 1", "Reply image 2", expectedGridRight, "StatusShareReplyList under Auto")
+
+        compose.runOnIdle { mediaLayout = TimelineMediaLayout.Carousel }
+        assertRendersAsGrid("Reply image 1", "Reply image 2", expectedGridRight, "StatusShareReplyList under Carousel")
+    }
+
     private fun assertRendersAsGrid(
         firstDescription: String,
         secondDescription: String,
@@ -334,6 +412,7 @@ class AutoMediaLayoutTest {
         firstDescription: String,
         expectedEdgeLeft: Float,
         expectedEdgeRight: Float,
+        trailingPadding: Float,
         context: String,
     ) {
         val first = compose.onNodeWithContentDescription(firstDescription, useUnmergedTree = true).fetchSemanticsNode()
@@ -341,10 +420,7 @@ class AutoMediaLayoutTest {
         assertNotNull(carouselBounds, "$context: expected Carousel horizontal scroll container")
         assertEquals(expectedEdgeLeft, carouselBounds.left, 1f, "$context: carousel left should match edge")
         assertEquals(expectedEdgeRight, carouselBounds.right, 1f, "$context: carousel right should match edge")
-        val contentWidth = expectedEdgeRight - first.boundsInRoot.left - (first.boundsInRoot.left - expectedEdgeLeft).let {
-            // Mirror quote/card trailing edge padding when leading padding includes side avatar vs symmetric quote padding.
-            if (it > 20f) 0f else it
-        }
+        val contentWidth = expectedEdgeRight - first.boundsInRoot.left - trailingPadding
         assertTrue(
             first.boundsInRoot.width > contentWidth * 0.7f,
             "$context: expected carousel item width (${first.boundsInRoot.width}) > 0.7 * contentWidth ($contentWidth)",

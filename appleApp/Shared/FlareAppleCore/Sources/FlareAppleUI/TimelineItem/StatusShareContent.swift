@@ -126,7 +126,7 @@ public struct StatusShareReplyPicker: View {
         .flareTextBackground(.flareSystemBackground)
         .listStyle(.plain)
         .timelineMediaViewport()
-        .environment(\.timelineAppearance, timelineAppearance.withoutAgent())
+        .environment(\.timelineAppearance, timelineAppearance.withShareReplyPickerDefaults())
     }
 
     private var selectionCount: some View {
@@ -166,7 +166,7 @@ public struct StatusShareReplyPicker: View {
 }
 
 private extension TimelineAppearance {
-    func withoutAgent() -> TimelineAppearance {
+    func withShareReplyPickerDefaults() -> TimelineAppearance {
         doCopy(
             avatarShape: avatarShape,
             showMedia: showMedia,
@@ -174,7 +174,7 @@ private extension TimelineAppearance {
             expandContentWarning: expandContentWarning,
             expandMediaSize: expandMediaSize,
             limitSingleMediaHeight: limitSingleMediaHeight,
-            mediaLayout: mediaLayout,
+            mediaLayout: .grid,
             limitMediaGridToNine: limitMediaGridToNine,
             videoAutoplay: videoAutoplay,
             showLinkPreview: showLinkPreview,

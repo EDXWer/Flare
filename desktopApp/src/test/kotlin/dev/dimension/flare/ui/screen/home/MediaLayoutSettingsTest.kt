@@ -25,18 +25,37 @@ import dev.dimension.flare.data.model.appearance.TimelineAppearance
 import dev.dimension.flare.data.model.tab.TimelineFilterConfig
 import dev.dimension.flare.ui.model.UiIcon
 import dev.dimension.flare.ui.theme.FlareTheme
+import org.junit.After
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import java.util.Locale
 
 class MediaLayoutSettingsTest {
     @get:Rule val compose = createComposeRule()
+    private lateinit var previousLocale: Locale
+
+    @Before
+    fun setUp() {
+        previousLocale = Locale.getDefault()
+        Locale.setDefault(Locale.US)
+    }
+
+    @After
+    fun tearDown() {
+        Locale.setDefault(previousLocale)
+    }
 
     @Test
     fun autoIsDisplayedAndMenuListsAutoGridCarouselInOrder() {
         showEditor(initialLayout = TimelineMediaLayout.Auto)
 
-        compose.onNodeWithText("Auto").performScrollTo().assertIsDisplayed().performClick()
+        compose
+            .onNodeWithText("Auto")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .performClick()
 
         val autoBounds =
             compose

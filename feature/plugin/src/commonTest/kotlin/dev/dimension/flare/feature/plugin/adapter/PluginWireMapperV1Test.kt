@@ -1234,10 +1234,26 @@ class PluginWireMapperV1Test {
         val carouselMapper = createMapper(accountKey, defaultMediaLayout = PostMediaLayout.Carousel)
         val carouselMapped = assertIs<UiTimelineV2.TimelinePostItem>(carouselMapper.timelineItem(item))
         assertEquals(PostMediaLayout.Carousel, carouselMapped.post.preferredMediaLayout)
-        assertEquals(PostMediaLayout.Carousel, carouselMapped.presentation.quotes.single().preferredMediaLayout)
+        assertEquals(
+            PostMediaLayout.Carousel,
+            carouselMapped.presentation.quotes
+                .single()
+                .preferredMediaLayout,
+        )
         assertEquals(PostMediaLayout.Carousel, carouselMapped.presentation.repost?.preferredMediaLayout)
-        assertEquals(PostMediaLayout.Carousel, carouselMapped.presentation.inlineParents.single().post.preferredMediaLayout)
-        assertEquals(PostMediaLayout.Carousel, carouselMapped.presentation.replyPreview?.items?.single()?.preferredMediaLayout)
+        assertEquals(
+            PostMediaLayout.Carousel,
+            carouselMapped.presentation.inlineParents
+                .single()
+                .post.preferredMediaLayout,
+        )
+        assertEquals(
+            PostMediaLayout.Carousel,
+            carouselMapped.presentation.replyPreview
+                ?.items
+                ?.single()
+                ?.preferredMediaLayout,
+        )
 
         val gridOverride = carouselMapper.post(post.copy(preferredMediaLayout = MediaLayoutV1.Grid)).post
         assertEquals(PostMediaLayout.Grid, gridOverride.preferredMediaLayout)

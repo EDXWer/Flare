@@ -1162,6 +1162,7 @@ final class StatusPostPresentationTests: XCTestCase {
         try configure(carouselPost, appearance: gridAppearance)
         let mediaView = try XCTUnwrap(descendants(view).compactMap { $0 as? StatusMediaContentUIView }.first)
         XCTAssertFalse(mediaView.isShowingCarousel)
+        XCTAssertTrue(carousel.isHidden)
     }
 
     func testAutoMediaLayoutResolvesOuterAndQuotedPostsIndependently() throws {

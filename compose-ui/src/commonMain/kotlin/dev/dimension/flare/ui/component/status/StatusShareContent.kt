@@ -88,6 +88,7 @@ public fun StatusShareReplyList(
         PlatformTextStyle provides PlatformTheme.typography.body,
         LocalTimelineAppearance provides
             appearance.copy(
+                mediaLayout = TimelineMediaLayout.Grid,
                 aiConfig = appearance.aiConfig.copy(agent = false),
             ),
     ) {
