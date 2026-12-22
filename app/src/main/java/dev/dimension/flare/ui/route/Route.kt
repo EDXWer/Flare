@@ -161,6 +161,11 @@ internal sealed interface Route : NavKey {
         data object AppLogging : Settings
 
         @Serializable
+        data class AccountEdit(
+            val accountKey: MicroBlogKey,
+        ) : Settings
+
+        @Serializable
         data class NostrRelays(
             val accountKey: MicroBlogKey,
         ) : Settings
