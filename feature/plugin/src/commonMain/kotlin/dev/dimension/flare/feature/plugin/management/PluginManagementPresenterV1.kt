@@ -258,6 +258,12 @@ public class PluginManagementPresenterV1(
         marketplaceJob?.join()
     }
 
+    public suspend fun inspectMarketplace(entry: PluginMarketplaceEntryV1) {
+        runAction {
+            inspectMarketplaceEntry(entry)
+        }
+    }
+
     public suspend fun inspectMarketplace(pluginId: String) {
         runAction {
             check(
@@ -269,18 +275,26 @@ public class PluginManagementPresenterV1(
                     mutableState.value.marketplace.plugins
                         .firstOrNull { it.id == pluginId },
                 ) { "Plugin is no longer in the marketplace" }
-            clearPreview()
-            val catalog = github.catalog(entry.repository, forceRefresh = true)
-            val version =
-                if (entry.commitSha == null) {
-                    catalog.versions.first()
-                } else {
-                    checkNotNull(catalog.versions.firstOrNull { it.commitSha == entry.commitSha }) {
-                        "The listed plugin version is no longer available. Refresh the marketplace and try again."
-                    }
-                }
-            prepareGitHub(catalog, version, marketplaceEntry = entry)
+            inspectMarketplaceEntry(entry)
         }
+    }
+
+    private suspend fun inspectMarketplaceEntry(entry: PluginMarketplaceEntryV1) {
+        check(
+            preview == null && pendingDownload == null && mutableState.value.gitHubInstall == null,
+        ) { "Finish the pending installation first" }
+        requireInstallTargetAvailable(entry.id, fromMarketplace = true)
+        clearPreview()
+        val catalog = github.catalog(entry.repository, forceRefresh = true)
+        val version =
+            if (entry.commitSha == null) {
+                catalog.versions.first()
+            } else {
+                checkNotNull(catalog.versions.firstOrNull { it.commitSha == entry.commitSha }) {
+                    "The listed plugin version is no longer available. Refresh the marketplace and try again."
+                }
+            }
+        prepareGitHub(catalog, version, marketplaceEntry = entry)
     }
 
     public suspend fun inspectGitHub(url: String) {
