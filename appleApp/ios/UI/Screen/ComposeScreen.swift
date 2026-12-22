@@ -535,7 +535,10 @@ struct ComposeScreen: View {
     }
     
     private func insert(_ s: String) {
-        guard let textView = uiTextView else { return }
+        guard let textView = uiTextView else {
+            viewModel.text += s
+            return
+        }
 
         if textView.markedTextRange != nil { return }
 

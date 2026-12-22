@@ -372,7 +372,6 @@ struct MacComposeScreen: View {
             onSelectReplyRestriction: { presenter.state.setReplyRestriction(value: $0) },
             onSelectEmoji: { emoji in
                 viewModel.text += emoji.insertText
-                showEmojiPopover = false
             }
         ) {
             Button {

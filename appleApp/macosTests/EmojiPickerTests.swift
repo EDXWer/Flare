@@ -224,4 +224,10 @@ final class EmojiPickerTests: XCTestCase {
             XCTAssertNotNil(localizations["zh-Hant"], "Missing zh-Hant for \(key)")
         }
     }
+
+    func testComposeViewModelAddEmojiKeepsPickerOpenForContinuousInsertion() {
+        let viewModel = ComposeContentViewModel(showEmoji: true)
+        viewModel.addEmoji(emoji: makeEmoji(":blobcat_happy:", category: "Cats"))
+        XCTAssertTrue(viewModel.showEmoji)
+    }
 }

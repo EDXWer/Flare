@@ -248,25 +248,20 @@ public struct ComposeEmojiButton: View {
                 }
             }
             .popover(isPresented: isPresented, arrowEdge: .bottom) {
-                NavigationStack {
-                    EmojiPopup(data: emojis, onItemClicked: onSelect)
-                        .toolbar {
-                            ToolbarItem(placement: .cancellationAction) {
-                                Button(role: .cancel) {
-                                    isPresented.wrappedValue = false
-                                } label: {
-                                    Label {
-                                        Text("Cancel", bundle: FlareAppleUILocalization.bundle)
-                                    } icon: {
-                                        Image(fontAwesome: .xmark)
-                                    }
-                                }
-                            }
-                        }
-                    #if os(macOS)
-                        .frame(width: 400, height: 300)
-                    #endif
-                }
+                EmojiPopup(
+                    data: emojis,
+                    dismissAction: .done {
+                        isPresented.wrappedValue = false
+                    },
+                    onItemClicked: onSelect
+                )
+                #if os(iOS)
+                .frame(idealWidth: 360, idealHeight: 440)
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+                #elseif os(macOS)
+                .frame(width: 380, height: 380)
+                #endif
             }
         }
     }
