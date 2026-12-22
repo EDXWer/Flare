@@ -20,6 +20,7 @@ if _SCRIPT_DIR not in sys.path:
 from update_plugin_catalog import (  # noqa: E402
     LOCALIZATION_FIELDS,
     MAX_CATALOG_BYTES,
+    RELEASE_FIELDS,
     apply_overrides_to_entry,
     load_overrides,
 )
@@ -29,7 +30,6 @@ PR_TITLE = "chore(plugin): update plugin catalog versions"
 COMMIT_MESSAGE = "chore(plugin): update plugin catalog versions"
 BOT_NAME = "github-actions[bot]"
 BOT_EMAIL = "41898282+github-actions[bot]@users.noreply.github.com"
-RELEASE_FIELDS = ("version", "updatedAt", "commitSha")
 AUTO_MERGE_NON_FATAL_HINTS = (
     "clean status",
     "auto merge is not allowed",
@@ -320,18 +320,13 @@ def _preserve_pending_failed_entries(
         if head_entry is None or pr_entry is None or merge_base_entry is None:
             continue
         entry_changed = False
-        if (
-            _fields_snapshot(merge_base_entry, RELEASE_FIELDS) == _fields_snapshot(head_entry, RELEASE_FIELDS)
-            and _fields_snapshot(pr_entry, RELEASE_FIELDS) != _fields_snapshot(head_entry, RELEASE_FIELDS)
-        ):
-            _copy_fields(pr_entry, entry, RELEASE_FIELDS)
-            entry_changed = True
-        if (
-            _fields_snapshot(merge_base_entry, LOCALIZATION_FIELDS) == _fields_snapshot(head_entry, LOCALIZATION_FIELDS)
-            and _fields_snapshot(pr_entry, LOCALIZATION_FIELDS) != _fields_snapshot(head_entry, LOCALIZATION_FIELDS)
-        ):
-            _copy_fields(pr_entry, entry, LOCALIZATION_FIELDS)
-            entry_changed = True
+        for fields in (RELEASE_FIELDS, LOCALIZATION_FIELDS):
+            if (
+                _fields_snapshot(merge_base_entry, fields) == _fields_snapshot(head_entry, fields)
+                and _fields_snapshot(pr_entry, fields) != _fields_snapshot(head_entry, fields)
+            ):
+                _copy_fields(pr_entry, entry, fields)
+                entry_changed = True
         plugin_override = overrides.get(entry["id"]) if overrides else None
         if overrides is not None and (entry_changed or plugin_override is not None):
             before_loc = _fields_snapshot(entry, LOCALIZATION_FIELDS)

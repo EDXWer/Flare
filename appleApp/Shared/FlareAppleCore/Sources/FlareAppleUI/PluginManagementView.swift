@@ -1379,19 +1379,24 @@ struct PluginMarketplaceRow: View {
     var onIcon: () async -> String? = { nil }
     @State private var iconPath: String?
 
-    private var localeIdentifier: String {
-        marketplaceLocaleIdentifier(environmentIdentifier: locale.identifier)
+    internal static func repositoryMenuAccessibilityLabel(
+        for displayName: String
+    ) -> String {
+        "\(String(localized: "more")): \(displayName)"
     }
 
-    private var displayName: String {
-        entry.localizedName(locale: localeIdentifier)
-    }
-
-    private var displayDescription: String {
-        entry.localizedDescription(locale: localeIdentifier)
+    internal static func repositoryMenuAccessibilityLabel(
+        for entry: PluginMarketplaceEntryV1,
+        localeIdentifier: String
+    ) -> String {
+        let resolvedLocale = marketplaceLocaleIdentifier(environmentIdentifier: localeIdentifier)
+        return repositoryMenuAccessibilityLabel(for: entry.localizedName(locale: resolvedLocale))
     }
 
     var body: some View {
+        let localeIdentifier = marketplaceLocaleIdentifier(environmentIdentifier: locale.identifier)
+        let displayName = entry.localizedName(locale: localeIdentifier)
+        let displayDescription = entry.localizedDescription(locale: localeIdentifier)
         pluginListRow(name: displayName, iconPath: iconPath ?? "") {
             pluginRepositoryLink(name: entry.repositoryFullName, address: entry.repositoryWebUrl)
             if !displayDescription.isEmpty {
@@ -1414,14 +1419,14 @@ struct PluginMarketplaceRow: View {
                     .buttonStyle(.borderedProminent)
                     .disabled(!canInstall)
             }
-            repositoryMenu
+            repositoryMenu(displayName: displayName)
         }
         .task(id: entry.icon) {
             iconPath = await onIcon()
         }
     }
 
-    private var repositoryMenu: some View {
+    private func repositoryMenu(displayName: String) -> some View {
         Menu {
             if let url = URL(string: entry.repositoryWebUrl), url.scheme == "https" {
                 Link("plugin_marketplace_repository", destination: url)
@@ -1432,7 +1437,7 @@ struct PluginMarketplaceRow: View {
         }
         .labelStyle(.iconOnly)
         .buttonStyle(.borderless)
-        .accessibilityLabel(Text(verbatim: "\(String(localized: "more")): \(displayName)"))
+        .accessibilityLabel(Text(verbatim: Self.repositoryMenuAccessibilityLabel(for: displayName)))
         #if os(macOS)
         .menuIndicator(.hidden)
         #endif

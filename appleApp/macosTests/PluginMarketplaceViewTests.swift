@@ -136,6 +136,20 @@ final class PluginMarketplaceViewTests: XCTestCase {
         let japaneseText = try rowText(localeIdentifier: "ja_JP")
         XCTAssertTrue(japaneseText.contains("Zhihu"), japaneseText)
         XCTAssertTrue(japaneseText.contains("Englishsummary"), japaneseText)
+
+        let moreLabel = String(localized: "more")
+        XCTAssertEqual(
+            PluginMarketplaceRow.repositoryMenuAccessibilityLabel(for: entry, localeIdentifier: "en_US"),
+            "\(moreLabel): Zhihu"
+        )
+        XCTAssertEqual(
+            PluginMarketplaceRow.repositoryMenuAccessibilityLabel(for: entry, localeIdentifier: "zh_Hans_CN"),
+            "\(moreLabel): 知乎"
+        )
+        XCTAssertEqual(
+            PluginMarketplaceRow.repositoryMenuAccessibilityLabel(for: entry, localeIdentifier: "ja_JP"),
+            "\(moreLabel): Zhihu"
+        )
     }
 
     func testMarketplaceLocaleIdentifierFallsBackFromPosixAndBlankIdentifiers() {

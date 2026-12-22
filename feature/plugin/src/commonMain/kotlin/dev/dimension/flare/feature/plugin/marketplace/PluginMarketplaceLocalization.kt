@@ -2,6 +2,7 @@ package dev.dimension.flare.feature.plugin.marketplace
 
 import dev.dimension.flare.feature.plugin.installer.FppLimits
 import dev.dimension.flare.feature.plugin.manifest.isValidLocaleTag
+import dev.dimension.flare.feature.plugin.manifest.normalizeLocaleTagOrNull
 
 internal fun sanitizeMarketplaceLocaleTag(value: String?): String? = value?.trim()?.takeIf(::isValidLocaleTag)
 
@@ -28,27 +29,7 @@ internal fun sanitizeMarketplaceLocalizations(
     return result
 }
 
-internal fun normalizeMarketplaceInputLocale(locale: String): String? {
-    val base =
-        locale
-            .trim()
-            .substringBefore('@')
-            .substringBefore('.')
-    if (base.isBlank() || base.equals("C", ignoreCase = true) || base.equals("POSIX", ignoreCase = true)) {
-        return null
-    }
-    val rawParts = base.replace('_', '-').split('-')
-    if (rawParts.any(String::isEmpty) || rawParts.first().equals("POSIX", ignoreCase = true)) {
-        return null
-    }
-    val parts =
-        if (rawParts.size > 1 && rawParts.last().equals("POSIX", ignoreCase = true)) {
-            rawParts.dropLast(1)
-        } else {
-            rawParts
-        }
-    return parts.joinToString("-").takeIf(::isValidLocaleTag)?.lowercase()
-}
+internal fun normalizeMarketplaceInputLocale(locale: String): String? = normalizeLocaleTagOrNull(locale)?.lowercase()
 
 internal fun resolveMarketplaceLocalizedText(
     locale: String,
@@ -96,7 +77,8 @@ private fun resolveForTag(
                 ?: findMatchingZhKey(normalized, inferredScript)
                 ?: normalized["zh"]
         } else {
-            normalized["zh"]
+            normalized[tag]
+                ?: normalized["zh"]
                 ?: normalized["zh-hans"]
                 ?: findMatchingZhKey(normalized, "hans")
         }
@@ -136,10 +118,15 @@ private fun inferredZhScript(parts: List<String>): String? {
     }
 }
 
-private fun List<String>.scriptSubtag(): String? = drop(1).firstOrNull { it.length == 4 && it.all(Char::isLetter) }
+private fun List<String>.scriptSubtag(): String? =
+    drop(1)
+        .takeWhile { it.length > 1 }
+        .firstOrNull { it.length == 4 && it.all(Char::isLetter) }
 
 private fun List<String>.regionSubtag(): String? =
-    drop(1).firstOrNull { (it.length == 2 && it.all(Char::isLetter)) || (it.length == 3 && it.all(Char::isDigit)) }
+    drop(1)
+        .takeWhile { it.length > 1 }
+        .firstOrNull { (it.length == 2 && it.all(Char::isLetter)) || (it.length == 3 && it.all(Char::isDigit)) }
 
 private const val MAX_LOCALIZED_NAME_LENGTH = 128
 private const val MAX_LOCALIZED_DESCRIPTION_LENGTH = 4096

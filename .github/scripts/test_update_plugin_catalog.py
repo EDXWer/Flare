@@ -497,6 +497,38 @@ class PluginCatalogTest(unittest.TestCase):
              patch("sys.stderr"):
             failed = refresh({"plugins": [entry_pub]}, use_published_fallback=True, overrides=overrides)
         self.assertEqual(failed, ["plugin"])
+
+        # Malformed non-dict localizations in published fallback must not crash refresh
+        malformed_published = {
+            "plugins": [
+                {
+                    "id": "plugin",
+                    "repository": repo_url,
+                    "version": "1.2.0",
+                    "updatedAt": "2026-12-02",
+                    "commitSha": "d" * 40,
+                    "defaultLocale": 123,
+                    "localizations": ["not", "a", "dict"],
+                }
+            ]
+        }
+        entry_malformed = {
+            "id": "plugin",
+            "name": "顶层名",
+            "description": "顶层描述",
+            "repository": repo_url,
+            "version": "1.0.0",
+            "updatedAt": "2026-11-01",
+            "commitSha": "a" * 40,
+        }
+        with patch("update_plugin_catalog.fetch_snapshot", side_effect=OSError("offline")), \
+             patch("update_plugin_catalog.urlopen", return_value=io.BytesIO(json.dumps(malformed_published).encode())), \
+             patch("sys.stderr"):
+            failed_malformed = refresh({"plugins": [entry_malformed]}, use_published_fallback=True, overrides=overrides)
+        self.assertEqual(failed_malformed, ["plugin"])
+        self.assertEqual(entry_malformed["version"], "1.2.0")
+        self.assertNotIn("defaultLocale", entry_malformed)
+        self.assertEqual(entry_malformed["localizations"], overrides["plugin"]["localizations"])
         self.assertEqual(entry_pub["version"], "1.1.0")
         self.assertEqual(entry_pub["updatedAt"], "2026-12-01")
         self.assertEqual(entry_pub["commitSha"], "b" * 40)

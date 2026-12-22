@@ -129,6 +129,30 @@ final class PluginMarketplaceLayoutTests: XCTestCase {
         XCTAssertEqual(entry.localizedDescription(locale: "zh_Hant_TW"), "繁體簡介")
         XCTAssertEqual(entry.localizedName(locale: "ja_JP"), "Zhihu")
         XCTAssertEqual(entry.localizedDescription(locale: "ja_JP"), "English summary")
+
+        let moreLabel = String(localized: "more")
+        XCTAssertEqual(
+            PluginMarketplaceRow.repositoryMenuAccessibilityLabel(for: entry, localeIdentifier: "en_US"),
+            "\(moreLabel): Zhihu"
+        )
+        XCTAssertEqual(
+            PluginMarketplaceRow.repositoryMenuAccessibilityLabel(for: entry, localeIdentifier: "zh_Hans_CN"),
+            "\(moreLabel): 知乎"
+        )
+        XCTAssertEqual(
+            PluginMarketplaceRow.repositoryMenuAccessibilityLabel(for: entry, localeIdentifier: "zh_Hant_TW"),
+            "\(moreLabel): 知乎（繁體）"
+        )
+
+        for localeIdentifier in ["en_US", "zh_Hans_CN", "zh_Hant_TW", "ja_JP"] {
+            let row = PluginMarketplaceRow(
+                entry: entry, installed: false, managed: false, canInstall: true,
+                onInstall: {}, onManage: {}
+            )
+            .environment(\.locale, Locale(identifier: localeIdentifier))
+            let size = UIHostingController(rootView: row).sizeThatFits(in: CGSize(width: 290, height: 2_000))
+            XCTAssertGreaterThan(size.height, 0, "Expected non-zero row height for \(localeIdentifier)")
+        }
     }
 
     func testPluginManagementAndMarketplaceUseDistinctRouteAndViewTypes() async throws {

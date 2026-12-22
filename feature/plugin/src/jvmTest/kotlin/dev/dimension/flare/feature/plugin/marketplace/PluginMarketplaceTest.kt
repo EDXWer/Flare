@@ -419,6 +419,22 @@ class PluginMarketplaceTest {
         assertEquals("知乎大陆", regionalZhEntry.localizedName("zh-Hans-CN"))
         assertEquals("知乎台灣", regionalZhEntry.localizedName("zh-Hant-TW"))
 
+        // Non-hans/hant Chinese tags check exact match first, and singleton subtags (u/x/t) are not misclassified.
+        val zhExtendedEntry =
+            entry.copy(
+                defaultLocale = "en",
+                localizations =
+                    mapOf(
+                        "zh-US" to PluginMarketplaceLocalizationV1("知乎美国"),
+                        "zh-Hans" to PluginMarketplaceLocalizationV1("知乎简中"),
+                        "zh-Hant" to PluginMarketplaceLocalizationV1("知乎繁中"),
+                        "en" to PluginMarketplaceLocalizationV1("Zhihu"),
+                    ),
+            )
+        assertEquals("知乎美国", zhExtendedEntry.localizedName("zh-US"))
+        assertEquals("知乎简中", zhExtendedEntry.localizedName("zh-u-rg-twzzzz"))
+        assertEquals("知乎简中", zhExtendedEntry.localizedName("zh-x-hant"))
+
         // Strict no-crossover between zh-Hant and zh-Hans.
         val hansAndEnOnly =
             entry.copy(

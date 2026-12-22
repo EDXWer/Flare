@@ -326,19 +326,20 @@ def merge_localizations(
         default_locale = None
 
     synced_by_norm: dict[str, tuple[str, dict[str, str]]] = {}
-    for tag, fields in (synced_locs or {}).items():
-        if not _valid_locale_tag(tag) or not isinstance(fields, dict):
-            continue
-        cleaned = {}
-        if "name" in fields and _valid_name(fields["name"]):
-            cleaned["name"] = fields["name"]
-        if "description" in fields and _valid_description(fields["description"]):
-            cleaned["description"] = fields["description"]
-        if not cleaned:
-            continue
-        norm = _normalize_locale_key(tag)
-        if norm not in synced_by_norm:
-            synced_by_norm[norm] = (tag, cleaned)
+    if isinstance(synced_locs, dict):
+        for tag, fields in synced_locs.items():
+            if not _valid_locale_tag(tag) or not isinstance(fields, dict):
+                continue
+            cleaned = {}
+            if "name" in fields and _valid_name(fields["name"]):
+                cleaned["name"] = fields["name"]
+            if "description" in fields and _valid_description(fields["description"]):
+                cleaned["description"] = fields["description"]
+            if not cleaned:
+                continue
+            norm = _normalize_locale_key(tag)
+            if norm not in synced_by_norm:
+                synced_by_norm[norm] = (tag, cleaned)
 
     override_by_norm: dict[str, tuple[str, dict[str, str]]] = {}
     for tag, fields in (override.get("localizations") or {}).items():
@@ -440,11 +441,17 @@ def published_releases():
             payload = response.read(MAX_CATALOG_BYTES + 1)
         if len(payload) > MAX_CATALOG_BYTES:
             raise ValueError("Published plugin catalog exceeds 1 MiB")
-        return {
-            (entry["id"], entry["repository"]): {key: entry[key] for key in REFRESHED_FIELDS if key in entry}
-            for entry in json.loads(payload)["plugins"]
-            if all(key in entry for key in RELEASE_FIELDS)
-        }
+        published = {}
+        for entry in json.loads(payload)["plugins"]:
+            if not all(key in entry for key in RELEASE_FIELDS):
+                continue
+            snapshot = {key: entry[key] for key in RELEASE_FIELDS}
+            if isinstance(entry.get("defaultLocale"), str):
+                snapshot["defaultLocale"] = entry["defaultLocale"]
+            if isinstance(entry.get("localizations"), dict):
+                snapshot["localizations"] = entry["localizations"]
+            published[(entry["id"], entry["repository"])] = snapshot
+        return published
     except (OSError, ValueError, KeyError, TypeError) as error:
         print(f"Could not read the last published plugin catalog: {error}", file=sys.stderr)
         return {}
