@@ -11,27 +11,17 @@ public struct StatusAddReactionSheet: View {
     @State private var presenter: KotlinPresenter<AddReactionState>
 
     public var body: some View {
-        StateView(state: presenter.state.emojis) { emojiData in
-            EmojiPopup(
-                data: emojiData,
-                dismissAction: prefersExplicitClose ? .close { dismiss() } : .none
-            ) { emoji in
+        StatusAddReactionSheetLayout(
+            state: presenter.state.emojis,
+            prefersExplicitClose: prefersExplicitClose,
+            onSelect: { emoji in
                 presenter.state.select(emoji: emoji)
                 dismiss()
+            },
+            onClose: {
+                dismiss()
             }
-        } loadingContent: {
-            ProgressView()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-        .overlay(alignment: .topTrailing) {
-            if prefersExplicitClose, !isLoadedSuccess {
-                EmojiDismissCloseButton {
-                    dismiss()
-                }
-                .padding(.top, nonLoadedCloseTopPadding)
-                .padding(.trailing, 12)
-            }
-        }
+        )
         #if os(iOS)
         .toolbar(.hidden, for: .navigationBar)
         .presentationDetents([.medium, .large])
@@ -52,9 +42,37 @@ public struct StatusAddReactionSheet: View {
         )
         #endif
     }
+}
+
+struct StatusAddReactionSheetLayout: View {
+    let state: UiState<EmojiData>
+    let prefersExplicitClose: Bool
+    let onSelect: (UiEmoji) -> Void
+    let onClose: () -> Void
+
+    var body: some View {
+        StateView(state: state) { emojiData in
+            EmojiPopup(
+                data: emojiData,
+                dismissAction: prefersExplicitClose ? .close(onClose) : .none,
+                onItemClicked: onSelect
+            )
+        } loadingContent: {
+            ProgressView()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .overlay(alignment: .topTrailing) {
+            if prefersExplicitClose, !isLoadedSuccess {
+                EmojiDismissCloseButton(action: onClose)
+                    .padding(.top, nonLoadedCloseTopPadding)
+                    .padding(.trailing, 12)
+            }
+        }
+    }
 
     private var isLoadedSuccess: Bool {
-        if case .success = onEnum(of: presenter.state.emojis) {
+        if case .success = onEnum(of: state) {
             return true
         }
         return false

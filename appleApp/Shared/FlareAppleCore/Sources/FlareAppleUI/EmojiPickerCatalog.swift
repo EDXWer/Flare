@@ -281,6 +281,57 @@ public enum EmojiPickerScrollSpy {
     }
 }
 
+public final class EmojiPickerScrollTracker {
+    private var minYByID: [EmojiPickerSectionID: CGFloat] = [:]
+    private var activeSectionID: EmojiPickerSectionID?
+    private var unlockDate: Date = .distantPast
+
+    public init() {}
+
+    public func record(
+        minY: CGFloat,
+        for sectionID: EmojiPickerSectionID,
+        orderedIDs: [EmojiPickerSectionID],
+        threshold: CGFloat = 44,
+        now: Date = Date()
+    ) -> EmojiPickerSectionID? {
+        minYByID[sectionID] = minY
+        guard now >= unlockDate else { return nil }
+        guard let resolved = EmojiPickerScrollSpy.activeSection(
+            orderedIDs: orderedIDs,
+            headerMinYByID: minYByID,
+            threshold: threshold
+        ), resolved != activeSectionID else {
+            return nil
+        }
+        activeSectionID = resolved
+        return resolved
+    }
+
+    public func lock(activeSection: EmojiPickerSectionID, until date: Date) {
+        activeSectionID = activeSection
+        unlockDate = date
+    }
+
+    public func remove(sectionID: EmojiPickerSectionID) {
+        minYByID.removeValue(forKey: sectionID)
+    }
+
+    public func prune(keeping orderedIDs: [EmojiPickerSectionID]) -> EmojiPickerSectionID? {
+        let validIDs = Set(orderedIDs)
+        minYByID = minYByID.filter { validIDs.contains($0.key) }
+        if let active = activeSectionID, !validIDs.contains(active) {
+            activeSectionID = orderedIDs.first
+            return activeSectionID
+        }
+        if activeSectionID == nil {
+            activeSectionID = orderedIDs.first
+            return activeSectionID
+        }
+        return nil
+    }
+}
+
 public enum StatusReactionDismissPolicy {
     public static func prefersExplicitClose(
         isCompactWidth: Bool,

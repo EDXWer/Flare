@@ -1,6 +1,9 @@
 import FlareAppleCore
 @preconcurrency import KotlinSharedUI
 import SwiftUI
+#if os(iOS)
+import UIKit
+#endif
 
 public struct EmojiPopup: View {
     @State private var presenter: KotlinPresenter<EmojiHistoryPresenterState>
@@ -75,9 +78,8 @@ struct EmojiPopupContent: View {
 
     @State private var filterText = ""
     @State private var activeSectionID: EmojiPickerSectionID?
-    @State private var sectionMinY: [EmojiPickerSectionID: CGFloat] = [:]
-    @State private var scrollSpyUnlockDate: Date = .distantPast
-    @State private var selectionCount = 0
+    @State private var scrollTracker = EmojiPickerScrollTracker()
+    @State private var selectionFeedback = EmojiSelectionFeedback()
 
     init(
         categories: [String: [UiEmoji]],
@@ -140,8 +142,11 @@ struct EmojiPopupContent: View {
                             activeSectionID: currentActiveSection,
                             showsDirectoryMenu: snapshot.showsDirectoryMenu
                         ) { targetID in
+                            scrollTracker.lock(
+                                activeSection: targetID,
+                                until: Date().addingTimeInterval(0.35)
+                            )
                             activeSectionID = targetID
-                            scrollSpyUnlockDate = Date().addingTimeInterval(0.35)
                             withAnimation(.easeInOut(duration: 0.22)) {
                                 scrollProxy.scrollTo(targetID, anchor: .top)
                             }
@@ -151,16 +156,10 @@ struct EmojiPopupContent: View {
             }
         }
         .onChange(of: snapshot.navigableSectionIDs) { _, newIDs in
-            sectionMinY = sectionMinY.filter { newIDs.contains($0.key) }
-            if let active = activeSectionID, !newIDs.contains(active) {
-                activeSectionID = newIDs.first
-            } else if activeSectionID == nil {
-                activeSectionID = newIDs.first
+            if let fallback = scrollTracker.prune(keeping: newIDs) {
+                activeSectionID = fallback
             }
         }
-        #if os(iOS)
-        .sensoryFeedback(.selection, trigger: selectionCount)
-        #endif
     }
 
     private func searchResultsGrid(_ matches: [EmojiPickerSearchMatch]) -> some View {
@@ -230,7 +229,7 @@ struct EmojiPopupContent: View {
                         )
                     }
                     .onDisappear {
-                        sectionMinY.removeValue(forKey: section.id)
+                        scrollTracker.remove(sectionID: section.id)
                     }
                 } header: {
                     if section.showsHeader {
@@ -249,11 +248,10 @@ struct EmojiPopupContent: View {
         for sectionID: EmojiPickerSectionID,
         orderedIDs: [EmojiPickerSectionID]
     ) {
-        sectionMinY[sectionID] = minY
-        guard Date() >= scrollSpyUnlockDate else { return }
-        if let resolved = EmojiPickerScrollSpy.activeSection(
+        if let resolved = scrollTracker.record(
+            minY: minY,
+            for: sectionID,
             orderedIDs: orderedIDs,
-            headerMinYByID: sectionMinY,
             threshold: 44
         ), resolved != activeSectionID {
             activeSectionID = resolved
@@ -261,7 +259,7 @@ struct EmojiPopupContent: View {
     }
 
     private func handleSelect(_ item: UiEmoji) {
-        selectionCount += 1
+        selectionFeedback.trigger()
         onSelect(item)
     }
 
@@ -278,6 +276,18 @@ struct EmojiPopupContent: View {
         12
         #else
         10
+        #endif
+    }
+}
+
+private final class EmojiSelectionFeedback {
+    #if os(iOS)
+    private let generator = UISelectionFeedbackGenerator()
+    #endif
+
+    func trigger() {
+        #if os(iOS)
+        generator.selectionChanged()
         #endif
     }
 }

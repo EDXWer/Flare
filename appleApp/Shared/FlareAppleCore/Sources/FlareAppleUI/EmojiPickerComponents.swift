@@ -4,6 +4,8 @@ import SwiftUI
 import SwiftUIBackports
 
 struct EmojiSearchHeader: View {
+    static let clearButtonAccessibilityKey = "Clear"
+
     @Binding var text: String
     let dismissAction: EmojiPopupDismissAction
 
@@ -41,7 +43,12 @@ struct EmojiSearchHeader: View {
                     }
                     .buttonStyle(.plain)
                     .transition(.opacity.combined(with: .scale(scale: 0.8)))
-                    .accessibilityLabel(Text("Cancel", bundle: FlareAppleUILocalization.bundle))
+                    .accessibilityLabel(
+                        Text(
+                            LocalizedStringKey(Self.clearButtonAccessibilityKey),
+                            bundle: FlareAppleUILocalization.bundle
+                        )
+                    )
                 }
             }
             .padding(.horizontal, 12)
@@ -92,6 +99,8 @@ struct EmojiSearchHeader: View {
 }
 
 struct EmojiDismissCloseButton: View {
+    static let accessibilityKey = "Cancel"
+
     let action: () -> Void
 
     var body: some View {
@@ -104,7 +113,12 @@ struct EmojiDismissCloseButton: View {
         }
         .buttonStyle(.plain)
         .keyboardShortcut(.cancelAction)
-        .accessibilityLabel(Text("Cancel", bundle: FlareAppleUILocalization.bundle))
+        .accessibilityLabel(
+            Text(
+                LocalizedStringKey(Self.accessibilityKey),
+                bundle: FlareAppleUILocalization.bundle
+            )
+        )
     }
 }
 
@@ -238,44 +252,23 @@ struct EmojiCategoryDock: View {
 
     var body: some View {
         HStack(spacing: 4) {
-            ScrollViewReader { proxy in
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 2) {
-                        if let recentSection = sections.first, recentSection.id == .recent {
-                            dockButton(id: .recent, label: recentSection.displayTitle) {
-                                Image(systemName: "clock")
-                                    .font(.subheadline.weight(.medium))
-                                    .foregroundStyle(
-                                        activeSectionID == .recent ? Color.accentColor : Color.secondary
-                                    )
-                            }
-                            .id(EmojiPickerSectionID.recent)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 2) {
+                    dockIcons
+                }
+                .fixedSize(horizontal: true, vertical: false)
 
-                            if !categorySections.isEmpty {
-                                dockDivider
-                            }
-                        }
-
-                        ForEach(categorySections) { section in
-                            dockButton(id: section.id, label: section.displayTitle) {
-                                if let iconEmoji = section.dockIconEmoji {
-                                    NetworkImage(data: iconEmoji.media, contentMode: .fit)
-                                        .frame(width: 22, height: 22)
-                                        .opacity(activeSectionID == section.id ? 1.0 : 0.72)
-                                } else {
-                                    Text(String(section.displayTitle.prefix(1)))
-                                        .font(.caption.weight(.semibold))
-                                        .foregroundStyle(.secondary)
-                                }
-                            }
-                            .id(section.id)
+                ScrollViewReader { proxy in
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        LazyHStack(spacing: 2) {
+                            dockIcons
                         }
                     }
-                }
-                .onChange(of: activeSectionID) { _, newValue in
-                    guard let newValue else { return }
-                    withAnimation(.easeInOut(duration: 0.2)) {
-                        proxy.scrollTo(newValue, anchor: .center)
+                    .onChange(of: activeSectionID) { _, newValue in
+                        guard let newValue else { return }
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            proxy.scrollTo(newValue, anchor: .center)
+                        }
                     }
                 }
             }
@@ -290,6 +283,39 @@ struct EmojiCategoryDock: View {
         .modifier(EmojiDockCapsuleModifier())
         .padding(.horizontal, 12)
         .padding(.bottom, 8)
+    }
+
+    @ViewBuilder
+    private var dockIcons: some View {
+        if let recentSection = sections.first, recentSection.id == .recent {
+            dockButton(id: .recent, label: recentSection.displayTitle) {
+                Image(systemName: "clock")
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(
+                        activeSectionID == .recent ? Color.accentColor : Color.secondary
+                    )
+            }
+            .id(EmojiPickerSectionID.recent)
+
+            if !categorySections.isEmpty {
+                dockDivider
+            }
+        }
+
+        ForEach(categorySections) { section in
+            dockButton(id: section.id, label: section.displayTitle) {
+                if let iconEmoji = section.dockIconEmoji {
+                    NetworkImage(data: iconEmoji.media, contentMode: .fit)
+                        .frame(width: 22, height: 22)
+                        .opacity(activeSectionID == section.id ? 1.0 : 0.72)
+                } else {
+                    Text(String(section.displayTitle.prefix(1)))
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .id(section.id)
+        }
     }
 
     private var dockDivider: some View {

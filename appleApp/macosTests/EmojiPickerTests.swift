@@ -230,4 +230,65 @@ final class EmojiPickerTests: XCTestCase {
         viewModel.addEmoji(emoji: makeEmoji(":blobcat_happy:", category: "Cats"))
         XCTAssertTrue(viewModel.showEmoji)
     }
+
+    func testScrollTrackerOnlyEmitsWhenActiveSectionChangesAndRespectsLock() {
+        let tracker = EmojiPickerScrollTracker()
+        let ids: [EmojiPickerSectionID] = [.recent, .category("A"), .category("B")]
+        let t0 = Date(timeIntervalSince1970: 1_000)
+
+        XCTAssertEqual(
+            tracker.record(minY: 28, for: .recent, orderedIDs: ids, threshold: 44, now: t0),
+            .recent
+        )
+        // Subsequent per-pixel updates within the same section emit nil (no state thrashing).
+        XCTAssertNil(tracker.record(minY: 180, for: .category("A"), orderedIDs: ids, threshold: 44, now: t0))
+        XCTAssertNil(tracker.record(minY: 10, for: .recent, orderedIDs: ids, threshold: 44, now: t0))
+        XCTAssertNil(tracker.record(minY: -20, for: .recent, orderedIDs: ids, threshold: 44, now: t0))
+
+        // Crossing threshold into category A emits once, then stays silent while still in A.
+        XCTAssertEqual(
+            tracker.record(minY: 36, for: .category("A"), orderedIDs: ids, threshold: 44, now: t0),
+            .category("A")
+        )
+        XCTAssertNil(tracker.record(minY: 12, for: .category("A"), orderedIDs: ids, threshold: 44, now: t0))
+
+        // Programmatic jump lock suppresses intermediate scroll-spy updates until unlock.
+        tracker.lock(activeSection: .category("B"), until: t0.addingTimeInterval(0.35))
+        XCTAssertNil(
+            tracker.record(minY: 10, for: .category("A"), orderedIDs: ids, threshold: 44, now: t0.addingTimeInterval(0.1))
+        )
+
+        // Removing recycled off-screen section prevents stale offsets after jumping back up.
+        tracker.remove(sectionID: .category("B"))
+        XCTAssertEqual(
+            tracker.record(minY: 20, for: .recent, orderedIDs: ids, threshold: 44, now: t0.addingTimeInterval(0.5)),
+            .category("A")
+        )
+        tracker.remove(sectionID: .category("A"))
+        XCTAssertEqual(
+            tracker.record(minY: 20, for: .recent, orderedIDs: ids, threshold: 44, now: t0.addingTimeInterval(0.6)),
+            .recent
+        )
+    }
+
+    func testSearchClearButtonUsesDistinctClearAccessibilityKey() throws {
+        XCTAssertEqual(EmojiSearchHeader.clearButtonAccessibilityKey, "Clear")
+        XCTAssertEqual(EmojiDismissCloseButton.accessibilityKey, "Cancel")
+        XCTAssertNotEqual(
+            EmojiSearchHeader.clearButtonAccessibilityKey,
+            EmojiDismissCloseButton.accessibilityKey
+        )
+
+        let catalogURL = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .appendingPathComponent("Shared/FlareAppleResource/Resources/Localizable.xcstrings")
+        let data = try Data(contentsOf: catalogURL)
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let strings = try XCTUnwrap(json["strings"] as? [String: [String: Any]])
+        let localizations = try XCTUnwrap(strings["Clear"]?["localizations"] as? [String: Any])
+        XCTAssertNotNil(localizations["en"])
+        XCTAssertNotNil(localizations["zh-Hans"])
+        XCTAssertNotNil(localizations["zh-Hant"])
+    }
 }

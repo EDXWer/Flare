@@ -81,4 +81,119 @@ final class EmojiPickerPresentationTests: XCTestCase {
             XCTAssertGreaterThan(controller.view.subviews.count, 0)
         }
     }
+
+    func testEmojiCategoryDockHugsContentForSmallCategoryCounts() {
+        let sections = [
+            EmojiPickerSection(
+                id: .recent,
+                rawCategory: nil,
+                displayTitle: "Recently used",
+                items: [makeEmoji(":cat:", category: "Cats")],
+                showsHeader: true
+            ),
+            EmojiPickerSection(
+                id: .category("Cats"),
+                rawCategory: "Cats",
+                displayTitle: "Cats",
+                items: [makeEmoji(":cat:", category: "Cats")],
+                showsHeader: true
+            ),
+        ]
+        let dock = EmojiCategoryDock(
+            sections: sections,
+            activeSectionID: .recent,
+            showsDirectoryMenu: false
+        ) { _ in }
+        let controller = UIHostingController(rootView: dock)
+        let fitted = controller.sizeThatFits(in: CGSize(width: 390, height: 100))
+        XCTAssertLessThan(
+            fitted.width,
+            220,
+            "Small 2-section dock should hug its icons centered instead of stretching across the sheet width"
+        )
+    }
+
+    func testStatusReactionSheetErrorStatePinsCloseButtonToTopTrailing() async throws {
+        let errorState = UiStateError<EmojiData>(throwable: KotlinThrowable(message: "offline"))
+        let layout = StatusAddReactionSheetLayout(
+            state: errorState,
+            prefersExplicitClose: true,
+            onSelect: { _ in },
+            onClose: {}
+        )
+        .frame(width: 400, height: 380)
+        .background(Color.white)
+        .environment(\.colorScheme, .light)
+
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previousWindow = scene.windows.first { $0.isKeyWindow }
+        let window = UIWindow(windowScene: scene)
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+            previousWindow?.makeKeyAndVisible()
+        }
+
+        let size = CGSize(width: 400, height: 380)
+        let controller = UIHostingController(rootView: layout)
+        controller.view.backgroundColor = .white
+        window.frame = CGRect(origin: .zero, size: size)
+        window.rootViewController = controller
+        window.makeKeyAndVisible()
+        controller.view.frame = CGRect(origin: .zero, size: size)
+        controller.view.setNeedsLayout()
+        controller.view.layoutIfNeeded()
+        try await Task.sleep(for: .milliseconds(50))
+
+        let rendererFormat = UIGraphicsImageRendererFormat()
+        rendererFormat.scale = 1
+        let image = UIGraphicsImageRenderer(size: size, format: rendererFormat).image { _ in
+            controller.view.drawHierarchy(in: CGRect(origin: .zero, size: size), afterScreenUpdates: true)
+        }
+        let cgImage = try XCTUnwrap(image.cgImage)
+        let width = cgImage.width
+        let height = cgImage.height
+        var pixels = [UInt8](repeating: 255, count: width * height * 4)
+        let context = try XCTUnwrap(
+            CGContext(
+                data: &pixels,
+                width: width,
+                height: height,
+                bitsPerComponent: 8,
+                bytesPerRow: width * 4,
+                space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            )
+        )
+        context.draw(cgImage, in: CGRect(x: 0, y: 0, width: width, height: height))
+
+        var topTrailingNonWhite = 0
+        var centerNonWhite = 0
+        for y in 0..<height {
+            for x in 0..<width {
+                let offset = (y * width + x) * 4
+                let r = pixels[offset]
+                let g = pixels[offset + 1]
+                let b = pixels[offset + 2]
+                if r < 245 || g < 245 || b < 245 {
+                    if x >= 320 && y < 80 {
+                        topTrailingNonWhite += 1
+                    } else if x >= 140 && x <= 260 && y >= 130 && y <= 250 {
+                        centerNonWhite += 1
+                    }
+                }
+            }
+        }
+
+        XCTAssertGreaterThan(
+            topTrailingNonWhite,
+            100,
+            "Close button pixels must render in the top-trailing corner during error state"
+        )
+        XCTAssertEqual(
+            centerNonWhite,
+            0,
+            "Close button must not float in the center of the sheet during error state"
+        )
+    }
 }
