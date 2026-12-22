@@ -17,6 +17,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.ProvidableCompositionLocal
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.movableContentOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -47,6 +49,12 @@ private class BottomSheetScene<T : Any>(
     private var activeSheetState: SheetState? = null
 
     override val content: @Composable (() -> Unit) = {
+        val movableContent =
+            if (properties.adaptiveDialog) {
+                remember { movableContentOf { entry.Content() } }
+            } else {
+                null
+            }
         val useDialog =
             properties.adaptiveDialog && LocalWindowSizeClass.current != WindowSizeClass.Compact
         if (useDialog) {
@@ -55,7 +63,11 @@ private class BottomSheetScene<T : Any>(
                 properties = properties.dialogProperties,
             ) {
                 Box(modifier = Modifier.padding(24.dp).imePadding()) {
-                    entry.Content()
+                    if (movableContent != null) {
+                        movableContent()
+                    } else {
+                        entry.Content()
+                    }
                 }
             }
         } else {
@@ -96,7 +108,11 @@ private class BottomSheetScene<T : Any>(
                         scope.launch { sheetState.expand() }
                     },
                 ) {
-                    entry.Content()
+                    if (movableContent != null) {
+                        movableContent()
+                    } else {
+                        entry.Content()
+                    }
                 }
             }
         }

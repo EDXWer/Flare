@@ -60,6 +60,7 @@ internal fun EmojiPickerTileImage(
         alignment = Alignment.Center,
         contentScale = ContentScale.Fit,
         placeholder = placeholder,
+        fallback = placeholder,
         modifier = modifier.clip(RoundedCornerShape(6.dp)),
     )
 }

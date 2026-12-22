@@ -20,6 +20,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.runtime.NavKey
@@ -41,7 +43,7 @@ class AdaptiveEmojiOverlayTest {
     private data object AdaptiveOverlayKey : NavKey
 
     @Test
-    fun adaptiveBottomSheetSwitchesBetweenSheetAndDialogOnWindowSizeChangeWithoutCrashOnRemove() {
+    fun adaptiveBottomSheetPreservesStateAcrossFoldUnfoldAndDismissesCleanly() {
         var windowSize by mutableStateOf(WindowSizeClass.Compact)
         val backStack = mutableStateListOf<NavKey>(BaseKey, AdaptiveOverlayKey)
         var capturedExpand: (() -> Unit)? = null
@@ -63,8 +65,17 @@ class AdaptiveEmojiOverlayTest {
                                             metadata = BottomSheetSceneStrategy.bottomSheet(adaptiveDialog = true),
                                         ) {
                                             capturedExpand = LocalBottomSheetExpandRequest.current
-                                            Box(Modifier.size(200.dp).testTag("adaptive_overlay")) {
-                                                Text("Overlay")
+                                            var counter by remember { mutableStateOf(0) }
+                                            Box(
+                                                Modifier
+                                                    .size(200.dp)
+                                                    .testTag("adaptive_overlay"),
+                                            ) {
+                                                androidx.compose.material3.TextButton(
+                                                    onClick = { counter++ },
+                                                ) {
+                                                    Text("Count=$counter")
+                                                }
                                             }
                                         }
                                     else -> error("Unexpected key: $key")
@@ -83,13 +94,19 @@ class AdaptiveEmojiOverlayTest {
             }
         }
 
-        compose.onNodeWithTag("adaptive_overlay").assertIsDisplayed()
+        compose.onNodeWithText("Count=0").performClick()
+        compose.onNodeWithText("Count=1").assertIsDisplayed()
         compose.runOnIdle {
             assertTrue(capturedExpand != null)
             capturedExpand?.invoke()
             windowSize = WindowSizeClass.Expanded
         }
-        compose.onNodeWithTag("adaptive_overlay").assertIsDisplayed()
+        // State must survive Compact -> Expanded transition.
+        compose.onNodeWithText("Count=1").assertIsDisplayed()
+
+        // State must also survive Expanded -> Compact transition before dismissal.
+        compose.runOnIdle { windowSize = WindowSizeClass.Compact }
+        compose.onNodeWithText("Count=1").assertIsDisplayed()
 
         compose.runOnIdle { backStack.removeLastOrNull() }
         compose.onNodeWithTag("adaptive_overlay").assertDoesNotExist()

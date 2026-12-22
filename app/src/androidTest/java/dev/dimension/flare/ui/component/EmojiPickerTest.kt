@@ -67,7 +67,7 @@ class EmojiPickerTest {
         compose.onNodeWithContentDescription("blobcat").assertIsDisplayed()
         compose.onNodeWithContentDescription("doge_yay").assertIsDisplayed()
 
-        compose.onNodeWithTag("emoji_chip_Memes").performClick()
+        compose.onNodeWithTag("emoji_chip_cat_Memes").performClick()
 
         compose.onNodeWithContentDescription("doge_yay").assertIsDisplayed()
         compose.onNodeWithContentDescription("blobcat").assertDoesNotExist()
@@ -92,7 +92,7 @@ class EmojiPickerTest {
 
         compose.onNode(hasSetTextAction()).performTextReplacement("meow")
         compose.onNodeWithContentDescription("blobcat").assertIsDisplayed()
-        compose.onNodeWithTag("emoji_chip_Memes").assertDoesNotExist()
+        compose.onNodeWithTag("emoji_chip_cat_Memes").assertDoesNotExist()
     }
 
     @Test
@@ -113,7 +113,7 @@ class EmojiPickerTest {
         compose.onNodeWithContentDescription("blobcat").assertIsDisplayed()
         compose.onNodeWithContentDescription("doge_yay").assertDoesNotExist()
 
-        compose.onNodeWithTag("emoji_sidebar_Memes").performClick()
+        compose.onNodeWithTag("emoji_sidebar_cat_Memes").performClick()
 
         compose.onNodeWithContentDescription("doge_yay").assertIsDisplayed()
         compose.onNodeWithContentDescription("blobcat").assertDoesNotExist()
@@ -133,19 +133,45 @@ class EmojiPickerTest {
                 )
             }
         }
-        compose.onNodeWithTag("emoji_sidebar_Only").assertDoesNotExist()
+        compose.onNodeWithTag("emoji_sidebar_cat_Only").assertDoesNotExist()
         compose.onNodeWithContentDescription("solo").assertIsDisplayed()
     }
 
     @Test
-    fun duplicateShortcodesAndStaleFilterDoNotCrash() {
+    fun categoriesNamedAllAndRecentDoNotCrashLazyNavContainers() {
+        val trickyCatalog =
+            persistentMapOf(
+                "all" to persistentListOf(emoji("cat_all", "all")),
+                "recent" to persistentListOf(emoji("cat_recent", "recent")),
+            )
+        var expanded by mutableStateOf(false)
+        compose.setContent {
+            TestTheme {
+                EmojiPicker(
+                    data = trickyCatalog,
+                    onEmojiSelected = {},
+                    accountType = AccountType.Guest,
+                    isExpandedLayout = expanded,
+                )
+            }
+        }
+        compose.onNodeWithTag("emoji_chip_cat_all").performClick()
+        compose.onNodeWithContentDescription("cat_all").assertIsDisplayed()
+
+        compose.runOnIdle { expanded = true }
+        compose.onNodeWithTag("emoji_sidebar_cat_recent").performClick()
+        compose.onNodeWithContentDescription("cat_recent").assertIsDisplayed()
+    }
+
+    @Test
+    fun duplicateShortcodesAndStaleFilterDoNotCrashOrResurrect() {
         val shared = emoji("shared_cat", "Cats")
-        var data by mutableStateOf<ImmutableMap<String, ImmutableList<UiEmoji>>>(
+        val initialData =
             persistentMapOf(
                 "Cats" to persistentListOf(shared, emoji("only_cat", "Cats")),
                 "Extra" to persistentListOf(shared, emoji("extra_emoji", "Extra")),
-            ),
-        )
+            )
+        var data by mutableStateOf<ImmutableMap<String, ImmutableList<UiEmoji>>>(initialData)
         compose.setContent {
             TestTheme {
                 EmojiPicker(
@@ -156,13 +182,18 @@ class EmojiPickerTest {
                 )
             }
         }
-        compose.onNodeWithTag("emoji_chip_Extra").performClick()
+        compose.onNodeWithTag("emoji_chip_cat_Extra").performClick()
         compose.onNodeWithContentDescription("extra_emoji").assertIsDisplayed()
 
         compose.runOnIdle {
             data = persistentMapOf("Cats" to persistentListOf(shared, emoji("only_cat", "Cats")))
         }
         compose.onNodeWithContentDescription("only_cat").assertIsDisplayed()
+
+        // Re-adding Extra must NOT resurrect the stale Extra filter; All stays active.
+        compose.runOnIdle { data = initialData }
+        compose.onNodeWithContentDescription("only_cat").assertIsDisplayed()
+        compose.onNodeWithContentDescription("extra_emoji").assertIsDisplayed()
     }
 
     @Test

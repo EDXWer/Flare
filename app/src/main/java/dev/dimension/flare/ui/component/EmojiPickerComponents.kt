@@ -146,52 +146,63 @@ internal fun EmojiSearchPill(
     }
 }
 
-private data class EmojiCategoryNavItem(
+internal data class EmojiCategoryNavItem(
+    val key: String,
     val filter: EmojiPickerFilter,
-    val tagSuffix: String,
     val label: String,
     val count: Int,
     val representative: UiEmoji?,
 )
+
+internal fun buildEmojiCategoryNavItems(
+    snapshot: EmojiPickerSnapshot,
+    allLabel: String,
+    recentLabel: String,
+): List<EmojiCategoryNavItem> =
+    buildList {
+        add(
+            EmojiCategoryNavItem(
+                key = "nav_all",
+                filter = EmojiPickerFilter.All,
+                label = allLabel,
+                count = snapshot.totalEmojiCount,
+                representative = null,
+            ),
+        )
+        if (snapshot.recent.isNotEmpty()) {
+            add(
+                EmojiCategoryNavItem(
+                    key = "nav_recent",
+                    filter = EmojiPickerFilter.Recent,
+                    label = recentLabel,
+                    count = snapshot.recent.size,
+                    representative = null,
+                ),
+            )
+        }
+        for (category in snapshot.categories) {
+            add(
+                EmojiCategoryNavItem(
+                    key = "cat_${category.id}",
+                    filter = EmojiPickerFilter.Category(category.id),
+                    label = category.displayName,
+                    count = category.emojis.size,
+                    representative = category.representative,
+                ),
+            )
+        }
+    }
 
 @Composable
 private fun rememberCategoryNavItems(snapshot: EmojiPickerSnapshot): List<EmojiCategoryNavItem> {
     val allLabel = stringResource(R.string.emoji_picker_category_all)
     val recentLabel = stringResource(R.string.emoji_picker_recent)
     return remember(snapshot, allLabel, recentLabel) {
-        buildList {
-            add(
-                EmojiCategoryNavItem(
-                    filter = EmojiPickerFilter.All,
-                    tagSuffix = "all",
-                    label = allLabel,
-                    count = snapshot.totalEmojiCount,
-                    representative = null,
-                ),
-            )
-            if (snapshot.recent.isNotEmpty()) {
-                add(
-                    EmojiCategoryNavItem(
-                        filter = EmojiPickerFilter.Recent,
-                        tagSuffix = "recent",
-                        label = recentLabel,
-                        count = snapshot.recent.size,
-                        representative = null,
-                    ),
-                )
-            }
-            for (category in snapshot.categories) {
-                add(
-                    EmojiCategoryNavItem(
-                        filter = EmojiPickerFilter.Category(category.id),
-                        tagSuffix = category.id,
-                        label = category.displayName,
-                        count = category.emojis.size,
-                        representative = category.representative,
-                    ),
-                )
-            }
-        }
+        buildEmojiCategoryNavItems(
+            snapshot = snapshot,
+            allLabel = allLabel,
+            recentLabel = recentLabel,
+        )
     }
 }
 
@@ -213,7 +224,7 @@ internal fun EmojiCategoryChipRow(
     ) {
         items(
             items = items,
-            key = { it.tagSuffix },
+            key = { it.key },
         ) { item ->
             val selected = selectedFilter == item.filter
             val cornerRadius by animateDpAsState(
@@ -243,7 +254,7 @@ internal fun EmojiCategoryChipRow(
             Surface(
                 modifier =
                     Modifier
-                        .testTag("emoji_chip_${item.tagSuffix}")
+                        .testTag("emoji_chip_${item.key}")
                         .clip(shape)
                         .selectable(
                             selected = selected,
@@ -317,7 +328,7 @@ internal fun EmojiCategorySidebar(
     ) {
         itemsIndexed(
             items = items,
-            key = { _, item -> item.tagSuffix },
+            key = { _, item -> item.key },
         ) { index, item ->
             val selected = !isSearching && selectedFilter == item.filter
             SegmentedListItem(
@@ -325,7 +336,7 @@ internal fun EmojiCategorySidebar(
                 onClick = { onSelectFilter(item.filter) },
                 shapes = ListItemDefaults.segmentedShapes2(index = index, count = items.size),
                 colors = itemColors,
-                modifier = Modifier.testTag("emoji_sidebar_${item.tagSuffix}"),
+                modifier = Modifier.testTag("emoji_sidebar_${item.key}"),
                 leadingContent = {
                     when {
                         item.filter == EmojiPickerFilter.All -> {

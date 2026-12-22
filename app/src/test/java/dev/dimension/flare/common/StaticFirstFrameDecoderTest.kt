@@ -66,6 +66,29 @@ class StaticFirstFrameDecoderTest {
     }
 
     @Test
+    @Config(sdk = [26])
+    fun gifOnApi26WithStaticFirstFrameBypassesGifDecoderIntoBitmapFactoryDecoder() {
+        val decoder = resolveDecoder(writeTempFile("anim26.gif", minimalAnimatedGifBytes()), "image/gif", static = true)
+        assertTrue(
+            "Expected BitmapFactoryDecoder on API 26 (bypassing GifDecoder), got ${decoder?.let { it::class.qualifiedName }}",
+            decoder is BitmapFactoryDecoder,
+        )
+    }
+
+    @Test
+    @Config(sdk = [28])
+    fun animatedPngOnApi28SelectsBitmapFactoryDecoderWhenStaticFirstFrameEnabled() {
+        val file = writeTempFile("anim28.png", minimalAnimatedPngBytes())
+        assertTrue("Fixture must be recognized as APNG", APNGParser.isAPNG(file.absolutePath))
+
+        val decoder = resolveDecoder(file, "image/png", static = true)
+        assertTrue(
+            "Expected BitmapFactoryDecoder for APNG on API 28, got ${decoder?.let { it::class.qualifiedName }}",
+            decoder is BitmapFactoryDecoder,
+        )
+    }
+
+    @Test
     @Config(sdk = [28])
     fun animatedWebPOnApi28KeepsAnimatedWebPDecoderActive() {
         val file = writeTempFile("anim28.webp", minimalAnimatedWebPBytes())

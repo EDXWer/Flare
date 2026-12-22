@@ -70,6 +70,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -1073,19 +1074,29 @@ private fun ComposeEmojiPickerOverlay(
     onEmojiSelected: (UiEmoji) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val latestEmojis by rememberUpdatedState(emojis)
+    val latestOnEmojiSelected by rememberUpdatedState(onEmojiSelected)
+    val pickerContent =
+        remember {
+            movableContentOf<Boolean, EmojiPickerDismissAction, () -> Unit> { expanded, dismissAction, requestExpand ->
+                EmojiPicker(
+                    data = latestEmojis.data,
+                    onEmojiSelected = latestOnEmojiSelected,
+                    accountType = latestEmojis.accountType,
+                    dismissAction = dismissAction,
+                    isExpandedLayout = expanded,
+                    onRequestExpand = requestExpand,
+                )
+            }
+        }
+
     if (isExpandedLayout) {
         Dialog(
             onDismissRequest = onDismiss,
             properties = DialogProperties(usePlatformDefaultWidth = false),
         ) {
             Box(modifier = Modifier.padding(24.dp).imePadding()) {
-                EmojiPicker(
-                    data = emojis.data,
-                    onEmojiSelected = onEmojiSelected,
-                    accountType = emojis.accountType,
-                    dismissAction = EmojiPickerDismissAction.Done(onDismiss),
-                    isExpandedLayout = true,
-                )
+                pickerContent(true, EmojiPickerDismissAction.Done(onDismiss), {})
             }
         }
     } else {
@@ -1100,13 +1111,18 @@ private fun ComposeEmojiPickerOverlay(
             sheetState = sheetState,
             contentWindowInsets = { BottomSheetDefaults.modalWindowInsets.only(WindowInsetsSides.Top) },
         ) {
-            EmojiPicker(
-                data = emojis.data,
-                onEmojiSelected = onEmojiSelected,
-                accountType = emojis.accountType,
-                dismissAction = EmojiPickerDismissAction.Done(onDismiss),
-                isExpandedLayout = false,
-                onRequestExpand = {
+            pickerContent(
+                false,
+                EmojiPickerDismissAction.Done {
+                    scope.launch {
+                        try {
+                            sheetState.hide()
+                        } finally {
+                            onDismiss()
+                        }
+                    }
+                },
+                {
                     scope.launch { sheetState.expand() }
                 },
             )

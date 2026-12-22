@@ -8,10 +8,12 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
@@ -109,6 +111,11 @@ internal fun EmojiPicker(
 
     var selectedFilter by remember { mutableStateOf<EmojiPickerFilter>(EmojiPickerFilter.All) }
     val effectiveFilter = resolveEmojiPickerFilter(snapshot, selectedFilter)
+    LaunchedEffect(effectiveFilter) {
+        if (selectedFilter != effectiveFilter) {
+            selectedFilter = effectiveFilter
+        }
+    }
     val isSearching = query.isNotBlank()
     val searchResults =
         remember(snapshot, query) {
@@ -187,7 +194,11 @@ private fun CompactEmojiPicker(
     LaunchedEffect(selectedFilter, query) {
         gridState.scrollToItem(0)
     }
-    val bottomNavInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val bottomNavInset =
+        WindowInsets.navigationBars
+            .exclude(WindowInsets.ime)
+            .asPaddingValues()
+            .calculateBottomPadding()
 
     Column(
         modifier = modifier.fillMaxWidth(),

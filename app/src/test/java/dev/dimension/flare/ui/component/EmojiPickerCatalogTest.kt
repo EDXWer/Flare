@@ -103,4 +103,27 @@ class EmojiPickerCatalogTest {
         assertTrue(withRecent.isMultiSection)
         assertEquals(EmojiPickerFilter.Recent, resolveEmojiPickerFilter(withRecent, EmojiPickerFilter.Recent))
     }
+
+    @Test
+    fun categoryNavItemsHaveUniqueKeysEvenWhenServerNamesCategoriesAllOrRecent() {
+        val snapshot =
+            buildEmojiPickerSnapshot(
+                data =
+                    persistentMapOf(
+                        "all" to persistentListOf(emoji("a1")),
+                        "recent" to persistentListOf(emoji("r1")),
+                    ),
+                history = listOf(emoji("a1")),
+                otherCategoryLabel = "Other",
+            )
+        val navItems =
+            buildEmojiCategoryNavItems(
+                snapshot = snapshot,
+                allLabel = "All",
+                recentLabel = "Recent",
+            )
+        val keys = navItems.map { it.key }
+        assertEquals(4, keys.size)
+        assertEquals(keys.size, keys.toSet().size)
+    }
 }
