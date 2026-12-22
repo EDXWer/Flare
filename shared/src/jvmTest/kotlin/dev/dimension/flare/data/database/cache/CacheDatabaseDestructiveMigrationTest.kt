@@ -13,6 +13,7 @@ import kotlinx.coroutines.test.runTest
 import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 
 class CacheDatabaseDestructiveMigrationTest {
     @Test
@@ -51,7 +52,7 @@ class CacheDatabaseDestructiveMigrationTest {
         }
 
     @Test
-    fun version57KeepsCachedTimelineRowsWhenAddingReplyPreviews() =
+    fun version57IsSilentlyRebuiltAtCurrentVersion() =
         runTest {
             val file = Files.createTempFile("flare-cache-v57", ".db")
             val path = file.toAbsolutePath().toString()
@@ -62,8 +63,15 @@ class CacheDatabaseDestructiveMigrationTest {
                     connection.execSQL("ALTER TABLE DbPagingTimeline DROP COLUMN replyPreview")
                     connection.execSQL("PRAGMA user_version = 57")
                 }
-                withCache(path) {
-                    assertEquals(row, it.pagingTimelineDao().getRow(row.pagingKey, row._id))
+                withCache(path) { rebuilt ->
+                    assertEquals(0L, rebuilt.statusDao().count().first())
+                    assertNull(rebuilt.pagingTimelineDao().getRow(row.pagingKey, row._id))
+                }
+                BundledSQLiteDriver().open(path).use { connection ->
+                    connection.prepare("PRAGMA user_version").use { statement ->
+                        assertEquals(true, statement.step())
+                        assertEquals(CACHE_DATABASE_VERSION.toLong(), statement.getLong(0))
+                    }
                 }
             } finally {
                 Files.deleteIfExists(file)
@@ -73,7 +81,7 @@ class CacheDatabaseDestructiveMigrationTest {
     @Test
     fun olderAndNewerCacheVersionsAreRebuiltWithoutMigration() =
         runTest {
-            listOf(44, 45, 47, 48, 49, 51, 52, 53, 54, 55, 56, 58).forEach { version ->
+            listOf(44, 45, 47, 48, 49, 51, 52, 53, 54, 55, 56, 57, 58, 59).forEach { version ->
                 assertCacheIsRebuilt(fromVersion = version)
             }
         }
@@ -88,7 +96,10 @@ class CacheDatabaseDestructiveMigrationTest {
                 connection.execSQL("PRAGMA user_version = $fromVersion")
             }
 
-            withCache(path) { it.useWriterConnection { } }
+            withCache(path) { rebuilt ->
+                rebuilt.useWriterConnection { }
+                assertEquals(0L, rebuilt.statusDao().count().first())
+            }
 
             BundledSQLiteDriver().open(path).use { connection ->
                 connection.prepare("PRAGMA user_version").use { statement ->

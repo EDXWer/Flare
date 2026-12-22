@@ -9,6 +9,7 @@ import dev.dimension.flare.data.model.BottomBarBehavior
 import dev.dimension.flare.data.model.BottomBarStyle
 import dev.dimension.flare.data.model.IconType
 import dev.dimension.flare.data.model.PostActionStyle
+import dev.dimension.flare.data.model.PostMediaLayout
 import dev.dimension.flare.data.model.Theme
 import dev.dimension.flare.data.model.TimelineDisplayMode
 import dev.dimension.flare.data.model.TimelineMediaLayout
@@ -21,6 +22,9 @@ import dev.dimension.flare.model.MicroBlogKey
 import dev.dimension.flare.ui.model.UiIcon
 import dev.dimension.flare.ui.model.UiText
 import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.builtins.serializer
+import kotlinx.serialization.encodeToHexString
+import kotlinx.serialization.protobuf.ProtoBuf
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -108,10 +112,50 @@ class AppearancePatchTest {
     fun emptyPatchSynthesizesDefaultAppearanceSettings() {
         assertEquals(AppearanceSettings.Default, AppearancePatch.EMPTY.toAppearanceSettings())
         assertFalse(TimelineAppearance.Default.expandContentWarning)
-        assertEquals(TimelineMediaLayout.Grid, TimelineAppearance.Default.mediaLayout)
+        assertEquals(TimelineMediaLayout.Auto, TimelineAppearance.Default.mediaLayout)
         assertEquals(true, TimelineAppearance.Default.limitMediaGridToNine)
         assertEquals(true, TimelineAppearance.Default.showEmojiReactions)
         assertEquals(true, AppearancePatch.EMPTY.toGlobalAppearance().showPostInMediaViewer)
+    }
+
+    @Test
+    fun mediaLayoutResolutionAndAllowsGridCoverAllCombinations() {
+        assertEquals(PostMediaLayout.Grid, TimelineMediaLayout.Auto.resolve(PostMediaLayout.Grid))
+        assertEquals(PostMediaLayout.Carousel, TimelineMediaLayout.Auto.resolve(PostMediaLayout.Carousel))
+        assertEquals(PostMediaLayout.Grid, TimelineMediaLayout.Grid.resolve(PostMediaLayout.Carousel))
+        assertEquals(PostMediaLayout.Carousel, TimelineMediaLayout.Carousel.resolve(PostMediaLayout.Grid))
+        assertTrue(TimelineMediaLayout.Auto.allowsGrid)
+        assertTrue(TimelineMediaLayout.Grid.allowsGrid)
+        assertFalse(TimelineMediaLayout.Carousel.allowsGrid)
+    }
+
+    @OptIn(ExperimentalSerializationApi::class)
+    @Test
+    fun legacyMediaLayoutProtoBufOrdinalsRemainCompatible() {
+        val gridHex = ProtoBuf.encodeToHexString(Int.serializer(), 0)
+        val carouselHex = ProtoBuf.encodeToHexString(Int.serializer(), 1)
+
+        assertEquals(
+            TimelineMediaLayout.Grid,
+            AppearanceBag(entries = mapOf(AppearanceKeys.MediaLayout.id to gridHex))
+                .toPatch()
+                .toTimelineAppearance()
+                .mediaLayout,
+        )
+        assertEquals(
+            TimelineMediaLayout.Carousel,
+            AppearanceBag(entries = mapOf(AppearanceKeys.MediaLayout.id to carouselHex))
+                .toPatch()
+                .toTimelineAppearance()
+                .mediaLayout,
+        )
+
+        val autoRoundTrip =
+            AppearancePatch.EMPTY
+                .set(AppearanceKeys.MediaLayout, TimelineMediaLayout.Auto)
+                .toBag()
+                .toPatch()
+        assertEquals(TimelineMediaLayout.Auto, autoRoundTrip.toTimelineAppearance().mediaLayout)
     }
 
     @Test
