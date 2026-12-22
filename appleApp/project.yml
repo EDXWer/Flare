@@ -241,8 +241,21 @@ targets:
         product: CHTCollectionViewWaterfallLayoutObjC
       - package: swiftui-introspect
         product: SwiftUIIntrospect
+      - package: Kingfisher
+      - package: iOS-Backports
+        product: SwiftUIBackports
+      - package: SwiftUI-Flow
+        product: Flow
+      - package: VideoPlayer
+      - package: Textual
       - target: TimelineUnitTestHost
       - target: FlareAppleCore
+      - target: FlareAppleUI
+      - target: FlareAppleResource
+        embed: true
+        link: false
+        copy:
+          destination: resources
       - package: Firebase
         product: FirebaseCrashlytics
     sources:
@@ -260,13 +273,6 @@ targets:
       - path: ios/UI/Component/Status/StatusMediaCarouselLayout.swift
       - path: ios/UI/Component/TimelineLayoutPolicy.swift
       - path: ios/UI/Component/TimelineHostedAccessoryView.swift
-      - path: Shared/FlareAppleCore/Sources/FlareAppleUI/AdaptiveSplitLayout.swift
-      - path: Shared/FlareAppleCore/Sources/FlareAppleUI/TimelineAutoplayPolicy.swift
-      - path: Shared/FlareAppleCore/Sources/FlareAppleUI/TimelinePlaybackCoordinator.swift
-      - path: Shared/FlareAppleCore/Sources/FlareAppleUI/VideoPlaybackArbiter.swift
-      - path: Shared/FlareAppleCore/Sources/FlareAppleUI/SharedVideoPlayer.swift
-      - path: Shared/FlareAppleCore/Sources/FlareAppleUI/AudioSessionManager.swift
-      - path: Shared/FlareAppleCore/Sources/FlareAppleUI/MediaPlaybackMemory.swift
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES

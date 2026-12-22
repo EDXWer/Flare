@@ -336,6 +336,7 @@ private struct MacAccountManagementSettingsPane: View {
     @State private var accounts: [AccountsStateAccountItem] = []
     @State private var isLoginSheetPresented = false
     @State private var reloginTarget: ReloginTarget?
+    @State private var editingAccountKey: MicroBlogKey?
     @State private var pendingLogoutAccountKey: MicroBlogKey?
     @State private var pendingLogoutAccountName: String?
 
@@ -402,6 +403,20 @@ private struct MacAccountManagementSettingsPane: View {
                 }
             }
             .frame(width: 420, height: 540)
+        }
+        .sheet(
+            isPresented: Binding(
+                get: { editingAccountKey != nil },
+                set: { if !$0 { editingAccountKey = nil } }
+            )
+        ) {
+            if let editingAccountKey {
+                NavigationStack {
+                    MacAccountEditSheetView(accountKey: editingAccountKey) {
+                        self.editingAccountKey = nil
+                    }
+                }
+            }
         }
         .alert("logout_title", isPresented: Binding(get: {
             pendingLogoutAccountKey != nil
@@ -503,6 +518,17 @@ private struct MacAccountManagementSettingsPane: View {
 
     @ViewBuilder
     private func accountMenu(item: AccountsStateAccountItem, accountName: String?) -> some View {
+        if let action = AccountEditEntryPolicy.accountManagementMenuAction(item: item) {
+            Button {
+                editingAccountKey = item.account.accountKey
+            } label: {
+                Label {
+                    Text(action.title.text)
+                } icon: {
+                    action.icon.image
+                }
+            }
+        }
         Button(role: .destructive) {
             requestLogoutConfirmation(
                 accountKey: item.account.accountKey,

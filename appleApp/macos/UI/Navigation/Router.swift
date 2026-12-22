@@ -293,6 +293,7 @@ struct Router: View {
         switch route {
         case .serviceSelect,
                 .relogin,
+                .accountEdit,
                 .deepLinkAccountPicker,
                 .statusAddReaction,
                 .statusShareSheet,

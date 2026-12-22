@@ -95,6 +95,9 @@ internal fun HttpRequestBuilder.isMediaUpload(): Boolean {
         path.endsWith("com.atproto.repo.uploadBlob") ||
         path.endsWith("app.bsky.video.uploadVideo") ||
         path.endsWith("api/v1/media") || path.endsWith("api/v2/media") ||
+        path.endsWith("api/v1/accounts/update_credentials") ||
+        path.endsWith("1.1/account/update_profile_image.json") ||
+        path.endsWith("1.1/account/update_profile_banner.json") ||
         path.endsWith("drive/files/create") || path.endsWith("upload") || path.endsWith("statuses/uploadPic")
 }
 

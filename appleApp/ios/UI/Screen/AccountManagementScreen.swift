@@ -16,7 +16,7 @@ struct AccountManagementScreen: View {
             }
             ForEach(tabItems, id: \.account.accountKey) { account in
                 StateView(state: account.profile) { user in
-                    accountActions(for: account.account, accountName: user.handle.display) {
+                    accountActions(for: account, accountName: user.handle.display) {
                         UserCompatView(data: user) {
                             HStack {
                                 Image(systemName: activeAccountKey == user.key ? "checkmark.circle.fill" : "circle")
@@ -32,7 +32,7 @@ struct AccountManagementScreen: View {
                         }
                     }
                 } errorContent: { error in
-                    accountActions(for: account.account, accountName: account.account.accountKey.id) {
+                    accountActions(for: account, accountName: account.account.accountKey.id) {
                         Group {
                             if account.account.platformAvailable {
                                 if let target = loginTarget(for: error) {
@@ -108,34 +108,34 @@ struct AccountManagementScreen: View {
     }
 
     private func accountActions<Content: View>(
-        for account: UiAccount,
+        for item: AccountsStateAccountItem,
         accountName: String?,
         @ViewBuilder content: () -> Content
     ) -> some View {
         content()
             .contextMenu {
-                accountActionButtons(for: account, accountName: accountName)
+                accountActionButtons(for: item, accountName: accountName)
             }
             .swipeActions {
-                accountActionButtons(for: account, accountName: accountName)
+                accountActionButtons(for: item, accountName: accountName)
             }
     }
 
     @ViewBuilder
-    private func accountActionButtons(for account: UiAccount, accountName: String?) -> some View {
-        if account.supportsRelayManagement {
-            NavigationLink(value: Route.nostrRelays(account.accountKey)) {
+    private func accountActionButtons(for item: AccountsStateAccountItem, accountName: String?) -> some View {
+        if let action = AccountEditEntryPolicy.accountManagementMenuAction(item: item) {
+            NavigationLink(value: Route.accountEdit(item.account.accountKey)) {
                 Label {
-                    Text("Manage relays")
+                    Text(action.title.text)
                 } icon: {
-                    Image(fontAwesome: .list)
+                    action.icon.image
                 }
             }
             .tint(.accentColor)
         }
         Button(role: .destructive) {
             requestLogoutConfirmation(
-                accountKey: account.accountKey,
+                accountKey: item.account.accountKey,
                 accountName: accountName
             )
         } label: {

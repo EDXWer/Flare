@@ -15,7 +15,5 @@ public data class UiAccount(
     public val platformDisplayName: String = platformId,
     public val platformIcon: IconType = UiIcon.World.asType(),
     public val platformAvailable: Boolean = true,
-    @Deprecated("Use AccountsState.AccountItem.accountSettingsAvailability")
-    public val supportsRelayManagement: Boolean = false,
     public val platformDisplayNameText: UiText = UiText.Raw(platformDisplayName),
 )

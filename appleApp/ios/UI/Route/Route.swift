@@ -34,6 +34,8 @@ enum Route: Hashable, Identifiable {
                 lPage == rPage
         case (.mangaComments(let lAccount, let lKey), .mangaComments(let rAccount, let rKey)):
             return lAccount == rAccount && lKey == rKey
+        case (.accountEdit(let lhs), .accountEdit(let rhs)):
+            return lhs.id == rhs.id && lhs.host == rhs.host
         default:
             return lhs.hashValue == rhs.hashValue
         }
@@ -71,6 +73,10 @@ enum Route: Hashable, Identifiable {
             hasher.combine("mangaComments")
             hasher.combine(accountType)
             hasher.combine(mangaKey)
+        case .accountEdit(let accountKey):
+            hasher.combine("accountEdit")
+            hasher.combine(accountKey.id)
+            hasher.combine(accountKey.host)
         default:
             hasher.combine(String(describing: self))
         }
@@ -129,7 +135,8 @@ enum Route: Hashable, Identifiable {
                 onFollowingClick: { key in onNavigate(.userFollowing(accountType, key)) },
                 onFansClick: { key in onNavigate(.userFans(accountType, key)) },
                 onProfileInsight: { key in onNavigate(.profileInsight(accountType, key)) },
-                onProfileShare: { key in onNavigate(.profileShareSheet(accountType, key)) }
+                onProfileShare: { key in onNavigate(.profileShareSheet(accountType, key)) },
+                onEditAccount: { key in onNavigate(.accountEdit(key)) }
             )
         case .settings:
             SettingsScreen()
@@ -148,6 +155,12 @@ enum Route: Hashable, Identifiable {
             }
         case .accountManagement:
             AccountManagementScreen()
+        case .accountEdit(let accountKey):
+            AccountEditRouteScreen(
+                accountKey: accountKey,
+                onNavigate: onNavigate,
+                goBack: goBack
+            )
         case .nostrRelays(let accountKey):
             NostrRelaysScreen(accountKey: accountKey)
         case .search(let accountType, let query):
@@ -175,7 +188,8 @@ enum Route: Hashable, Identifiable {
                 onFollowingClick: { key in onNavigate(.userFollowing(accountType, key)) },
                 onFansClick: { key in onNavigate(.userFans(accountType, key)) },
                 onProfileInsight: { key in onNavigate(.profileInsight(accountType, key)) },
-                onProfileShare: { key in onNavigate(.profileShareSheet(accountType, key)) }
+                onProfileShare: { key in onNavigate(.profileShareSheet(accountType, key)) },
+                onEditAccount: { key in onNavigate(.accountEdit(key)) }
             )
         case .appearanceTheme:
             AppearanceThemeScreen()
@@ -383,6 +397,7 @@ enum Route: Hashable, Identifiable {
     case serviceSelect
     case relogin(MicroBlogKey, String)
     case accountManagement
+    case accountEdit(MicroBlogKey)
     case nostrRelays(MicroBlogKey)
     case localFilter
     case localHostory
@@ -709,6 +724,44 @@ enum Route: Hashable, Identifiable {
             }
         default:
             EmptyView()
+        }
+    }
+}
+
+private struct AccountEditRouteScreen: View {
+    let accountKey: MicroBlogKey
+    let onNavigate: (Route) -> Void
+    let goBack: () -> Void
+
+    @Environment(\.openURL) private var openURL
+    @State private var pluginSettingsPluginId: String?
+
+    var body: some View {
+        AccountEditView(
+            accountKey: accountKey,
+            onOpenSettingDestination: { destination in
+                switch onEnum(of: destination) {
+                case .nostrRelays(let target):
+                    onNavigate(.nostrRelays(target.accountKey))
+                case .pluginSettingsPage(let target):
+                    pluginSettingsPluginId = target.pluginId
+                case .externalUrl(let target):
+                    if let url = URL(string: target.url) {
+                        openURL(url)
+                    }
+                }
+            },
+            onDismiss: goBack
+        )
+        .sheet(
+            isPresented: Binding(
+                get: { pluginSettingsPluginId != nil },
+                set: { if !$0 { pluginSettingsPluginId = nil } }
+            )
+        ) {
+            if let pluginSettingsPluginId {
+                PluginSettingsView(pluginId: pluginSettingsPluginId)
+            }
         }
     }
 }

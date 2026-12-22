@@ -122,7 +122,6 @@ class DesktopAccountEditMenuTest {
         )
     }
 
-    @Suppress("DEPRECATION")
     @Test
     fun hidesActionWhenPlatformUnavailableOrAvailabilityDisabled() {
         val unavailable =
@@ -132,7 +131,6 @@ class DesktopAccountEditMenuTest {
                         accountKey = key,
                         platformId = "plugin.missing",
                         platformAvailable = false,
-                        supportsRelayManagement = true,
                     ),
                 profile = UiState.Error(IllegalStateException("Missing plugin")),
                 accountSettingsAvailability = AccountSettingsAvailability(canEditProfile = true, hasAccountSettings = true),
@@ -144,7 +142,6 @@ class DesktopAccountEditMenuTest {
                         accountKey = key,
                         platformId = "nostr",
                         platformAvailable = true,
-                        supportsRelayManagement = true,
                     ),
                 profile = UiState.Success(createSampleUser()),
                 accountSettingsAvailability = AccountSettingsAvailability(canEditProfile = false, hasAccountSettings = false),

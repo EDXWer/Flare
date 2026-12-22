@@ -10,6 +10,7 @@ struct ProfileScreen: View {
     let onProfileInsight: (MicroBlogKey) -> Void
     let onProfileShareScreenshot: (MicroBlogKey) -> Void
     let onProfileCrossPost: (MicroBlogKey) -> Void
+    let onEditAccount: (MicroBlogKey) -> Void
     let goBack: () -> Void
     @Environment(\.timelineAppearance.timelineDisplayMode) private var timelineDisplayMode
     @Environment(\.timelineAppearance.aiConfig.agent) private var agentEnabled
@@ -26,6 +27,7 @@ struct ProfileScreen: View {
         onProfileInsight: @escaping (MicroBlogKey) -> Void = { _ in },
         onProfileShareScreenshot: @escaping (MicroBlogKey) -> Void = { _ in },
         onProfileCrossPost: @escaping (MicroBlogKey) -> Void = { _ in },
+        onEditAccount: @escaping (MicroBlogKey) -> Void = { _ in },
         goBack: @escaping () -> Void = {}
     ) {
         self.accountType = accountType
@@ -34,6 +36,7 @@ struct ProfileScreen: View {
         self.onProfileInsight = onProfileInsight
         self.onProfileShareScreenshot = onProfileShareScreenshot
         self.onProfileCrossPost = onProfileCrossPost
+        self.onEditAccount = onEditAccount
         self.goBack = goBack
         _presenter = .init(
             wrappedValue: .init(
@@ -69,6 +72,8 @@ struct ProfileScreen: View {
                         relation: presenter.state.relationState,
                         followButtonState: presenter.state.followButtonState,
                         isMe: presenter.state.isMe,
+                        accountSettingsAvailability: presenter.state.accountSettingsAvailability,
+                        onEditAccountClick: editAccountAction,
                         onFollowClick: { user, followButtonState in
                             handleFollowAction(user: user, followButtonState: followButtonState)
                         },
@@ -167,6 +172,16 @@ struct ProfileScreen: View {
         }
     }
     
+    private var editAccountAction: (() -> Void)? {
+        guard case .success(let myAccountKeyState) = onEnum(of: presenter.state.myAccountKey) else {
+            return nil
+        }
+        let myAccountKey = myAccountKeyState.data
+        return {
+            onEditAccount(myAccountKey)
+        }
+    }
+
     private var loadedProfile: UiProfile? {
         if case .success(let userState) = onEnum(of: presenter.state.userState) {
             return userState.data
@@ -260,6 +275,7 @@ struct ProfileWithUserNameAndHostScreen: View {
     let onProfileInsight: (MicroBlogKey) -> Void
     let onProfileShareScreenshot: (MicroBlogKey) -> Void
     let onProfileCrossPost: (MicroBlogKey) -> Void
+    let onEditAccount: (MicroBlogKey) -> Void
     let goBack: () -> Void
 
     init(
@@ -271,6 +287,7 @@ struct ProfileWithUserNameAndHostScreen: View {
         onProfileInsight: @escaping (MicroBlogKey) -> Void = { _ in },
         onProfileShareScreenshot: @escaping (MicroBlogKey) -> Void = { _ in },
         onProfileCrossPost: @escaping (MicroBlogKey) -> Void = { _ in },
+        onEditAccount: @escaping (MicroBlogKey) -> Void = { _ in },
         goBack: @escaping () -> Void = {}
     ) {
         self.accountType = accountType
@@ -279,6 +296,7 @@ struct ProfileWithUserNameAndHostScreen: View {
         self.onProfileInsight = onProfileInsight
         self.onProfileShareScreenshot = onProfileShareScreenshot
         self.onProfileCrossPost = onProfileCrossPost
+        self.onEditAccount = onEditAccount
         self.goBack = goBack
         _presenter = .init(
             wrappedValue: .init(
@@ -301,6 +319,7 @@ struct ProfileWithUserNameAndHostScreen: View {
                 onProfileInsight: onProfileInsight,
                 onProfileShareScreenshot: onProfileShareScreenshot,
                 onProfileCrossPost: onProfileCrossPost,
+                onEditAccount: onEditAccount,
                 goBack: goBack
             )
         } loadingContent: {

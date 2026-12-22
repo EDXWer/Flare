@@ -14,7 +14,6 @@ import org.junit.Test
 class AccountsMenuEntryPolicyTest {
     private val key = MicroBlogKey("alice", "example.org")
 
-    @Suppress("DEPRECATION")
     @Test
     fun showsEditActionWhenPlatformAvailableAndCanEditProfile() {
         val item =
@@ -24,7 +23,6 @@ class AccountsMenuEntryPolicyTest {
                         accountKey = key,
                         platformId = "mastodon",
                         platformAvailable = true,
-                        supportsRelayManagement = false,
                     ),
                 profile = UiState.Loading(),
                 accountSettingsAvailability = AccountSettingsAvailability(canEditProfile = true, hasAccountSettings = false),
@@ -36,7 +34,6 @@ class AccountsMenuEntryPolicyTest {
         )
     }
 
-    @Suppress("DEPRECATION")
     @Test
     fun showsAccountSettingsWhenErroredProfileHasAccountSettings() {
         val item =
@@ -46,7 +43,6 @@ class AccountsMenuEntryPolicyTest {
                         accountKey = key,
                         platformId = "nostr",
                         platformAvailable = true,
-                        supportsRelayManagement = false,
                     ),
                 profile = UiState.Error(IllegalStateException("All relays unreachable")),
                 accountSettingsAvailability = AccountSettingsAvailability(canEditProfile = false, hasAccountSettings = true),
@@ -58,9 +54,8 @@ class AccountsMenuEntryPolicyTest {
         )
     }
 
-    @Suppress("DEPRECATION")
     @Test
-    fun ignoresDeprecatedSupportsRelayManagementWhenAvailabilityIsUnavailable() {
+    fun hidesActionWhenAvailabilityIsUnavailable() {
         val item =
             AccountsState.AccountItem(
                 account =
@@ -68,7 +63,6 @@ class AccountsMenuEntryPolicyTest {
                         accountKey = key,
                         platformId = "nostr",
                         platformAvailable = true,
-                        supportsRelayManagement = true,
                     ),
                 profile = UiState.Error(IllegalStateException("relay down")),
                 accountSettingsAvailability = AccountSettingsAvailability(canEditProfile = false, hasAccountSettings = false),
@@ -77,7 +71,6 @@ class AccountsMenuEntryPolicyTest {
         assertNull(resolveAccountSettingsMenuAction(item))
     }
 
-    @Suppress("DEPRECATION")
     @Test
     fun hidesActionWhenPlatformIsUnavailable() {
         val item =
@@ -87,7 +80,6 @@ class AccountsMenuEntryPolicyTest {
                         accountKey = key,
                         platformId = "plugin.missing",
                         platformAvailable = false,
-                        supportsRelayManagement = true,
                     ),
                 profile = UiState.Error(IllegalStateException("missing plugin")),
                 accountSettingsAvailability = AccountSettingsAvailability(canEditProfile = true, hasAccountSettings = true),
