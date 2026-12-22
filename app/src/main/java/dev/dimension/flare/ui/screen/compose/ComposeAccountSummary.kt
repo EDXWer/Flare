@@ -38,14 +38,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import compose.icons.FontAwesomeIcons
@@ -198,11 +201,42 @@ internal fun ComposeAccountBadgeAvatar(
     size: Dp,
     modifier: Modifier = Modifier,
 ) {
+    val fallbackInitial =
+        remember(user.handle.normalizedRaw, user.handle.display) {
+            user.handle.normalizedRaw
+                .firstOrNull()
+                ?.uppercaseChar()
+                ?.toString()
+                ?: user.handle.display
+                    .removePrefix("@")
+                    .firstOrNull()
+                    ?.uppercaseChar()
+                    ?.toString()
+                ?: "?"
+        }
     Box(
         modifier = modifier.size(size),
         contentAlignment = Alignment.BottomEnd,
     ) {
-        AvatarComponent(user.avatar, size = size)
+        Box(
+            modifier =
+                Modifier
+                    .size(size)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primaryContainer),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (user.avatar != null) {
+                AvatarComponent(user.avatar, size = size)
+            } else {
+                Text(
+                    text = fallbackInitial,
+                    style = MaterialTheme.typography.titleSmallEmphasized,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    maxLines = 1,
+                )
+            }
+        }
         Box(
             modifier =
                 Modifier
@@ -226,7 +260,7 @@ internal fun ComposeCappedAvatarCluster(
     overflowCount: Int,
     ringColor: Color,
     modifier: Modifier = Modifier,
-    avatarSize: Dp = 18.dp,
+    avatarSize: Dp = 20.dp,
 ) {
     if (visibleAvatars.isEmpty()) return
     Row(
@@ -235,15 +269,41 @@ internal fun ComposeCappedAvatarCluster(
         horizontalArrangement = Arrangement.spacedBy((-6).dp),
     ) {
         visibleAvatars.forEach { user ->
+            val fallbackInitial =
+                remember(user.handle.normalizedRaw, user.handle.display) {
+                    user.handle.normalizedRaw
+                        .firstOrNull()
+                        ?.uppercaseChar()
+                        ?.toString()
+                        ?: user.handle.display
+                            .removePrefix("@")
+                            .firstOrNull()
+                            ?.uppercaseChar()
+                            ?.toString()
+                        ?: "?"
+                }
             Box(
                 modifier =
                     Modifier
                         .size(avatarSize)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.secondaryContainer)
                         .border(1.5.dp, ringColor, CircleShape)
                         .padding(1.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                AvatarComponent(user.avatar, size = avatarSize - 2.dp)
+                if (user.avatar != null) {
+                    AvatarComponent(user.avatar, size = avatarSize - 2.dp)
+                } else {
+                    Text(
+                        text = fallbackInitial,
+                        fontSize = 9.sp,
+                        lineHeight = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        maxLines = 1,
+                    )
+                }
             }
         }
         if (overflowCount > 0) {
@@ -252,13 +312,16 @@ internal fun ComposeCappedAvatarCluster(
                     Modifier
                         .testTag(ComposeAccountPickerTags.OVERFLOW_BADGE)
                         .size(avatarSize)
-                        .background(MaterialTheme.colorScheme.primaryContainer, CircleShape)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primaryContainer)
                         .border(1.5.dp, ringColor, CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     text = "+$overflowCount",
-                    style = MaterialTheme.typography.labelSmall,
+                    fontSize = 9.sp,
+                    lineHeight = 10.sp,
+                    fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                     maxLines = 1,
                 )
