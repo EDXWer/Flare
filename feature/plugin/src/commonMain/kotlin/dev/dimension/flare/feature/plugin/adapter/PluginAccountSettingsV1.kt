@@ -162,7 +162,7 @@ internal class PluginAccountSettingsV1(
                     responseSerializer = AccountEditUpdateResultV1.serializer(),
                     timeout = PluginCallTimeoutV1.Extended,
                     assets = assets,
-                    validate = AccountEditUpdateResultV1::requireValid,
+                    validate = { it.requireValid(allowMediaNetwork = mediaNetwork) },
                 )
             val updated = result.profile
             if (updated != null) {

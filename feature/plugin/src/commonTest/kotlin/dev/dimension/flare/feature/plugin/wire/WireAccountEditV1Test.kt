@@ -356,6 +356,42 @@ class WireAccountEditV1Test {
         assertEquals(AccountEditFieldValueV1.SingleSelect(null), decoded2.values["privacy"])
     }
 
+    @Test
+    fun updateResultRejectsProfileMediaWhenMediaNetworkIsDisabled() {
+        val baseProfile =
+            ProfileV1(
+                key = EntityKeyV1("me", "example.org"),
+                handle = "me@example.org",
+                displayName = "Alice",
+            )
+        AccountEditUpdateResultV1(profile = null).requireValid(allowMediaNetwork = false)
+        AccountEditUpdateResultV1(profile = baseProfile).requireValid(allowMediaNetwork = false)
+
+        val mediaProfiles =
+            listOf(
+                baseProfile.copy(avatarUrl = "https://cdn.example.org/avatar.png"),
+                baseProfile.copy(bannerUrl = "https://cdn.example.org/banner.png"),
+                baseProfile.copy(displayNameRichText = RichTextV1(RichTextFormatV1.Html, "<img src=\"https://cdn.example.org/e.png\">")),
+                baseProfile.copy(description = RichTextV1(RichTextFormatV1.Html, "<emoji src=\"https://cdn.example.org/e.png\"></emoji>")),
+                baseProfile.copy(
+                    fields =
+                        listOf(
+                            ProfileFieldV1(
+                                name = "badge",
+                                value = RichTextV1(RichTextFormatV1.Html, "<img src=\"https://cdn.example.org/b.png\">"),
+                            ),
+                        ),
+                ),
+            )
+        mediaProfiles.forEach { profile ->
+            val result = AccountEditUpdateResultV1(profile = profile)
+            assertFailsWith<IllegalArgumentException>("profile=$profile") {
+                result.requireValid(allowMediaNetwork = false)
+            }
+            result.requireValid(allowMediaNetwork = true)
+        }
+    }
+
     private fun validDraft(): AccountEditDraftV1 =
         AccountEditDraftV1(
             avatar =

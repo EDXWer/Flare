@@ -462,6 +462,58 @@ class PluginAccountEditIntegrationTest {
             assertFailsWith<PluginRuntimeUnavailableException> { settings.profileEditor!!.loadDraft() }
         }
 
+    @Test
+    fun saveProfileRejectsMediaBearingProfileWhenMediaNetworkIsDisabledInsideInvokerValidation() =
+        runBlocking<Unit> {
+            val cases =
+                listOf(
+                    "avatar" to """avatarUrl: "https://cdn.example.org/avatar.png"""",
+                    "banner" to """bannerUrl: "https://cdn.example.org/banner.png"""",
+                    "html" to """description: { format: "html", value: "<img src=\"https://cdn.example.org/bio.png\">" }""",
+                )
+            cases.forEach { (caseName, profileFieldJson) ->
+                val pluginId = "$PLUGIN_ID.$caseName"
+                val plugin =
+                    install(
+                        manifest = manifestJson(apiVersion = 2, includeProfile = true, mediaNetwork = false, pluginId = pluginId),
+                        script = scriptJs(updateProfileExtraJson = profileFieldJson),
+                    )
+                val credential =
+                    accountCredential(
+                        plugin = plugin,
+                        manifestCapabilities =
+                            mapOf(
+                                Capabilities.TIMELINE to setOf("page"),
+                                Capabilities.PROFILE to setOf("byId", "byHandle"),
+                                Capabilities.ACCOUNT_EDIT to setOf("load", "update"),
+                            ),
+                        negotiatedCapabilities =
+                            mapOf(
+                                Capabilities.TIMELINE to setOf("page"),
+                                Capabilities.PROFILE to setOf("byId", "byHandle"),
+                                Capabilities.ACCOUNT_EDIT to setOf("load", "update"),
+                            ),
+                        capabilitiesPackageHash = plugin.installed.packageHash,
+                    )
+                val context = TestContext(credential)
+                val updatedProfiles = mutableListOf<UiProfile>()
+                val settings = createSettings(plugin, context, supportsPluginSettingsPage = false, updatedProfiles, mutableListOf())
+                val editor = assertNotNull(settings.profileEditor)
+                val draft = editor.loadDraft()
+                assertFailsWith<PluginRuntimeUnavailableException>("case=$caseName") {
+                    editor.saveProfile(
+                        draft,
+                        AccountProfileSubmission(
+                            displayName = "Alice",
+                            bio = "Bio text",
+                            fieldValues = defaultFieldValues(),
+                        ),
+                    )
+                }
+                assertTrue(updatedProfiles.isEmpty(), "updateUser must not be called for case=$caseName")
+            }
+        }
+
     private fun createSettings(
         plugin: RunningPluginV1,
         context: TestContext,
@@ -589,6 +641,7 @@ class PluginAccountEditIntegrationTest {
         includeSettings: Boolean = false,
         mediaNetwork: Boolean = true,
         guestEnabled: Boolean = false,
+        pluginId: String = PLUGIN_ID,
     ): String {
         val profileEntry =
             if (includeProfile) {
@@ -612,7 +665,7 @@ class PluginAccountEditIntegrationTest {
             {
               "schemaVersion": 1,
               "apiVersion": $apiVersion,
-              "id": "$PLUGIN_ID",
+              "id": "$pluginId",
               "version": "1.0.0",
               "name": "Account Edit Test",
               "permissions": { "mediaNetwork": $mediaNetwork },
@@ -633,8 +686,12 @@ class PluginAccountEditIntegrationTest {
         """.trimIndent()
     }
 
-    private fun scriptJs(returnRemoteAvatar: Boolean = false): String {
+    private fun scriptJs(
+        returnRemoteAvatar: Boolean = false,
+        updateProfileExtraJson: String = "",
+    ): String {
         val avatarUrl = if (returnRemoteAvatar) """"https://cdn.example.org/avatar.png"""" else "undefined"
+        val extraProfileFields = if (updateProfileExtraJson.isNotEmpty()) ", $updateProfileExtraJson" else ""
         return """
             defineFlareSocialPlugin({
               capabilities: {
@@ -704,7 +761,7 @@ class PluginAccountEditIntegrationTest {
                       };
                     }
                     return {
-                      profile: { key: { id: "me", host: "plugin.example" }, handle: "me@plugin.example", displayName: request.displayName }
+                      profile: { key: { id: "me", host: "plugin.example" }, handle: "me@plugin.example", displayName: request.displayName$extraProfileFields }
                     };
                   }
                 }

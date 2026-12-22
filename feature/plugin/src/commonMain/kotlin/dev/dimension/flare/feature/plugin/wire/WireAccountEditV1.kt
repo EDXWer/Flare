@@ -240,8 +240,26 @@ public fun AccountEditDraftV1.requireValid(allowMediaNetwork: Boolean) {
     }
 }
 
-public fun AccountEditUpdateResultV1.requireValid() {
-    profile?.requireValid()
+public fun AccountEditUpdateResultV1.requireValid(allowMediaNetwork: Boolean) {
+    profile?.let { value ->
+        value.requireValid()
+        if (!allowMediaNetwork) {
+            require(value.avatarUrl.isNullOrBlank()) { "Plugin has no media network permission for profile avatarUrl" }
+            require(value.bannerUrl.isNullOrBlank()) { "Plugin has no media network permission for profile bannerUrl" }
+            value.displayNameRichText?.requireNoHtmlMedia()
+            value.description?.requireNoHtmlMedia()
+            value.fields.forEach { it.value.requireNoHtmlMedia() }
+        }
+    }
+}
+
+private fun RichTextV1.requireNoHtmlMedia() {
+    if (format == RichTextFormatV1.Html) {
+        val html = validatedHtml()
+        require(html.getElementsByTag("img").isEmpty() && html.getElementsByTag("emoji").isEmpty()) {
+            "Plugin has no media network permission for profile HTML media"
+        }
+    }
 }
 
 private fun ProfileImageSlotV1.requireValid(
