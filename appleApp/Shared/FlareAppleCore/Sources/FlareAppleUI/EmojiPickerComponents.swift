@@ -163,8 +163,7 @@ struct EmojiTileButton: View {
 
     var body: some View {
         Button(action: onSelect) {
-            NetworkImage(data: item.media, contentMode: .fit)
-                .frame(width: imageSize, height: imageSize)
+            EmojiThumbnailView(media: item.media, displaySize: imageSize)
                 .frame(width: tileSize, height: tileSize)
                 .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
@@ -205,7 +204,7 @@ struct EmojiTileButton: View {
 }
 
 #if os(iOS)
-private struct EmojiPreviewCard: View {
+struct EmojiPreviewCard: View {
     let item: UiEmoji
     let categoryTitle: String
 
@@ -242,22 +241,17 @@ struct EmojiCategoryDock: View {
     let showsDirectoryMenu: Bool
     let onSelectSection: (EmojiPickerSectionID) -> Void
 
-    private var hasRecent: Bool {
-        sections.first?.id == .recent
-    }
-
     private var categorySections: [EmojiPickerSection] {
         sections.filter { $0.id != .recent }
     }
 
+    private var usesHorizontalScroll: Bool {
+        sections.count > (showsDirectoryMenu ? 6 : 7)
+    }
+
     var body: some View {
         HStack(spacing: 4) {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 2) {
-                    dockIcons
-                }
-                .fixedSize(horizontal: true, vertical: false)
-
+            if usesHorizontalScroll {
                 ScrollViewReader { proxy in
                     ScrollView(.horizontal, showsIndicators: false) {
                         LazyHStack(spacing: 2) {
@@ -274,6 +268,12 @@ struct EmojiCategoryDock: View {
                         }
                     }
                 }
+            } else {
+                HStack(spacing: 2) {
+                    dockIcons
+                }
+                .frame(height: 38)
+                .fixedSize(horizontal: true, vertical: false)
             }
 
             if showsDirectoryMenu {
@@ -309,8 +309,7 @@ struct EmojiCategoryDock: View {
         ForEach(categorySections) { section in
             dockButton(id: section.id, label: section.displayTitle) {
                 if let iconEmoji = section.dockIconEmoji {
-                    NetworkImage(data: iconEmoji.media, contentMode: .fit)
-                        .frame(width: 22, height: 22)
+                    EmojiThumbnailView(media: iconEmoji.media, displaySize: 22)
                         .opacity(activeSectionID == section.id ? 1.0 : 0.72)
                 } else {
                     Text(String(section.displayTitle.prefix(1)))
@@ -362,7 +361,7 @@ struct EmojiCategoryDock: View {
                     onSelectSection(section.id)
                 } label: {
                     HStack {
-                        Text("\(section.displayTitle) (\(section.items.count))")
+                        Text(verbatim: "\(section.displayTitle) (\(section.items.count))")
                         if activeSectionID == section.id {
                             Image(systemName: "checkmark")
                         }

@@ -1,3 +1,4 @@
+import Kingfisher
 @preconcurrency import KotlinSharedUI
 import SwiftUI
 import UIKit
@@ -224,5 +225,105 @@ final class EmojiPickerPresentationTests: XCTestCase {
             0,
             "Close button must not float in the center of the sheet during error state"
         )
+    }
+
+    func testStaticThumbnailProcessorBoundsImagePixelsAndUsesStaticFrame() throws {
+        let rendererFormat = UIGraphicsImageRendererFormat()
+        rendererFormat.scale = 1
+        let largeImage = UIGraphicsImageRenderer(size: CGSize(width: 256, height: 256), format: rendererFormat).image { ctx in
+            UIColor.systemOrange.setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: 256, height: 256))
+        }
+        let pngData = try XCTUnwrap(largeImage.pngData())
+        let processor = EmojiStaticThumbnailProcessor(maxPixelSize: 96)
+        let options = KingfisherParsedOptionsInfo([.scaleFactor(3.0)])
+        let processed = try XCTUnwrap(processor.process(item: .data(pngData), options: options))
+        let cgImage = try XCTUnwrap(processed.cgImage)
+
+        XCTAssertLessThanOrEqual(max(cgImage.width, cgImage.height), 96)
+        XCTAssertNil(processed.kf.frameSource)
+    }
+
+    func testEmojiImageLoaderServesMemoryCachedThumbnailSynchronously() async throws {
+        let emoji = makeEmoji(":cached_emoji:", category: "Cats")
+        let maxPixelSize = EmojiImageLoader.canonicalPixelSize(for: 3.0)
+        let processor = EmojiStaticThumbnailProcessor(maxPixelSize: maxPixelSize)
+        let rendererFormat = UIGraphicsImageRendererFormat()
+        rendererFormat.scale = 1
+        let stub = UIGraphicsImageRenderer(size: CGSize(width: 32, height: 32), format: rendererFormat).image { ctx in
+            UIColor.systemBlue.setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: 32, height: 32))
+        }
+        try await KingfisherManager.shared.cache.store(
+            stub,
+            forKey: emoji.media.cacheKey,
+            processorIdentifier: processor.identifier,
+            toDisk: false
+        )
+        defer {
+            Task {
+                try? await KingfisherManager.shared.cache.removeImage(
+                    forKey: emoji.media.cacheKey,
+                    processorIdentifier: processor.identifier
+                )
+            }
+        }
+
+        let immediate = EmojiImageLoader.shared.cachedThumbnail(for: emoji.media, maxPixelSize: maxPixelSize)
+        XCTAssertNotNil(immediate, "Memory-cached emoji thumbnail must be returned synchronously")
+    }
+
+    func testEmojiCollectionGridRecyclesCellsAcrossLargeMisskeyDataset() throws {
+        var categories: [String: [UiEmoji]] = [:]
+        for c in 0..<40 {
+            let name = String(format: "%03d Pack %d", c, c)
+            categories[name] = (0..<50).map { i in
+                makeEmoji(":pack\(c)_emoji\(i):", category: name, keywords: ["pack\(c)", "emoji\(i)"])
+            }
+        }
+        let content = EmojiPopupContent(
+            categories: categories,
+            recent: [],
+            historyLoaded: true,
+            dismissAction: .none
+        ) { _ in }
+
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previousWindow = scene.windows.first { $0.isKeyWindow }
+        let window = UIWindow(windowScene: scene)
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+            previousWindow?.makeKeyAndVisible()
+        }
+
+        let size = CGSize(width: 390, height: 420)
+        let controller = UIHostingController(rootView: content)
+        window.frame = CGRect(origin: .zero, size: size)
+        window.rootViewController = controller
+        window.makeKeyAndVisible()
+        controller.view.frame = CGRect(origin: .zero, size: size)
+        controller.view.setNeedsLayout()
+        controller.view.layoutIfNeeded()
+
+        let collectionView = try XCTUnwrap(findCollectionView(in: controller.view), "Expected UIKit UICollectionView in iOS emoji picker")
+        collectionView.layoutIfNeeded()
+        XCTAssertEqual(collectionView.numberOfSections, 40)
+        XCTAssertGreaterThan(collectionView.visibleCells.count, 0)
+        XCTAssertLessThan(
+            collectionView.visibleCells.count,
+            80,
+            "UICollectionView must recycle cells instead of instantiating all 2,000 items"
+        )
+    }
+
+    private func findCollectionView(in root: UIView) -> UICollectionView? {
+        if let cv = root as? UICollectionView { return cv }
+        for subview in root.subviews {
+            if let found = findCollectionView(in: subview) {
+                return found
+            }
+        }
+        return nil
     }
 }

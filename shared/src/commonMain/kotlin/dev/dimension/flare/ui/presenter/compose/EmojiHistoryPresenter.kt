@@ -47,12 +47,13 @@ public class EmojiHistoryPresenter(
                     key1 = account,
                 ) {
                     // do not use flow, call suspend function just once to avoid list flickering
+                    val emojiByShortcode = emojis.associateBy { it.shortcode }
                     value =
                         cacheDatabase
                             .emojiDao()
                             .getHistory(AccountType.Specific(account.accountKey))
                             .mapNotNull { history ->
-                                emojis.firstOrNull { emoji -> emoji.shortcode == history.shortCode }
+                                emojiByShortcode[history.shortCode]
                             }.toImmutableList()
                             .let {
                                 UiState.Success(it)
