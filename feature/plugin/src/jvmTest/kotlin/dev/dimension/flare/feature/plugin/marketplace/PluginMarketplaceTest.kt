@@ -8,8 +8,10 @@ import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
@@ -25,9 +27,11 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFails
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
 
 class PluginMarketplaceTest {
     private val root = Files.createTempDirectory("plugin-marketplace").toOkioPath()
@@ -115,6 +119,22 @@ class PluginMarketplaceTest {
         assertTrue(state.search("githubusercontent").isEmpty())
         assertTrue(state.search("unique-icon.png").isEmpty())
         assertTrue(state.search("unmatched").isEmpty())
+
+        assertTrue(first.matchesQuery("  知乎  "))
+        assertTrue(first.matchesQuery("@ANAMAXLEC"))
+        assertTrue(first.matchesQuery("anamaxlec/flare-zhihu-plugin"))
+        assertTrue(first.matchesQuery("@anamaxlec/flare-zhihu-plugin"))
+        assertFalse(first.matchesQuery("alice/flare-plugins/plugins/My Plugin"))
+        assertTrue(second.matchesQuery("my plugin"))
+        assertTrue(second.matchesQuery("dev.alice.zhihu"))
+        assertTrue(malformed.matchesQuery("broken.entry"))
+        assertTrue(malformed.matchesQuery("not-a-github-url"))
+        assertTrue(first.matchesQuery("@"))
+        assertFalse(malformed.matchesQuery("@"))
+        assertTrue(first.matchesQuery(" \n\t "))
+        assertFalse(second.matchesQuery("githubusercontent"))
+        assertFalse(second.matchesQuery("unique-icon.png"))
+        assertFalse(first.matchesQuery("unmatched"))
     }
 
     @Test
@@ -152,40 +172,256 @@ class PluginMarketplaceTest {
         }
 
     @Test
-    fun catalogCachesAcrossRestartsAndOnlyRefreshesAfterAnHourOrOnRequest() =
+    fun refreshSendsConditionalHeadersHandles304AndOnlyBumpsRevisionWhenCatalogChanges() =
         runBlocking {
-            var requests = 0
+            data class CapturedRequest(
+                val ifNoneMatch: String?,
+                val ifModifiedSince: String?,
+            )
+
+            val requests = mutableListOf<CapturedRequest>()
+            val modifiedCatalog = CATALOG.replace("Example plugin", "Updated plugin")
+            val lastModified = "Tue, 10 Nov 2026 00:00:00 GMT"
+            var step = 0
+            val client =
+                PluginMarketplace(
+                    files,
+                    MockEngine { request ->
+                        requests +=
+                            CapturedRequest(
+                                ifNoneMatch = request.headers[HttpHeaders.IfNoneMatch],
+                                ifModifiedSince = request.headers[HttpHeaders.IfModifiedSince],
+                            )
+                        when (++step) {
+                            1 -> {
+                                respond(
+                                    CATALOG,
+                                    HttpStatusCode.OK,
+                                    headersOf(
+                                        HttpHeaders.ETag to listOf("\"v1\""),
+                                        HttpHeaders.LastModified to listOf(lastModified),
+                                    ),
+                                )
+                            }
+
+                            2 -> {
+                                respond("", HttpStatusCode.NotModified)
+                            }
+
+                            3 -> {
+                                respond(
+                                    CATALOG,
+                                    HttpStatusCode.OK,
+                                    headersOf(HttpHeaders.ETag to listOf("\"v1b\"")),
+                                )
+                            }
+
+                            else -> {
+                                respond(
+                                    modifiedCatalog,
+                                    HttpStatusCode.OK,
+                                    headersOf(HttpHeaders.ETag to listOf("\"v2\"")),
+                                )
+                            }
+                        }
+                    },
+                )
+            try {
+                assertNull(client.cachedCatalog())
+                assertEquals(0L, client.catalogRevision.value)
+
+                val first = client.refresh()
+                assertEquals("example.plugin", first.plugins.single().id)
+                assertEquals(1L, client.catalogRevision.value)
+                assertNull(requests[0].ifNoneMatch)
+                assertNull(requests[0].ifModifiedSince)
+
+                val second = client.refresh()
+                assertEquals(first, second)
+                assertEquals(1L, client.catalogRevision.value)
+                assertEquals("\"v1\"", requests[1].ifNoneMatch)
+                assertEquals(lastModified, requests[1].ifModifiedSince)
+
+                val restarted = PluginMarketplace(files, MockEngine { error("Should only read cache") })
+                try {
+                    assertEquals(first, restarted.cachedCatalog())
+                } finally {
+                    restarted.close()
+                }
+
+                val third = client.refresh()
+                assertEquals(first, third)
+                assertEquals(1L, client.catalogRevision.value)
+
+                val fourth = client.refresh()
+                assertEquals("Updated plugin", fourth.plugins.single().description)
+                assertEquals(2L, client.catalogRevision.value)
+                assertEquals("\"v1b\"", requests[3].ifNoneMatch)
+            } finally {
+                client.close()
+            }
+        }
+
+    @Test
+    fun refreshOnEmptyCacheRejects304() =
+        runBlocking {
+            val client = PluginMarketplace(files, MockEngine { respond("", HttpStatusCode.NotModified) })
+            try {
+                assertFails { client.refresh() }
+                assertNull(client.cachedCatalog())
+                assertEquals(0L, client.catalogRevision.value)
+            } finally {
+                client.close()
+            }
+        }
+
+    @Test
+    fun legacyCacheWithoutValidatorsDeserializesAndUpgradesOn200() =
+        runBlocking {
+            val cacheDir = files.directory("plugin-marketplace-v1")
+            FileSystem.SYSTEM.createDirectories(cacheDir)
+            val cacheFile = cacheDir / "catalog.json"
+            FileSystem.SYSTEM.write(cacheFile) {
+                writeUtf8("""{"fetchedAt":1000,"catalog":$CATALOG}""")
+            }
+            val ifNoneMatchHeaders = mutableListOf<String?>()
+            val ifModifiedSinceHeaders = mutableListOf<String?>()
+            val client =
+                PluginMarketplace(
+                    files,
+                    MockEngine { request ->
+                        ifNoneMatchHeaders += request.headers[HttpHeaders.IfNoneMatch]
+                        ifModifiedSinceHeaders += request.headers[HttpHeaders.IfModifiedSince]
+                        respond(CATALOG, HttpStatusCode.OK, headersOf(HttpHeaders.ETag, "\"upgraded\""))
+                    },
+                )
+            try {
+                assertEquals("example.plugin", assertNotNull(client.cachedCatalog()).plugins.single().id)
+                client.refresh()
+                assertNull(ifNoneMatchHeaders.single())
+                assertNull(ifModifiedSinceHeaders.single())
+                val persisted = FileSystem.SYSTEM.read(cacheFile) { readUtf8() }
+                assertTrue(persisted.contains("\"etag\":\"\\\"upgraded\\\"\""))
+            } finally {
+                client.close()
+            }
+            val restarted =
+                PluginMarketplace(
+                    files,
+                    MockEngine { request ->
+                        ifNoneMatchHeaders += request.headers[HttpHeaders.IfNoneMatch]
+                        respond("", HttpStatusCode.NotModified)
+                    },
+                )
+            try {
+                restarted.refresh()
+                assertEquals("\"upgraded\"", ifNoneMatchHeaders.last())
+            } finally {
+                restarted.close()
+            }
+        }
+
+    @Test
+    fun malformedValidatorHeadersAreDiscarded() =
+        runBlocking {
+            val invalidValues =
+                listOf(
+                    "\"v1\"\r\nX-Injected: true",
+                    "\"v1\"\r\n",
+                    "a".repeat(513),
+                )
+            for ((index, badEtag) in invalidValues.withIndex()) {
+                val isolatedFiles =
+                    object : AppFileStore {
+                        override val fileSystem = FileSystem.SYSTEM
+
+                        override fun directory(name: String): Path = root / "malformed-$index" / name
+                    }
+                val echoedEtags = mutableListOf<String?>()
+                val echoedLastModified = mutableListOf<String?>()
+                val client =
+                    PluginMarketplace(
+                        isolatedFiles,
+                        MockEngine { request ->
+                            echoedEtags += request.headers[HttpHeaders.IfNoneMatch]
+                            echoedLastModified += request.headers[HttpHeaders.IfModifiedSince]
+                            respond(
+                                CATALOG,
+                                HttpStatusCode.OK,
+                                headersOf(
+                                    HttpHeaders.ETag to listOf(badEtag),
+                                    HttpHeaders.LastModified to listOf("Tue, 10 Nov 2026 00:00:00 GMT\r\n"),
+                                ),
+                            )
+                        },
+                    )
+                try {
+                    client.refresh()
+                    client.refresh()
+                    assertNull(echoedEtags.last())
+                    assertNull(echoedLastModified.last())
+                } finally {
+                    client.close()
+                }
+            }
+        }
+
+    @Test
+    fun isStaleRespectsCooldownAndBackwardClockJump() =
+        runBlocking {
             var time = 10_000L
             val client =
                 PluginMarketplace(
                     files,
-                    MockEngine {
-                        requests++
-                        respond(CATALOG)
-                    },
+                    MockEngine { respond(CATALOG) },
                     now = { time },
                 )
             try {
-                assertNull(client.cachedCatalog())
-                val catalog = client.load()
-                assertEquals("example.plugin", catalog.plugins.single().id)
-                assertNull(catalog.plugins.single().updatedAt)
-                assertNull(catalog.plugins.single().version)
-                assertEquals(catalog, client.load())
-                assertEquals(1, requests)
-                client.load(forceRefresh = true)
-                assertEquals(2, requests)
-                time += 3_600_000
-                client.load()
-                assertEquals(3, requests)
+                assertTrue(client.isStale(30.seconds))
+                client.refresh()
+                assertFalse(client.isStale(30.seconds))
+                time = 39_999L
+                assertFalse(client.isStale(30.seconds))
+                time = 40_000L
+                assertTrue(client.isStale(30.seconds))
+                time = 9_000L
+                assertTrue(client.isStale(30.seconds))
             } finally {
                 client.close()
             }
-            val restarted = PluginMarketplace(files, MockEngine { error("A fresh cache must not access the network") }, now = { time })
+        }
+
+    @Test
+    fun cachedCatalogAndIsStaleDoNotBlockWhileRefreshIsInFlight() =
+        runBlocking {
+            val requestStarted = CompletableDeferred<Unit>()
+            val releaseResponse = CompletableDeferred<Unit>()
+            val client =
+                PluginMarketplace(
+                    files,
+                    MockEngine {
+                        requestStarted.complete(Unit)
+                        releaseResponse.await()
+                        respond(CATALOG)
+                    },
+                    now = { 10_000L },
+                )
             try {
-                assertEquals(restarted.cachedCatalog(), restarted.load())
+                val refreshJob = launch { client.refresh() }
+                requestStarted.await()
+
+                withTimeout(1_000) {
+                    assertNull(client.cachedCatalog())
+                    assertTrue(client.isStale(30.seconds))
+                }
+                assertTrue(refreshJob.isActive)
+
+                releaseResponse.complete(Unit)
+                refreshJob.join()
+                assertEquals("example.plugin", assertNotNull(client.cachedCatalog()).plugins.single().id)
             } finally {
-                restarted.close()
+                releaseResponse.complete(Unit)
+                client.close()
             }
         }
 
