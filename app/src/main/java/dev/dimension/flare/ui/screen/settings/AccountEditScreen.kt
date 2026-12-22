@@ -1,7 +1,6 @@
 package dev.dimension.flare.ui.screen.settings
 
 import android.net.Uri
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -99,7 +98,6 @@ import compose.icons.fontawesomeicons.solid.Plus
 import compose.icons.fontawesomeicons.solid.RotateLeft
 import compose.icons.fontawesomeicons.solid.Trash
 import compose.icons.fontawesomeicons.solid.User
-import compose.icons.fontawesomeicons.solid.Xmark
 import dev.dimension.flare.R
 import dev.dimension.flare.common.FileItem
 import dev.dimension.flare.data.datasource.microblog.account.AccountEditField
@@ -214,9 +212,8 @@ internal fun AccountEditScreenContent(
     onOpenPluginSettings: (String) -> Unit,
 ) {
     val context = LocalContext.current
+    val applicationContext = remember(context) { context.applicationContext }
     val uriHandler = LocalUriHandler.current
-    val latestOnBack by rememberUpdatedState(onBack)
-    val savedMessage = stringResource(id = R.string.media_save_success)
     val topAppBarScrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
     var showDiscardDialog by remember(accountKey) { mutableStateOf(false) }
@@ -225,7 +222,7 @@ internal fun AccountEditScreenContent(
     var bannerLocalUri by remember(accountKey) { mutableStateOf<Pair<FileItem, Uri>?>(null) }
     var avatarLocalUri by remember(accountKey) { mutableStateOf<Pair<FileItem, Uri>?>(null) }
 
-    val shouldConfirmDiscard = state.hasUnsavedChanges && !state.saveSucceeded
+    val shouldConfirmDiscard = state.hasUnsavedChanges
     val requestBack: () -> Unit = {
         if (shouldConfirmDiscard) {
             showDiscardDialog = true
@@ -238,19 +235,12 @@ internal fun AccountEditScreenContent(
         showDiscardDialog = true
     }
 
-    LaunchedEffect(state.saveSucceeded) {
-        if (state.saveSucceeded) {
-            Toast.makeText(context, savedMessage, Toast.LENGTH_SHORT).show()
-            latestOnBack()
-        }
-    }
-
     val bannerPicker =
         rememberLauncherForActivityResult(
             contract = ActivityResultContracts.PickVisualMedia(),
         ) { uri ->
             if (uri != null) {
-                runCatching { FileItem(context, uri) }.getOrNull()?.let { file ->
+                runCatching { FileItem(applicationContext, uri) }.getOrNull()?.let { file ->
                     bannerLocalUri = file to uri
                     state.setBannerFile(file)
                 }
@@ -261,7 +251,7 @@ internal fun AccountEditScreenContent(
             contract = ActivityResultContracts.PickVisualMedia(),
         ) { uri ->
             if (uri != null) {
-                runCatching { FileItem(context, uri) }.getOrNull()?.let { file ->
+                runCatching { FileItem(applicationContext, uri) }.getOrNull()?.let { file ->
                     avatarLocalUri = file to uri
                     state.setAvatarFile(file)
                 }
@@ -293,29 +283,24 @@ internal fun AccountEditScreenContent(
                 scrollBehavior = topAppBarScrollBehavior,
                 actions = {
                     if (state.availability.canEditProfile) {
-                        if (state.isSaving) {
-                            LoadingIndicator(
-                                modifier =
-                                    Modifier
-                                        .padding(end = 12.dp)
-                                        .size(32.dp),
+                        Button(
+                            onClick = {
+                                if (state.save()) {
+                                    onBack()
+                                }
+                            },
+                            shapes = ButtonDefaults.shapes(),
+                            enabled = state.canSave,
+                            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 0.dp),
+                            modifier =
+                                Modifier
+                                    .padding(end = 12.dp)
+                                    .height(38.dp),
+                        ) {
+                            Text(
+                                text = UiText.Localized(UiStrings.AccountEditSave).resolveText(),
+                                style = MaterialTheme.typography.labelLargeEmphasized,
                             )
-                        } else {
-                            Button(
-                                onClick = state::save,
-                                shapes = ButtonDefaults.shapes(),
-                                enabled = state.canSave,
-                                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 0.dp),
-                                modifier =
-                                    Modifier
-                                        .padding(end = 12.dp)
-                                        .height(38.dp),
-                            ) {
-                                Text(
-                                    text = UiText.Localized(UiStrings.AccountEditSave).resolveText(),
-                                    style = MaterialTheme.typography.labelLargeEmphasized,
-                                )
-                            }
                         }
                     }
                 },
@@ -332,14 +317,6 @@ internal fun AccountEditScreenContent(
                     .padding(top = 8.dp, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
-            state.saveError?.let { errorText ->
-                SaveErrorBanner(
-                    message = errorText.resolveText(),
-                    onDismiss = state::clearSaveError,
-                    modifier = Modifier.padding(horizontal = screenHorizontalPadding),
-                )
-            }
-
             if (state.availability.canEditProfile) {
                 when (val draftState = state.profileDraftState) {
                     is UiState.Loading -> {
@@ -527,43 +504,6 @@ internal fun AccountEditScreenContent(
     }
 }
 
-@Composable
-private fun SaveErrorBanner(
-    message: String,
-    onDismiss: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Surface(
-        color = MaterialTheme.colorScheme.errorContainer,
-        contentColor = MaterialTheme.colorScheme.onErrorContainer,
-        shape = MaterialTheme.shapes.large,
-        modifier = modifier.fillMaxWidth(),
-    ) {
-        Row(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(
-                text = message,
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.weight(1f),
-            )
-            IconButton(onClick = onDismiss) {
-                FAIcon(
-                    imageVector = FontAwesomeIcons.Solid.Xmark,
-                    contentDescription = stringResource(id = android.R.string.cancel),
-                    modifier = Modifier.size(16.dp),
-                    tint = MaterialTheme.colorScheme.onErrorContainer,
-                )
-            }
-        }
-    }
-}
-
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun ProfileDraftErrorCard(
@@ -609,7 +549,7 @@ private fun AccountEditFormContent(
     onOpenBannerActions: () -> Unit,
     onOpenAvatarActions: () -> Unit,
 ) {
-    val enabled = !state.isSaving
+    val enabled = true
     if (form.banner != null || form.avatar != null) {
         ProfileImagesEditor(
             banner = form.banner,

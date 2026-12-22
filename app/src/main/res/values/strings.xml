@@ -74,6 +74,8 @@
     <string name="compose_notification_progress">Sending post</string>
     <string name="compose_notification_success">Post sent</string>
     <string name="compose_notification_error">Failed to send post</string>
+    <string name="account_edit_notification_success">Profile updated</string>
+    <string name="account_edit_notification_error">Failed to update profile</string>
     <string name="compose_close_confirm_title">Save draft?</string>
     <string name="compose_close_confirm_message">You have unsaved changes. Save this as a draft before closing?</string>
     <string name="compose_save_draft">Save</string>

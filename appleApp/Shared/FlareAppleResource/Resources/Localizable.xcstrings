@@ -229295,6 +229295,24 @@
       "en": { "stringUnit": { "state": "translated", "value": "Failed to save profile" } },
       "zh-Hans": { "stringUnit": { "state": "translated", "value": "保存资料失败" } }
     }
+  },
+  "notification_account_edit_progress": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Updating profile" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "正在更新资料" } }
+    }
+  },
+  "notification_account_edit_success": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Profile updated" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "资料已更新" } }
+    }
+  },
+  "notification_account_edit_error": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Failed to update profile" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "资料更新失败" } }
+    }
   }
 
   },

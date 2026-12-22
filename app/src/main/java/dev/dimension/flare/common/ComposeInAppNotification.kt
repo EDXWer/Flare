@@ -100,6 +100,7 @@ private val Message.successTitle
             Message.Compose -> R.string.compose_notification_success
             Message.LoginExpired -> R.string.notification_login_expired
             Message.Plugin -> R.string.plugin_operation_failed
+            Message.AccountEdit -> R.string.account_edit_notification_success
         }
 
 private val Message.errorTitle
@@ -108,4 +109,5 @@ private val Message.errorTitle
             Message.Compose -> R.string.compose_notification_error
             Message.LoginExpired -> R.string.notification_login_expired
             Message.Plugin -> R.string.plugin_operation_failed
+            Message.AccountEdit -> R.string.account_edit_notification_error
         }

@@ -56,10 +56,7 @@ final class AccountEditViewTests: XCTestCase {
             settingEntries: [makeNostrRelaysEntry()],
             profileDraftState: nil,
             hasUnsavedChanges: false,
-            canSave: false,
-            isSaving: false,
-            saveError: nil,
-            saveSucceeded: false
+            canSave: false
         )
 
         let presentation = AccountEditPresentation(state: state)
@@ -103,10 +100,8 @@ final class AccountEditViewTests: XCTestCase {
         XCTAssertTrue(dirtyPresentation.showsSaveButton)
         XCTAssertTrue(dirtyPresentation.isSaveEnabled)
         XCTAssertTrue(dirtyPresentation.shouldConfirmDiscard)
-
-        let savingState = makeEditableState(hasUnsavedChanges: true, canSave: true, isSaving: true)
-        let savingPresentation = AccountEditPresentation(state: savingState)
-        XCTAssertFalse(savingPresentation.isSaveEnabled)
+        XCTAssertTrue(dirtyState.save())
+        XCTAssertFalse(cleanState.save())
 
         let pdfText = try renderPDFText(makeFormContent(state: cleanState, presentation: cleanPresentation))
         XCTAssertTrue(pdfText.contains("Displayname") && pdfText.contains("5/50"), "Expected display name label & counter in rendered text: \(pdfText)")
@@ -165,10 +160,7 @@ final class AccountEditViewTests: XCTestCase {
             settingEntries: [makeNostrRelaysEntry()],
             profileDraftState: UiStateError(throwable: KotlinThrowable(message: "All relays unreachable")),
             hasUnsavedChanges: false,
-            canSave: false,
-            isSaving: false,
-            saveError: nil,
-            saveSucceeded: false
+            canSave: false
         )
         let errorText = try renderPDFText(makeFormContent(state: errorState, presentation: AccountEditPresentation(state: errorState)))
         XCTAssertTrue(errorText.contains("Allrelaysunreachable"), "Expected load error text in rendered text: \(errorText)")
@@ -181,10 +173,7 @@ final class AccountEditViewTests: XCTestCase {
             settingEntries: [makeNostrRelaysEntry()],
             profileDraftState: UiStateLoading(),
             hasUnsavedChanges: false,
-            canSave: false,
-            isSaving: false,
-            saveError: nil,
-            saveSucceeded: false
+            canSave: false
         )
         let loadingText = try renderPDFText(makeFormContent(state: loadingState, presentation: AccountEditPresentation(state: loadingState)))
         XCTAssertTrue(loadingText.contains("Managerelays"), "Static settings rows must appear while draft loads: \(loadingText)")
@@ -232,8 +221,7 @@ final class AccountEditViewTests: XCTestCase {
 
     private func makeEditableState(
         hasUnsavedChanges: Bool,
-        canSave: Bool,
-        isSaving: Bool = false
+        canSave: Bool
     ) -> FakeAccountEditState {
         let form = AccountEditFormState(
             banner: EditableImageState(
@@ -337,10 +325,7 @@ final class AccountEditViewTests: XCTestCase {
             settingEntries: [makeNostrRelaysEntry()],
             profileDraftState: UiStateSuccess(data: form),
             hasUnsavedChanges: hasUnsavedChanges,
-            canSave: canSave,
-            isSaving: isSaving,
-            saveError: nil,
-            saveSucceeded: false
+            canSave: canSave
         )
     }
 
@@ -425,9 +410,6 @@ private final class FakeAccountEditState: AccountEditState {
     var profileDraftState: UiState<AccountEditFormState>?
     var hasUnsavedChanges: Bool
     var canSave: Bool
-    var isSaving: Bool
-    var saveError: UiText?
-    var saveSucceeded: Bool
 
     init(
         account: UiState<UiAccount>,
@@ -435,10 +417,7 @@ private final class FakeAccountEditState: AccountEditState {
         settingEntries: [AccountSettingEntry],
         profileDraftState: UiState<AccountEditFormState>?,
         hasUnsavedChanges: Bool,
-        canSave: Bool,
-        isSaving: Bool,
-        saveError: UiText?,
-        saveSucceeded: Bool
+        canSave: Bool
     ) {
         self.account = account
         self.availability = availability
@@ -446,20 +425,16 @@ private final class FakeAccountEditState: AccountEditState {
         self.profileDraftState = profileDraftState
         self.hasUnsavedChanges = hasUnsavedChanges
         self.canSave = canSave
-        self.isSaving = isSaving
-        self.saveError = saveError
-        self.saveSucceeded = saveSucceeded
     }
 
     func addKeyValueItem(fieldId: String) {}
-    func clearSaveError() { saveError = nil }
     func removeAvatar() {}
     func removeBanner() {}
     func removeKeyValueItem(fieldId: String, rowId: Int64) {}
     func resetAvatar() {}
     func resetBanner() {}
     func retryLoad() {}
-    func save() {}
+    func save() -> Bool { canSave }
     func setAvatarFile(file: FileItem) {}
     func setAvatarUrl(url: String) {}
     func setBannerFile(file: FileItem) {}

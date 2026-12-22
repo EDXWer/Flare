@@ -5,6 +5,8 @@ import app.cash.molecule.RecompositionMode
 import app.cash.molecule.moleculeFlow
 import dev.dimension.flare.RobolectricTest
 import dev.dimension.flare.common.FileType
+import dev.dimension.flare.common.InAppNotification
+import dev.dimension.flare.common.Message
 import dev.dimension.flare.createTestFileItem
 import dev.dimension.flare.createTestFileSystem
 import dev.dimension.flare.createTestRootPath
@@ -68,6 +70,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filterNotNull
@@ -97,6 +100,7 @@ class AccountEditPresenterTest : RobolectricTest() {
     private lateinit var cacheDb: CacheDatabase
     private lateinit var scope: CoroutineScope
     private lateinit var repository: AccountRepository
+    private lateinit var notifications: RecordingInAppNotification
     private var activeSource: MicroblogDataSource = UnavailableMicroblogDataSource
 
     private val accountKey = MicroBlogKey(id = "alice", host = "edit.example")
@@ -156,6 +160,13 @@ class AccountEditPresenterTest : RobolectricTest() {
                     ),
                 draftRepository = DraftRepository(appDb, DraftMediaStore(storage)),
             )
+        notifications = RecordingInAppNotification()
+        val saveUseCase =
+            AccountProfileSaveUseCase(
+                scope = scope,
+                inAppNotification = notifications,
+                notificationDispatcher = Dispatchers.Unconfined,
+            )
         startKoin {
             modules(
                 module {
@@ -163,6 +174,8 @@ class AccountEditPresenterTest : RobolectricTest() {
                     testSingle { appDataStore }
                     testSingle { repository }
                     testSingle<CoroutineScope> { scope }
+                    testSingle<InAppNotification> { notifications }
+                    testSingle { saveUseCase }
                 },
             )
         }
@@ -567,11 +580,12 @@ class AccountEditPresenterTest : RobolectricTest() {
         }
 
     @Test
-    fun saveFailurePreservesEditsAndSaveSuccessResetsDirtyWithExactDraftAndSubmission() =
+    fun saveDispatchesInBackgroundAndSurvivesPresenterCancellation() =
         runTest {
             withContext(Dispatchers.Default) {
                 val initialDraft = sampleDraft()
-                var shouldFailSave = true
+                val saveStarted = CompletableDeferred<Unit>()
+                val releaseSave = CompletableDeferred<Unit>()
                 var capturedDraft: AccountProfileDraft? = null
                 var capturedSubmission: AccountProfileSubmission? = null
                 val editor =
@@ -580,6 +594,76 @@ class AccountEditPresenterTest : RobolectricTest() {
                         onSave = { draft, submission ->
                             capturedDraft = draft
                             capturedSubmission = submission
+                            saveStarted.complete(Unit)
+                            releaseSave.await()
+                        },
+                    )
+                val capability =
+                    FakeAccountSettingsCapability(
+                        availability = AccountSettingsAvailability(canEditProfile = true, hasAccountSettings = false),
+                        entries = persistentListOf(),
+                        profileEditor = editor,
+                    )
+                attachAccount(capability)
+
+                val states = observePresenter()
+                val loaded = states.await { it.profileDraftState is UiState.Success }
+                assertFalse(loaded.save())
+                assertTrue(notifications.events.value.isEmpty())
+
+                loaded.updateDisplayName("Alice 2")
+                loaded.updateToggleField("locked", true)
+                val edited = states.await { it.form()?.displayName?.value == "Alice 2" && it.toggleField("locked")?.value == true }
+                assertTrue(edited.canSave)
+
+                // Dispatching save returns true immediately and resets dirty state before background I/O completes.
+                assertTrue(edited.save())
+                val dispatched = states.await { !it.hasUnsavedChanges }
+                assertFalse(dispatched.canSave)
+                assertFalse(dispatched.save())
+
+                withTimeout(5_000) { saveStarted.await() }
+                // Closing the UI / cancelling the presenter must not cancel the in-flight background save.
+                states.cancel()
+                releaseSave.complete(Unit)
+
+                val finalEvents =
+                    withTimeout(5_000) {
+                        notifications.events.first { events ->
+                            events.any { it is NotificationEvent.Success && it.message == Message.AccountEdit }
+                        }
+                    }
+                assertEquals(
+                    listOf(
+                        NotificationEvent.Progress(Message.AccountEdit, 0, 1),
+                        NotificationEvent.Success(Message.AccountEdit),
+                    ),
+                    finalEvents,
+                )
+                assertSame(initialDraft, capturedDraft)
+                val submission = assertNotNull(capturedSubmission)
+                assertEquals("Alice 2", submission.displayName)
+                assertEquals("Hello", submission.bio)
+                assertEquals(AccountEditFieldValue.Toggle(true), submission.fieldValues["locked"])
+                assertEquals(AccountEditFieldValue.Text("https://example.org"), submission.fieldValues["website"])
+                assertEquals(AccountEditFieldValue.SingleSelect("public"), submission.fieldValues["privacy"])
+                assertEquals(
+                    AccountEditFieldValue.KeyValueList(listOf(AccountEditField.KeyValueList.Entry("Blog", "https://blog.example"))),
+                    submission.fieldValues["fields"],
+                )
+            }
+        }
+
+    @Test
+    fun saveFailureReportsInAppNotificationWithoutCancellingSharedScope() =
+        runTest {
+            withContext(Dispatchers.Default) {
+                val initialDraft = sampleDraft()
+                var shouldFailSave = true
+                val editor =
+                    FakeProfileEditor(
+                        onLoad = { initialDraft },
+                        onSave = { _, _ ->
                             if (shouldFailSave) {
                                 throw IllegalStateException("Network unavailable")
                             }
@@ -596,50 +680,83 @@ class AccountEditPresenterTest : RobolectricTest() {
                 val states = observePresenter()
                 val loaded = states.await { it.profileDraftState is UiState.Success }
                 loaded.updateDisplayName("Alice 2")
-                loaded.updateToggleField("locked", true)
-                val edited = states.await { it.form()?.displayName?.value == "Alice 2" && it.toggleField("locked")?.value == true }
-                assertTrue(edited.canSave)
+                val edited = states.await { it.canSave }
+                assertTrue(edited.save())
 
-                // Failure path preserves edits
-                edited.save()
-                val failed = states.await { !it.isSaving && it.saveError != null }
-                assertFalse(failed.saveSucceeded)
-                assertTrue(failed.hasUnsavedChanges)
-                assertTrue(failed.canSave)
-                assertEquals("Alice 2", failed.form()?.displayName?.value)
-                assertEquals(true, failed.toggleField("locked")?.value)
-                assertEquals(UiText.Raw("Network unavailable"), failed.saveError)
+                val afterFailure =
+                    withTimeout(5_000) {
+                        notifications.events.first { events ->
+                            events.any { it is NotificationEvent.Error && it.message == Message.AccountEdit }
+                        }
+                    }
+                val errorEvent = afterFailure.filterIsInstance<NotificationEvent.Error>().single()
+                assertEquals(Message.AccountEdit, errorEvent.message)
+                assertEquals("Network unavailable", errorEvent.throwable.message)
+                assertTrue(scope.isActive)
 
-                failed.clearSaveError()
-                val cleared = states.await { it.saveError == null }
-                assertEquals("Alice 2", cleared.form()?.displayName?.value)
-
-                // Retry save succeeds
+                // A subsequent edit and save continues working on the intact shared scope.
                 shouldFailSave = false
-                cleared.save()
-                val saved = states.await { it.saveSucceeded }
-                assertFalse(saved.isSaving)
-                assertNull(saved.saveError)
-                assertFalse(saved.hasUnsavedChanges)
-                assertFalse(saved.canSave)
-                assertSame(initialDraft, capturedDraft)
-                val submission = assertNotNull(capturedSubmission)
-                assertEquals("Alice 2", submission.displayName)
-                assertEquals("Hello", submission.bio)
-                assertEquals(AccountEditFieldValue.Toggle(true), submission.fieldValues["locked"])
-                assertEquals(AccountEditFieldValue.Text("https://example.org"), submission.fieldValues["website"])
-                assertEquals(AccountEditFieldValue.SingleSelect("public"), submission.fieldValues["privacy"])
-                assertEquals(
-                    AccountEditFieldValue.KeyValueList(listOf(AccountEditField.KeyValueList.Entry("Blog", "https://blog.example"))),
-                    submission.fieldValues["fields"],
-                )
+                states.current().updateDisplayName("Alice 3")
+                val editedAgain = states.await { it.form()?.displayName?.value == "Alice 3" && it.canSave }
+                assertTrue(editedAgain.save())
 
-                // Editing after save clears saveSucceeded and marks dirty again
-                saved.updateDisplayName("Alice 3")
-                val editedAgain = states.await { it.form()?.displayName?.value == "Alice 3" }
-                assertFalse(editedAgain.saveSucceeded)
-                assertTrue(editedAgain.hasUnsavedChanges)
-                assertTrue(editedAgain.canSave)
+                withTimeout(5_000) {
+                    notifications.events.first { events ->
+                        events.any { it is NotificationEvent.Success && it.message == Message.AccountEdit }
+                    }
+                }
+                states.cancel()
+            }
+        }
+
+    @Test
+    fun consecutiveSavesForSameAccountExecuteInStrictFifoOrder() =
+        runTest {
+            withContext(Dispatchers.Default) {
+                val initialDraft = sampleDraft()
+                val firstStarted = CompletableDeferred<Unit>()
+                val releaseFirst = CompletableDeferred<Unit>()
+                val timeline = MutableStateFlow<List<String>>(emptyList())
+                val editor =
+                    FakeProfileEditor(
+                        onLoad = { initialDraft },
+                        onSave = { _, submission ->
+                            val name = requireNotNull(submission.displayName)
+                            timeline.value = timeline.value + "$name:start"
+                            if (name == "First") {
+                                firstStarted.complete(Unit)
+                                releaseFirst.await()
+                            }
+                            timeline.value = timeline.value + "$name:end"
+                        },
+                    )
+                val capability =
+                    FakeAccountSettingsCapability(
+                        availability = AccountSettingsAvailability(canEditProfile = true, hasAccountSettings = false),
+                        entries = persistentListOf(),
+                        profileEditor = editor,
+                    )
+                attachAccount(capability)
+
+                val states = observePresenter()
+                val loaded = states.await { it.profileDraftState is UiState.Success }
+                loaded.updateDisplayName("First")
+                val firstReady = states.await { it.form()?.displayName?.value == "First" && it.canSave }
+                assertTrue(firstReady.save())
+                withTimeout(5_000) { firstStarted.await() }
+
+                states.await { !it.hasUnsavedChanges }.updateDisplayName("Second")
+                val secondReady = states.await { it.form()?.displayName?.value == "Second" && it.canSave }
+                assertTrue(secondReady.save())
+                // Second save must remain queued behind First until First completes.
+                assertEquals(listOf("First:start"), timeline.value)
+
+                releaseFirst.complete(Unit)
+                val recorded = withTimeout(5_000) { timeline.first { it.size == 4 } }
+                assertEquals(
+                    listOf("First:start", "First:end", "Second:start", "Second:end"),
+                    recorded,
+                )
                 states.cancel()
             }
         }
@@ -709,8 +826,8 @@ class AccountEditPresenterTest : RobolectricTest() {
                 val validAvatar = states.await { it.form()?.avatar?.change == ProfileImageChange.SetUrl("https://cdn.example.org/new.png") }
                 assertNull(validAvatar.form()?.avatar?.error)
                 assertTrue(validAvatar.canSave)
-                validAvatar.save()
-                val saved = states.await { it.saveSucceeded }
+                assertTrue(validAvatar.save())
+                val saved = states.await { !it.hasUnsavedChanges }
                 assertEquals(explicitProxy, saved.form()?.avatar?.proxy)
                 assertEquals("https://cdn.example.org/new.png", saved.form()?.avatar?.currentUrl)
                 states.cancel()
@@ -759,40 +876,52 @@ class AccountEditPresenterTest : RobolectricTest() {
                 )
 
                 // Saving preserves row ID stability.
-                afterFirstDelete.save()
-                val saved = states.await { it.saveSucceeded }
+                assertTrue(afterFirstDelete.save())
+                val saved = states.await { !it.hasUnsavedChanges }
                 assertEquals(secondRow.id, saved.kvField("fields")!!.items.single().id)
                 states.cancel()
             }
         }
 
-    @Test
-    fun saveErrorFallsBackToLocalizedResourceWhenExceptionMessageIsBlank() =
-        runTest {
-            withContext(Dispatchers.Default) {
-                val draft = sampleDraft()
-                val capability =
-                    FakeAccountSettingsCapability(
-                        availability = AccountSettingsAvailability(canEditProfile = true, hasAccountSettings = false),
-                        entries = persistentListOf(),
-                        profileEditor =
-                            FakeProfileEditor(
-                                onLoad = { draft },
-                                onSave = { _, _ -> throw IllegalStateException("   ") },
-                            ),
-                    )
-                attachAccount(capability)
+    private sealed interface NotificationEvent {
+        data class Progress(
+            val message: Message,
+            val progress: Int,
+            val total: Int,
+        ) : NotificationEvent
 
-                val states = observePresenter()
-                val loaded = states.await { it.profileDraftState is UiState.Success }
-                loaded.updateDisplayName("Alice 2")
-                val edited = states.await { it.canSave }
-                edited.save()
-                val failed = states.await { !it.isSaving && it.saveError != null }
-                assertEquals(UiText.Localized(UiStrings.AccountEditSaveFailed), failed.saveError)
-                states.cancel()
-            }
+        data class Success(
+            val message: Message,
+        ) : NotificationEvent
+
+        data class Error(
+            val message: Message,
+            val throwable: Throwable,
+        ) : NotificationEvent
+    }
+
+    private class RecordingInAppNotification : InAppNotification {
+        val events = MutableStateFlow<List<NotificationEvent>>(emptyList())
+
+        override fun onProgress(
+            message: Message,
+            progress: Int,
+            total: Int,
+        ) {
+            events.value = events.value + NotificationEvent.Progress(message, progress, total)
         }
+
+        override fun onSuccess(message: Message) {
+            events.value = events.value + NotificationEvent.Success(message)
+        }
+
+        override fun onError(
+            message: Message,
+            throwable: Throwable,
+        ) {
+            events.value = events.value + NotificationEvent.Error(message, throwable)
+        }
+    }
 
     private suspend fun attachAccount(capability: AccountSettingsCapability) {
         activeSource =

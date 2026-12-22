@@ -51,8 +51,8 @@ nonisolated struct AccountEditPresentation {
     init(state: AccountEditState) {
         title = state.availability.canEditProfile ? .accountEditTitle : .accountSettingsTitle
         showsSaveButton = state.availability.canEditProfile
-        isSaveEnabled = state.availability.canEditProfile && state.canSave && !state.isSaving
-        shouldConfirmDiscard = state.hasUnsavedChanges && !state.saveSucceeded
+        isSaveEnabled = state.availability.canEditProfile && state.canSave
+        shouldConfirmDiscard = state.hasUnsavedChanges
         displayedSettingEntries = state.settingEntries.filter { entry in
             #if os(macOS)
             if case .navigation(let navigation) = onEnum(of: entry),
@@ -171,19 +171,15 @@ struct AccountEditContentView: View {
                     }
                     .keyboardShortcut(.cancelAction)
 
-                    if state.isSaving {
-                        ProgressView()
-                            .controlSize(.small)
-                            .padding(.horizontal, 12)
-                    } else {
-                        Button(UiStrings.accountEditSave.text) {
-                            state.save()
+                    Button(UiStrings.accountEditSave.text) {
+                        if state.save() {
+                            onDismiss()
                         }
-                        .buttonStyle(.borderedProminent)
-                        .keyboardShortcut("s", modifiers: .command)
-                        .disabled(!presentation.isSaveEnabled)
-                        .accessibilityIdentifier("account_edit_save_button")
                     }
+                    .buttonStyle(.borderedProminent)
+                    .keyboardShortcut("s", modifiers: .command)
+                    .disabled(!presentation.isSaveEnabled)
+                    .accessibilityIdentifier("account_edit_save_button")
                 } else {
                     Button(FlareAppleUILocalization.string("done", fallback: "Done")) {
                         requestDismiss()
@@ -219,27 +215,19 @@ struct AccountEditContentView: View {
 
             if presentation.showsSaveButton {
                 ToolbarItem(placement: .confirmationAction) {
-                    if state.isSaving {
-                        ProgressView()
-                            .controlSize(.small)
-                    } else {
-                        Button(UiStrings.accountEditSave.text) {
-                            state.save()
+                    Button(UiStrings.accountEditSave.text) {
+                        if state.save() {
+                            onDismiss()
                         }
-                        .buttonStyle(.borderedProminent)
-                        .fontWeight(.semibold)
-                        .disabled(!presentation.isSaveEnabled)
-                        .accessibilityIdentifier("account_edit_save_button")
                     }
+                    .buttonStyle(.borderedProminent)
+                    .fontWeight(.semibold)
+                    .disabled(!presentation.isSaveEnabled)
+                    .accessibilityIdentifier("account_edit_save_button")
                 }
             }
         }
         #endif
-        }
-        .onChange(of: state.saveSucceeded) { _, succeeded in
-            if succeeded {
-                onDismiss()
-            }
         }
         .alert(
             UiStrings.accountEditDiscardTitle.text,
@@ -498,14 +486,6 @@ struct AccountEditFormContentView: View {
     private static let singleSelectNoneTag = "__flare_account_edit_none__"
 
     var body: some View {
-        if let saveError = state.saveError {
-            Section {
-                errorBanner(message: saveError.text) {
-                    state.clearSaveError()
-                }
-            }
-        }
-
         if let imageImportError {
             Section {
                 errorBanner(message: imageImportError, onDismiss: onClearImageImportError)

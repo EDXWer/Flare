@@ -425,6 +425,8 @@
     <string name="compose_notification_progress">正在发送动态</string>
     <string name="compose_notification_success">动态发送成功</string>
     <string name="compose_notification_error">动态发送失败</string>
+    <string name="account_edit_notification_success">资料已更新</string>
+    <string name="account_edit_notification_error">资料更新失败</string>
     <string name="misskey_visibility_public">公开</string>
     <string name="misskey_visibility_home">主页</string>
     <string name="misskey_visibility_followers">关注者</string>

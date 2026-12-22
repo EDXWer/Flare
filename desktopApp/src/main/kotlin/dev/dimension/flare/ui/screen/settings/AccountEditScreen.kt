@@ -191,24 +191,17 @@ internal fun AccountEditScreenContent(
     onOpenExternalUrl: (String) -> Unit,
 ) {
     val window = LocalComposeWindow.current
-    val latestOnBack by rememberUpdatedState(onBack)
 
     var showDiscardDialog by remember(accountKey) { mutableStateOf(false) }
     var activeUrlDialogTarget by remember(accountKey) { mutableStateOf<DesktopImagePickerTarget?>(null) }
     var imagePickErrorMime by remember(accountKey) { mutableStateOf<String?>(null) }
 
-    val shouldConfirmDiscard = state.hasUnsavedChanges && !state.saveSucceeded
+    val shouldConfirmDiscard = state.hasUnsavedChanges
     val requestBack: () -> Unit = {
         if (shouldConfirmDiscard) {
             showDiscardDialog = true
         } else {
             onBack()
-        }
-    }
-
-    LaunchedEffect(state.saveSucceeded) {
-        if (state.saveSucceeded) {
-            latestOnBack()
         }
     }
 
@@ -271,15 +264,15 @@ internal fun AccountEditScreenContent(
                 )
                 Spacer(modifier = Modifier.weight(1f))
                 if (state.availability.canEditProfile) {
-                    if (state.isSaving) {
-                        ProgressRing(modifier = Modifier.size(20.dp))
-                    } else {
-                        AccentButton(
-                            onClick = state::save,
-                            disabled = !state.canSave,
-                        ) {
-                            Text(UiText.Localized(UiStrings.AccountEditSave).resolveText())
-                        }
+                    AccentButton(
+                        onClick = {
+                            if (state.save()) {
+                                onBack()
+                            }
+                        },
+                        disabled = !state.canSave,
+                    ) {
+                        Text(UiText.Localized(UiStrings.AccountEditSave).resolveText())
                     }
                 }
             }
@@ -306,27 +299,6 @@ internal fun AccountEditScreenContent(
                                 .padding(horizontal = screenHorizontalPadding),
                         verticalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
-                        state.saveError?.let { errorText ->
-                            InfoBar(
-                                title = { Text(titleText) },
-                                message = { Text(errorText.resolveText()) },
-                                severity = InfoBarSeverity.Critical,
-                                action = {
-                                    SubtleButton(
-                                        onClick = state::clearSaveError,
-                                        iconOnly = true,
-                                    ) {
-                                        FAIcon(
-                                            imageVector = FontAwesomeIcons.Solid.Xmark,
-                                            contentDescription = stringResource(Res.string.cancel),
-                                            modifier = Modifier.size(14.dp),
-                                        )
-                                    }
-                                },
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        }
-
                         imagePickErrorMime?.let { rejectedMime ->
                             InfoBar(
                                 title = { Text(titleText) },
@@ -524,7 +496,7 @@ private fun DesktopAccountEditFormContent(
     onEnterBannerUrl: () -> Unit,
     onEnterAvatarUrl: () -> Unit,
 ) {
-    val enabled = !state.isSaving
+    val enabled = true
     if (form.banner != null || form.avatar != null) {
         DesktopProfileImagesEditor(
             banner = form.banner,
