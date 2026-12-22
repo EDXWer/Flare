@@ -35,6 +35,7 @@ import dev.dimension.flare.compose.ui.reply_preview_view_all
 import dev.dimension.flare.compose.ui.reply_preview_view_all_count
 import dev.dimension.flare.ui.component.AvatarComponent
 import dev.dimension.flare.ui.component.AvatarScaleRole
+import dev.dimension.flare.ui.component.BilingualDivider
 import dev.dimension.flare.ui.component.DateTimeText
 import dev.dimension.flare.ui.component.FlareDividerDefaults
 import dev.dimension.flare.ui.component.LocalPostLineSpacing
@@ -42,12 +43,14 @@ import dev.dimension.flare.ui.component.LocalTimelineAppearance
 import dev.dimension.flare.ui.component.NetworkImage
 import dev.dimension.flare.ui.component.RichText
 import dev.dimension.flare.ui.component.TranslationBar
+import dev.dimension.flare.ui.component.asBilingualOriginal
 import dev.dimension.flare.ui.component.platform.PlatformText
 import dev.dimension.flare.ui.component.scaledAvatarSize
 import dev.dimension.flare.ui.model.ClickEvent
 import dev.dimension.flare.ui.model.TranslationDisplayState
 import dev.dimension.flare.ui.model.UiMedia
 import dev.dimension.flare.ui.model.UiTimelineV2
+import dev.dimension.flare.ui.theme.PlatformContentColor
 import dev.dimension.flare.ui.theme.PlatformTheme
 import org.jetbrains.compose.resources.stringResource
 
@@ -176,16 +179,29 @@ private fun ReplyPreviewRow(
                 }
             }
             reply.translationBar?.takeIf { appearance.showTranslateButton }?.let { bar ->
-                TranslationBar(state = bar)
+                TranslationBar(
+                    state = bar,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
             }
-            contents.forEach { text ->
-                if (!text.isEmpty) {
-                    RichText(
-                        text,
-                        maxLines = if (limitText) 3 else Int.MAX_VALUE,
-                        textStyle = PlatformTheme.typography.body,
-                        postLineSpacing = LocalPostLineSpacing.current,
-                    )
+            val nonEmptyContents = contents.filter { !it.isEmpty }
+            val isBilingual = nonEmptyContents.size > 1
+            nonEmptyContents.forEachIndexed { index, text ->
+                val isOriginalInBilingual = isBilingual && index == 0
+                RichText(
+                    text,
+                    maxLines = if (limitText) 3 else Int.MAX_VALUE,
+                    color = if (isOriginalInBilingual) StatusComponentDefaults.secondaryColor else PlatformContentColor.current,
+                    textStyle =
+                        if (isOriginalInBilingual) {
+                            PlatformTheme.typography.body.asBilingualOriginal()
+                        } else {
+                            PlatformTheme.typography.body
+                        },
+                    postLineSpacing = LocalPostLineSpacing.current,
+                )
+                if (isOriginalInBilingual) {
+                    BilingualDivider(modifier = Modifier.padding(vertical = 4.dp))
                 }
             }
             if (canRevealWarning) {

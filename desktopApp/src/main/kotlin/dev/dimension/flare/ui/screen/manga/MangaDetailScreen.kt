@@ -1143,14 +1143,20 @@ private fun MangaSynopsisAndTagsCard(
                     .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            translation?.translationBar?.let { bar ->
-                TranslationBar(
-                    state = bar,
-                    onClick = translation::onTranslationBarClick,
-                )
-            }
-            detail.content?.takeIf { detail.hasRenderableSynopsis() }?.let { content ->
-                MangaDesktopCollapsibleSynopsis(content = content)
+            val translationBar = translation?.translationBar
+            val synopsisContent = detail.content?.takeIf { detail.hasRenderableSynopsis() }
+            if (translationBar != null || synopsisContent != null) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    translationBar?.let { bar ->
+                        TranslationBar(
+                            state = bar,
+                            onClick = translation::onTranslationBarClick,
+                        )
+                    }
+                    synopsisContent?.let { content ->
+                        MangaDesktopCollapsibleSynopsis(content = content)
+                    }
+                }
             }
             MangaTagGroupsSection(
                 tagGroups = detail.tagGroups,

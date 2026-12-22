@@ -138,9 +138,10 @@
     <string name="translation_retry">重试翻译</string>
     <string name="translation_show_original">显示原文</string>
     <string name="translation_bar_show">显示翻译</string>
-    <string name="translation_bar_translating">翻译中</string>
-    <string name="translation_bar_translated_from">翻译自 %1$s</string>
+    <string name="translation_bar_translating">翻译中…</string>
+    <string name="translation_bar_translated_from">翻译自%1$s</string>
     <string name="translation_bar_translated_fallback">已翻译</string>
+    <string name="translation_bar_show_original">查看原文</string>
     <string name="translation_bar_failed_retry">翻译失败，点击重试</string>
     <string name="date_format_year_month_day">yy年MM月dd日</string>
     <string name="date_format_month_day">MM月dd日</string>

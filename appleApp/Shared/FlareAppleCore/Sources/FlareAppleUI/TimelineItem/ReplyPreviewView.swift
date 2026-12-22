@@ -138,15 +138,26 @@ public struct ReplyPreviewView: View {
                 }
                 if showTranslate, let bar = reply.translationBar {
                     TranslationBarView(state: bar)
+                        .padding(.top, 4)
                 }
-                ForEach(Array(contents.filter { !$0.isEmpty }.enumerated()), id: \.offset) { _, text in
+                let nonEmptyContents = contents.filter { !$0.isEmpty }
+                let isBilingual = nonEmptyContents.count > 1
+                ForEach(Array(nonEmptyContents.enumerated()), id: \.offset) { index, text in
+                    let isOriginalInBilingual = isBilingual && index == 0
                     RichText(text: text)
+                        .if(isOriginalInBilingual) { view in
+                            view.bilingualOriginalStyle(font: .footnote)
+                        }
                         #if os(iOS)
                         .lineSpacing((postLineSpacingOverride ?? postLineSpacing).richTextLineSpacing(
                             fontSize: replyFontSize, defaultSpacing: defaultLineSpacing
                         ))
                         #endif
                         .lineLimit(limitText ? 3 : nil)
+                    if isOriginalInBilingual {
+                        BilingualDividerView()
+                            .padding(.vertical, 3)
+                    }
                 }
                 if canRevealWarning {
                     Button {

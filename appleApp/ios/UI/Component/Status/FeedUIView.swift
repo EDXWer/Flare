@@ -59,6 +59,25 @@ final class FeedUIView: UIView, UIGestureRecognizerDelegate, ManualLayoutMeasura
         return l
     }()
 
+    private let originalDescriptionLabel: UILabel = {
+        let l = UILabel()
+        l.font = .preferredFont(forTextStyle: .caption2)
+        l.textColor = UIColor { traits in
+            let resolved = UIColor.secondaryLabel.resolvedColor(with: traits)
+            return resolved.withAlphaComponent(resolved.cgColor.alpha * 0.75)
+        }
+        l.numberOfLines = 3
+        l.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        l.isHidden = true
+        return l
+    }()
+
+    private let descriptionBilingualDivider: BilingualDividerUIView = {
+        let v = BilingualDividerUIView()
+        v.isHidden = true
+        return v
+    }()
+
     private let descriptionLabel: UILabel = {
         let l = UILabel()
         l.font = .preferredFont(forTextStyle: .caption1)
@@ -84,6 +103,8 @@ final class FeedUIView: UIView, UIGestureRecognizerDelegate, ManualLayoutMeasura
         translationBar.isHidden = true
         addSubview(translationBar)
         addSubview(titleLabel)
+        addSubview(originalDescriptionLabel)
+        addSubview(descriptionBilingualDivider)
         addSubview(descriptionLabel)
         addSubview(mediaView)
 
@@ -109,7 +130,8 @@ final class FeedUIView: UIView, UIGestureRecognizerDelegate, ManualLayoutMeasura
         translationBar.isHidden = false
         translationBar.configure(
             state: bar,
-            preferredContentSizeCategory: category
+            preferredContentSizeCategory: category,
+            animationIdentity: data?.itemKey
         ) { [weak self] in
             ClickContextKt.onClicked(bar.clickEvent)(
                 ClickContext(launcher: AppleUriLauncher(openUrl: OpenURLAction { [weak self] url in
@@ -204,7 +226,7 @@ final class FeedUIView: UIView, UIGestureRecognizerDelegate, ManualLayoutMeasura
         y += header.height
 
         if !translationBar.isHidden {
-            y += Self.verticalSpacing
+            y += 6
             let barHeight = childHeight(of: translationBar, for: width)
             if assignFrames {
                 translationBar.frame = CGRect(x: 0, y: y, width: width, height: barHeight)
@@ -213,7 +235,7 @@ final class FeedUIView: UIView, UIGestureRecognizerDelegate, ManualLayoutMeasura
         }
 
         if !titleLabel.isHidden {
-            y += Self.verticalSpacing
+            y += translationBar.isHidden ? Self.verticalSpacing : 3
             let titleHeight = estimatedLabelHeight(titleLabel, width: width)
             if assignFrames {
                 titleLabel.frame = CGRect(x: 0, y: y, width: width, height: titleHeight)
@@ -224,30 +246,57 @@ final class FeedUIView: UIView, UIGestureRecognizerDelegate, ManualLayoutMeasura
         if hasVisibleBody {
             y += Self.verticalSpacing
             let descriptionWidth = bodyDescriptionWidth(for: width)
-            let descriptionHeight = descriptionLabel.isHidden
+            let origDescHeight = originalDescriptionLabel.isHidden
+                ? 0
+                : estimatedLabelHeight(originalDescriptionLabel, width: descriptionWidth)
+            let dividerHeight: CGFloat = descriptionBilingualDivider.isHidden ? 0 : BilingualStyleMetrics.dividerHeight
+            let mainDescHeight = descriptionLabel.isHidden
                 ? 0
                 : estimatedLabelHeight(descriptionLabel, width: descriptionWidth)
+
+            var descY = y
+            if !originalDescriptionLabel.isHidden {
+                if assignFrames {
+                    originalDescriptionLabel.frame = CGRect(x: 0, y: descY, width: descriptionWidth, height: origDescHeight)
+                }
+                descY += origDescHeight
+            }
+            if !descriptionBilingualDivider.isHidden {
+                descY += 4
+                if assignFrames {
+                    descriptionBilingualDivider.frame = CGRect(
+                        x: 0,
+                        y: descY,
+                        width: min(BilingualStyleMetrics.dividerWidth, descriptionWidth),
+                        height: dividerHeight
+                    )
+                }
+                descY += dividerHeight + 4
+            }
+            if !descriptionLabel.isHidden {
+                if assignFrames {
+                    descriptionLabel.frame = CGRect(
+                        x: 0,
+                        y: descY,
+                        width: descriptionWidth,
+                        height: mainDescHeight
+                    )
+                }
+                descY += mainDescHeight
+            }
+            let descriptionHeight = descY - y
+
             let mediaSize = bodyMediaSize(for: width)
             let bodyHeight = max(descriptionHeight, mediaView.isHidden ? 0 : mediaSize.height)
 
-            if assignFrames {
-                if !descriptionLabel.isHidden {
-                    descriptionLabel.frame = CGRect(
-                        x: 0,
-                        y: y,
-                        width: descriptionWidth,
-                        height: descriptionHeight
-                    )
-                }
-                if !mediaView.isHidden {
-                    let mediaX = descriptionLabel.isHidden ? 0 : max(width - mediaSize.width, 0)
-                    mediaView.frame = CGRect(
-                        x: mediaX,
-                        y: y,
-                        width: mediaSize.width,
-                        height: mediaSize.height
-                    )
-                }
+            if assignFrames && !mediaView.isHidden {
+                let mediaX = !hasVisibleDescription ? 0 : max(width - mediaSize.width, 0)
+                mediaView.frame = CGRect(
+                    x: mediaX,
+                    y: y,
+                    width: mediaSize.width,
+                    height: mediaSize.height
+                )
             }
             y += bodyHeight
         }
@@ -265,8 +314,12 @@ final class FeedUIView: UIView, UIGestureRecognizerDelegate, ManualLayoutMeasura
         return ceil(y)
     }
 
+    private var hasVisibleDescription: Bool {
+        !originalDescriptionLabel.isHidden || !descriptionLabel.isHidden
+    }
+
     private var hasVisibleBody: Bool {
-        !descriptionLabel.isHidden || !mediaView.isHidden
+        hasVisibleDescription || !mediaView.isHidden
     }
 
     private struct HeaderMetrics {
@@ -318,7 +371,7 @@ final class FeedUIView: UIView, UIGestureRecognizerDelegate, ManualLayoutMeasura
         if mediaView.isHidden {
             return width
         }
-        if descriptionLabel.isHidden {
+        if !hasVisibleDescription {
             return width
         }
         return max(width - bodyMediaSize(for: width).width - Self.horizontalSpacing, 1)
@@ -326,7 +379,7 @@ final class FeedUIView: UIView, UIGestureRecognizerDelegate, ManualLayoutMeasura
 
     private func bodyMediaSize(for width: CGFloat) -> CGSize {
         guard !mediaView.isHidden else { return .zero }
-        if descriptionLabel.isHidden {
+        if !hasVisibleDescription {
             return CGSize(width: width, height: width * 9 / 16)
         }
         return CGSize(width: Self.mediaSize, height: Self.mediaSize)
@@ -377,21 +430,60 @@ final class FeedUIView: UIView, UIGestureRecognizerDelegate, ManualLayoutMeasura
             dateLabel.isHidden = true
         }
 
+        let visibleTitleParts = data.visibleTitleParts(showOriginal: showOriginalWithTranslation)
         let visibleTitle = data.visibleTitle(showOriginal: showOriginalWithTranslation)
-        if let title = visibleTitle, !title.isEmpty {
+        if visibleTitleParts.count > 1 {
             titleLabel.isHidden = false
+            titleLabel.attributedText = Self.bilingualAttributedText(
+                original: visibleTitleParts[0],
+                translated: visibleTitleParts[1],
+                primaryFont: .preferredFont(forTextStyle: .body),
+                primaryColor: .flareLabel,
+                originalFont: .preferredFont(forTextStyle: .callout),
+                originalColor: .flarePostSecondaryLabel,
+                paragraphSpacing: BilingualStyleMetrics.spacing
+            )
+        } else if let title = visibleTitleParts.first {
+            titleLabel.isHidden = false
+            titleLabel.attributedText = nil
+            titleLabel.font = .preferredFont(forTextStyle: .body)
+            titleLabel.textColor = .flareLabel
             titleLabel.text = title
         } else {
             titleLabel.isHidden = true
+            titleLabel.attributedText = nil
             titleLabel.text = nil
         }
 
+        let visibleDescriptionParts = data.visibleDescriptionParts(showOriginal: showOriginalWithTranslation)
         let visibleDescription = data.visibleDescription(showOriginal: showOriginalWithTranslation)
-        if let description = visibleDescription, !description.isEmpty {
+        if visibleDescriptionParts.count > 1 {
+            originalDescriptionLabel.isHidden = false
+            originalDescriptionLabel.font = .preferredFont(forTextStyle: .caption2)
+            originalDescriptionLabel.text = visibleDescriptionParts[0]
+            descriptionBilingualDivider.isHidden = false
             descriptionLabel.isHidden = false
+            descriptionLabel.attributedText = nil
+            descriptionLabel.font = .preferredFont(forTextStyle: .caption1)
+            descriptionLabel.textColor = .secondaryLabel
+            descriptionLabel.numberOfLines = 4
+            descriptionLabel.text = visibleDescriptionParts[1]
+        } else if let description = visibleDescriptionParts.first {
+            originalDescriptionLabel.isHidden = true
+            originalDescriptionLabel.text = nil
+            descriptionBilingualDivider.isHidden = true
+            descriptionLabel.isHidden = false
+            descriptionLabel.attributedText = nil
+            descriptionLabel.font = .preferredFont(forTextStyle: .caption1)
+            descriptionLabel.textColor = .secondaryLabel
+            descriptionLabel.numberOfLines = 5
             descriptionLabel.text = description
         } else {
+            originalDescriptionLabel.isHidden = true
+            originalDescriptionLabel.text = nil
+            descriptionBilingualDivider.isHidden = true
             descriptionLabel.isHidden = true
+            descriptionLabel.attributedText = nil
             descriptionLabel.text = nil
         }
 
@@ -440,6 +532,35 @@ final class FeedUIView: UIView, UIGestureRecognizerDelegate, ManualLayoutMeasura
             current = view.superview
         }
         return true
+    }
+
+    private static func bilingualAttributedText(
+        original: String,
+        translated: String,
+        primaryFont: UIFont,
+        primaryColor: UIColor,
+        originalFont: UIFont,
+        originalColor: UIColor,
+        paragraphSpacing: CGFloat
+    ) -> NSAttributedString {
+        let originalStyle = NSMutableParagraphStyle()
+        originalStyle.paragraphSpacing = paragraphSpacing
+        let result = NSMutableAttributedString(
+            string: "\(original)\n",
+            attributes: [
+                .font: originalFont,
+                .foregroundColor: originalColor,
+                .paragraphStyle: originalStyle,
+            ]
+        )
+        result.append(NSAttributedString(
+            string: translated,
+            attributes: [
+                .font: primaryFont,
+                .foregroundColor: primaryColor,
+            ]
+        ))
+        return result
     }
 
     @objc private func onTap() {

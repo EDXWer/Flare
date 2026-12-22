@@ -34,10 +34,13 @@ import dev.dimension.flare.data.model.TimelineDisplayMode
 import dev.dimension.flare.data.model.VideoAutoplay
 import dev.dimension.flare.ui.component.AvatarComponent
 import dev.dimension.flare.ui.component.AvatarScaleRole
+import dev.dimension.flare.ui.component.BilingualDivider
+import dev.dimension.flare.ui.component.BilingualTextDefaults
 import dev.dimension.flare.ui.component.LocalPostLineSpacing
 import dev.dimension.flare.ui.component.LocalTimelineAppearance
 import dev.dimension.flare.ui.component.NetworkImage
 import dev.dimension.flare.ui.component.RichText
+import dev.dimension.flare.ui.component.asBilingualOriginal
 import dev.dimension.flare.ui.component.placeholder
 import dev.dimension.flare.ui.component.platform.PlatformText
 import dev.dimension.flare.ui.component.scaledAvatarSize
@@ -162,23 +165,37 @@ private fun GalleryPostTile(
                     }
                 }
             } else {
+                val nonEmptyContent = visibleContent.filter { !it.isEmpty }
+                val isBilingual = nonEmptyContent.size > 1
                 Column(
                     modifier =
                         Modifier
                             .fillMaxWidth()
                             .padding(horizontal = StatusComponentDefaults.horizontalPadding, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalArrangement = Arrangement.spacedBy(if (isBilingual) BilingualTextDefaults.Spacing else 4.dp),
                 ) {
-                    visibleContent.forEach { content ->
-                        if (!content.isEmpty) {
-                            RichText(
-                                text = content,
-                                textStyle = PlatformTheme.typography.postBody,
-                                color = StatusComponentDefaults.contentColor,
-                                modifier = Modifier.fillMaxWidth(),
-                                maxLines = GALLERY_TEXT_MAX_LINES,
-                                postLineSpacing = LocalPostLineSpacing.current,
-                            )
+                    nonEmptyContent.forEachIndexed { index, content ->
+                        val isOriginalInBilingual = isBilingual && index == 0
+                        RichText(
+                            text = content,
+                            textStyle =
+                                if (isOriginalInBilingual) {
+                                    PlatformTheme.typography.postBody.asBilingualOriginal()
+                                } else {
+                                    PlatformTheme.typography.postBody
+                                },
+                            color =
+                                if (isOriginalInBilingual) {
+                                    StatusComponentDefaults.secondaryColor
+                                } else {
+                                    StatusComponentDefaults.contentColor
+                                },
+                            modifier = Modifier.fillMaxWidth(),
+                            maxLines = GALLERY_TEXT_MAX_LINES,
+                            postLineSpacing = LocalPostLineSpacing.current,
+                        )
+                        if (isOriginalInBilingual) {
+                            BilingualDivider()
                         }
                     }
                 }

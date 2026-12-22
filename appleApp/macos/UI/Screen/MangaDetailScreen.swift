@@ -714,14 +714,18 @@ private struct MacMangaInspectorPane: View {
                     .padding(.horizontal, 16)
 
                 VStack(alignment: .leading, spacing: 12) {
-                    if let translation, let bar = translationBar {
-                        TranslationBarView(state: bar) {
-                            translation.onTranslationBarClick()
-                        }
-                    }
+                    if translationBar != nil || hasSynopsis {
+                        VStack(alignment: .leading, spacing: 4) {
+                            if let translation, let bar = translationBar {
+                                TranslationBarView(state: bar) {
+                                    translation.onTranslationBarClick()
+                                }
+                            }
 
-                    if let content = detail.content, hasSynopsis {
-                        MangaSynopsisContentView(content: content)
+                            if let content = detail.content, hasSynopsis {
+                                MangaSynopsisContentView(content: content)
+                            }
+                        }
                     }
 
                     MangaTagGroupsView(tagGroups: detail.tagGroups)
