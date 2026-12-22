@@ -84,6 +84,7 @@ struct EmojiPopupContent: View {
     @State private var activeSectionID: EmojiPickerSectionID?
     #if os(iOS)
     @State private var scrollRequest: EmojiScrollRequest?
+    @State private var topSearchBarHeight: CGFloat = 62
     #else
     @State private var scrollTracker = EmojiPickerScrollTracker()
     #endif
@@ -126,54 +127,73 @@ struct EmojiPopupContent: View {
         let snapshot = cachedSnapshot
         let currentActiveSection = activeSectionID ?? snapshot.navigableSectionIDs.first
 
+        #if os(iOS)
+        ZStack {
+            EmojiCollectionGridView(
+                snapshot: snapshot,
+                snapshotVersion: snapshotVersion,
+                topContentInset: topSearchBarHeight,
+                bottomContentInset: snapshot.showsCategoryDock ? 58 : 8,
+                scrollRequest: scrollRequest,
+                onSelect: handleSelect,
+                onActiveSectionChange: { newID in
+                    if activeSectionID != newID {
+                        activeSectionID = newID
+                    }
+                }
+            )
+            .ignoresSafeArea(.container, edges: .all)
+
+            if snapshot.showsEmptyState {
+                ListEmptyView(
+                    LocalizedStringKey(snapshot.emptyStateKey),
+                    icon: .faceSmile
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .allowsHitTesting(false)
+            }
+        }
+        .overlay(alignment: .top) {
+            EmojiSearchHeader(
+                text: $filterText,
+                dismissAction: dismissAction
+            )
+            .onGeometryChange(for: CGFloat.self) { proxy in
+                proxy.size.height
+            } action: { height in
+                if height > 0, abs(topSearchBarHeight - height) > 0.5 {
+                    topSearchBarHeight = height
+                }
+            }
+        }
+        .overlay(alignment: .bottom) {
+            if snapshot.showsCategoryDock {
+                EmojiCategoryDock(
+                    sections: snapshot.sections,
+                    activeSectionID: currentActiveSection,
+                    showsDirectoryMenu: snapshot.showsDirectoryMenu
+                ) { targetID in
+                    activeSectionID = targetID
+                    scrollRequest = EmojiScrollRequest(sectionID: targetID)
+                }
+            }
+        }
+        .onChange(of: snapshotRebuildKey) { _, _ in
+            rebuildSnapshot()
+        }
+        #else
         VStack(spacing: 0) {
             EmojiSearchHeader(
                 text: $filterText,
                 dismissAction: dismissAction
             )
 
-            #if os(iOS)
-            ZStack(alignment: .bottom) {
-                EmojiCollectionGridView(
-                    snapshot: snapshot,
-                    snapshotVersion: snapshotVersion,
-                    bottomContentInset: snapshot.showsCategoryDock ? 64 : 8,
-                    scrollRequest: scrollRequest,
-                    onSelect: handleSelect,
-                    onActiveSectionChange: { newID in
-                        if activeSectionID != newID {
-                            activeSectionID = newID
-                        }
-                    }
-                )
-
-                if snapshot.showsEmptyState {
-                    ListEmptyView(
-                        LocalizedStringKey(snapshot.emptyStateKey),
-                        icon: .faceSmile
-                    )
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .allowsHitTesting(false)
-                }
-
-                if snapshot.showsCategoryDock {
-                    EmojiCategoryDock(
-                        sections: snapshot.sections,
-                        activeSectionID: currentActiveSection,
-                        showsDirectoryMenu: snapshot.showsDirectoryMenu
-                    ) { targetID in
-                        activeSectionID = targetID
-                        scrollRequest = EmojiScrollRequest(sectionID: targetID)
-                    }
-                }
-            }
-            #else
             macOSBody(snapshot: snapshot, currentActiveSection: currentActiveSection)
-            #endif
         }
         .onChange(of: snapshotRebuildKey) { _, _ in
             rebuildSnapshot()
         }
+        #endif
     }
 
     private func rebuildSnapshot() {
@@ -305,7 +325,7 @@ struct EmojiPopupContent: View {
     }
 
     private func sectionedGrid(snapshot: EmojiPickerSnapshot) -> some View {
-        LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
+        LazyVStack(alignment: .leading, spacing: 0) {
             ForEach(snapshot.sections) { section in
                 let indexedItems = section.items.enumerated().map { index, item in
                     (

@@ -53,7 +53,7 @@ struct EmojiSearchHeader: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, searchFieldVerticalPadding)
-            .background(Color.secondary.opacity(0.12), in: Capsule())
+            .modifier(EmojiSearchBarCapsuleModifier())
 
             trailingDismissControl
         }
@@ -138,9 +138,9 @@ struct EmojiStickySectionHeader: View {
                 .foregroundStyle(.tertiary)
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, 6)
+        .padding(.top, 10)
+        .padding(.bottom, 4)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.ultraThinMaterial)
     }
 }
 
@@ -381,6 +381,19 @@ struct EmojiCategoryDock: View {
         .fixedSize()
         #endif
         .accessibilityLabel(Text("emoji_categories", bundle: FlareAppleUILocalization.bundle))
+    }
+}
+
+private struct EmojiSearchBarCapsuleModifier: ViewModifier {
+    func body(content: Content) -> some View {
+        #if os(iOS)
+        content
+            .backport
+            .glassEffect(.regularInteractive, in: .capsule, fallbackBackground: .regularMaterial)
+        #else
+        content
+            .background(Color.secondary.opacity(0.12), in: Capsule())
+        #endif
     }
 }
 

@@ -259,6 +259,7 @@ public struct ComposeEmojiButton: View {
                 .frame(idealWidth: 360, idealHeight: 440)
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
+                .presentationContentInteraction(.resizes)
                 #elseif os(macOS)
                 .frame(width: 380, height: 380)
                 #endif

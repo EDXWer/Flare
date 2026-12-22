@@ -26,6 +26,7 @@ public struct StatusAddReactionSheet: View {
         .toolbar(.hidden, for: .navigationBar)
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
+        .presentationContentInteraction(.resizes)
         #endif
     }
 

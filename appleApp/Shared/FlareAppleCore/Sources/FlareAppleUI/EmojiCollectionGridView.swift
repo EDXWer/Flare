@@ -10,9 +10,10 @@ struct EmojiScrollRequest: Equatable {
     let sectionID: EmojiPickerSectionID
 }
 
-struct EmojiCollectionGridView: UIViewRepresentable {
+struct EmojiCollectionGridView: UIViewControllerRepresentable {
     let snapshot: EmojiPickerSnapshot
     let snapshotVersion: Int
+    let topContentInset: CGFloat
     let bottomContentInset: CGFloat
     let scrollRequest: EmojiScrollRequest?
     let onSelect: (UiEmoji) -> Void
@@ -25,46 +26,31 @@ struct EmojiCollectionGridView: UIViewRepresentable {
         )
     }
 
-    func makeUIView(context: Context) -> UICollectionView {
+    func makeUIViewController(context: Context) -> EmojiCollectionViewController {
         let coordinator = context.coordinator
         coordinator.snapshot = snapshot
         coordinator.snapshotVersion = snapshotVersion
 
         let layout = makeLayout(coordinator: coordinator)
-        let collectionView = UICollectionView(frame: .zero, collectionViewLayout: layout)
-        collectionView.backgroundColor = .clear
-        collectionView.alwaysBounceVertical = true
-        collectionView.keyboardDismissMode = .onDrag
-        collectionView.contentInset = UIEdgeInsets(top: 0, left: 0, bottom: bottomContentInset, right: 0)
-        collectionView.verticalScrollIndicatorInsets = UIEdgeInsets(top: 0, left: 0, bottom: bottomContentInset, right: 0)
-
-        collectionView.register(
-            EmojiCollectionCell.self,
-            forCellWithReuseIdentifier: EmojiCollectionCell.reuseIdentifier
-        )
-        collectionView.register(
-            EmojiCollectionSectionHeaderView.self,
-            forSupplementaryViewOfKind: UICollectionView.elementKindSectionHeader,
-            withReuseIdentifier: EmojiCollectionSectionHeaderView.reuseIdentifier
-        )
-
+        let controller = EmojiCollectionViewController(collectionViewLayout: layout)
+        let collectionView = controller.collectionView
         collectionView.dataSource = coordinator
         collectionView.delegate = coordinator
         collectionView.prefetchDataSource = coordinator
         coordinator.collectionView = collectionView
-        return collectionView
+
+        controller.updateContentInsets(top: topContentInset, bottom: bottomContentInset)
+        return controller
     }
 
-    func updateUIView(_ collectionView: UICollectionView, context: Context) {
+    func updateUIViewController(_ controller: EmojiCollectionViewController, context: Context) {
         let coordinator = context.coordinator
         coordinator.onSelect = onSelect
         coordinator.onActiveSectionChange = onActiveSectionChange
 
-        if collectionView.contentInset.bottom != bottomContentInset {
-            collectionView.contentInset.bottom = bottomContentInset
-            collectionView.verticalScrollIndicatorInsets.bottom = bottomContentInset
-        }
+        controller.updateContentInsets(top: topContentInset, bottom: bottomContentInset)
 
+        let collectionView = controller.collectionView
         if coordinator.snapshotVersion != snapshotVersion {
             let modeChanged = coordinator.snapshot.isSearching != snapshot.isSearching
             coordinator.snapshot = snapshot
@@ -83,7 +69,7 @@ struct EmojiCollectionGridView: UIViewRepresentable {
         }
     }
 
-    static func dismantleUIView(_ uiView: UICollectionView, coordinator: Coordinator) {
+    static func dismantleUIViewController(_ uiViewController: EmojiCollectionViewController, coordinator: Coordinator) {
         EmojiImageLoader.shared.cancelAllPrefetches()
     }
 
@@ -134,7 +120,7 @@ struct EmojiCollectionGridView: UIViewRepresentable {
                     elementKind: UICollectionView.elementKindSectionHeader,
                     alignment: .top
                 )
-                header.pinToVisibleBounds = true
+                header.pinToVisibleBounds = false
                 section.boundarySupplementaryItems = [header]
             }
 
@@ -328,7 +314,7 @@ struct EmojiCollectionGridView: UIViewRepresentable {
                 return
             }
 
-            let visibleTopY = scrollView.contentOffset.y + scrollView.adjustedContentInset.top + 34
+            let visibleTopY = scrollView.contentOffset.y + scrollView.adjustedContentInset.top + 12
             var bestSection: Int?
             var bestTopY = CGFloat.greatestFiniteMagnitude
 
@@ -364,6 +350,127 @@ struct EmojiCollectionGridView: UIViewRepresentable {
         func collectionView(_ collectionView: UICollectionView, cancelPrefetchingForItemsAt indexPaths: [IndexPath]) {
             let keys = indexPaths.compactMap { emojiEntry(at: $0)?.emoji.media.cacheKey }
             EmojiImageLoader.shared.cancelPrefetch(cacheKeys: keys)
+        }
+    }
+}
+
+@MainActor
+final class EmojiCollectionViewController: UIViewController {
+    let collectionView: UICollectionView
+
+    private var desiredTopInset: CGFloat = 0
+    private var desiredBottomInset: CGFloat = 0
+    private var hasAppliedInitialOffset = false
+    private weak var registeredHostController: UIViewController?
+
+    init(collectionViewLayout: UICollectionViewLayout) {
+        self.collectionView = UICollectionView(frame: .zero, collectionViewLayout: collectionViewLayout)
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) not supported")
+    }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .clear
+
+        collectionView.frame = view.bounds
+        collectionView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        collectionView.backgroundColor = .clear
+        collectionView.alwaysBounceVertical = true
+        collectionView.keyboardDismissMode = .onDrag
+        collectionView.contentInsetAdjustmentBehavior = .automatic
+
+        if #available(iOS 26.0, *) {
+            collectionView.topEdgeEffect.style = .soft
+            collectionView.bottomEdgeEffect.style = .soft
+        }
+
+        collectionView.register(
+            EmojiCollectionCell.self,
+            forCellWithReuseIdentifier: EmojiCollectionCell.reuseIdentifier
+        )
+        collectionView.register(
+            EmojiCollectionSectionHeaderView.self,
+            forSupplementaryViewOfKind: UICollectionView.elementKindSectionHeader,
+            withReuseIdentifier: EmojiCollectionSectionHeaderView.reuseIdentifier
+        )
+
+        view.addSubview(collectionView)
+        setContentScrollView(collectionView, for: .all)
+    }
+
+    override func didMove(toParent parent: UIViewController?) {
+        super.didMove(toParent: parent)
+        registerWithEnclosingSheetIfNeeded()
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        registerWithEnclosingSheetIfNeeded()
+    }
+
+    override func willMove(toParent parent: UIViewController?) {
+        super.willMove(toParent: parent)
+        if parent == nil, let host = registeredHostController {
+            host.setContentScrollView(nil, for: .all)
+            registeredHostController = nil
+        }
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        applyInsetsIfNeeded()
+        if !hasAppliedInitialOffset, collectionView.bounds.height > 0 {
+            hasAppliedInitialOffset = true
+            let topY = -collectionView.adjustedContentInset.top
+            collectionView.setContentOffset(CGPoint(x: 0, y: topY), animated: false)
+        }
+    }
+
+    func updateContentInsets(top: CGFloat, bottom: CGFloat) {
+        let changed = abs(desiredTopInset - top) > 0.5 || abs(desiredBottomInset - bottom) > 0.5
+        desiredTopInset = top
+        desiredBottomInset = bottom
+        if changed && isViewLoaded {
+            applyInsetsIfNeeded()
+        }
+    }
+
+    private func applyInsetsIfNeeded() {
+        let previousAdjustedTop = collectionView.adjustedContentInset.top
+        let wasAtTop = collectionView.contentOffset.y <= -previousAdjustedTop + 1
+
+        if abs(collectionView.contentInset.top - desiredTopInset) > 0.5 {
+            collectionView.contentInset.top = desiredTopInset
+            collectionView.verticalScrollIndicatorInsets.top = desiredTopInset
+        }
+        if abs(collectionView.contentInset.bottom - desiredBottomInset) > 0.5 {
+            collectionView.contentInset.bottom = desiredBottomInset
+            collectionView.verticalScrollIndicatorInsets.bottom = desiredBottomInset
+        }
+
+        let newAdjustedTop = collectionView.adjustedContentInset.top
+        if wasAtTop, abs(newAdjustedTop - previousAdjustedTop) > 0.5 {
+            collectionView.setContentOffset(CGPoint(x: 0, y: -newAdjustedTop), animated: false)
+        }
+    }
+
+    private func registerWithEnclosingSheetIfNeeded() {
+        setContentScrollView(collectionView, for: .all)
+
+        // Wire the collection view into the enclosing SwiftUI hosting controller so
+        // UISheetPresentationController tracks scroll-to-expand and pull-to-collapse 1:1.
+        if let host = parent {
+            host.setContentScrollView(collectionView, for: .all)
+            registeredHostController = host
+        }
+        if let sheet = sheetPresentationController
+            ?? parent?.sheetPresentationController
+            ?? navigationController?.sheetPresentationController {
+            sheet.prefersScrollingExpandsWhenScrolledToEdge = true
         }
     }
 }
@@ -459,7 +566,6 @@ private final class EmojiCollectionCell: UICollectionViewCell {
         loadTask = nil
         currentCacheKey = cacheKey
 
-        // Synchronous memory-cache fast path: 0-frame placeholder flash, 0 async task.
         if let cached = EmojiImageLoader.shared.cachedThumbnail(for: media, maxPixelSize: maxPixelSize) {
             imageView.image = cached
             placeholderView.isHidden = true
@@ -487,18 +593,15 @@ private final class EmojiCollectionCell: UICollectionViewCell {
     }
 }
 
-private final class EmojiCollectionSectionHeaderView: UICollectionReusableView {
+final class EmojiCollectionSectionHeaderView: UICollectionReusableView {
     static let reuseIdentifier = "EmojiCollectionSectionHeaderView"
 
-    private let blurView = UIVisualEffectView(effect: UIBlurEffect(style: .systemChromeMaterial))
     private let titleLabel = UILabel()
     private let countLabel = UILabel()
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-
-        blurView.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(blurView)
+        backgroundColor = .clear
 
         titleLabel.font = .preferredFont(forTextStyle: .footnote).withWeight(.semibold)
         titleLabel.adjustsFontForContentSizeCategory = true
@@ -512,21 +615,16 @@ private final class EmojiCollectionSectionHeaderView: UICollectionReusableView {
         countLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
         countLabel.translatesAutoresizingMaskIntoConstraints = false
 
-        blurView.contentView.addSubview(titleLabel)
-        blurView.contentView.addSubview(countLabel)
+        addSubview(titleLabel)
+        addSubview(countLabel)
 
         NSLayoutConstraint.activate([
-            blurView.leadingAnchor.constraint(equalTo: leadingAnchor),
-            blurView.trailingAnchor.constraint(equalTo: trailingAnchor),
-            blurView.topAnchor.constraint(equalTo: topAnchor),
-            blurView.bottomAnchor.constraint(equalTo: bottomAnchor),
-
-            titleLabel.leadingAnchor.constraint(equalTo: blurView.contentView.leadingAnchor, constant: 16),
-            titleLabel.topAnchor.constraint(equalTo: blurView.contentView.topAnchor, constant: 6),
-            titleLabel.bottomAnchor.constraint(equalTo: blurView.contentView.bottomAnchor, constant: -6),
+            titleLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16),
+            titleLabel.topAnchor.constraint(equalTo: topAnchor, constant: 10),
+            titleLabel.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -4),
 
             countLabel.leadingAnchor.constraint(greaterThanOrEqualTo: titleLabel.trailingAnchor, constant: 8),
-            countLabel.trailingAnchor.constraint(equalTo: blurView.contentView.trailingAnchor, constant: -16),
+            countLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -16),
             countLabel.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
         ])
     }

@@ -317,6 +317,72 @@ final class EmojiPickerPresentationTests: XCTestCase {
         )
     }
 
+    func testEmojiCollectionGridIsEdgeToEdgeWithTransparentHeadersAndSheetScrollTracking() throws {
+        let categories: [String: [UiEmoji]] = [
+            "Alpha": [makeEmoji(":a1:", category: "Alpha"), makeEmoji(":a2:", category: "Alpha")],
+            "Beta": [makeEmoji(":b1:", category: "Beta"), makeEmoji(":b2:", category: "Beta")],
+        ]
+        let content = EmojiPopupContent(
+            categories: categories,
+            recent: [],
+            historyLoaded: true,
+            dismissAction: .none
+        ) { _ in }
+
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previousWindow = scene.windows.first { $0.isKeyWindow }
+        let window = UIWindow(windowScene: scene)
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+            previousWindow?.makeKeyAndVisible()
+        }
+
+        let size = CGSize(width: 390, height: 420)
+        let controller = UIHostingController(rootView: content)
+        window.frame = CGRect(origin: .zero, size: size)
+        window.rootViewController = controller
+        window.makeKeyAndVisible()
+        controller.view.frame = CGRect(origin: .zero, size: size)
+        controller.view.setNeedsLayout()
+        controller.view.layoutIfNeeded()
+
+        let gridController = try XCTUnwrap(findGridController(in: controller))
+        let collectionView = gridController.collectionView
+        collectionView.layoutIfNeeded()
+
+        // 1. Registered as contentScrollView on both grid VC and hosting VC for responsive sheet detents.
+        XCTAssertTrue(gridController.contentScrollView(for: .top) === collectionView)
+        XCTAssertTrue(controller.contentScrollView(for: .top) === collectionView)
+
+        // 2. Collection view spans edge-to-edge across the entire container with top/bottom insets.
+        let frameInRoot = collectionView.convert(collectionView.bounds, to: controller.view)
+        XCTAssertEqual(frameInRoot.width, size.width, accuracy: 1.0)
+        XCTAssertEqual(frameInRoot.height, size.height, accuracy: 1.0)
+        XCTAssertGreaterThan(collectionView.contentInset.top, 40)
+        XCTAssertGreaterThan(collectionView.contentInset.bottom, 40)
+
+        // 3. Group title headers use transparent background (no opaque solid color / blur bar).
+        let header = try XCTUnwrap(
+            collectionView
+                .visibleSupplementaryViews(ofKind: UICollectionView.elementKindSectionHeader)
+                .compactMap { $0 as? EmojiCollectionSectionHeaderView }
+                .first
+        )
+        XCTAssertTrue(header.backgroundColor == nil || header.backgroundColor == .clear)
+        XCTAssertFalse(header.subviews.contains { $0 is UIVisualEffectView })
+    }
+
+    private func findGridController(in root: UIViewController) -> EmojiCollectionViewController? {
+        if let grid = root as? EmojiCollectionViewController { return grid }
+        for child in root.children {
+            if let found = findGridController(in: child) {
+                return found
+            }
+        }
+        return nil
+    }
+
     private func findCollectionView(in root: UIView) -> UICollectionView? {
         if let cv = root as? UICollectionView { return cv }
         for subview in root.subviews {
