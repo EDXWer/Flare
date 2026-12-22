@@ -253,6 +253,7 @@
     <string name="settings_appearance_limit_single_media_height_description">展開媒體時，等比縮小過高的單附件，減少螢幕佔用。</string>
     <string name="settings_appearance_media_layout">媒體佈局</string>
     <string name="settings_appearance_media_layout_description">選擇時間軸貼文中多個媒體項目的排列方式</string>
+    <string name="settings_appearance_media_layout_auto">自動</string>
     <string name="settings_appearance_media_layout_grid">網格</string>
     <string name="settings_appearance_media_layout_carousel">平鋪</string>
     <string name="settings_appearance_video_autoplay">影片自動播放</string>
