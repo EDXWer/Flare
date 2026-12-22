@@ -551,7 +551,7 @@ struct MacAccountEditSheetView: View {
             },
             onDismiss: onDismiss
         )
-        .frame(minWidth: 520, idealWidth: 580, minHeight: 560, idealHeight: 720)
+        .frame(minWidth: 520, idealWidth: 580, minHeight: 340, idealHeight: 700)
         .sheet(
             isPresented: Binding(
                 get: { pluginSettingsPluginId != nil },
