@@ -44,7 +44,6 @@ import compose.icons.fontawesomeicons.brands.Telegram
 import compose.icons.fontawesomeicons.solid.AngleRight
 import compose.icons.fontawesomeicons.solid.Bars
 import compose.icons.fontawesomeicons.solid.EllipsisVertical
-import compose.icons.fontawesomeicons.solid.List
 import compose.icons.fontawesomeicons.solid.Lock
 import compose.icons.fontawesomeicons.solid.Plus
 import compose.icons.fontawesomeicons.solid.PuzzlePiece
@@ -80,6 +79,7 @@ import dev.dimension.flare.import_confirmation_title
 import dev.dimension.flare.import_error
 import dev.dimension.flare.model.MicroBlogKey
 import dev.dimension.flare.model.ilink
+import dev.dimension.flare.more
 import dev.dimension.flare.ok
 import dev.dimension.flare.proxy_settings_subtitle
 import dev.dimension.flare.proxy_title
@@ -251,7 +251,6 @@ import dev.dimension.flare.settings_mxga_learn_more
 import dev.dimension.flare.settings_mxga_never_refreshed
 import dev.dimension.flare.settings_mxga_refresh_title
 import dev.dimension.flare.settings_mxga_refreshing
-import dev.dimension.flare.settings_nostr_relays_manage
 import dev.dimension.flare.settings_plugins_subtitle
 import dev.dimension.flare.settings_plugins_title
 import dev.dimension.flare.settings_post_action_fixed_width
@@ -303,7 +302,12 @@ import dev.dimension.flare.ui.component.LocalGlobalAppearance
 import dev.dimension.flare.ui.component.LocalTimelineAppearance
 import dev.dimension.flare.ui.component.RichText
 import dev.dimension.flare.ui.component.resolveText
+import dev.dimension.flare.ui.component.toImageVector
+import dev.dimension.flare.ui.model.UiIcon
+import dev.dimension.flare.ui.model.UiProfile
 import dev.dimension.flare.ui.model.UiState
+import dev.dimension.flare.ui.model.UiStrings
+import dev.dimension.flare.ui.model.UiText
 import dev.dimension.flare.ui.model.isSuccess
 import dev.dimension.flare.ui.model.onError
 import dev.dimension.flare.ui.model.onLoading
@@ -316,6 +320,7 @@ import dev.dimension.flare.ui.presenter.home.ActiveAccountPresenter
 import dev.dimension.flare.ui.presenter.home.UserState
 import dev.dimension.flare.ui.presenter.invoke
 import dev.dimension.flare.ui.presenter.login.ReloginTarget
+import dev.dimension.flare.ui.presenter.settings.AccountsState
 import dev.dimension.flare.ui.presenter.settings.AiAgentEnabledPresenter
 import dev.dimension.flare.ui.presenter.settings.AiConfigPresenter
 import dev.dimension.flare.ui.presenter.settings.AiReasoningEffortOption
@@ -368,6 +373,127 @@ import java.io.File
 import java.util.Locale
 import kotlin.time.Instant
 
+internal data class DesktopAccountMenuAction(
+    val label: UiStrings,
+    val icon: UiIcon,
+)
+
+internal fun resolveDesktopAccountSettingsMenuAction(item: AccountsState.AccountItem): DesktopAccountMenuAction? {
+    if (!item.account.platformAvailable || !item.accountSettingsAvailability.isAvailable) {
+        return null
+    }
+    return if (item.accountSettingsAvailability.canEditProfile) {
+        DesktopAccountMenuAction(label = UiStrings.AccountEditTitle, icon = UiIcon.Edit)
+    } else {
+        DesktopAccountMenuAction(label = UiStrings.AccountSettingsTitle, icon = UiIcon.Settings)
+    }
+}
+
+@OptIn(ExperimentalFluentApi::class)
+@Composable
+internal fun AccountRowTrailingActions(
+    account: AccountsState.AccountItem,
+    user: UiProfile?,
+    isActive: Boolean,
+    dragHandleModifier: Modifier,
+    onSelectAccount: (MicroBlogKey) -> Unit,
+    onAccountEdit: (MicroBlogKey) -> Unit,
+    onRequestDelete: (MicroBlogKey, String) -> Unit,
+) {
+    val accountMenuAction = resolveDesktopAccountSettingsMenuAction(account)
+    Row(
+        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        if (user == null && accountMenuAction == null) {
+            SubtleButton(
+                onClick = {
+                    onRequestDelete(account.account.accountKey, account.account.accountKey.toString())
+                },
+            ) {
+                FAIcon(
+                    FontAwesomeIcons.Solid.Trash,
+                    contentDescription = stringResource(Res.string.remove_account),
+                    tint = FluentTheme.colors.system.critical,
+                )
+            }
+        } else {
+            if (user != null) {
+                RadioButton(
+                    selected = isActive,
+                    onClick = {
+                        onSelectAccount(user.key)
+                    },
+                )
+                SubtleButton(
+                    modifier = dragHandleModifier,
+                    onClick = {},
+                    iconOnly = true,
+                ) {
+                    FAIcon(
+                        FontAwesomeIcons.Solid.Bars,
+                        contentDescription = stringResource(Res.string.tab_settings_drag),
+                    )
+                }
+            }
+            MenuFlyoutContainer(
+                flyout = {
+                    if (accountMenuAction != null) {
+                        val actionLabel = UiText.Localized(accountMenuAction.label).resolveText()
+                        MenuFlyoutItem(
+                            text = { Text(actionLabel) },
+                            onClick = {
+                                isFlyoutVisible = false
+                                onAccountEdit(account.account.accountKey)
+                            },
+                            icon = {
+                                FAIcon(
+                                    accountMenuAction.icon.toImageVector(),
+                                    contentDescription = actionLabel,
+                                )
+                            },
+                        )
+                    }
+                    MenuFlyoutItem(
+                        text = {
+                            Text(
+                                stringResource(Res.string.remove_account),
+                                color = FluentTheme.colors.system.critical,
+                            )
+                        },
+                        onClick = {
+                            isFlyoutVisible = false
+                            onRequestDelete(
+                                user?.key ?: account.account.accountKey,
+                                user?.handle?.display ?: account.account.accountKey.toString(),
+                            )
+                        },
+                        icon = {
+                            FAIcon(
+                                FontAwesomeIcons.Solid.Trash,
+                                contentDescription = stringResource(Res.string.remove_account),
+                                tint = FluentTheme.colors.system.critical,
+                            )
+                        },
+                    )
+                },
+            ) {
+                SubtleButton(
+                    onClick = {
+                        isFlyoutVisible = !isFlyoutVisible
+                    },
+                    iconOnly = true,
+                ) {
+                    FAIcon(
+                        FontAwesomeIcons.Solid.EllipsisVertical,
+                        contentDescription = stringResource(Res.string.more),
+                    )
+                }
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalFluentApi::class)
 @Composable
 internal fun SettingsScreen(
@@ -379,7 +505,7 @@ internal fun SettingsScreen(
     toAgentHistory: () -> Unit,
     toAppLog: () -> Unit,
     toRSSManagement: () -> Unit,
-    toNostrRelays: (MicroBlogKey) -> Unit,
+    toAccountEdit: (MicroBlogKey) -> Unit,
     toPostActionLayout: () -> Unit,
 ) {
     var showProxy by remember { mutableStateOf(false) }
@@ -493,101 +619,18 @@ internal fun SettingsScreen(
                                         unavailableAccount = account.account.takeUnless { it.platformAvailable },
                                         toPlugins = toPlugins,
                                         trailingContent = { user ->
-                                            Row(
-                                                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                            ) {
-                                                if (user == null) {
-                                                    SubtleButton(
-                                                        onClick = {
-                                                            pendingDeleteAccountKey = account.account.accountKey
-                                                            pendingDeleteAccountLabel = account.account.accountKey.toString()
-                                                        },
-                                                    ) {
-                                                        FAIcon(
-                                                            FontAwesomeIcons.Solid.Trash,
-                                                            contentDescription = stringResource(Res.string.remove_account),
-                                                            tint = FluentTheme.colors.system.critical,
-                                                        )
-                                                    }
-                                                } else {
-                                                    RadioButton(
-                                                        selected = activeAccount?.key == user.key,
-                                                        onClick = {
-                                                            state.accountState.setActiveAccount(user.key)
-                                                        },
-                                                    )
-                                                    SubtleButton(
-                                                        modifier = Modifier.draggableHandle(),
-                                                        onClick = {},
-                                                        iconOnly = true,
-                                                    ) {
-                                                        FAIcon(
-                                                            FontAwesomeIcons.Solid.Bars,
-                                                            contentDescription = stringResource(Res.string.tab_settings_drag),
-                                                        )
-                                                    }
-                                                    MenuFlyoutContainer(
-                                                        flyout = {
-                                                            if (account.account.supportsRelayManagement) {
-                                                                MenuFlyoutItem(
-                                                                    text = {
-                                                                        Text(
-                                                                            stringResource(Res.string.settings_nostr_relays_manage),
-                                                                        )
-                                                                    },
-                                                                    onClick = {
-                                                                        toNostrRelays(user.key)
-                                                                    },
-                                                                    icon = {
-                                                                        FAIcon(
-                                                                            FontAwesomeIcons.Solid.List,
-                                                                            contentDescription =
-                                                                                stringResource(
-                                                                                    Res.string.settings_nostr_relays_manage,
-                                                                                ),
-                                                                        )
-                                                                    },
-                                                                )
-                                                            }
-                                                            MenuFlyoutItem(
-                                                                text = {
-                                                                    Text(
-                                                                        stringResource(Res.string.remove_account),
-                                                                        color = FluentTheme.colors.system.critical,
-                                                                    )
-                                                                },
-                                                                onClick = {
-                                                                    pendingDeleteAccountKey = user.key
-                                                                    pendingDeleteAccountLabel = user.handle.display
-                                                                },
-                                                                icon = {
-                                                                    FAIcon(
-                                                                        FontAwesomeIcons.Solid.Trash,
-                                                                        contentDescription =
-                                                                            stringResource(
-                                                                                Res.string.remove_account,
-                                                                            ),
-                                                                        tint = FluentTheme.colors.system.critical,
-                                                                    )
-                                                                },
-                                                            )
-                                                        },
-                                                    ) {
-                                                        SubtleButton(
-                                                            onClick = {
-                                                                isFlyoutVisible = !isFlyoutVisible
-                                                            },
-                                                            iconOnly = true,
-                                                        ) {
-                                                            FAIcon(
-                                                                FontAwesomeIcons.Solid.EllipsisVertical,
-                                                                contentDescription = stringResource(Res.string.remove_account),
-                                                            )
-                                                        }
-                                                    }
-                                                }
-                                            }
+                                            AccountRowTrailingActions(
+                                                account = account,
+                                                user = user,
+                                                isActive = user != null && activeAccount?.key == user.key,
+                                                dragHandleModifier = Modifier.draggableHandle(),
+                                                onSelectAccount = state.accountState::setActiveAccount,
+                                                onAccountEdit = toAccountEdit,
+                                                onRequestDelete = { key, label ->
+                                                    pendingDeleteAccountKey = key
+                                                    pendingDeleteAccountLabel = label
+                                                },
+                                            )
                                         },
                                     )
                                 }
