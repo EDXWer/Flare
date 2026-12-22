@@ -12,6 +12,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -23,13 +24,17 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
@@ -40,6 +45,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -52,16 +60,22 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import compose.icons.FontAwesomeIcons
 import compose.icons.fontawesomeicons.Solid
 import compose.icons.fontawesomeicons.solid.Camera
+import compose.icons.fontawesomeicons.solid.ChevronDown
 import compose.icons.fontawesomeicons.solid.ChevronRight
 import compose.icons.fontawesomeicons.solid.Image
 import compose.icons.fontawesomeicons.solid.Link
@@ -81,14 +95,20 @@ import dev.dimension.flare.model.MicroBlogKey
 import dev.dimension.flare.ui.component.BackButton
 import dev.dimension.flare.ui.component.FAIcon
 import dev.dimension.flare.ui.component.FlareDropdownMenu
+import dev.dimension.flare.ui.component.FlareLargeFlexibleTopAppBar
 import dev.dimension.flare.ui.component.FlareScaffold
-import dev.dimension.flare.ui.component.FlareTopAppBar
 import dev.dimension.flare.ui.component.NetworkImage
+import dev.dimension.flare.ui.component.TabIcon
+import dev.dimension.flare.ui.component.ThemeIconData
+import dev.dimension.flare.ui.component.ThemedIcon
 import dev.dimension.flare.ui.component.resolveText
 import dev.dimension.flare.ui.component.toImageVector
+import dev.dimension.flare.ui.model.UiAccount
+import dev.dimension.flare.ui.model.UiIcon
 import dev.dimension.flare.ui.model.UiState
 import dev.dimension.flare.ui.model.UiStrings
 import dev.dimension.flare.ui.model.UiText
+import dev.dimension.flare.ui.model.takeSuccess
 import dev.dimension.flare.ui.model.toUiImage
 import dev.dimension.flare.ui.presenter.invoke
 import dev.dimension.flare.ui.presenter.settings.AccountEditFormState
@@ -106,13 +126,23 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import moe.tlaster.precompose.molecule.producePresenter
 
-private val AccountEditBannerHeight = 156.dp
-private val AccountEditAvatarSize = 96.dp
+private val AccountEditBannerHeight = 148.dp
+private val AccountEditAvatarSize = 88.dp
+private val AccountEditCardShape = RoundedCornerShape(24.dp)
+private val AccountEditFieldCardShape = RoundedCornerShape(20.dp)
+private val AccountEditInputShape = RoundedCornerShape(14.dp)
 
 private enum class ImagePickerTarget {
     Banner,
     Avatar,
 }
+
+private fun formatAndroidAccountHandle(key: MicroBlogKey): String =
+    if (key.host.isNotBlank()) {
+        "@${key.id.removePrefix("@")}@${key.host}"
+    } else {
+        key.id
+    }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -122,13 +152,32 @@ internal fun AccountEditScreen(
     onOpenNostrRelays: (MicroBlogKey) -> Unit,
     onOpenPluginSettings: (String) -> Unit,
 ) {
-    val context = LocalContext.current
-    val uriHandler = LocalUriHandler.current
     val state by producePresenter(key = "account_edit_$accountKey") {
         remember(accountKey) { AccountEditPresenter(accountKey) }.invoke()
     }
+    AccountEditScreenContent(
+        accountKey = accountKey,
+        state = state,
+        onBack = onBack,
+        onOpenNostrRelays = onOpenNostrRelays,
+        onOpenPluginSettings = onOpenPluginSettings,
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+internal fun AccountEditScreenContent(
+    accountKey: MicroBlogKey,
+    state: AccountEditState,
+    onBack: () -> Unit,
+    onOpenNostrRelays: (MicroBlogKey) -> Unit,
+    onOpenPluginSettings: (String) -> Unit,
+) {
+    val context = LocalContext.current
+    val uriHandler = LocalUriHandler.current
     val latestOnBack by rememberUpdatedState(onBack)
     val savedMessage = stringResource(id = R.string.media_save_success)
+    val topAppBarScrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
     var showDiscardDialog by remember(accountKey) { mutableStateOf(false) }
     var activeUrlDialogTarget by remember(accountKey) { mutableStateOf<ImagePickerTarget?>(null) }
@@ -187,12 +236,15 @@ internal fun AccountEditScreen(
                     UiStrings.AccountSettingsTitle
                 },
             ).resolveText()
+    val account = state.account.takeSuccess()
 
     FlareScaffold(
+        modifier = Modifier.nestedScroll(topAppBarScrollBehavior.nestedScrollConnection),
         topBar = {
-            FlareTopAppBar(
+            FlareLargeFlexibleTopAppBar(
                 title = { Text(text = titleText) },
                 navigationIcon = { BackButton(onBack = requestBack) },
+                scrollBehavior = topAppBarScrollBehavior,
                 actions = {
                     if (state.availability.canEditProfile) {
                         if (state.isSaving) {
@@ -204,11 +256,19 @@ internal fun AccountEditScreen(
                                 strokeWidth = 2.dp,
                             )
                         } else {
-                            TextButton(
+                            Button(
                                 onClick = state::save,
                                 enabled = state.canSave,
+                                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 0.dp),
+                                modifier =
+                                    Modifier
+                                        .padding(end = 12.dp)
+                                        .height(36.dp),
                             ) {
-                                Text(text = UiText.Localized(UiStrings.AccountEditSave).resolveText())
+                                Text(
+                                    text = UiText.Localized(UiStrings.AccountEditSave).resolveText(),
+                                    style = MaterialTheme.typography.labelLarge,
+                                )
                             }
                         }
                     }
@@ -223,7 +283,7 @@ internal fun AccountEditScreen(
                     .verticalScroll(rememberScrollState())
                     .padding(contentPadding)
                     .imePadding()
-                    .padding(bottom = 24.dp),
+                    .padding(top = 8.dp, bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             state.saveError?.let { errorText ->
@@ -237,6 +297,12 @@ internal fun AccountEditScreen(
             if (state.availability.canEditProfile) {
                 when (val draftState = state.profileDraftState) {
                     is UiState.Loading -> {
+                        if (account != null) {
+                            AccountIdentitySummaryCard(
+                                account = account,
+                                modifier = Modifier.padding(horizontal = screenHorizontalPadding),
+                            )
+                        }
                         Box(
                             modifier =
                                 Modifier
@@ -249,6 +315,12 @@ internal fun AccountEditScreen(
                     }
 
                     is UiState.Error -> {
+                        if (account != null) {
+                            AccountIdentitySummaryCard(
+                                account = account,
+                                modifier = Modifier.padding(horizontal = screenHorizontalPadding),
+                            )
+                        }
                         ProfileDraftErrorCard(
                             error = draftState.throwable,
                             onRetry = state::retryLoad,
@@ -258,6 +330,7 @@ internal fun AccountEditScreen(
 
                     is UiState.Success -> {
                         AccountEditFormContent(
+                            account = account,
                             form = draftState.data,
                             state = state,
                             bannerLocalUri = bannerLocalUri,
@@ -287,11 +360,17 @@ internal fun AccountEditScreen(
 
                     null -> Unit
                 }
+            } else if (account != null) {
+                AccountIdentitySummaryCard(
+                    account = account,
+                    modifier = Modifier.padding(horizontal = screenHorizontalPadding),
+                )
             }
 
             if (state.settingEntries.isNotEmpty()) {
                 AccountSettingEntriesSection(
                     entries = state.settingEntries,
+                    showHeader = state.availability.canEditProfile,
                     onEntryClick = { entry ->
                         when (entry) {
                             is AccountSettingEntry.Navigation -> {
@@ -445,7 +524,64 @@ private fun ProfileDraftErrorCard(
 }
 
 @Composable
+private fun AccountIdentitySummaryCard(
+    account: UiAccount,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = AccountEditCardShape,
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(
+                modifier =
+                    Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                TabIcon(
+                    icon = account.platformIcon,
+                    contentDescription = account.platformDisplayNameText.resolveText(),
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    size = 20.dp,
+                )
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = account.platformDisplayNameText.resolveText(),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = formatAndroidAccountHandle(account.accountKey),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun AccountEditFormContent(
+    account: UiAccount?,
     form: AccountEditFormState,
     state: AccountEditState,
     bannerLocalUri: Pair<FileItem, Uri>?,
@@ -460,6 +596,7 @@ private fun AccountEditFormContent(
     val enabled = !state.isSaving
     if (form.banner != null || form.avatar != null) {
         ProfileImagesEditor(
+            account = account,
             banner = form.banner,
             avatar = form.avatar,
             bannerLocalUri = bannerLocalUri,
@@ -473,34 +610,49 @@ private fun AccountEditFormContent(
             onEnterAvatarUrl = onEnterAvatarUrl,
             onRemoveAvatar = state::removeAvatar,
             onResetAvatar = onResetAvatar,
+            modifier = Modifier.padding(horizontal = screenHorizontalPadding),
+        )
+    } else if (account != null) {
+        AccountIdentitySummaryCard(
+            account = account,
+            modifier = Modifier.padding(horizontal = screenHorizontalPadding),
         )
     }
 
     if (form.displayName != null || form.bio != null) {
-        Column(
+        Surface(
+            shape = AccountEditCardShape,
+            color = MaterialTheme.colorScheme.surfaceContainerLowest,
             modifier =
                 Modifier
                     .fillMaxWidth()
                     .padding(horizontal = screenHorizontalPadding),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            form.displayName?.let { displayName ->
-                EditableCoreTextField(
-                    label = UiText.Localized(UiStrings.AccountEditDisplayName).resolveText(),
-                    state = displayName,
-                    singleLine = true,
-                    enabled = enabled,
-                    onValueChange = state::updateDisplayName,
-                )
-            }
-            form.bio?.let { bio ->
-                EditableCoreTextField(
-                    label = UiText.Localized(UiStrings.AccountEditBio).resolveText(),
-                    state = bio,
-                    singleLine = false,
-                    enabled = enabled,
-                    onValueChange = state::updateBio,
-                )
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                form.displayName?.let { displayName ->
+                    EditableCoreTextField(
+                        label = UiText.Localized(UiStrings.AccountEditDisplayName).resolveText(),
+                        state = displayName,
+                        singleLine = true,
+                        enabled = enabled,
+                        onValueChange = state::updateDisplayName,
+                    )
+                }
+                if (form.displayName != null && form.bio != null) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                }
+                form.bio?.let { bio ->
+                    EditableCoreTextField(
+                        label = UiText.Localized(UiStrings.AccountEditBio).resolveText(),
+                        state = bio,
+                        singleLine = false,
+                        enabled = enabled,
+                        onValueChange = state::updateBio,
+                    )
+                }
             }
         }
     }
@@ -517,6 +669,7 @@ private fun AccountEditFormContent(
 
 @Composable
 private fun ProfileImagesEditor(
+    account: UiAccount?,
     banner: EditableImageState?,
     avatar: EditableImageState?,
     bannerLocalUri: Pair<FileItem, Uri>?,
@@ -530,117 +683,189 @@ private fun ProfileImagesEditor(
     onEnterAvatarUrl: () -> Unit,
     onRemoveAvatar: () -> Unit,
     onResetAvatar: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     var showBannerMenu by remember { mutableStateOf(false) }
     var showAvatarMenu by remember { mutableStateOf(false) }
     val bannerLabel = UiText.Localized(UiStrings.AccountEditBanner).resolveText()
     val avatarLabel = UiText.Localized(UiStrings.AccountEditAvatar).resolveText()
+    val cardColor = MaterialTheme.colorScheme.surfaceContainerLowest
 
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Box(modifier = Modifier.fillMaxWidth()) {
-            if (banner != null) {
-                Box(
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .height(AccountEditBannerHeight)
-                            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                            .clickable(enabled = enabled) { showBannerMenu = true },
-                ) {
-                    EditableImagePreview(
-                        imageState = banner,
-                        localUri = bannerLocalUri,
-                        contentDescription = bannerLabel,
-                        isAvatar = false,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                    Surface(
-                        color = MaterialTheme.colorScheme.scrim.copy(alpha = 0.55f),
-                        contentColor = MaterialTheme.colorScheme.inverseOnSurface,
-                        shape = CircleShape,
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Surface(
+            shape = AccountEditCardShape,
+            color = cardColor,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Box(modifier = Modifier.fillMaxWidth().clip(AccountEditCardShape)) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    if (banner != null) {
+                        Box(
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .height(AccountEditBannerHeight)
+                                    .clickable(enabled = enabled) { showBannerMenu = true },
+                        ) {
+                            EditableImagePreview(
+                                imageState = banner,
+                                localUri = bannerLocalUri,
+                                contentDescription = bannerLabel,
+                                isAvatar = false,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                            Surface(
+                                color = Color.Black.copy(alpha = 0.56f),
+                                contentColor = Color.White,
+                                shape = CircleShape,
+                                modifier =
+                                    Modifier
+                                        .align(Alignment.BottomEnd)
+                                        .padding(12.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    FAIcon(
+                                        imageVector = FontAwesomeIcons.Solid.Camera,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(12.dp),
+                                        tint = Color.White,
+                                    )
+                                    Text(
+                                        text = bannerLabel,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = Color.White,
+                                    )
+                                }
+                            }
+                            ImageActionMenu(
+                                expanded = showBannerMenu,
+                                imageState = banner,
+                                onDismiss = { showBannerMenu = false },
+                                onChooseImage = onPickBanner,
+                                onEnterUrl = onEnterBannerUrl,
+                                onRemove = onRemoveBanner,
+                                onReset = onResetBanner,
+                            )
+                        }
+                    }
+
+                    Row(
                         modifier =
                             Modifier
-                                .align(Alignment.TopEnd)
-                                .padding(12.dp),
+                                .fillMaxWidth()
+                                .padding(
+                                    start = if (avatar != null) AccountEditAvatarSize + 28.dp else 16.dp,
+                                    end = 16.dp,
+                                    top = if (banner != null) 10.dp else 16.dp,
+                                    bottom = 14.dp,
+                                ),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        FAIcon(
-                            imageVector = FontAwesomeIcons.Solid.Camera,
-                            contentDescription = bannerLabel,
-                            modifier = Modifier.padding(10.dp).size(16.dp),
-                            tint = MaterialTheme.colorScheme.inverseOnSurface,
-                        )
+                        if (account != null) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    TabIcon(
+                                        icon = account.platformIcon,
+                                        contentDescription = null,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        size = 14.dp,
+                                    )
+                                    Text(
+                                        text = account.platformDisplayNameText.resolveText(),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                Text(
+                                    text = formatAndroidAccountHandle(account.accountKey),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        } else if (avatar != null) {
+                            Spacer(modifier = Modifier.height(AccountEditAvatarSize / 2 - 4.dp))
+                        }
                     }
-                    ImageActionMenu(
-                        expanded = showBannerMenu,
-                        imageState = banner,
-                        onDismiss = { showBannerMenu = false },
-                        onChooseImage = onPickBanner,
-                        onEnterUrl = onEnterBannerUrl,
-                        onRemove = onRemoveBanner,
-                        onReset = onResetBanner,
-                    )
                 }
-            }
 
-            if (avatar != null) {
-                val avatarTopPadding =
-                    if (banner != null) {
-                        AccountEditBannerHeight - AccountEditAvatarSize / 2
-                    } else {
-                        8.dp
-                    }
-                Box(
-                    modifier =
-                        Modifier
-                            .padding(start = screenHorizontalPadding, top = avatarTopPadding),
-                ) {
+                if (avatar != null) {
+                    val avatarTopPadding =
+                        if (banner != null) {
+                            AccountEditBannerHeight - AccountEditAvatarSize / 2
+                        } else {
+                            12.dp
+                        }
                     Box(
                         modifier =
-                            Modifier
-                                .size(AccountEditAvatarSize)
-                                .clickable(enabled = enabled) { showAvatarMenu = true },
+                            Modifier.padding(start = 16.dp, top = avatarTopPadding),
                     ) {
                         Box(
                             modifier =
                                 Modifier
-                                    .fillMaxSize()
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                                    .border(3.dp, MaterialTheme.colorScheme.background, CircleShape),
+                                    .size(AccountEditAvatarSize)
+                                    .clickable(enabled = enabled) { showAvatarMenu = true },
                         ) {
-                            EditableImagePreview(
-                                imageState = avatar,
-                                localUri = avatarLocalUri,
-                                contentDescription = avatarLabel,
-                                isAvatar = true,
-                                modifier = Modifier.fillMaxSize(),
-                            )
+                            Box(
+                                modifier =
+                                    Modifier
+                                        .fillMaxSize()
+                                        .clip(CircleShape)
+                                        .background(cardColor)
+                                        .border(4.dp, cardColor, CircleShape),
+                            ) {
+                                EditableImagePreview(
+                                    imageState = avatar,
+                                    localUri = avatarLocalUri,
+                                    contentDescription = avatarLabel,
+                                    isAvatar = true,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            }
+                            Surface(
+                                color = Color.Black.copy(alpha = 0.72f),
+                                contentColor = Color.White,
+                                shape = CircleShape,
+                                modifier =
+                                    Modifier
+                                        .align(Alignment.BottomEnd)
+                                        .border(2.dp, cardColor, CircleShape),
+                            ) {
+                                FAIcon(
+                                    imageVector = FontAwesomeIcons.Solid.Camera,
+                                    contentDescription = avatarLabel,
+                                    modifier = Modifier.padding(6.dp).size(12.dp),
+                                    tint = Color.White,
+                                )
+                            }
                         }
-                        Surface(
-                            color = MaterialTheme.colorScheme.scrim.copy(alpha = 0.65f),
-                            shape = CircleShape,
-                            modifier =
-                                Modifier
-                                    .align(Alignment.BottomEnd)
-                                    .border(2.dp, MaterialTheme.colorScheme.background, CircleShape),
-                        ) {
-                            FAIcon(
-                                imageVector = FontAwesomeIcons.Solid.Camera,
-                                contentDescription = avatarLabel,
-                                modifier = Modifier.padding(6.dp).size(12.dp),
-                                tint = MaterialTheme.colorScheme.inverseOnSurface,
-                            )
-                        }
+                        ImageActionMenu(
+                            expanded = showAvatarMenu,
+                            imageState = avatar,
+                            onDismiss = { showAvatarMenu = false },
+                            onChooseImage = onPickAvatar,
+                            onEnterUrl = onEnterAvatarUrl,
+                            onRemove = onRemoveAvatar,
+                            onReset = onResetAvatar,
+                        )
                     }
-                    ImageActionMenu(
-                        expanded = showAvatarMenu,
-                        imageState = avatar,
-                        onDismiss = { showAvatarMenu = false },
-                        onChooseImage = onPickAvatar,
-                        onEnterUrl = onEnterAvatarUrl,
-                        onRemove = onRemoveAvatar,
-                        onReset = onResetAvatar,
-                    )
                 }
             }
         }
@@ -650,7 +875,7 @@ private fun ProfileImagesEditor(
                 text = "$bannerLabel: ${error.toDisplayText()}",
                 color = MaterialTheme.colorScheme.error,
                 style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.padding(horizontal = screenHorizontalPadding),
+                modifier = Modifier.padding(horizontal = 6.dp),
             )
         }
         avatar?.error?.let { error ->
@@ -658,7 +883,7 @@ private fun ProfileImagesEditor(
                 text = "$avatarLabel: ${error.toDisplayText()}",
                 color = MaterialTheme.colorScheme.error,
                 style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.padding(horizontal = screenHorizontalPadding),
+                modifier = Modifier.padding(horizontal = 6.dp),
             )
         }
     }
@@ -747,15 +972,34 @@ private fun ImagePlaceholder(
     isAvatar: Boolean,
     modifier: Modifier = Modifier,
 ) {
+    val backgroundModifier =
+        if (isAvatar) {
+            Modifier.background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f))
+        } else {
+            Modifier.background(
+                Brush.linearGradient(
+                    colors =
+                        listOf(
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.62f),
+                            MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.52f),
+                        ),
+                ),
+            )
+        }
     Box(
-        modifier = modifier.background(MaterialTheme.colorScheme.surfaceContainerHighest),
+        modifier = modifier.then(backgroundModifier),
         contentAlignment = Alignment.Center,
     ) {
         FAIcon(
             imageVector = if (isAvatar) FontAwesomeIcons.Solid.User else FontAwesomeIcons.Solid.Image,
             contentDescription = null,
-            modifier = Modifier.size(if (isAvatar) 36.dp else 32.dp),
-            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+            modifier = Modifier.size(if (isAvatar) 34.dp else 28.dp),
+            tint =
+                if (isAvatar) {
+                    MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.65f)
+                } else {
+                    MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.5f)
+                },
         )
     }
 }
@@ -892,6 +1136,91 @@ private fun ImageUrlInputDialog(
 }
 
 @Composable
+private fun AccountEditCardTextField(
+    label: String,
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String?,
+    description: String?,
+    errorText: String?,
+    currentLength: Int,
+    maxLength: Int?,
+    singleLine: Boolean,
+    enabled: Boolean,
+    keyboardType: KeyboardType = KeyboardType.Text,
+    minLines: Int = if (singleLine) 1 else 3,
+    maxLines: Int = if (singleLine) 1 else 8,
+) {
+    val isOverLimit = maxLength != null && currentLength > maxLength
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            if (maxLength != null) {
+                Text(
+                    text = "$currentLength / $maxLength",
+                    style = MaterialTheme.typography.labelSmall,
+                    color =
+                        if (isOverLimit || errorText != null) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                )
+            }
+        }
+        if (description != null) {
+            Text(
+                text = description,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        TextField(
+            value = value,
+            onValueChange = onValueChange,
+            placeholder = placeholder?.let { { Text(text = it) } },
+            enabled = enabled,
+            singleLine = singleLine,
+            minLines = minLines,
+            maxLines = maxLines,
+            isError = errorText != null,
+            keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+            shape = AccountEditInputShape,
+            colors =
+                TextFieldDefaults.colors(
+                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                    disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.6f),
+                    errorContainerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.35f),
+                    focusedIndicatorColor = Color.Transparent,
+                    unfocusedIndicatorColor = Color.Transparent,
+                    disabledIndicatorColor = Color.Transparent,
+                    errorIndicatorColor = Color.Transparent,
+                ),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        if (errorText != null) {
+            Text(
+                text = errorText,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
+    }
+}
+
+@Composable
 private fun EditableCoreTextField(
     label: String,
     state: EditableTextState,
@@ -899,25 +1228,17 @@ private fun EditableCoreTextField(
     enabled: Boolean,
     onValueChange: (String) -> Unit,
 ) {
-    val errorText = state.error?.toDisplayText()
-    OutlinedTextField(
+    AccountEditCardTextField(
+        label = label,
         value = state.value,
         onValueChange = onValueChange,
-        label = { Text(text = label) },
-        placeholder = state.placeholder?.let { { Text(text = it.resolveText()) } },
-        enabled = enabled,
+        placeholder = state.placeholder?.resolveText(),
+        description = null,
+        errorText = state.error?.toDisplayText(),
+        currentLength = state.currentLength,
+        maxLength = state.maxLength,
         singleLine = singleLine,
-        minLines = if (singleLine) 1 else 3,
-        maxLines = if (singleLine) 1 else 8,
-        isError = errorText != null,
-        supportingText = {
-            FieldSupportingRow(
-                message = errorText,
-                currentLength = state.currentLength,
-                maxLength = state.maxLength,
-            )
-        },
-        modifier = Modifier.fillMaxWidth(),
+        enabled = enabled,
     )
 }
 
@@ -938,7 +1259,7 @@ private fun EditableSectionBlock(
                 text = title.resolveText(),
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(top = 4.dp),
+                modifier = Modifier.padding(start = 6.dp, top = 4.dp),
             )
         }
         section.fields.forEach { field ->
@@ -952,24 +1273,34 @@ private fun EditableSectionBlock(
                 }
 
                 is EditableFieldState.Toggle -> {
-                    SegmentedListItem(
-                        onClick = {
-                            if (enabled) {
-                                state.updateToggleField(field.id, !field.value)
-                            }
-                        },
-                        enabled = enabled,
-                        shapes = ListItemDefaults.single(),
-                        content = { Text(text = field.label.resolveText()) },
-                        supportingContent = field.description?.let { desc -> { Text(text = desc.resolveText()) } },
-                        trailingContent = {
-                            Switch(
-                                checked = field.value,
-                                onCheckedChange = { state.updateToggleField(field.id, it) },
-                                enabled = enabled,
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        SegmentedListItem(
+                            onClick = {
+                                if (enabled) {
+                                    state.updateToggleField(field.id, !field.value)
+                                }
+                            },
+                            enabled = enabled,
+                            shapes = ListItemDefaults.single(),
+                            content = { Text(text = field.label.resolveText()) },
+                            supportingContent = field.description?.let { desc -> { Text(text = desc.resolveText()) } },
+                            trailingContent = {
+                                Switch(
+                                    checked = field.value,
+                                    onCheckedChange = { state.updateToggleField(field.id, it) },
+                                    enabled = enabled,
+                                )
+                            },
+                        )
+                        field.error?.let { error ->
+                            Text(
+                                text = error.toDisplayText(),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.padding(horizontal = 12.dp),
                             )
-                        },
-                    )
+                        }
+                    }
                 }
 
                 is EditableFieldState.KeyValueList -> {
@@ -1007,34 +1338,35 @@ private fun EditableSectionTextField(
     enabled: Boolean,
     onValueChange: (String) -> Unit,
 ) {
-    val errorText = field.error?.toDisplayText()
-    val descriptionText = field.description?.resolveText()
     val keyboardType =
         when (field.inputKind) {
             AccountEditField.Text.InputKind.Plain -> KeyboardType.Text
             AccountEditField.Text.InputKind.Url -> KeyboardType.Uri
             AccountEditField.Text.InputKind.Date -> KeyboardType.Ascii
         }
-    OutlinedTextField(
-        value = field.value,
-        onValueChange = onValueChange,
-        label = { Text(text = field.label.resolveText()) },
-        placeholder = field.placeholder?.let { { Text(text = it.resolveText()) } },
-        enabled = enabled,
-        singleLine = field.singleLine,
-        minLines = if (field.singleLine) 1 else 2,
-        maxLines = if (field.singleLine) 1 else 6,
-        keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
-        isError = errorText != null,
-        supportingText = {
-            FieldSupportingRow(
-                message = errorText ?: descriptionText,
+    Surface(
+        shape = AccountEditFieldCardShape,
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Box(modifier = Modifier.padding(16.dp)) {
+            AccountEditCardTextField(
+                label = field.label.resolveText(),
+                value = field.value,
+                onValueChange = onValueChange,
+                placeholder = field.placeholder?.resolveText(),
+                description = field.description?.resolveText(),
+                errorText = field.error?.toDisplayText(),
                 currentLength = field.currentLength,
                 maxLength = field.maxLength,
+                singleLine = field.singleLine,
+                enabled = enabled,
+                keyboardType = keyboardType,
+                minLines = if (field.singleLine) 1 else 2,
+                maxLines = if (field.singleLine) 1 else 6,
             )
-        },
-        modifier = Modifier.fillMaxWidth(),
-    )
+        }
+    }
 }
 
 @Composable
@@ -1052,77 +1384,111 @@ private fun EditableKeyValueListField(
     val valuePlaceholder =
         field.valuePlaceholder?.resolveText()
             ?: UiText.Localized(UiStrings.AccountEditFieldValuePlaceholder).resolveText()
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Text(
-            text = field.label.resolveText(),
-            style = MaterialTheme.typography.titleSmall,
+    val inputColors =
+        TextFieldDefaults.colors(
+            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+            disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.6f),
+            focusedIndicatorColor = Color.Transparent,
+            unfocusedIndicatorColor = Color.Transparent,
+            disabledIndicatorColor = Color.Transparent,
         )
-        field.description?.let { desc ->
-            Text(
-                text = desc.resolveText(),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        field.items.forEach { entry ->
-            key(entry.id) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    OutlinedTextField(
-                        value = entry.key,
-                        onValueChange = { newKey -> onUpdateKey(entry.id, newKey) },
-                        label = { Text(text = keyPlaceholder) },
-                        enabled = enabled,
-                        singleLine = true,
-                        modifier = Modifier.weight(1f),
+
+    Surface(
+        shape = AccountEditFieldCardShape,
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = field.label.resolveText(),
+                    style = MaterialTheme.typography.titleSmall,
+                )
+                field.description?.let { desc ->
+                    Text(
+                        text = desc.resolveText(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    OutlinedTextField(
-                        value = entry.value,
-                        onValueChange = { newValue -> onUpdateValue(entry.id, newValue) },
-                        label = { Text(text = valuePlaceholder) },
-                        enabled = enabled,
-                        singleLine = true,
-                        modifier = Modifier.weight(1.3f),
-                    )
-                    IconButton(
-                        onClick = { onRemoveItem(entry.id) },
-                        enabled = enabled,
+                }
+            }
+            field.items.forEach { entry ->
+                key(entry.id) {
+                    Surface(
+                        shape = AccountEditInputShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
-                        FAIcon(
-                            imageVector = FontAwesomeIcons.Solid.Trash,
-                            contentDescription = stringResource(id = R.string.delete),
-                            modifier = Modifier.size(16.dp),
-                            tint = MaterialTheme.colorScheme.error,
-                        )
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                TextField(
+                                    value = entry.key,
+                                    onValueChange = { newKey -> onUpdateKey(entry.id, newKey) },
+                                    placeholder = { Text(text = keyPlaceholder) },
+                                    enabled = enabled,
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(10.dp),
+                                    colors = inputColors,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                IconButton(
+                                    onClick = { onRemoveItem(entry.id) },
+                                    enabled = enabled,
+                                ) {
+                                    FAIcon(
+                                        imageVector = FontAwesomeIcons.Solid.Trash,
+                                        contentDescription = stringResource(id = R.string.delete),
+                                        modifier = Modifier.size(15.dp),
+                                        tint = MaterialTheme.colorScheme.error,
+                                    )
+                                }
+                            }
+                            TextField(
+                                value = entry.value,
+                                onValueChange = { newValue -> onUpdateValue(entry.id, newValue) },
+                                placeholder = { Text(text = valuePlaceholder) },
+                                enabled = enabled,
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                                shape = RoundedCornerShape(10.dp),
+                                colors = inputColors,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
                     }
                 }
             }
-        }
-        field.error?.let { error ->
-            Text(
-                text = error.toDisplayText(),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error,
-            )
-        }
-        if (field.items.size < field.maxItems) {
-            TextButton(
-                onClick = onAddItem,
-                enabled = enabled,
-            ) {
-                FAIcon(
-                    imageVector = FontAwesomeIcons.Solid.Plus,
-                    contentDescription = null,
-                    modifier = Modifier.size(14.dp),
+            field.error?.let { error ->
+                Text(
+                    text = error.toDisplayText(),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
                 )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(text = UiText.Localized(UiStrings.AccountEditAddField).resolveText())
+            }
+            if (field.items.size < field.maxItems) {
+                FilledTonalButton(
+                    onClick = onAddItem,
+                    enabled = enabled,
+                ) {
+                    FAIcon(
+                        imageVector = FontAwesomeIcons.Solid.Plus,
+                        contentDescription = null,
+                        modifier = Modifier.size(13.dp),
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(text = UiText.Localized(UiStrings.AccountEditAddField).resolveText())
+                }
             }
         }
     }
@@ -1154,11 +1520,35 @@ private fun EditableSingleSelectField(
             supportingContent = field.description?.let { desc -> { Text(text = desc.resolveText()) } },
             trailingContent = {
                 Box {
-                    TextButton(
-                        onClick = { expanded = true },
+                    Surface(
+                        onClick = {
+                            if (enabled) {
+                                expanded = true
+                            }
+                        },
                         enabled = enabled,
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                     ) {
-                        Text(text = selectedOptionLabel)
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                text = selectedOptionLabel,
+                                style = MaterialTheme.typography.labelLarge,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            FAIcon(
+                                imageVector = FontAwesomeIcons.Solid.ChevronDown,
+                                contentDescription = null,
+                                modifier = Modifier.size(11.dp),
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            )
+                        }
                     }
                     FlareDropdownMenu(
                         expanded = expanded,
@@ -1191,16 +1581,25 @@ private fun EditableSingleSelectField(
                 text = error.toDisplayText(),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error,
-                modifier = Modifier.padding(horizontal = 16.dp),
+                modifier = Modifier.padding(horizontal = 12.dp),
             )
         }
     }
 }
 
+private fun UiIcon.toSettingBadgeColor(): ThemeIconData.Color =
+    when (this) {
+        UiIcon.List -> ThemeIconData.Color.DeepTeal
+        UiIcon.Settings -> ThemeIconData.Color.RoyalPurple
+        UiIcon.World -> ThemeIconData.Color.SapphireBlue
+        else -> ThemeIconData.Color.ImperialMagenta
+    }
+
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun AccountSettingEntriesSection(
     entries: List<AccountSettingEntry>,
+    showHeader: Boolean,
     onEntryClick: (AccountSettingEntry) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -1208,21 +1607,23 @@ private fun AccountSettingEntriesSection(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
     ) {
-        Text(
-            text = UiText.Localized(UiStrings.AccountEditSectionAccountSettings).resolveText(),
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(bottom = 4.dp),
-        )
+        if (showHeader) {
+            Text(
+                text = UiText.Localized(UiStrings.AccountEditSectionAccountSettings).resolveText(),
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(start = 6.dp, bottom = 4.dp),
+            )
+        }
         entries.forEachIndexed { index, entry ->
             SegmentedListItem(
                 onClick = { onEntryClick(entry) },
                 shapes = ListItemDefaults.segmentedShapes2(index, entries.size),
                 leadingContent = {
-                    FAIcon(
+                    ThemedIcon(
                         imageVector = entry.icon.toImageVector(),
                         contentDescription = null,
-                        modifier = Modifier.size(20.dp),
+                        color = entry.icon.toSettingBadgeColor(),
                     )
                 },
                 content = { Text(text = entry.title.resolveText()) },
@@ -1236,28 +1637,6 @@ private fun AccountSettingEntriesSection(
                     )
                 },
             )
-        }
-    }
-}
-
-@Composable
-private fun FieldSupportingRow(
-    message: String?,
-    currentLength: Int,
-    maxLength: Int?,
-) {
-    if (message == null && maxLength == null) return
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = message.orEmpty(),
-            modifier = Modifier.weight(1f),
-        )
-        if (maxLength != null) {
-            Text(text = "$currentLength / $maxLength")
         }
     }
 }

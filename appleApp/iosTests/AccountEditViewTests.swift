@@ -71,7 +71,8 @@ final class AccountEditViewTests: XCTestCase {
 
         let pdfText = try renderPDFText(makeFormContent(state: state, presentation: presentation))
         XCTAssertTrue(pdfText.contains("Managerelays"), "Expected settings row in rendered text: \(pdfText)")
-        XCTAssertTrue(pdfText.contains("Accountsettings"), "Expected settings section header in rendered text: \(pdfText)")
+        XCTAssertTrue(pdfText.contains("@alice@example.org"), "Expected account identity summary in settings-only mode: \(pdfText)")
+        XCTAssertFalse(pdfText.contains("Accountsettings"), "Settings-only mode should not duplicate the navigation title as a section header")
         XCTAssertFalse(pdfText.contains("Displayname"), "Settings-only mode must not render profile fields")
 
         let view = AccountEditContentView(

@@ -181,11 +181,22 @@ struct AccountEditContentView: View {
                         ProgressView()
                             .controlSize(.small)
                     } else {
+                        #if os(iOS)
                         Button(UiStrings.accountEditSave.text) {
                             state.save()
                         }
+                        .fontWeight(.semibold)
+                        .tint(.accentColor)
                         .disabled(!presentation.isSaveEnabled)
                         .accessibilityIdentifier("account_edit_save_button")
+                        #else
+                        Button(UiStrings.accountEditSave.text) {
+                            state.save()
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(!presentation.isSaveEnabled)
+                        .accessibilityIdentifier("account_edit_save_button")
+                        #endif
                     }
                 }
             }
@@ -451,6 +462,13 @@ struct AccountEditFormContentView: View {
 
     private static let singleSelectNoneTag = "__flare_account_edit_none__"
 
+    private var resolvedAccount: UiAccount? {
+        if case .success(let success) = onEnum(of: state.account) {
+            return success.data
+        }
+        return nil
+    }
+
     var body: some View {
         if let saveError = state.saveError {
             Section {
@@ -468,10 +486,37 @@ struct AccountEditFormContentView: View {
 
         if state.availability.canEditProfile, let draftState = state.profileDraftState {
             profileEditorSections(draftState: draftState)
+        } else if let account = resolvedAccount {
+            accountIdentitySummarySection(account: account)
         }
 
         if !displayedSettingEntries.isEmpty {
-            accountSettingsSection
+            accountSettingsSection(showHeader: state.availability.canEditProfile)
+        }
+    }
+
+    private func accountIdentitySummarySection(account: UiAccount) -> some View {
+        Section {
+            HStack(spacing: 12) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(Color.accentColor.opacity(0.14))
+                    TabIcon(icon: account.platformIcon, size: 18)
+                        .foregroundStyle(Color.accentColor)
+                }
+                .frame(width: 40, height: 40)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(verbatim: account.platformDisplayNameText.text)
+                        .font(.headline)
+                    Text(verbatim: formatAppleAccountHandle(account.accountKey))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.vertical, 4)
         }
     }
 
@@ -479,12 +524,18 @@ struct AccountEditFormContentView: View {
     private func profileEditorSections(draftState: UiState<AccountEditFormState>) -> some View {
         switch onEnum(of: draftState) {
         case .loading:
+            if let account = resolvedAccount {
+                accountIdentitySummarySection(account: account)
+            }
             Section {
                 ProgressView()
                     .frame(maxWidth: .infinity, alignment: .center)
                     .padding(.vertical, 24)
             }
         case .error(let error):
+            if let account = resolvedAccount {
+                accountIdentitySummarySection(account: account)
+            }
             Section {
                 VStack(alignment: .leading, spacing: 12) {
                     Text(verbatim: error.throwable.message ?? FlareAppleUILocalization.string("error", fallback: "Error"))
@@ -502,6 +553,7 @@ struct AccountEditFormContentView: View {
             if form.banner != nil || form.avatar != nil {
                 Section {
                     AccountEditHeaderPreview(
+                        account: resolvedAccount,
                         banner: form.banner,
                         avatar: form.avatar,
                         bannerLocalFile: bannerLocalFile,
@@ -512,7 +564,9 @@ struct AccountEditFormContentView: View {
                         onReset: onResetImage
                     )
                     .listRowInsets(EdgeInsets())
-                    .listRowBackground(Color.clear)
+                    #if os(iOS)
+                    .listRowBackground(Color(uiColor: .secondarySystemGroupedBackground))
+                    #endif
                 } footer: {
                     if form.banner?.error != nil || form.avatar?.error != nil {
                         VStack(alignment: .leading, spacing: 4) {
@@ -529,6 +583,8 @@ struct AccountEditFormContentView: View {
                         }
                     }
                 }
+            } else if let account = resolvedAccount {
+                accountIdentitySummarySection(account: account)
             }
 
             if form.displayName != nil || form.bio != nil {
@@ -659,7 +715,7 @@ struct AccountEditFormContentView: View {
             }
 
         case .keyValueList(let kvField):
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 10) {
                 Text(kvField.label.text)
                     .font(.subheadline.weight(.medium))
                 if let description = kvField.description_ {
@@ -668,6 +724,56 @@ struct AccountEditFormContentView: View {
                         .flareSecondaryText()
                 }
                 ForEach(kvField.items, id: \.id) { entry in
+                    #if os(iOS)
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(alignment: .center, spacing: 8) {
+                            AccountEditControlledTextField(
+                                value: entry.key,
+                                placeholder: kvField.keyPlaceholder?.text ?? UiStrings.accountEditFieldKeyPlaceholder.text,
+                                singleLine: true,
+                                inputKind: .plain,
+                                onValueChange: { newKey in
+                                    state.updateKeyValueKey(
+                                        fieldId: kvField.id,
+                                        rowId: entry.id,
+                                        key: newKey
+                                    )
+                                }
+                            )
+                            .font(.subheadline.weight(.medium))
+                            .frame(maxWidth: .infinity)
+                            Button(role: .destructive) {
+                                state.removeKeyValueItem(fieldId: kvField.id, rowId: entry.id)
+                            } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .foregroundStyle(.secondary)
+                            }
+                            .buttonStyle(.borderless)
+                            .accessibilityLabel(Text(FlareAppleUILocalization.string("delete", fallback: "Delete")))
+                        }
+                        Divider()
+                        AccountEditControlledTextField(
+                            value: entry.value,
+                            placeholder: kvField.valuePlaceholder?.text ?? UiStrings.accountEditFieldValuePlaceholder.text,
+                            singleLine: true,
+                            inputKind: .plain,
+                            onValueChange: { newValue in
+                                state.updateKeyValueValue(
+                                    fieldId: kvField.id,
+                                    rowId: entry.id,
+                                    value: newValue
+                                )
+                            }
+                        )
+                        .font(.subheadline)
+                        .frame(maxWidth: .infinity)
+                    }
+                    .padding(10)
+                    .background(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(Color.secondary.opacity(0.08))
+                    )
+                    #else
                     HStack(alignment: .center, spacing: 8) {
                         AccountEditControlledTextField(
                             value: entry.key,
@@ -682,7 +788,7 @@ struct AccountEditFormContentView: View {
                                 )
                             }
                         )
-                        .frame(maxWidth: .infinity)
+                        .frame(width: 150)
                         AccountEditControlledTextField(
                             value: entry.value,
                             placeholder: kvField.valuePlaceholder?.text ?? UiStrings.accountEditFieldValuePlaceholder.text,
@@ -705,6 +811,7 @@ struct AccountEditFormContentView: View {
                         .buttonStyle(.borderless)
                         .accessibilityLabel(Text(FlareAppleUILocalization.string("delete", fallback: "Delete")))
                     }
+                    #endif
                 }
                 if kvField.items.count < Int(kvField.maxItems) {
                     Button {
@@ -727,18 +834,43 @@ struct AccountEditFormContentView: View {
             .padding(.vertical, 2)
 
         case .singleSelect(let selectField):
-            VStack(alignment: .leading, spacing: 4) {
-                Picker(
-                    selection: Binding(
-                        get: { selectField.selectedId ?? Self.singleSelectNoneTag },
-                        set: { newValue in
-                            state.updateSingleSelectField(
-                                fieldId: selectField.id,
-                                selectedId: newValue == Self.singleSelectNoneTag ? nil : newValue
-                            )
-                        }
+            let selectionBinding = Binding<String>(
+                get: { selectField.selectedId ?? Self.singleSelectNoneTag },
+                set: { newValue in
+                    state.updateSingleSelectField(
+                        fieldId: selectField.id,
+                        selectedId: newValue == Self.singleSelectNoneTag ? nil : newValue
                     )
-                ) {
+                }
+            )
+            VStack(alignment: .leading, spacing: 4) {
+                #if os(iOS)
+                HStack(alignment: .center, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(selectField.label.text)
+                        if let description = selectField.description_ {
+                            Text(description.text)
+                                .font(.caption)
+                                .flareSecondaryText()
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    Picker(selectField.label.text, selection: selectionBinding) {
+                        if selectField.allowNone || selectField.selectedId == nil {
+                            Text(UiStrings.accountEditNone.text)
+                                .tag(Self.singleSelectNoneTag)
+                        }
+                        ForEach(selectField.options, id: \.id) { option in
+                            Text(option.label.text)
+                                .tag(option.id)
+                        }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.menu)
+                    .fixedSize()
+                }
+                #else
+                Picker(selection: selectionBinding) {
                     if selectField.allowNone || selectField.selectedId == nil {
                         Text(UiStrings.accountEditNone.text)
                             .tag(Self.singleSelectNoneTag)
@@ -757,6 +889,7 @@ struct AccountEditFormContentView: View {
                         }
                     }
                 }
+                #endif
                 if let error = selectField.error {
                     Text(validationErrorMessage(error))
                         .font(.caption)
@@ -766,7 +899,7 @@ struct AccountEditFormContentView: View {
         }
     }
 
-    private var accountSettingsSection: some View {
+    private func accountSettingsSection(showHeader: Bool) -> some View {
         Section {
             ForEach(displayedSettingEntries, id: \.id) { entry in
                 switch onEnum(of: entry) {
@@ -775,9 +908,15 @@ struct AccountEditFormContentView: View {
                         onOpenSettingDestination(navigation.destination)
                     } label: {
                         HStack(spacing: 12) {
-                            navigation.icon.image
-                                .foregroundStyle(.secondary)
-                                .frame(width: 20)
+                            ZStack {
+                                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                    .fill(Color.accentColor.opacity(0.14))
+                                navigation.icon.image
+                                    .font(.system(size: 13))
+                                    .foregroundStyle(Color.accentColor)
+                            }
+                            .frame(width: 28, height: 28)
+
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(navigation.title.text)
                                     .foregroundStyle(.primary)
@@ -799,7 +938,9 @@ struct AccountEditFormContentView: View {
                 }
             }
         } header: {
-            Text(UiStrings.accountEditSectionAccountSettings.text)
+            if showHeader {
+                Text(UiStrings.accountEditSectionAccountSettings.text)
+            }
         }
     }
 
@@ -841,7 +982,16 @@ enum AccountEditImageTarget: Identifiable {
     var id: Self { self }
 }
 
+private func formatAppleAccountHandle(_ key: MicroBlogKey) -> String {
+    if !key.host.isEmpty {
+        let cleanId = key.id.hasPrefix("@") ? String(key.id.dropFirst()) : key.id
+        return "@\(cleanId)@\(key.host)"
+    }
+    return key.id
+}
+
 struct AccountEditHeaderPreview: View {
+    let account: UiAccount?
     let banner: EditableImageState?
     let avatar: EditableImageState?
     let bannerLocalFile: ComposeMediaFile?
@@ -851,8 +1001,38 @@ struct AccountEditHeaderPreview: View {
     let onRemove: (AccountEditImageTarget) -> Void
     let onReset: (AccountEditImageTarget) -> Void
 
+    init(
+        account: UiAccount? = nil,
+        banner: EditableImageState?,
+        avatar: EditableImageState?,
+        bannerLocalFile: ComposeMediaFile?,
+        avatarLocalFile: ComposeMediaFile?,
+        onChooseImage: @escaping (AccountEditImageTarget) -> Void,
+        onEnterUrl: @escaping (AccountEditImageTarget, String?) -> Void,
+        onRemove: @escaping (AccountEditImageTarget) -> Void,
+        onReset: @escaping (AccountEditImageTarget) -> Void
+    ) {
+        self.account = account
+        self.banner = banner
+        self.avatar = avatar
+        self.bannerLocalFile = bannerLocalFile
+        self.avatarLocalFile = avatarLocalFile
+        self.onChooseImage = onChooseImage
+        self.onEnterUrl = onEnterUrl
+        self.onRemove = onRemove
+        self.onReset = onReset
+    }
+
     private let bannerHeight: CGFloat = 140
     private let avatarSize: CGFloat = 84
+
+    private var ringColor: Color {
+        #if os(iOS)
+        Color(uiColor: .secondarySystemGroupedBackground)
+        #else
+        Color(nsColor: .controlBackgroundColor)
+        #endif
+    }
 
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -868,6 +1048,27 @@ struct AccountEditHeaderPreview: View {
                         .frame(height: bannerHeight)
                         .clipped()
 
+                        #if os(macOS)
+                        Label {
+                            Text(UiStrings.accountEditBanner.text)
+                        } icon: {
+                            Image(systemName: "camera")
+                        }
+                        .font(.caption.weight(.medium))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .foregroundStyle(.white)
+                        .background(.black.opacity(0.62), in: Capsule())
+                        .overlay {
+                            imageSlotMenu(slot: banner, target: .banner) {
+                                Color.clear
+                            }
+                            .menuStyle(.borderlessButton)
+                            .menuIndicator(.hidden)
+                            .opacity(0.02)
+                        }
+                        .padding(10)
+                        #else
                         imageSlotMenu(slot: banner, target: .banner) {
                             Label {
                                 Text(UiStrings.accountEditBanner.text)
@@ -880,26 +1081,44 @@ struct AccountEditHeaderPreview: View {
                             .foregroundStyle(.white)
                             .background(.black.opacity(0.6), in: Capsule())
                         }
-                        #if os(macOS)
-                        .menuStyle(.borderlessButton)
-                        .menuIndicator(.hidden)
-                        .fixedSize()
-                        #endif
                         .padding(10)
+                        #endif
                     }
                 } else {
                     Color.clear
-                        .frame(height: avatar != nil ? avatarSize / 2 + 16 : 0)
+                        .frame(height: avatar != nil ? avatarSize / 2 + 12 : 0)
                 }
 
-                if avatar != nil {
-                    Color.clear
-                        .frame(height: banner != nil ? avatarSize / 2 + 8 : avatarSize + 16)
+                HStack(alignment: .center, spacing: 8) {
+                    if let account {
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack(spacing: 6) {
+                                TabIcon(icon: account.platformIcon, size: 14)
+                                    .foregroundStyle(Color.accentColor)
+                                Text(verbatim: account.platformDisplayNameText.text)
+                                    .font(.subheadline.weight(.semibold))
+                                    .lineLimit(1)
+                            }
+                            Text(verbatim: formatAppleAccountHandle(account.accountKey))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                        Spacer(minLength: 0)
+                    } else if avatar != nil {
+                        Color.clear
+                            .frame(height: banner != nil ? avatarSize / 2 - 4 : avatarSize)
+                    }
                 }
+                .padding(.leading, avatar != nil ? avatarSize + 28 : 16)
+                .padding(.trailing, 16)
+                .padding(.top, banner != nil ? 10 : 12)
+                .padding(.bottom, 14)
+                .frame(minHeight: avatar != nil ? avatarSize / 2 + 12 : 0, alignment: .top)
             }
 
             if let avatar {
-                let topOffset = banner != nil ? bannerHeight - avatarSize / 2 : 8
+                let topOffset = banner != nil ? bannerHeight - avatarSize / 2 : 12
                 #if os(macOS)
                 ZStack(alignment: .bottomTrailing) {
                     slotImageView(
@@ -911,23 +1130,26 @@ struct AccountEditHeaderPreview: View {
                     .clipShape(Circle())
                     .overlay {
                         Circle()
-                            .stroke(Color.flareSystemGroupedBackground, lineWidth: 3)
+                            .stroke(ringColor, lineWidth: 3.5)
                     }
 
-                    imageSlotMenu(slot: avatar, target: .avatar) {
-                        Image(systemName: "camera")
-                            .font(.caption2)
-                            .foregroundStyle(.white)
-                            .padding(6)
-                            .background(.black.opacity(0.72), in: Circle())
-                            .overlay {
-                                Circle()
-                                    .stroke(Color.flareSystemGroupedBackground, lineWidth: 2)
+                    Image(systemName: "camera")
+                        .font(.caption2)
+                        .foregroundStyle(.white)
+                        .padding(6)
+                        .background(.black.opacity(0.74), in: Circle())
+                        .overlay {
+                            Circle()
+                                .stroke(ringColor, lineWidth: 2)
+                        }
+                        .overlay {
+                            imageSlotMenu(slot: avatar, target: .avatar) {
+                                Color.clear
                             }
-                    }
-                    .menuStyle(.borderlessButton)
-                    .menuIndicator(.hidden)
-                    .fixedSize()
+                            .menuStyle(.borderlessButton)
+                            .menuIndicator(.hidden)
+                            .opacity(0.02)
+                        }
                 }
                 .padding(.leading, 16)
                 .padding(.top, topOffset)
@@ -943,17 +1165,17 @@ struct AccountEditHeaderPreview: View {
                         .clipShape(Circle())
                         .overlay {
                             Circle()
-                                .stroke(Color.flareSystemGroupedBackground, lineWidth: 3)
+                                .stroke(ringColor, lineWidth: 3.5)
                         }
 
                         Image(systemName: "camera")
                             .font(.caption2)
                             .foregroundStyle(.white)
                             .padding(6)
-                            .background(.black.opacity(0.7), in: Circle())
+                            .background(.black.opacity(0.72), in: Circle())
                             .overlay {
                                 Circle()
-                                    .stroke(Color.flareSystemGroupedBackground, lineWidth: 2)
+                                    .stroke(ringColor, lineWidth: 2)
                             }
                     }
                 }
@@ -1004,8 +1226,19 @@ struct AccountEditHeaderPreview: View {
 
     private func placeholderView(isAvatar: Bool, isRemoved: Bool) -> some View {
         ZStack {
-            Color.flareSystemGroupedBackground
-            Color.secondary.opacity(isAvatar ? 0.22 : 0.16)
+            ringColor
+            if isAvatar {
+                Color.accentColor.opacity(0.14)
+            } else {
+                LinearGradient(
+                    colors: [
+                        Color.accentColor.opacity(0.18),
+                        Color.secondary.opacity(0.14),
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+            }
             Image(fontAwesome: isRemoved ? .trash : (isAvatar ? .circleUser : .image))
                 .font(.system(size: isAvatar ? 30 : 24))
                 .foregroundStyle(.secondary)
