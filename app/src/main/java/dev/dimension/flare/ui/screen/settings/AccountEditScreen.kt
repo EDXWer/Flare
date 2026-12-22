@@ -598,25 +598,31 @@ private fun ProfileImagesEditor(
                         modifier =
                             Modifier
                                 .size(AccountEditAvatarSize)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                                .border(3.dp, MaterialTheme.colorScheme.background, CircleShape)
                                 .clickable(enabled = enabled) { showAvatarMenu = true },
                     ) {
-                        EditableImagePreview(
-                            imageState = avatar,
-                            localUri = avatarLocalUri,
-                            contentDescription = avatarLabel,
-                            isAvatar = true,
-                            modifier = Modifier.fillMaxSize(),
-                        )
+                        Box(
+                            modifier =
+                                Modifier
+                                    .fillMaxSize()
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                    .border(3.dp, MaterialTheme.colorScheme.background, CircleShape),
+                        ) {
+                            EditableImagePreview(
+                                imageState = avatar,
+                                localUri = avatarLocalUri,
+                                contentDescription = avatarLabel,
+                                isAvatar = true,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
                         Surface(
-                            color = MaterialTheme.colorScheme.scrim.copy(alpha = 0.55f),
+                            color = MaterialTheme.colorScheme.scrim.copy(alpha = 0.65f),
                             shape = CircleShape,
                             modifier =
                                 Modifier
                                     .align(Alignment.BottomEnd)
-                                    .padding(6.dp),
+                                    .border(2.dp, MaterialTheme.colorScheme.background, CircleShape),
                         ) {
                             FAIcon(
                                 imageVector = FontAwesomeIcons.Solid.Camera,

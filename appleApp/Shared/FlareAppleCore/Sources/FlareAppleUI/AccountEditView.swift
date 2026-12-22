@@ -880,6 +880,11 @@ struct AccountEditHeaderPreview: View {
                             .foregroundStyle(.white)
                             .background(.black.opacity(0.6), in: Capsule())
                         }
+                        #if os(macOS)
+                        .menuStyle(.borderlessButton)
+                        .menuIndicator(.hidden)
+                        .fixedSize()
+                        #endif
                         .padding(10)
                     }
                 } else {
@@ -895,6 +900,38 @@ struct AccountEditHeaderPreview: View {
 
             if let avatar {
                 let topOffset = banner != nil ? bannerHeight - avatarSize / 2 : 8
+                #if os(macOS)
+                ZStack(alignment: .bottomTrailing) {
+                    slotImageView(
+                        slot: avatar,
+                        localFile: avatarLocalFile,
+                        isAvatar: true
+                    )
+                    .frame(width: avatarSize, height: avatarSize)
+                    .clipShape(Circle())
+                    .overlay {
+                        Circle()
+                            .stroke(Color.flareSystemGroupedBackground, lineWidth: 3)
+                    }
+
+                    imageSlotMenu(slot: avatar, target: .avatar) {
+                        Image(systemName: "camera")
+                            .font(.caption2)
+                            .foregroundStyle(.white)
+                            .padding(6)
+                            .background(.black.opacity(0.72), in: Circle())
+                            .overlay {
+                                Circle()
+                                    .stroke(Color.flareSystemGroupedBackground, lineWidth: 2)
+                            }
+                    }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                }
+                .padding(.leading, 16)
+                .padding(.top, topOffset)
+                #else
                 imageSlotMenu(slot: avatar, target: .avatar) {
                     ZStack(alignment: .bottomTrailing) {
                         slotImageView(
@@ -920,8 +957,11 @@ struct AccountEditHeaderPreview: View {
                             }
                     }
                 }
+                .buttonStyle(.plain)
+                .tint(.secondary)
                 .padding(.leading, 16)
                 .padding(.top, topOffset)
+                #endif
             }
         }
         .accessibilityElement(children: .contain)
@@ -964,8 +1004,10 @@ struct AccountEditHeaderPreview: View {
 
     private func placeholderView(isAvatar: Bool, isRemoved: Bool) -> some View {
         ZStack {
-            Color.flareSecondarySystemBackground
+            Color.flareSystemGroupedBackground
+            Color.secondary.opacity(isAvatar ? 0.22 : 0.16)
             Image(fontAwesome: isRemoved ? .trash : (isAvatar ? .circleUser : .image))
+                .font(.system(size: isAvatar ? 30 : 24))
                 .foregroundStyle(.secondary)
         }
     }
@@ -1098,6 +1140,10 @@ private struct AccountEditControlledTextField: View {
         .keyboardType(inputKind == .url ? .URL : .default)
         .textInputAutocapitalization(inputKind == .url || inputKind == .date ? .never : .sentences)
         .autocorrectionDisabled(inputKind == .url || inputKind == .date)
+        #elseif os(macOS)
+        .labelsHidden()
+        .textFieldStyle(.roundedBorder)
+        .multilineTextAlignment(.leading)
         #endif
         .onChange(of: localText) { _, newValue in
             guard newValue != lastDispatched else { return }

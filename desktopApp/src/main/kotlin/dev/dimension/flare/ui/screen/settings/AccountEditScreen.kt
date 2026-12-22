@@ -587,7 +587,8 @@ private fun DesktopProfileImagesEditor(
                                 .padding(horizontal = screenHorizontalPadding)
                                 .height(AccountEditBannerHeight)
                                 .clip(FluentTheme.shapes.control)
-                                .background(FluentTheme.colors.background.card.secondary)
+                                .background(FluentTheme.colors.text.text.secondary.copy(alpha = 0.12f))
+                                .border(1.dp, FluentTheme.colors.stroke.card.default, FluentTheme.shapes.control)
                                 .clickable(enabled = enabled) { isFlyoutVisible = true },
                     ) {
                         DesktopEditableImagePreview(
@@ -602,7 +603,8 @@ private fun DesktopProfileImagesEditor(
                                     .align(Alignment.TopEnd)
                                     .padding(12.dp)
                                     .clip(CircleShape)
-                                    .background(FluentTheme.colors.background.solid.base.copy(alpha = 0.8f)),
+                                    .background(FluentTheme.colors.background.solid.base.copy(alpha = 0.88f))
+                                    .border(1.dp, FluentTheme.colors.stroke.card.default, CircleShape),
                         ) {
                             FAIcon(
                                 imageVector = FontAwesomeIcons.Solid.Camera,
@@ -644,24 +646,31 @@ private fun DesktopProfileImagesEditor(
                             modifier =
                                 Modifier
                                     .size(AccountEditAvatarSize)
-                                    .clip(CircleShape)
-                                    .background(FluentTheme.colors.background.card.default)
-                                    .border(3.dp, FluentTheme.colors.background.solid.base, CircleShape)
                                     .clickable(enabled = enabled) { isFlyoutVisible = true },
                         ) {
-                            DesktopEditableImagePreview(
-                                imageState = avatar,
-                                contentDescription = avatarLabel,
-                                isAvatar = true,
-                                modifier = Modifier.fillMaxSize(),
-                            )
+                            Box(
+                                modifier =
+                                    Modifier
+                                        .fillMaxSize()
+                                        .clip(CircleShape)
+                                        .background(FluentTheme.colors.background.solid.base)
+                                        .background(FluentTheme.colors.text.text.secondary.copy(alpha = 0.16f))
+                                        .border(3.dp, FluentTheme.colors.background.solid.base, CircleShape),
+                            ) {
+                                DesktopEditableImagePreview(
+                                    imageState = avatar,
+                                    contentDescription = avatarLabel,
+                                    isAvatar = true,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            }
                             Box(
                                 modifier =
                                     Modifier
                                         .align(Alignment.BottomEnd)
-                                        .padding(6.dp)
                                         .clip(CircleShape)
-                                        .background(FluentTheme.colors.background.solid.base.copy(alpha = 0.8f)),
+                                        .background(FluentTheme.colors.background.solid.base)
+                                        .border(1.5.dp, FluentTheme.colors.stroke.card.default, CircleShape),
                             ) {
                                 FAIcon(
                                     imageVector = FontAwesomeIcons.Solid.Camera,
