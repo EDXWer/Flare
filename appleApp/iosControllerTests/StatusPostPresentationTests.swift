@@ -136,6 +136,124 @@ final class StatusPostPresentationTests: XCTestCase {
         XCTAssertGreaterThan(expanded, collapsed)
     }
 
+    func testReplyPreviewFontsMatchMainPostBodyAndSecondarySizing() throws {
+        let now = Int64(Date().timeIntervalSince1970 * 1000)
+        let replyDate = KotlinInstant.companion.fromEpochMilliseconds(epochMilliseconds: now - 120_000).toUi()
+        let root = replyPost("root-font", text: "Main post body text", replyToHandle: nil)
+        let replyUser = UiProfile(
+            key: MicroBlogKey(id: "reply-author", host: "weibo.com"),
+            handle: UiHandle(raw: "reply-author", host: "weibo.com", displayOverride: "@reply-author"),
+            avatar: nil as UiMediaImage?,
+            nameInternal: replyPost("reply-name", text: "Reply Author").content.original,
+            platformId: "VVo",
+            platformIcon: IconType.Material(icon: .world),
+            clickEvent: ClickEventNoop.shared,
+            banner: nil,
+            description: nil,
+            sourceLanguages: [],
+            translationDisplayState: .hidden,
+            matrices: UiProfile.Matrices(fansCount: 0, followsCount: 0, statusesCount: 0, platformFansCount: nil),
+            mark: [],
+            bottomContent: nil,
+            pluginId: nil,
+            clearedMarks: [],
+            url: nil,
+            descriptionTranslation: nil,
+            translationBar: nil
+        )
+        let reply = replyPost("reply-1", text: "Reply body text", user: replyUser, replyToHandle: nil,
+                              createdAt: replyDate, authorSubtitle: "Reply Subtitle")
+        let cwReply = replyPost("reply-2", text: "Hidden body", user: replyUser, replyToHandle: nil,
+                                createdAt: replyDate, contentWarning: "Reply CW")
+        let preview = UiTimelineV2.ReplyPreview(
+            items: [reply, cwReply],
+            target: ClickEventDeeplink(url: "https://weibo.example/replies"),
+            totalCount: KotlinLong(value: 8)
+        )
+
+        func renderedFont(in richText: RichTextUIView) -> UIFont? {
+            if let attributed = descendants(richText).compactMap({ ($0 as? UILabel)?.attributedText }).first(where: { $0.length > 0 }),
+               let font = attributed.attribute(.font, at: 0, effectiveRange: nil) as? UIFont {
+                return font
+            }
+            if let attributed = descendants(richText).compactMap({ ($0 as? UITextView)?.attributedText }).first(where: { $0.length > 0 }),
+               let font = attributed.attribute(.font, at: 0, effectiveRange: nil) as? UIFont {
+                return font
+            }
+            return nil
+        }
+
+        for category in [UIContentSizeCategory.medium, .large, .extraExtraExtraLarge] {
+            let expectedBody = UIFont.preferredFont(
+                forTextStyle: .body,
+                compatibleWith: UITraitCollection(preferredContentSizeCategory: category)
+            ).pointSize
+            let expectedSecondary = max(expectedBody - 2, 1)
+
+            let appearance = StatusUIKitAppearance(
+                timeline: TimelineAppearance.companion.Default,
+                preferredContentSizeCategory: category
+            )
+            let statusView = StatusUIKitView()
+            statusView.configure(data: root, appearance: appearance, showTranslate: false, replyPreview: preview)
+            statusView.prepareForFitting(width: 360)
+            statusView.frame = CGRect(x: 0, y: 0, width: 360, height: try XCTUnwrap(statusView.timelineHeight(for: 360)))
+            statusView.layoutIfNeeded()
+
+            let previewView = try XCTUnwrap(descendants(statusView).compactMap { $0 as? ReplyPreviewUIView }.first)
+            let mainPostBodyRichText = try XCTUnwrap(
+                statusView.subviews.compactMap { $0 as? RichTextUIView }.first { !$0.isHidden },
+                "\(category)"
+            )
+            let mainPostBodyFont = try XCTUnwrap(renderedFont(in: mainPostBodyRichText), "\(category)")
+            XCTAssertEqual(mainPostBodyFont.pointSize, expectedBody, accuracy: 0.01, "\(category)")
+
+            let richTexts = descendants(previewView).compactMap { $0 as? RichTextUIView }.filter { !$0.isHidden }
+            XCTAssertEqual(richTexts.count, 4, "\(category)")
+            for richText in richTexts {
+                let font = try XCTUnwrap(renderedFont(in: richText), "\(category)")
+                XCTAssertEqual(font.pointSize, mainPostBodyFont.pointSize, accuracy: 0.01, "\(category)")
+            }
+            let authorRichTexts = richTexts.filter { $0.lineLimit == 1 }
+            XCTAssertEqual(authorRichTexts.count, 2, "\(category)")
+            for author in authorRichTexts {
+                let font = try XCTUnwrap(renderedFont(in: author), "\(category)")
+                let traits = font.fontDescriptor.object(forKey: .traits) as? [UIFontDescriptor.TraitKey: Any]
+                let weight = (traits?[.weight] as? CGFloat) ?? 0
+                XCTAssertGreaterThanOrEqual(weight, UIFont.Weight.semibold.rawValue - 0.05, "\(category)")
+            }
+
+            let dateLabels = descendants(previewView).compactMap { $0 as? DateTimeUILabel }.filter { !$0.isHidden }
+            XCTAssertEqual(dateLabels.count, 2, "\(category)")
+            for label in dateLabels {
+                XCTAssertEqual(label.font.pointSize, expectedSecondary, accuracy: 0.01, "\(category)")
+            }
+
+            let subtitleLabel = try XCTUnwrap(
+                descendants(previewView)
+                    .compactMap { $0 as? UILabel }
+                    .first { !$0.isHidden && $0.text == "Reply Subtitle" },
+                "\(category)"
+            )
+            XCTAssertEqual(subtitleLabel.font.pointSize, expectedSecondary, accuracy: 0.01, "\(category)")
+
+            let actionButton = try XCTUnwrap(previewView.subviews.compactMap { $0 as? UIButton }.first { !$0.isHidden })
+            let actionAttr = try XCTUnwrap(actionButton.attributedTitle(for: .normal))
+            let actionFont = try XCTUnwrap(actionAttr.attribute(.font, at: 0, effectiveRange: nil) as? UIFont)
+            XCTAssertEqual(actionFont.pointSize, expectedSecondary, accuracy: 0.01, "\(category)")
+
+            let cwButton = try XCTUnwrap(
+                descendants(previewView)
+                    .compactMap { $0 as? UIButton }
+                    .first { !$0.isHidden && $0 !== actionButton },
+                "\(category)"
+            )
+            let cwAttr = try XCTUnwrap(cwButton.attributedTitle(for: .normal))
+            let cwFont = try XCTUnwrap(cwAttr.attribute(.font, at: 0, effectiveRange: nil) as? UIFont)
+            XCTAssertEqual(cwFont.pointSize, expectedBody, accuracy: 0.01, "\(category)")
+        }
+    }
+
     func testLongRepostNameLeavesRoomForTheLocalizedLabel() throws {
         let name = "サムライ忍者GREENTEA / 原田くくま🥷🇯🇵"
         let style = RenderTextStyle(link: nil, bold: false, italic: false, strikethrough: false,
@@ -1131,7 +1249,8 @@ final class StatusPostPresentationTests: XCTestCase {
                            translationDisplayState: TranslationDisplayState = .hidden,
                            visibility: UiTimelineV2.PostVisibility? = nil, createdAt: UiDateTime? = nil,
                            card: UiCard? = nil, communityNote: UiCommunityNote? = nil,
-                           contentWarning: String? = nil, poll: UiPoll? = nil) -> UiTimelineV2.Post {
+                           contentWarning: String? = nil, poll: UiPoll? = nil,
+                           authorSubtitle: String? = nil) -> UiTimelineV2.Post {
         let style = RenderTextStyle(link: nil, bold: false, italic: false, strikethrough: false,
                                     monospace: false, code: false, underline: false, small: false, time: false, imageLink: nil)
         let rich = UiRichText(renderRuns: text.isEmpty ? [] : [RenderContent.Text(runs: [RenderRun.Text(text: text, style: style)], block: RenderBlockStyle())],
@@ -1150,7 +1269,7 @@ final class StatusPostPresentationTests: XCTestCase {
                                 createdAt: createdAt ?? KotlinInstant.companion.fromEpochMilliseconds(epochMilliseconds: 0).toUi(),
                                 emojiReactions: [], sourceChannel: nil, visibility: visibility, replyToHandle: replyToHandle,
                                 references: [], clickEvent: ClickEventNoop.shared, mediaClickPolicy: .openStatusMedia,
-                                accountType: AccountType.Guest.shared, itemKey: id, pluginId: nil, authorSubtitleInternal: nil, communityNote: communityNote,
+                                accountType: AccountType.Guest.shared, itemKey: id, pluginId: nil, authorSubtitleInternal: authorSubtitle, communityNote: communityNote,
                                 pluginWidgets: [], translationBar: nil, detectedSourceLanguage: nil, translationSuppressed: false, canTriggerTranslation: true)
     }
 }
