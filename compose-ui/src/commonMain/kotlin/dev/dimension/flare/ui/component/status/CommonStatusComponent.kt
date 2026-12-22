@@ -130,8 +130,8 @@ import dev.dimension.flare.compose.ui.vote
 import dev.dimension.flare.data.datasource.microblog.ActionMenu
 import dev.dimension.flare.data.datasource.microblog.applyPostActionLayout
 import dev.dimension.flare.data.model.PostActionStyle
+import dev.dimension.flare.data.model.PostMediaLayout
 import dev.dimension.flare.data.model.TimelineDisplayMode
-import dev.dimension.flare.data.model.TimelineMediaLayout
 import dev.dimension.flare.ui.component.AdaptiveGrid
 import dev.dimension.flare.ui.component.AvatarComponent
 import dev.dimension.flare.ui.component.AvatarScaleRole
@@ -293,7 +293,7 @@ public fun CommonStatusComponent(
                 item.user != null &&
                 showMedia &&
                 allowMediaCarousel &&
-                appearanceSettings.mediaLayout == TimelineMediaLayout.Carousel &&
+                appearanceSettings.mediaLayout.resolve(item.preferredMediaLayout) == PostMediaLayout.Carousel &&
                 item.images.size > 1
         Row(
             modifier =
