@@ -18,12 +18,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -32,9 +34,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.delete
-import androidx.compose.foundation.text.input.insert
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -51,14 +53,17 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.material3.surfaceColorAtElevation
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -77,7 +82,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -85,9 +90,9 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.PopupProperties
 import compose.icons.FontAwesomeIcons
 import compose.icons.fontawesomeicons.Solid
@@ -109,12 +114,15 @@ import dev.dimension.flare.model.AccountType
 import dev.dimension.flare.ui.component.AvatarComponent
 import dev.dimension.flare.ui.component.ComposeReplyRestrictionMenu
 import dev.dimension.flare.ui.component.EmojiPicker
+import dev.dimension.flare.ui.component.EmojiPickerDismissAction
 import dev.dimension.flare.ui.component.FAIcon
 import dev.dimension.flare.ui.component.FlareDropdownMenu
 import dev.dimension.flare.ui.component.FlareTopAppBar
 import dev.dimension.flare.ui.component.LocalTimelineAppearance
 import dev.dimension.flare.ui.component.NetworkImage
 import dev.dimension.flare.ui.component.TabIcon
+import dev.dimension.flare.ui.component.platform.LocalWindowSizeClass
+import dev.dimension.flare.ui.component.platform.WindowSizeClass
 import dev.dimension.flare.ui.component.status.CommonStatusComponent
 import dev.dimension.flare.ui.component.status.LocalStatusBackgroundColor
 import dev.dimension.flare.ui.component.status.StatusComponentDefaults
@@ -139,6 +147,7 @@ import dev.dimension.flare.ui.theme.screenHorizontalPadding
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.launch
 import moe.tlaster.precompose.molecule.producePresenter
 import org.koin.compose.koinInject
 import java.util.Locale
@@ -186,6 +195,8 @@ internal fun ComposeScreen(
     onOpenDraftBox: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val isExpandedLayout = LocalWindowSizeClass.current != WindowSizeClass.Compact
     val editAltTextLabel = stringResource(R.string.compose_edit_alt_text)
     val state by producePresenter(key = "compose") {
         composePresenter(
@@ -934,7 +945,11 @@ internal fun ComposeScreen(
                     AnimatedVisibility(emojis.size > 0) {
                         IconButton(
                             onClick = {
-                                state.setShowEmojiMenu(!state.showEmojiMenu)
+                                val nextVisible = !state.showEmojiMenu
+                                if (nextVisible && !isExpandedLayout) {
+                                    keyboardController?.hide()
+                                }
+                                state.setShowEmojiMenu(nextVisible)
                             },
                         ) {
                             FAIcon(
@@ -949,49 +964,6 @@ internal fun ComposeScreen(
                                             },
                                     ),
                             )
-                            if (state.showEmojiMenu) {
-                                Popup(
-                                    alignment = Alignment.BottomStart,
-                                    onDismissRequest = {
-                                        state.setShowEmojiMenu(false)
-                                    },
-                                    offset =
-                                        IntOffset(
-                                            x = 0,
-                                            y =
-                                                with(LocalDensity.current) {
-                                                    -48.dp.roundToPx()
-                                                },
-                                        ),
-                                    properties =
-                                        PopupProperties(
-                                            usePlatformDefaultWidth = true,
-                                            focusable = true,
-                                        ),
-                                ) {
-                                    Card(
-                                        modifier =
-                                            Modifier
-                                                .sizeIn(
-                                                    maxHeight = 256.dp,
-                                                    maxWidth = 384.dp,
-                                                ),
-                                        elevation =
-                                            CardDefaults.elevatedCardElevation(
-                                                defaultElevation = 3.dp,
-                                            ),
-                                    ) {
-                                        EmojiPicker(
-                                            data = emojis.data,
-                                            onEmojiSelected = state::selectEmoji,
-                                            accountType = emojis.accountType,
-                                            modifier =
-                                                Modifier
-                                                    .padding(8.dp),
-                                        )
-                                    }
-                                }
-                            }
                         }
                     }
                 }
@@ -1079,6 +1051,65 @@ internal fun ComposeScreen(
                     }
                 }
             }
+        }
+    }
+    if (state.showEmojiMenu) {
+        state.state.emojiState.onSuccess { emojis ->
+            ComposeEmojiPickerOverlay(
+                emojis = emojis,
+                isExpandedLayout = isExpandedLayout,
+                onEmojiSelected = state::selectEmoji,
+                onDismiss = { state.setShowEmojiMenu(false) },
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ComposeEmojiPickerOverlay(
+    emojis: dev.dimension.flare.ui.model.EmojiData,
+    isExpandedLayout: Boolean,
+    onEmojiSelected: (UiEmoji) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    if (isExpandedLayout) {
+        Dialog(
+            onDismissRequest = onDismiss,
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+        ) {
+            Box(modifier = Modifier.padding(24.dp).imePadding()) {
+                EmojiPicker(
+                    data = emojis.data,
+                    onEmojiSelected = onEmojiSelected,
+                    accountType = emojis.accountType,
+                    dismissAction = EmojiPickerDismissAction.Done(onDismiss),
+                    isExpandedLayout = true,
+                )
+            }
+        }
+    } else {
+        val scope = rememberCoroutineScope()
+        val sheetState =
+            rememberBottomSheetState(
+                initialValue = SheetValue.PartiallyExpanded,
+                enabledValues = setOf(SheetValue.Hidden, SheetValue.PartiallyExpanded, SheetValue.Expanded),
+            )
+        ModalBottomSheet(
+            onDismissRequest = onDismiss,
+            sheetState = sheetState,
+            contentWindowInsets = { BottomSheetDefaults.modalWindowInsets.only(WindowInsetsSides.Top) },
+        ) {
+            EmojiPicker(
+                data = emojis.data,
+                onEmojiSelected = onEmojiSelected,
+                accountType = emojis.accountType,
+                dismissAction = EmojiPickerDismissAction.Done(onDismiss),
+                isExpandedLayout = false,
+                onRequestExpand = {
+                    scope.launch { sheetState.expand() }
+                },
+            )
         }
     }
 }
@@ -1380,7 +1411,7 @@ private fun composePresenter(
 
         fun selectEmoji(emoji: UiEmoji) {
             textFieldState.edit {
-                insert(textFieldState.selection.start, emoji.insertText)
+                replace(selection.min, selection.max, emoji.insertText)
             }
         }
 
