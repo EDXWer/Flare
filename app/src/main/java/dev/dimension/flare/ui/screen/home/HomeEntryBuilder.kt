@@ -39,10 +39,10 @@ internal fun EntryProviderScope<NavKey>.homeEntryBuilder(
             toTabSettings = {
                 navigate(Route.TabSettings)
             },
+            uriHandler = uriHandler,
             toCompose = { route ->
                 navigate(route)
             },
-            uriHandler = uriHandler,
         )
     }
     entry<Route.TimelinePage> { args ->

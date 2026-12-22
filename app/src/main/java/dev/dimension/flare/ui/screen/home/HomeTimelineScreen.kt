@@ -145,8 +145,8 @@ internal fun HomeTimelineScreen(
     toQuickMenu: () -> Unit,
     toLogin: () -> Unit,
     toTabSettings: () -> Unit,
-    toCompose: (Route.Compose) -> Unit = {},
     uriHandler: UriHandler,
+    toCompose: (Route.Compose) -> Unit = {},
 ) {
     val state by producePresenter(key = "home_timeline") {
         timelinePresenter()

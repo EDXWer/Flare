@@ -138,6 +138,7 @@ import kotlin.time.Duration.Companion.minutes
 @Composable
 fun ShortcutComposeRoute(
     onBack: () -> Unit,
+    modifier: Modifier = Modifier,
     initialText: String = "",
     initialCursorPosition: Int = initialText.length,
     initialMedias: ImmutableList<Uri> = persistentListOf(),
@@ -148,15 +149,18 @@ fun ShortcutComposeRoute(
             LocalContentColor provides MaterialTheme.colorScheme.onSurface,
         ) {
             val containerModifier =
-                if (isExpandedLayout) {
-                    Modifier
-                        .fillMaxSize()
-                        .background(Color.Black.copy(alpha = 0.32f))
-                        .safeDrawingPadding()
-                        .padding(24.dp)
-                } else {
-                    Modifier.fillMaxSize()
-                }
+                modifier
+                    .fillMaxSize()
+                    .then(
+                        if (isExpandedLayout) {
+                            Modifier
+                                .background(Color.Black.copy(alpha = 0.32f))
+                                .safeDrawingPadding()
+                                .padding(24.dp)
+                        } else {
+                            Modifier
+                        },
+                    )
             Box(
                 modifier = containerModifier,
                 contentAlignment = Alignment.Center,
