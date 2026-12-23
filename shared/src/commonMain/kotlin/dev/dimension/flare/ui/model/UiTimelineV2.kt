@@ -212,17 +212,40 @@ public sealed class UiTimelineV2 {
         public val translatedDescription: String? = null,
     ) : UiTimelineV2() {
         public fun visibleTitle(showOriginal: Boolean): String? =
-            when {
-                translationDisplayState != TranslationDisplayState.Translated || translatedTitle == null -> title
-                showOriginal && !title.isNullOrBlank() && title != translatedTitle -> "$title\n$translatedTitle"
-                else -> translatedTitle
-            }
+            visibleParts(original = title, translated = translatedTitle, showOriginal = showOriginal)
+                .takeIf { it.isNotEmpty() }
+                ?.joinToString("\n")
+                ?: title
+
+        public fun visibleTitleParts(showOriginal: Boolean): List<String> =
+            visibleParts(original = title, translated = translatedTitle, showOriginal = showOriginal)
 
         public fun visibleDescription(showOriginal: Boolean): String? =
+            visibleParts(original = description, translated = translatedDescription, showOriginal = showOriginal)
+                .takeIf { it.isNotEmpty() }
+                ?.joinToString("\n")
+                ?: description
+
+        public fun visibleDescriptionParts(showOriginal: Boolean): List<String> =
+            visibleParts(original = description, translated = translatedDescription, showOriginal = showOriginal)
+
+        private fun visibleParts(
+            original: String?,
+            translated: String?,
+            showOriginal: Boolean,
+        ): List<String> =
             when {
-                translationDisplayState != TranslationDisplayState.Translated || translatedDescription == null -> description
-                showOriginal && !description.isNullOrBlank() && description != translatedDescription -> "$description\n$translatedDescription"
-                else -> translatedDescription
+                translationDisplayState != TranslationDisplayState.Translated || translated.isNullOrBlank() -> {
+                    listOfNotNull(original?.takeIf { it.isNotEmpty() })
+                }
+
+                showOriginal && !original.isNullOrBlank() && original != translated -> {
+                    listOf(original, translated)
+                }
+
+                else -> {
+                    listOf(translated)
+                }
             }
 
         val actualCreatedAt: UiDateTime? by lazy {

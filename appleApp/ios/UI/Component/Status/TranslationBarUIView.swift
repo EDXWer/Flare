@@ -5,10 +5,13 @@ import UIKit
 
 /// Manual-layout inline translation action/status bar for UIKit timeline views.
 final class TranslationBarUIView: UIView, ManualLayoutMeasurable, TimelineHeightProviding {
-    private static let iconSpacing: CGFloat = 4
+    private static let iconSpacing: CGFloat = 5
     private static let verticalPadding: CGFloat = 2
     private static let minimumHitHeight: CGFloat = 28
     private static let maxVerticalHitOutset: CGFloat = 2
+    private static let actionAlpha: CGFloat = 0.85
+    private static let errorAlpha: CGFloat = 0.90
+    private static let pressedAlpha: CGFloat = 0.55
 
     private let iconView = UIImageView()
     private let spinner = UIActivityIndicatorView(style: .medium)
@@ -16,19 +19,14 @@ final class TranslationBarUIView: UIView, ManualLayoutMeasurable, TimelineHeight
     private lazy var tapRecognizer = UITapGestureRecognizer(target: self, action: #selector(handleTap))
 
     private var currentState: TranslationBarState?
+    private var currentAnimationIdentity: String?
     private var currentCategory: UIContentSizeCategory = FlareDynamicType.defaultContentSizeCategory
     private var onTap: (() -> Void)?
     private var configuredIconKey: IconKey?
-    private var cachedIconAspectRatio: CGFloat = 1
 
     private struct IconKey: Equatable {
-        enum Kind: Equatable {
-            case language
-            case warning
-        }
-        let kind: Kind
-        let pointSize: CGFloat
-        let targetHeight: CGFloat
+        let kind: TranslationBarIconKind
+        let side: Int
     }
 
     override init(frame: CGRect) {
@@ -43,6 +41,7 @@ final class TranslationBarUIView: UIView, ManualLayoutMeasurable, TimelineHeight
 
     private func commonInit() {
         iconView.isUserInteractionEnabled = false
+        iconView.contentMode = .scaleAspectFit
         iconView.isHidden = true
 
         spinner.hidesWhenStopped = false
@@ -65,69 +64,120 @@ final class TranslationBarUIView: UIView, ManualLayoutMeasurable, TimelineHeight
     func configure(
         state: TranslationBarState,
         preferredContentSizeCategory: UIContentSizeCategory,
+        animationIdentity: String? = nil,
         onTap: @escaping () -> Void
     ) {
+        let previousStatus = currentState?.status
+        let previousIdentity = currentAnimationIdentity
         let normalizedCategory = FlareDynamicType.normalized(preferredContentSizeCategory)
-        let labelText = TranslationBarFormatting.label(for: state)
+        let parts = TranslationBarFormatting.displayParts(for: state)
         let font = captionFont(for: normalizedCategory)
 
         currentState = state
+        currentAnimationIdentity = animationIdentity
         currentCategory = normalizedCategory
         self.onTap = onTap
+        alpha = 1.0
 
-        titleLabel.font = font
-        titleLabel.text = labelText
+        let applyAppearance = { [self] in
+            let actionColor = UIColor.tintColor.withAlphaComponent(Self.actionAlpha)
+            let errorColor = UIColor.systemRed.withAlphaComponent(Self.errorAlpha)
 
-        switch state.status {
-        case .idle, .translated:
-            tintColor = .tintColor
-            iconView.tintColor = .tintColor
-            titleLabel.textColor = .tintColor
-            applyIcon(kind: .language, font: font)
-            iconView.isHidden = false
-            spinner.stopAnimating()
-            spinner.isHidden = true
-            tapRecognizer.isEnabled = true
-            accessibilityTraits = .button
-        case .translating:
-            tintColor = .flarePostSecondaryLabel
-            spinner.color = .flarePostSecondaryLabel
-            titleLabel.textColor = .flarePostSecondaryLabel
-            iconView.isHidden = true
-            spinner.isHidden = false
-            if !spinner.isAnimating {
-                spinner.startAnimating()
+            switch state.status {
+            case .idle:
+                iconView.tintColor = actionColor
+                titleLabel.attributedText = nil
+                titleLabel.font = font
+                titleLabel.text = parts.prefix
+                titleLabel.textColor = actionColor
+                applyIcon(kind: .translate, font: font)
+                iconView.isHidden = false
+                spinner.stopAnimating()
+                spinner.isHidden = true
+                tapRecognizer.isEnabled = true
+                accessibilityTraits = .button
+
+            case .translated:
+                iconView.tintColor = .flarePostSecondaryLabel
+                titleLabel.font = font
+                titleLabel.attributedText = Self.translatedAttributedText(
+                    prefix: parts.prefix,
+                    showOriginal: parts.actionCue ?? TranslationBarFormatting.showOriginalLabel,
+                    font: font,
+                    actionColor: actionColor
+                )
+                applyIcon(kind: .translate, font: font)
+                iconView.isHidden = false
+                spinner.stopAnimating()
+                spinner.isHidden = true
+                tapRecognizer.isEnabled = true
+                accessibilityTraits = .button
+
+            case .translating:
+                spinner.color = .flarePostSecondaryLabel
+                titleLabel.attributedText = nil
+                titleLabel.font = font
+                titleLabel.text = parts.prefix
+                titleLabel.textColor = .flarePostSecondaryLabel
+                iconView.isHidden = true
+                spinner.isHidden = false
+                if !spinner.isAnimating {
+                    spinner.startAnimating()
+                }
+                tapRecognizer.isEnabled = false
+                accessibilityTraits = [.staticText, .notEnabled]
+
+            case .failed:
+                iconView.tintColor = errorColor
+                titleLabel.attributedText = nil
+                titleLabel.font = font
+                titleLabel.text = parts.prefix
+                titleLabel.textColor = errorColor
+                applyIcon(kind: .warning, font: font)
+                iconView.isHidden = false
+                spinner.stopAnimating()
+                spinner.isHidden = true
+                tapRecognizer.isEnabled = true
+                accessibilityTraits = .button
             }
-            tapRecognizer.isEnabled = false
-            accessibilityTraits = [.staticText, .notEnabled]
-        case .failed:
-            tintColor = .systemRed
-            iconView.tintColor = .systemRed
-            titleLabel.textColor = .systemRed
-            applyIcon(kind: .warning, font: font)
-            iconView.isHidden = false
-            spinner.stopAnimating()
-            spinner.isHidden = true
-            tapRecognizer.isEnabled = true
-            accessibilityTraits = .button
         }
 
-        accessibilityLabel = labelText
+        let shouldAnimateTransition =
+            window != nil &&
+            animationIdentity != nil &&
+            previousIdentity == animationIdentity &&
+            previousStatus != nil &&
+            previousStatus != state.status
+
+        if shouldAnimateTransition {
+            UIView.transition(
+                with: self,
+                duration: 0.16,
+                options: [.transitionCrossDissolve, .allowUserInteraction, .beginFromCurrentState],
+                animations: applyAppearance
+            )
+        } else {
+            applyAppearance()
+        }
+
+        accessibilityLabel = parts.accessibilityLabel
         invalidateIntrinsicContentSize()
         setNeedsLayout()
     }
 
     func reset() {
         currentState = nil
+        currentAnimationIdentity = nil
         onTap = nil
         configuredIconKey = nil
+        alpha = 1.0
         tapRecognizer.isEnabled = false
         spinner.stopAnimating()
         spinner.transform = .identity
         spinner.isHidden = true
         iconView.image = nil
-        iconView.preferredSymbolConfiguration = nil
         iconView.isHidden = true
+        titleLabel.attributedText = nil
         titleLabel.text = nil
         accessibilityLabel = nil
         accessibilityTraits = []
@@ -144,6 +194,29 @@ final class TranslationBarUIView: UIView, ManualLayoutMeasurable, TimelineHeight
         super.didMoveToWindow()
         guard window != nil, currentState?.status == .translating else { return }
         spinner.startAnimating()
+    }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        super.touchesBegan(touches, with: event)
+        guard let status = currentState?.status, status != .translating else { return }
+        alpha = Self.pressedAlpha
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        super.touchesEnded(touches, with: event)
+        restorePressedAlpha()
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        super.touchesCancelled(touches, with: event)
+        restorePressedAlpha()
+    }
+
+    private func restorePressedAlpha() {
+        guard alpha < 1.0 else { return }
+        UIView.animate(withDuration: 0.12, delay: 0, options: [.allowUserInteraction, .beginFromCurrentState]) {
+            self.alpha = 1.0
+        }
     }
 
     override func layoutSubviews() {
@@ -220,35 +293,50 @@ final class TranslationBarUIView: UIView, ManualLayoutMeasurable, TimelineHeight
         )
     }
 
-    private func targetIconHeight(for font: UIFont) -> CGFloat {
-        max(ceil(font.capHeight), 1)
+    private func targetIconSide(for font: UIFont) -> CGFloat {
+        max(ceil(font.capHeight) + 2, 13)
     }
 
-    private func applyIcon(kind: IconKey.Kind, font: UIFont) {
-        let targetHeight = targetIconHeight(for: font)
-        let key = IconKey(kind: kind, pointSize: font.pointSize, targetHeight: targetHeight)
+    private func applyIcon(kind: TranslationBarIconKind, font: UIFont) {
+        let side = targetIconSide(for: font)
+        let key = IconKey(kind: kind, side: Int(ceil(side)))
         guard configuredIconKey != key else { return }
         configuredIconKey = key
+        iconView.image = TranslationBarUIKitIcons.templateImage(for: kind, side: side)
+    }
 
-        switch kind {
-        case .language:
-            iconView.contentMode = .center
-            iconView.preferredSymbolConfiguration =
-                FontAwesomeIcon.language.opticalMetrics.symbolConfiguration(forTargetHeight: targetHeight)
-            iconView.image = UIImage(fontAwesome: .language)
-            cachedIconAspectRatio = FontAwesomeIcon.language.opticalMetrics.aspectRatio
-        case .warning:
-            iconView.contentMode = .scaleAspectFit
-            iconView.preferredSymbolConfiguration = nil
-            let config = UIImage.SymbolConfiguration(font: font, scale: .medium)
-            let image = UIImage(systemName: "exclamationmark.triangle", withConfiguration: config)
-            iconView.image = image
-            if let size = image?.size, size.height > 0 {
-                cachedIconAspectRatio = size.width / size.height
-            } else {
-                cachedIconAspectRatio = 1
-            }
+    private static func translatedAttributedText(
+        prefix: String,
+        showOriginal: String,
+        font: UIFont,
+        actionColor: UIColor
+    ) -> NSAttributedString {
+        let result = NSMutableAttributedString(
+            string: prefix,
+            attributes: [
+                .font: font,
+                .foregroundColor: UIColor.flarePostSecondaryLabel,
+            ]
+        )
+        let separatorColor = UIColor { traits in
+            let resolved = UIColor.flarePostSecondaryLabel.resolvedColor(with: traits)
+            return resolved.withAlphaComponent(resolved.cgColor.alpha * 0.55)
         }
+        result.append(NSAttributedString(
+            string: " · ",
+            attributes: [
+                .font: font,
+                .foregroundColor: separatorColor,
+            ]
+        ))
+        result.append(NSAttributedString(
+            string: showOriginal,
+            attributes: [
+                .font: font,
+                .foregroundColor: actionColor,
+            ]
+        ))
+        return result
     }
 
     private struct LayoutMetrics {
@@ -262,17 +350,8 @@ final class TranslationBarUIView: UIView, ManualLayoutMeasurable, TimelineHeight
 
     private func layoutMetrics(width: CGFloat, status: TranslationBarState.Status) -> LayoutMetrics {
         let font = captionFont(for: currentCategory)
-        let iconHeight = targetIconHeight(for: font)
-        let iconSize: CGSize
-        switch status {
-        case .idle, .translated:
-            iconSize = FontAwesomeIcon.language.opticalMetrics.size(forTargetHeight: iconHeight)
-        case .translating:
-            iconSize = CGSize(width: iconHeight, height: iconHeight)
-        case .failed:
-            let height = min(ceil(font.lineHeight), iconHeight + 2)
-            iconSize = CGSize(width: ceil(height * cachedIconAspectRatio), height: height)
-        }
+        let side = targetIconSide(for: font)
+        let iconSize = CGSize(width: side, height: side)
 
         let labelHeight = ceil(font.lineHeight)
         let availableLabelWidth = max(width - iconSize.width - Self.iconSpacing, 0)

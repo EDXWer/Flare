@@ -874,7 +874,7 @@ class MangaScreenTest {
         }
 
         // Translated -> onTranslationBarClick()
-        compose.onNodeWithText("Translated from Japanese").performClick()
+        compose.onNodeWithText("Translated from Japanese · Show original").performClick()
         compose.runOnIdle {
             assertEquals(2, barClickCount)
             currentBar = TranslationBarState(status = TranslationBarState.Status.Translating)

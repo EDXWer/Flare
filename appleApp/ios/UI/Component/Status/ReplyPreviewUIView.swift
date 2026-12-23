@@ -234,6 +234,7 @@ private final class ReplyPreviewRowView: UIView, UIGestureRecognizerDelegate {
     private let nameView = RichTextUIView()
     private let subtitleLabel = UILabel()
     private let translationBar = TranslationBarUIView()
+    private let bilingualDivider = BilingualDividerUIView()
     private var bodyViews: [RichTextUIView] = []
     private let warningToggle = UIButton(type: .system)
     private let dateLabel = DateTimeUILabel()
@@ -267,6 +268,8 @@ private final class ReplyPreviewRowView: UIView, UIGestureRecognizerDelegate {
         addSubview(subtitleLabel)
         translationBar.isHidden = true
         addSubview(translationBar)
+        bilingualDivider.isHidden = true
+        addSubview(bilingualDivider)
 
         warningToggle.contentHorizontalAlignment = .leading
         warningToggle.addAction(UIAction { [weak self] _ in self?.onToggleWarning?() }, for: .primaryActionTriggered)
@@ -337,7 +340,8 @@ private final class ReplyPreviewRowView: UIView, UIGestureRecognizerDelegate {
             translationBar.isHidden = false
             translationBar.configure(
                 state: bar,
-                preferredContentSizeCategory: category
+                preferredContentSizeCategory: category,
+                animationIdentity: reply.stableItemKey
             ) { [weak self] in
                 ClickContextKt.onClicked(bar.clickEvent)(
                     ClickContext(launcher: AppleUriLauncher(openUrl: OpenURLAction { [weak self] url in
@@ -374,6 +378,8 @@ private final class ReplyPreviewRowView: UIView, UIGestureRecognizerDelegate {
             ).filter { !$0.text.isEmpty }
             : warnings
         let lineSpacing = configuration.postLineSpacing.richTextLineSpacing(fontSize: bodyFont.pointSize)
+        let isBilingual = contents.count > 1
+        bilingualDivider.isHidden = !isBilingual
         while bodyViews.count < contents.count {
             let view = RichTextUIView()
             bodyViews.append(view)
@@ -384,6 +390,7 @@ private final class ReplyPreviewRowView: UIView, UIGestureRecognizerDelegate {
                 view.isHidden = true
                 continue
             }
+            let isOriginalInBilingual = isBilingual && index == 0
             view.isHidden = false
             view.configure(
                 text: contents[index].text,
@@ -391,8 +398,9 @@ private final class ReplyPreviewRowView: UIView, UIGestureRecognizerDelegate {
                 isTextSelectionEnabled: false,
                 onOpenURL: onOpenURL,
                 baseTextStyle: .body,
+                fontSizeAdjustment: isOriginalInBilingual ? -1 : 0,
                 lineSpacing: lineSpacing,
-                baseTextColor: .flarePostLabel,
+                baseTextColor: isOriginalInBilingual ? .flarePostSecondaryLabel : .flarePostLabel,
                 preferredContentSizeCategory: category
             )
         }
@@ -489,17 +497,31 @@ private final class ReplyPreviewRowView: UIView, UIGestureRecognizerDelegate {
         }
 
         if !translationBar.isHidden {
-            advance()
+            if hasPrevious { y += 6 }
+            hasPrevious = true
             let h = childHeight(of: translationBar, for: columnWidth)
             if assignFrames { translationBar.frame = CGRect(x: 0, y: y, width: columnWidth, height: h) }
             y += h
         }
 
-        for view in bodyViews.prefix(activeBodyCount) {
+        for (index, view) in bodyViews.prefix(activeBodyCount).enumerated() {
             advance()
             let h = childHeight(of: view, for: columnWidth)
             if assignFrames { view.frame = CGRect(x: 0, y: y, width: columnWidth, height: h) }
             y += h
+            if index == 0 && !bilingualDivider.isHidden {
+                y += 4
+                let dividerHeight = BilingualStyleMetrics.dividerHeight
+                if assignFrames {
+                    bilingualDivider.frame = CGRect(
+                        x: 0,
+                        y: y,
+                        width: min(BilingualStyleMetrics.dividerWidth, columnWidth),
+                        height: dividerHeight
+                    )
+                }
+                y += dividerHeight + 2
+            }
         }
 
         if showsToggle {

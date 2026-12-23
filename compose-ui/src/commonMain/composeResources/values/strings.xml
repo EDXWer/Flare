@@ -183,6 +183,7 @@
     <string name="translation_bar_translating">Translating…</string>
     <string name="translation_bar_translated_from">Translated from %1$s</string>
     <string name="translation_bar_translated_fallback">Translated</string>
+    <string name="translation_bar_show_original">Show original</string>
     <string name="translation_bar_failed_retry">Translation failed, tap to retry</string>
 
     <string name="date_format_year_month_day">dd MMM yy</string>

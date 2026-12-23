@@ -144,10 +144,12 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
     private var translationBarViewStorage: TranslationBarUIView?
 
     private var contentWarningTextStorage: RichTextUIView?
+    private var contentWarningBilingualDividerStorage: BilingualDividerUIView?
     private var contentWarningTranslationTextStorage: RichTextUIView?
     private var contentWarningToggleStorage: UIButton?
 
     private var bodyTextStorage: RichTextUIView?
+    private var bodyBilingualDividerStorage: BilingualDividerUIView?
     private var bodyTranslationTextStorage: RichTextUIView?
     private var expandMoreButtonStorage: UIButton?
 
@@ -287,6 +289,13 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
         return view
     }
 
+    private func resolvedContentWarningBilingualDivider() -> BilingualDividerUIView {
+        if let contentWarningBilingualDividerStorage { return contentWarningBilingualDividerStorage }
+        let view = BilingualDividerUIView()
+        contentWarningBilingualDividerStorage = view
+        return view
+    }
+
     private func resolvedContentWarningTranslationText() -> RichTextUIView {
         if let contentWarningTranslationTextStorage { return contentWarningTranslationTextStorage }
         let view = RichTextUIView()
@@ -306,6 +315,13 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
         if let bodyTextStorage { return bodyTextStorage }
         let view = RichTextUIView()
         bodyTextStorage = view
+        return view
+    }
+
+    private func resolvedBodyBilingualDivider() -> BilingualDividerUIView {
+        if let bodyBilingualDividerStorage { return bodyBilingualDividerStorage }
+        let view = BilingualDividerUIView()
+        bodyBilingualDividerStorage = view
         return view
     }
 
@@ -741,7 +757,15 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
             return StatusPostLayoutMetrics.actionsSpacing
         }
         if child === replyToContainerStorage || previousChild === replyToContainerStorage { return 0 }
+        if child === contentWarningBilingualDividerStorage || previousChild === contentWarningBilingualDividerStorage ||
+            child === bodyBilingualDividerStorage || previousChild === bodyBilingualDividerStorage {
+            return BilingualStyleMetrics.spacing
+        }
+        if previousChild === translationBarViewStorage { return 3 }
         let followsHeader = previousChild === currentHeaderView
+        if followsHeader && child === translationBarViewStorage {
+            return (!usesSideAvatar && !isQuote) ? 8 : 6
+        }
         let isText = child is RichTextUIView || child === translationBarViewStorage || child === translateViewStorage
         let isPrecedingAttachment = previousChild === mediaViewStorage || previousChild === normalCardViewStorage ||
             previousChild === compatCardViewStorage || previousChild === quotesContainerStorage ||
@@ -947,7 +971,8 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
             let barView = resolvedTranslationBarView()
             barView.configure(
                 state: bar,
-                preferredContentSizeCategory: appearance.preferredContentSizeCategory
+                preferredContentSizeCategory: appearance.preferredContentSizeCategory,
+                animationIdentity: data.stableItemKey
             ) { [weak self] in
                 guard let self else { return }
                 ClickContextKt.onClicked(bar.clickEvent)(
@@ -959,7 +984,10 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
 
         // content warning
         if hasCW {
-            for contentWarning in contentWarnings where !contentWarning.text.isEmpty {
+            let nonEmptyWarnings = contentWarnings.filter { !$0.text.isEmpty }
+            let isBilingualCW = nonEmptyWarnings.count > 1
+            for contentWarning in nonEmptyWarnings {
+                let isOriginalInBilingual = isBilingualCW && contentWarning.cacheKeyOffset == 0
                 let contentWarningText = contentWarning.cacheKeyOffset == 0
                     ? resolvedContentWarningText()
                     : resolvedContentWarningTranslationText()
@@ -968,11 +996,15 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
                     lineLimit: nil,
                     isTextSelectionEnabled: isDetail,
                     onOpenURL: openURL,
+                    baseTextStyle: isOriginalInBilingual ? .callout : .body,
                     lineSpacing: 1,
-                    baseTextColor: .flarePostLabel,
+                    baseTextColor: isOriginalInBilingual ? .flarePostSecondaryLabel : .flarePostLabel,
                     preferredContentSizeCategory: appearance.preferredContentSizeCategory
                 )
                 items.append(contentWarningText)
+                if isOriginalInBilingual {
+                    items.append(resolvedContentWarningBilingualDivider())
+                }
             }
             if !appearance.expandContentWarning {
                 let contentWarningToggle = resolvedContentWarningToggle()
@@ -1006,7 +1038,10 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
                 bodyLineLimit = max(maxLine, 1)
                 collapseAboveLineCount = maxLine >= 5 ? max(15, maxLine) : max(maxLine, 1)
             }
-            for content in contents where !content.text.isEmpty {
+            let nonEmptyContents = contents.filter { !$0.text.isEmpty }
+            let isBilingualBody = nonEmptyContents.count > 1
+            for content in nonEmptyContents {
+                let isOriginalInBilingual = isBilingualBody && content.cacheKeyOffset == 0
                 let bodyText = content.cacheKeyOffset == 0 ? resolvedBodyText() : resolvedBodyTranslationText()
                 bodyText.clipsToVisibleHeight = expand
                 bodyText.configure(
@@ -1014,12 +1049,16 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
                     lineLimit: bodyLineLimit,
                     isTextSelectionEnabled: bodySelectionEnabled,
                     onOpenURL: openURL,
+                    baseTextStyle: isOriginalInBilingual ? .callout : .body,
                     lineSpacing: postLineSpacing,
-                    baseTextColor: .flarePostLabel,
+                    baseTextColor: isOriginalInBilingual ? .flarePostSecondaryLabel : .flarePostLabel,
                     preferredContentSizeCategory: appearance.preferredContentSizeCategory,
                     collapseAboveLineCount: collapseAboveLineCount
                 )
                 items.append(bodyText)
+                if isOriginalInBilingual {
+                    items.append(resolvedBodyBilingualDivider())
+                }
             }
             if contents.contains(where: { !$0.text.isEmpty }),
                !isDetail,

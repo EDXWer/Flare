@@ -832,7 +832,10 @@ final class StatusPostPresentationTests: XCTestCase {
                 } else {
                     let icon = try XCTUnwrap(bar.subviews.compactMap { $0 as? UIImageView }.first { !$0.isHidden })
                     XCTAssertNotNil(icon.image)
-                    XCTAssertEqual(barLabel.textColor, .systemRed)
+                    XCTAssertEqual(
+                        barLabel.textColor.resolvedColor(with: bar.traitCollection),
+                        UIColor.systemRed.withAlphaComponent(0.90).resolvedColor(with: bar.traitCollection)
+                    )
                 }
             }
         }

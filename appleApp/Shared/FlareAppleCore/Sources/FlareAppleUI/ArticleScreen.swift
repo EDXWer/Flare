@@ -147,28 +147,34 @@ private struct ArticleContentView: View {
                     )
                 }
 
-                LazyVStack(alignment: .leading, spacing: 16) {
+                LazyVStack(alignment: .leading, spacing: 0) {
                     ArticleHeaderView(
                         article: article,
                         accountType: accountType,
                         onOpenProfile: onOpenProfile
                     )
+                    .padding(.bottom, 16)
 
+                    let hasTranslationBar = translation?.translationBar != nil
                     Divider()
+                        .padding(.bottom, hasTranslationBar ? 12 : 16)
 
                     if let translation, let bar = translation.translationBar {
                         TranslationBarView(state: bar) {
                             translation.onTranslationBarClick()
                         }
+                        .padding(.bottom, 4)
                     }
 
-                    ForEach(blocks, id: \.key) { block in
-                        ArticleBlockView(
-                            block: block,
-                            onOpenURL: onOpenURL,
-                            onOpenMedia: openMedia,
-                            onDownloadFile: onDownloadFile
-                        )
+                    LazyVStack(alignment: .leading, spacing: 16) {
+                        ForEach(blocks, id: \.key) { block in
+                            ArticleBlockView(
+                                block: block,
+                                onOpenURL: onOpenURL,
+                                onOpenMedia: openMedia,
+                                onDownloadFile: onDownloadFile
+                            )
+                        }
                     }
                 }
                 .frame(maxWidth: 680, alignment: .leading)

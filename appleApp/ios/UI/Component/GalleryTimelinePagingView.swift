@@ -1184,7 +1184,9 @@ private final class GalleryPostTileUIView: UIView, UIGestureRecognizerDelegate {
         return view
     }()
     private let textContainer = UIView()
+    private let textStack = UIStackView()
     private let bodyText = RichTextUIView()
+    private let bilingualDivider = BilingualDividerUIView()
     private let bodyTranslationText = RichTextUIView()
     private let userRow = UIStackView()
     private let avatar = AvatarUIView()
@@ -1239,14 +1241,16 @@ private final class GalleryPostTileUIView: UIView, UIGestureRecognizerDelegate {
         bodyTranslationText.setContentCompressionResistancePriority(.required, for: .vertical)
         textContainer.setContentHuggingPriority(.required, for: .vertical)
         textContainer.setContentCompressionResistancePriority(.required, for: .vertical)
-        let textStack = UIStackView()
         textStack.axis = .vertical
         textStack.alignment = .fill
         textStack.spacing = 4
         textStack.translatesAutoresizingMaskIntoConstraints = false
         bodyText.translatesAutoresizingMaskIntoConstraints = false
+        bilingualDivider.translatesAutoresizingMaskIntoConstraints = false
+        bilingualDivider.isHidden = true
         bodyTranslationText.translatesAutoresizingMaskIntoConstraints = false
         textStack.addArrangedSubview(bodyText)
+        textStack.addArrangedSubview(bilingualDivider)
         textStack.addArrangedSubview(bodyTranslationText)
         textContainer.addSubview(textStack)
         NSLayoutConstraint.activate([
@@ -1298,6 +1302,7 @@ private final class GalleryPostTileUIView: UIView, UIGestureRecognizerDelegate {
         playBadgeBackground.isHidden = true
         avatar.set(media: nil)
         bodyText.text = nil
+        bilingualDivider.isHidden = true
         bodyTranslationText.text = nil
         bodyTranslationText.isHidden = true
         userName.text = nil
@@ -1318,6 +1323,7 @@ private final class GalleryPostTileUIView: UIView, UIGestureRecognizerDelegate {
         imageView.cancel()
         textContainer.isHidden = true
         bodyText.text = nil
+        bilingualDivider.isHidden = true
         bodyTranslationText.text = nil
         bodyTranslationText.isHidden = true
         mediaPreviewURL = nil
@@ -1345,14 +1351,26 @@ private final class GalleryPostTileUIView: UIView, UIGestureRecognizerDelegate {
                 [post.content.original]
             }
             if contents.contains(where: { !$0.isEmpty }) {
+                let nonEmptyContents = contents.filter { !$0.isEmpty }
+                let isBilingual = nonEmptyContents.count > 1
                 textContainer.isHidden = false
-                let lineSpacing = appearance.postLineSpacing.richTextLineSpacing(fontSize: bodyText.baseFont.pointSize)
-                bodyText.lineSpacing = lineSpacing
-                bodyText.text = contents[0]
-                if contents.count > 1 {
-                    bodyTranslationText.lineSpacing = lineSpacing
-                    bodyTranslationText.text = contents[1]
+                textStack.spacing = isBilingual ? BilingualStyleMetrics.spacing : 4
+                bodyText.baseTextStyle = isBilingual ? .footnote : .subheadline
+                bodyText.baseTextColor = isBilingual ? .flarePostSecondaryLabel : .flarePostLabel
+                bodyText.lineSpacing = appearance.postLineSpacing.richTextLineSpacing(fontSize: bodyText.baseFont.pointSize)
+                bodyText.text = nonEmptyContents[0]
+                if isBilingual {
+                    bilingualDivider.isHidden = false
+                    bodyTranslationText.baseTextStyle = .subheadline
+                    bodyTranslationText.baseTextColor = .flarePostLabel
+                    bodyTranslationText.lineSpacing = appearance.postLineSpacing.richTextLineSpacing(
+                        fontSize: bodyTranslationText.baseFont.pointSize
+                    )
+                    bodyTranslationText.text = nonEmptyContents[1]
                     bodyTranslationText.isHidden = false
+                } else {
+                    bilingualDivider.isHidden = true
+                    bodyTranslationText.isHidden = true
                 }
             }
         }

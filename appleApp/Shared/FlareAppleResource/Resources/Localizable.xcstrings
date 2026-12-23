@@ -126142,7 +126142,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "翻译中"
+            "value" : "翻译中…"
           }
         }
       }
@@ -126158,7 +126158,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "翻译自 %@"
+            "value" : "翻译自%@"
           }
         }
       }
@@ -126175,6 +126175,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已翻译"
+          }
+        }
+      }
+    },
+    "translation_bar_show_original" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show original"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "查看原文"
           }
         }
       }

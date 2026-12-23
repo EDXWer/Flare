@@ -49,6 +49,12 @@ final class MacRssTranslationBarHtmlTests: XCTestCase {
         let namedHTML = MacRssTranslationBarHTML.render(state: named)
         XCTAssertTrue(namedHTML.contains(#"<a href="flare-translate://toggle""#), namedHTML)
         XCTAssertTrue(namedHTML.contains(TranslationBarFormatting.label(for: named)), namedHTML)
+        XCTAssertTrue(namedHTML.contains(TranslationBarFormatting.showOriginalLabel), namedHTML)
+        XCTAssertTrue(namedHTML.contains("flare-translation-bar--translated"), namedHTML)
+        XCTAssertTrue(
+            namedHTML.contains(#"aria-label="Translated from Japanese · Show original""#),
+            namedHTML
+        )
 
         let unnamed = TranslationBarState(
             status: .translated,
@@ -94,8 +100,10 @@ final class MacRssTranslationBarHtmlTests: XCTestCase {
         let lightCSS = MacRssTranslationBarHTML.styles(isDark: false)
         let darkCSS = MacRssTranslationBarHTML.styles(isDark: true)
         XCTAssertTrue(lightCSS.contains("@keyframes flare-translate-spin"), lightCSS)
-        XCTAssertTrue(lightCSS.contains(".flare-translation-bar--error"), lightCSS)
-        XCTAssertTrue(darkCSS.contains(".flare-translation-bar--error"), darkCSS)
+        XCTAssertTrue(lightCSS.contains(".flare-translation-bar--error:hover"), lightCSS)
+        XCTAssertTrue(lightCSS.contains("color: #ff3b30;"), lightCSS)
+        XCTAssertTrue(darkCSS.contains("color: #ff453a;"), darkCSS)
+        XCTAssertTrue(lightCSS.contains("margin: 6px 0 4px 0;"), lightCSS)
         XCTAssertNotEqual(lightCSS, darkCSS)
     }
 }

@@ -262,7 +262,7 @@ class ProfileShareContentTest {
         }
 
         compose.onNodeWithContentDescription("Translated").assertDoesNotExist()
-        compose.onNodeWithText("Translated from Japanese", useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithText("Translated from Japanese", substring = true, useUnmergedTree = true).assertDoesNotExist()
         compose.onNodeWithContentDescription("Location").assertIsDisplayed()
         compose.onNodeWithText("Tokyo", useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithContentDescription("Website").assertIsDisplayed()
