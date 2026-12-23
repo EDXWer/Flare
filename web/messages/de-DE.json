@@ -608,5 +608,11 @@
   "settingsAiUseSharedDescription": "Deaktivieren, um separate Server-, Modell- und Denk-Einstellungen für den Agenten zu konfigurieren.",
   "settingsAiAgentEnabled": "KI-Agent aktivieren",
   "settingsAiAgentDescription": "Zeige die Einstiegspunkte des KI-Agenten an, wenn ein kompatibles Modell konfiguriert ist.",
-  "settingsAiModelLoadError": "Laden der Modelle fehlgeschlagen"
+  "settingsAiModelLoadError": "Laden der Modelle fehlgeschlagen",
+  "searchRecentAccounts": "Recent accounts",
+  "searchRecentKeywords": "Recent searches",
+  "searchClearAll": "Clear",
+  "searchTabsAriaLabel": "Search result tabs",
+  "searchFilterAriaLabel": "Filter",
+  "searchSuggestionsLoading": "Loading suggestions"
 }

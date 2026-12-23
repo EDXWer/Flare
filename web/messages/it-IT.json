@@ -608,5 +608,11 @@
   "settingsAiUseSharedDescription": "Disattiva per configurare server, modello e impostazioni di ragionamento separati per l'Agente.",
   "settingsAiAgentEnabled": "Abilita Agente AI",
   "settingsAiAgentDescription": "Mostra i punti di ingresso dell'Agente AI quando è configurato un modello compatibile.",
-  "settingsAiModelLoadError": "Impossibile caricare i modelli"
+  "settingsAiModelLoadError": "Impossibile caricare i modelli",
+  "searchRecentAccounts": "Recent accounts",
+  "searchRecentKeywords": "Recent searches",
+  "searchClearAll": "Clear",
+  "searchTabsAriaLabel": "Search result tabs",
+  "searchFilterAriaLabel": "Filter",
+  "searchSuggestionsLoading": "Loading suggestions"
 }

@@ -608,5 +608,11 @@
   "settingsAiUseSharedDescription": "Desactiva esta opción para configurar un servidor, un modelo y un nivel de razonamiento propios para el asistente.",
   "settingsAiAgentEnabled": "Activar el asistente de IA",
   "settingsAiAgentDescription": "Muestra los accesos al asistente de IA cuando hay un modelo compatible configurado.",
-  "settingsAiModelLoadError": "No se pudieron cargar los modelos"
+  "settingsAiModelLoadError": "No se pudieron cargar los modelos",
+  "searchRecentAccounts": "Recent accounts",
+  "searchRecentKeywords": "Recent searches",
+  "searchClearAll": "Clear",
+  "searchTabsAriaLabel": "Search result tabs",
+  "searchFilterAriaLabel": "Filter",
+  "searchSuggestionsLoading": "Loading suggestions"
 }

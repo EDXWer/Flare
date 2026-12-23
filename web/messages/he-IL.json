@@ -608,5 +608,11 @@
   "settingsAiUseSharedDescription": "השבתה כדי להגדיר שרת, מודל והגדרות היסק נפרדים לסוכן.",
   "settingsAiAgentEnabled": "הפעלת סוכן AI",
   "settingsAiAgentDescription": "הצג נקודות כניסה של סוכן בינה מלאכותית כאשר מוגדר מודל תואם.",
-  "settingsAiModelLoadError": "טעינת מודלים נכשלה"
+  "settingsAiModelLoadError": "טעינת מודלים נכשלה",
+  "searchRecentAccounts": "Recent accounts",
+  "searchRecentKeywords": "Recent searches",
+  "searchClearAll": "Clear",
+  "searchTabsAriaLabel": "Search result tabs",
+  "searchFilterAriaLabel": "Filter",
+  "searchSuggestionsLoading": "Loading suggestions"
 }

@@ -608,5 +608,11 @@
   "settingsAiUseSharedDescription": "Vypnout pro konfiguraci samostatného serveru, modelu a nastavení uvažování pro Agenta.",
   "settingsAiAgentEnabled": "Zapnout AI Agenta",
   "settingsAiAgentDescription": "Zobrazit vstupní body AI Agenta, pokud je nakonfigurován kompatibilní model.",
-  "settingsAiModelLoadError": "Nepodařilo se načíst modely"
+  "settingsAiModelLoadError": "Nepodařilo se načíst modely",
+  "searchRecentAccounts": "Recent accounts",
+  "searchRecentKeywords": "Recent searches",
+  "searchClearAll": "Clear",
+  "searchTabsAriaLabel": "Search result tabs",
+  "searchFilterAriaLabel": "Filter",
+  "searchSuggestionsLoading": "Loading suggestions"
 }

@@ -608,5 +608,11 @@
   "settingsAiUseSharedDescription": "Turn off to configure a separate server, model and reasoning settings for the Agent.",
   "settingsAiAgentEnabled": "Enable AI Agent",
   "settingsAiAgentDescription": "Show AI Agent entry points when a compatible model is configured.",
-  "settingsAiModelLoadError": "Failed to load models"
+  "settingsAiModelLoadError": "Failed to load models",
+  "searchRecentAccounts": "Recent accounts",
+  "searchRecentKeywords": "Recent searches",
+  "searchClearAll": "Clear",
+  "searchTabsAriaLabel": "Search result tabs",
+  "searchFilterAriaLabel": "Filter",
+  "searchSuggestionsLoading": "Loading suggestions"
 }

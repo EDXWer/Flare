@@ -608,5 +608,11 @@
   "settingsAiUseSharedDescription": "オフにすると、AI エージェントのサーバー、モデル、推論レベルを個別に設定できます。",
   "settingsAiAgentEnabled": "AIエージェントを有効にする",
   "settingsAiAgentDescription": "対応モデルが設定されている場合に、AI エージェントを開くボタンを表示します。",
-  "settingsAiModelLoadError": "モデルの読み込みに失敗しました"
+  "settingsAiModelLoadError": "モデルの読み込みに失敗しました",
+  "searchRecentAccounts": "Recent accounts",
+  "searchRecentKeywords": "Recent searches",
+  "searchClearAll": "Clear",
+  "searchTabsAriaLabel": "Search result tabs",
+  "searchFilterAriaLabel": "Filter",
+  "searchSuggestionsLoading": "Loading suggestions"
 }

@@ -608,5 +608,11 @@
   "settingsAiUseSharedDescription": "Kytke pois päältä erillisen palvelimen, mallin ja päättelyasetusten määrittämiseksi agentille.",
   "settingsAiAgentEnabled": "Ota AI-agentti käyttöön",
   "settingsAiAgentDescription": "Näytä AI-agentin päätepisteet, kun yhteensopiva malli on määritetty.",
-  "settingsAiModelLoadError": "Mallien lataaminen epäonnistui"
+  "settingsAiModelLoadError": "Mallien lataaminen epäonnistui",
+  "searchRecentAccounts": "Recent accounts",
+  "searchRecentKeywords": "Recent searches",
+  "searchClearAll": "Clear",
+  "searchTabsAriaLabel": "Search result tabs",
+  "searchFilterAriaLabel": "Filter",
+  "searchSuggestionsLoading": "Loading suggestions"
 }

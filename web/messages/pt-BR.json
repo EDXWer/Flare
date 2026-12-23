@@ -608,5 +608,11 @@
   "settingsAiUseSharedDescription": "Desligar para configurar um servidor, modelo e configurações de raciocínio separados para o Agente.",
   "settingsAiAgentEnabled": "Habilitar Agente de IA",
   "settingsAiAgentDescription": "Mostrar pontos de entrada do Agente de IA quando um modelo compatível for configurado.",
-  "settingsAiModelLoadError": "Falha ao carregar modelos"
+  "settingsAiModelLoadError": "Falha ao carregar modelos",
+  "searchRecentAccounts": "Recent accounts",
+  "searchRecentKeywords": "Recent searches",
+  "searchClearAll": "Clear",
+  "searchTabsAriaLabel": "Search result tabs",
+  "searchFilterAriaLabel": "Filter",
+  "searchSuggestionsLoading": "Loading suggestions"
 }

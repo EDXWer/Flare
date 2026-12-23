@@ -608,5 +608,11 @@
   "settingsAiUseSharedDescription": "Tắt để cấu hình máy chủ, mô hình và cài đặt suy luận riêng cho Tác nhân.",
   "settingsAiAgentEnabled": "Bật Tác nhân AI",
   "settingsAiAgentDescription": "Hiển thị các điểm vào của Tác nhân AI khi cấu hình mô hình tương thích.",
-  "settingsAiModelLoadError": "Tải mô hình thất bại"
+  "settingsAiModelLoadError": "Tải mô hình thất bại",
+  "searchRecentAccounts": "Recent accounts",
+  "searchRecentKeywords": "Recent searches",
+  "searchClearAll": "Clear",
+  "searchTabsAriaLabel": "Search result tabs",
+  "searchFilterAriaLabel": "Filter",
+  "searchSuggestionsLoading": "Loading suggestions"
 }

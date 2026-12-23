@@ -608,5 +608,11 @@
   "settingsAiUseSharedDescription": "Désactiver pour configurer un serveur, un modèle et des paramètres de raisonnement séparés pour l'Agent.",
   "settingsAiAgentEnabled": "Activer l'Agent IA",
   "settingsAiAgentDescription": "Afficher les points d'entrée de l'Agent IA lorsqu'un modèle compatible est configuré.",
-  "settingsAiModelLoadError": "Échec du chargement des modèles"
+  "settingsAiModelLoadError": "Échec du chargement des modèles",
+  "searchRecentAccounts": "Recent accounts",
+  "searchRecentKeywords": "Recent searches",
+  "searchClearAll": "Clear",
+  "searchTabsAriaLabel": "Search result tabs",
+  "searchFilterAriaLabel": "Filter",
+  "searchSuggestionsLoading": "Loading suggestions"
 }

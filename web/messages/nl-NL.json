@@ -608,5 +608,11 @@
   "settingsAiUseSharedDescription": "Uitschakelen om een aparte server-, model- en redeneerinstelling voor de Agent te configureren.",
   "settingsAiAgentEnabled": "AI Agent inschakelen",
   "settingsAiAgentDescription": "Toon AI Agent entry points wanneer een compatibel model is geconfigureerd.",
-  "settingsAiModelLoadError": "Laden van modellen mislukt"
+  "settingsAiModelLoadError": "Laden van modellen mislukt",
+  "searchRecentAccounts": "Recent accounts",
+  "searchRecentKeywords": "Recent searches",
+  "searchClearAll": "Clear",
+  "searchTabsAriaLabel": "Search result tabs",
+  "searchFilterAriaLabel": "Filter",
+  "searchSuggestionsLoading": "Loading suggestions"
 }

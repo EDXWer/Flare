@@ -608,5 +608,11 @@
   "settingsAiUseSharedDescription": "Slå fra for at konfigurere en separat server, model og resonnementsindstillinger for Agenten.",
   "settingsAiAgentEnabled": "Aktiver AI Agent",
   "settingsAiAgentDescription": "Vis AI Agent indgangspunkter, når en kompatibel model er konfigureret.",
-  "settingsAiModelLoadError": "Kunne ikke indlæse modeller"
+  "settingsAiModelLoadError": "Kunne ikke indlæse modeller",
+  "searchRecentAccounts": "Recent accounts",
+  "searchRecentKeywords": "Recent searches",
+  "searchClearAll": "Clear",
+  "searchTabsAriaLabel": "Search result tabs",
+  "searchFilterAriaLabel": "Filter",
+  "searchSuggestionsLoading": "Loading suggestions"
 }

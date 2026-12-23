@@ -608,5 +608,11 @@
   "settingsAiUseSharedDescription": "Απενεργοποίηση για ρύθμιση ξεχωριστού διακομιστή, μοντέλου και ρυθμίσεων λογικής για το Agent.",
   "settingsAiAgentEnabled": "Ενεργοποίηση AI Agent",
   "settingsAiAgentDescription": "Εμφάνιση σημείων εισόδου AI Agent όταν ρυθμιστεί ένα συμβατό μοντέλο.",
-  "settingsAiModelLoadError": "Αποτυχία φόρτωσης μοντέλων"
+  "settingsAiModelLoadError": "Αποτυχία φόρτωσης μοντέλων",
+  "searchRecentAccounts": "Recent accounts",
+  "searchRecentKeywords": "Recent searches",
+  "searchClearAll": "Clear",
+  "searchTabsAriaLabel": "Search result tabs",
+  "searchFilterAriaLabel": "Filter",
+  "searchSuggestionsLoading": "Loading suggestions"
 }

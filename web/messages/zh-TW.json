@@ -608,5 +608,11 @@
   "composeVisibilityFriendsDescription": "僅互相關注的好友可以看到此微博",
   "composeVisibilitySelf": "僅自己可見",
   "composeVisibilitySelfDescription": "僅你自己可以看到此微博",
-  "settingsAiModelLoadError": "載入模型失敗"
+  "settingsAiModelLoadError": "載入模型失敗",
+  "searchRecentAccounts": "最近搜尋的帳號",
+  "searchRecentKeywords": "最近搜尋",
+  "searchClearAll": "清除全部",
+  "searchTabsAriaLabel": "搜尋結果分頁",
+  "searchFilterAriaLabel": "篩選",
+  "searchSuggestionsLoading": "正在載入建議"
 }

@@ -608,5 +608,11 @@
   "settingsAiUseSharedDescription": "Ajan için ayrı sunucu, model ve muhakeme ayarları yapılandırmak için kapatın.",
   "settingsAiAgentEnabled": "Yapay Zeka Ajanını etkinleştir",
   "settingsAiAgentDescription": "Uygun bir model yapılandırıldığında Yapay Zeka Ajanı giriş noktalarını göster.",
-  "settingsAiModelLoadError": "Modeller yüklenemedi"
+  "settingsAiModelLoadError": "Modeller yüklenemedi",
+  "searchRecentAccounts": "Recent accounts",
+  "searchRecentKeywords": "Recent searches",
+  "searchClearAll": "Clear",
+  "searchTabsAriaLabel": "Search result tabs",
+  "searchFilterAriaLabel": "Filter",
+  "searchSuggestionsLoading": "Loading suggestions"
 }

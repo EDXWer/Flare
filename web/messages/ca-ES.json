@@ -608,5 +608,11 @@
   "settingsAiUseSharedDescription": "Desactiva per configurar un servidor, un model i una configuració de raonament separats per a l'Agent.",
   "settingsAiAgentEnabled": "Habilitar Agent d'IA",
   "settingsAiAgentDescription": "Mostra els punts d'entrada de l'Agent d'IA quan es configura un model compatible.",
-  "settingsAiModelLoadError": "No s'han pogut carregar els models"
+  "settingsAiModelLoadError": "No s'han pogut carregar els models",
+  "searchRecentAccounts": "Recent accounts",
+  "searchRecentKeywords": "Recent searches",
+  "searchClearAll": "Clear",
+  "searchTabsAriaLabel": "Search result tabs",
+  "searchFilterAriaLabel": "Filter",
+  "searchSuggestionsLoading": "Loading suggestions"
 }

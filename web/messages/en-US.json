@@ -608,5 +608,11 @@
   "composeVisibilityFriendsDescription": "Only people who follow you and whom you follow can see this post",
   "composeVisibilitySelf": "Only me",
   "composeVisibilitySelfDescription": "Only you can see this post",
-  "settingsAiModelLoadError": "Failed to load models"
+  "settingsAiModelLoadError": "Failed to load models",
+  "searchRecentAccounts": "Recent accounts",
+  "searchRecentKeywords": "Recent searches",
+  "searchClearAll": "Clear",
+  "searchTabsAriaLabel": "Search result tabs",
+  "searchFilterAriaLabel": "Filter",
+  "searchSuggestionsLoading": "Loading suggestions"
 }

@@ -608,5 +608,11 @@
   "settingsAiUseSharedDescription": "Вимкнути, щоб налаштувати окремий сервер, модель та налаштування міркувань для Агента.",
   "settingsAiAgentEnabled": "Увімкнути ШІ-агента",
   "settingsAiAgentDescription": "Показувати точки входу ШІ-агента, коли налаштована сумісна модель.",
-  "settingsAiModelLoadError": "Не вдалося завантажити моделі"
+  "settingsAiModelLoadError": "Не вдалося завантажити моделі",
+  "searchRecentAccounts": "Recent accounts",
+  "searchRecentKeywords": "Recent searches",
+  "searchClearAll": "Clear",
+  "searchTabsAriaLabel": "Search result tabs",
+  "searchFilterAriaLabel": "Filter",
+  "searchSuggestionsLoading": "Loading suggestions"
 }
