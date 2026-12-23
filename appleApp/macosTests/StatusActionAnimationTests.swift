@@ -557,7 +557,7 @@ final class MacStatusActionAnimationTests: XCTestCase {
                 content: source.content, actions: [], poll: nil, statusKey: MicroBlogKey(id: id, host: "example.invalid"),
                 card: nil, createdAt: source.createdAt, emojiReactions: [], sourceChannel: nil, visibility: nil,
                 replyToHandle: nil, references: [], clickEvent: ClickEventNoop.shared, mediaClickPolicy: .openStatusMedia,
-                accountType: source.accountType, itemKey: id, pluginId: nil, authorSubtitleInternal: nil, communityNote: nil,
+                accountType: source.accountType, itemKey: id, pluginId: nil, authorSubtitleInternal: nil, communityNote: nil, preferredMediaLayout: .grid,
                 pluginWidgets: cards, translationBar: nil, detectedSourceLanguage: nil, translationSuppressed: false, canTriggerTranslation: true
             )
             return StatusView(data: post, isClickable: false, maxLine: 1, forceHideActions: true).frame(width: 320, alignment: .leading)
@@ -614,9 +614,57 @@ final class MacStatusActionAnimationTests: XCTestCase {
         return grouped ? [ActionMenu.Group(displayItem: item, actions: [item])] : [item]
     }
 
+    func testAutoMediaLayoutAndShareCardForceGrid() throws {
+        Self.servicesReady
+        _ = NSApplication.shared
+        let base = TimelineAppearance.companion.Default
+        XCTAssertEqual(base.mediaLayout, .auto)
+        let helper = TimelinePresentationAppearancePatchHelper.shared
+        let gridAppearance = helper.resolve(base: base, patch: helper.setMediaLayout(patch: helper.empty, value: .grid))
+        let carouselAppearance = helper.resolve(base: base, patch: helper.setMediaLayout(patch: helper.empty, value: .carousel))
+        let images: [UiMedia] = (0..<2).map { index in
+            UiMediaImage(
+                url: "https://example.invalid/mac-auto-\(index).png",
+                previewUrl: "https://example.invalid/mac-auto-\(index).png",
+                description: nil,
+                height: 1200,
+                width: 600,
+                sensitive: false,
+                customHeaders: nil,
+                proxy: ProxyRef.Unbound.shared
+            )
+        }
+        let gridPost = previewPost("mac-auto-grid", name: "Alex", text: "Two portrait images", images: images, preferredMediaLayout: .grid)
+        let carouselPost = previewPost("mac-auto-carousel", name: "Alex", text: "Two portrait images", images: images, preferredMediaLayout: .carousel)
+
+        func fittingHeight(_ content: some View, appearance: TimelineAppearance) -> CGFloat {
+            NSHostingView(
+                rootView: content
+                    .frame(width: 360)
+                    .environment(\.timelineAppearance, appearance)
+            ).fittingSize.height
+        }
+
+        let explicitGridHeight = fittingHeight(StatusView(data: gridPost, forceHideActions: true, allowsMediaCarousel: true), appearance: gridAppearance)
+        let explicitCarouselHeight = fittingHeight(StatusView(data: carouselPost, forceHideActions: true, allowsMediaCarousel: true), appearance: carouselAppearance)
+        let autoGridHeight = fittingHeight(StatusView(data: gridPost, forceHideActions: true, allowsMediaCarousel: true), appearance: base)
+        let autoCarouselHeight = fittingHeight(StatusView(data: carouselPost, forceHideActions: true, allowsMediaCarousel: true), appearance: base)
+
+        XCTAssertGreaterThan(explicitCarouselHeight, explicitGridHeight + 50)
+        XCTAssertEqual(autoGridHeight, explicitGridHeight, accuracy: 1)
+        XCTAssertEqual(autoCarouselHeight, explicitCarouselHeight, accuracy: 1)
+
+        let shareGridHeight = fittingHeight(StatusShareContent(data: carouselPost, statusKey: carouselPost.statusKey, replies: []), appearance: gridAppearance)
+        let shareAutoHeight = fittingHeight(StatusShareContent(data: carouselPost, statusKey: carouselPost.statusKey, replies: []), appearance: base)
+        let shareCarouselHeight = fittingHeight(StatusShareContent(data: carouselPost, statusKey: carouselPost.statusKey, replies: []), appearance: carouselAppearance)
+        XCTAssertEqual(shareAutoHeight, shareGridHeight, accuracy: 1)
+        XCTAssertEqual(shareCarouselHeight, shareGridHeight, accuracy: 1)
+    }
+
     private func previewPost(_ id: String, name: String, text: String, isCalibration: Bool = false, images: [UiMedia] = [],
                              translationDisplayState: TranslationDisplayState = .hidden,
-                             clickEvent: ClickEvent = ClickEventNoop.shared) -> UiTimelineV2.Post {
+                             clickEvent: ClickEvent = ClickEventNoop.shared,
+                             preferredMediaLayout: PostMediaLayout = .grid) -> UiTimelineV2.Post {
         func rich(_ value: String) -> UiRichText {
             let style = RenderTextStyle(link: nil, bold: false, italic: false, strikethrough: false,
                                         monospace: false, code: false, underline: false, small: false, time: false, imageLink: nil)
@@ -650,7 +698,9 @@ final class MacStatusActionAnimationTests: XCTestCase {
             createdAt: KotlinInstant.companion.fromEpochMilliseconds(epochMilliseconds: Int64(Date().timeIntervalSince1970 * 1_000) - (isCalibration ? 39_000 : 600_000)).toUi(),
             emojiReactions: [], sourceChannel: nil, visibility: isCalibration ? nil : .public, replyToHandle: nil,
             references: [], clickEvent: clickEvent, mediaClickPolicy: .openStatusMedia,
-            accountType: AccountType.Guest.shared, itemKey: id, pluginId: nil, authorSubtitleInternal: nil, communityNote: nil)
+            accountType: AccountType.Guest.shared, itemKey: id, pluginId: nil, authorSubtitleInternal: nil, communityNote: nil,
+            preferredMediaLayout: preferredMediaLayout,
+            pluginWidgets: [], translationBar: nil, detectedSourceLanguage: nil, translationSuppressed: false, canTriggerTranslation: true)
     }
 
     private func pixelError(_ actual: Data, _ expected: Data) -> Double {

@@ -3,6 +3,7 @@ package dev.dimension.flare.feature.plugin.adapter
 import dev.dimension.flare.common.Locale
 import dev.dimension.flare.data.datasource.microblog.MicroblogDataSource
 import dev.dimension.flare.data.datasource.microblog.paging.notSupported
+import dev.dimension.flare.data.model.PostMediaLayout
 import dev.dimension.flare.data.model.tab.TimelineCandidate
 import dev.dimension.flare.data.model.tab.TimelineLoaderFactory
 import dev.dimension.flare.data.model.tab.TimelineSpec
@@ -52,6 +53,7 @@ import dev.dimension.flare.feature.plugin.wire.DetectorRequestV1
 import dev.dimension.flare.feature.plugin.wire.DetectorResultV1
 import dev.dimension.flare.feature.plugin.wire.LoginSuccessV1
 import dev.dimension.flare.feature.plugin.wire.normalizeUserAgent
+import dev.dimension.flare.feature.plugin.wire.toHost
 import dev.dimension.flare.model.AccountType
 import dev.dimension.flare.model.ComposeInitialTextContext
 import dev.dimension.flare.model.InitialText
@@ -200,6 +202,7 @@ private class PluginPlatformSpecV1(
     override val metadata: PlatformMetadata = plugin.platformMetadata()
     override val order: Int = 1_000 + (platform.detector?.priority ?: 0)
     override val isDefaultGuest: Boolean = false
+    override val defaultMediaLayout: PostMediaLayout = platform.mediaLayout?.toHost() ?: PostMediaLayout.Grid
     override val standaloneGuestHost: String? =
         platform.guest
             ?.takeIf { manifest.apiVersion >= 2 && it.enabled }

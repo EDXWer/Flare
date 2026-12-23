@@ -64,6 +64,7 @@ API on a build that implements the capability.
 | Application response headers, manual redirects, credential revisions or V2 WebCookie state, `userAgent` and metadata | `2` |
 | Native HTML extraction and entity decoding (`flare.html.{extract,query,decodeEntities}`) | `2` |
 | Static recommended origins and single-site origin restriction (`platform.recommendedOrigins`, `allowCustomOrigin: false`) | `2` |
+| Platform default post media layout (`platform.mediaLayout`) | `2` |
 | Interactive WebView session challenge recovery (`flare.datasource.session-challenge/v1`) | `2` |
 | QR login (`QrCode`) | `2` |
 | Configurable post detail tabs (`contextTabs` and `contextPage`) | `2` |
@@ -149,6 +150,7 @@ version omits the platform; see [update compatibility](publishing.md#updates-and
 | `guest` | Omitted | `{ "enabled": true, "origin": "https://api.example.org" }`; `enabled` defaults true; optional exact HTTPS `origin` (API v2) enables standalone no-login guest tabs, search, and detail routing (must be in `recommendedOrigins` when `allowCustomOrigin: false`) |
 | `recommendedOrigins` | `[]` | API v2: up to 8 unique exact HTTPS origins (`{ "origin", "name"?, "description"? }`), shown in the service selector and matched statically at priority `0` without launching JS |
 | `allowCustomOrigin` | `true` | API v2 when `false`: whether users may enter custom origins beyond `recommendedOrigins`; `false` requires nonempty `recommendedOrigins` and disables custom detector/login origins |
+| `mediaLayout` | Omitted or `null` | API v2: `"grid"` or `"carousel"`; default post media layout for this platform when a post omits `preferredMediaLayout` (defaults to `"grid"`) |
 | `credentialSchemaVersion` | `1` | Integer 1..1000000; changing it requires existing accounts to log in again |
 | `timelineSchemaVersion` | `1` | Integer 1..1000000; changes timeline identity; see [upgrades](publishing.md#updates-and-compatibility) |
 

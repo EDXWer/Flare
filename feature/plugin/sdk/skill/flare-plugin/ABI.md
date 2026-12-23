@@ -279,7 +279,7 @@ upgraded; a newer plugin cannot retrofit compatibility into them.
 Declare `apiVersion: 2` for application response headers (including Set-Cookie),
 manual redirects, versioned credential updates, WebCookie pending state, normalized
 `User-Agent` and Cookie metadata, native `flare.html` parsing, static `recommendedOrigins` /
-`allowCustomOrigin`, and `flare.datasource.session-challenge/v1` challenge recovery. Shared
+`allowCustomOrigin`, `platform.mediaLayout`, and `flare.datasource.session-challenge/v1` challenge recovery. Shared
 `V1` type names describe both Host API versions. Fields marked v2 require a v2 manifest.
 See [Host API requirements](references/manifest.md#host-api-versions).
 

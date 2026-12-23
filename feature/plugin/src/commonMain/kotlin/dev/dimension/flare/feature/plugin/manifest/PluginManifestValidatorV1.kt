@@ -233,6 +233,14 @@ public fun PluginManifestV1.validate(methodTable: PluginMethodTableV1? = null): 
                 "Recommended origins and single-site origin restrictions require Host API v2",
             )
         }
+        if (platform.mediaLayout != null) {
+            check(
+                apiVersion >= 2,
+                "mediaLayout.version",
+                "platform.mediaLayout",
+                "Default media layout requires Host API v2",
+            )
+        }
         check(
             platform.recommendedOrigins.size <= 8,
             "recommendedOrigins.count",

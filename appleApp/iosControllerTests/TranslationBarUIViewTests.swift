@@ -500,6 +500,7 @@ final class TranslationBarUIViewTests: XCTestCase {
             pluginId: nil,
             authorSubtitleInternal: nil,
             communityNote: nil,
+            preferredMediaLayout: .grid,
             pluginWidgets: [],
             translationBar: translationBar,
             detectedSourceLanguage: nil,

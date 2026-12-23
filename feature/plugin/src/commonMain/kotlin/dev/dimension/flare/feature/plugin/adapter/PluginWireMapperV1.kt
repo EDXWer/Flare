@@ -10,6 +10,7 @@ import dev.dimension.flare.data.datasource.microblog.datasource.GalleryOrientati
 import dev.dimension.flare.data.datasource.microblog.datasource.MangaPagesChunk
 import dev.dimension.flare.data.datasource.microblog.semanticPostActionMenu
 import dev.dimension.flare.data.model.IconType
+import dev.dimension.flare.data.model.PostMediaLayout
 import dev.dimension.flare.data.model.ProxyRef
 import dev.dimension.flare.feature.plugin.abi.PluginAbiV1
 import dev.dimension.flare.feature.plugin.manifest.toUiText
@@ -49,6 +50,7 @@ import dev.dimension.flare.feature.plugin.wire.TimelineItemV1
 import dev.dimension.flare.feature.plugin.wire.TimelineUserV1
 import dev.dimension.flare.feature.plugin.wire.requireValid
 import dev.dimension.flare.feature.plugin.wire.requireValidMangaPageMedia
+import dev.dimension.flare.feature.plugin.wire.toHost
 import dev.dimension.flare.feature.plugin.wire.validatedHtml
 import dev.dimension.flare.model.AccountType
 import dev.dimension.flare.model.MicroBlogKey
@@ -109,6 +111,7 @@ internal class PluginWireMapperV1(
     private val platformIcon: IconType = UiIcon.World.asType(),
     private val supportedComposeTypes: Set<ComposeType> = emptySet(),
     private val packageHash: String = "",
+    private val defaultMediaLayout: PostMediaLayout = PostMediaLayout.Grid,
 ) {
     private val accountType: AccountType = accountKey?.let(AccountType::Specific) ?: AccountType.GuestPlugin(platformId, originHost)
     private val mediaProxy = ProxyRef.forAccountType(accountType)
@@ -1079,6 +1082,7 @@ internal class PluginWireMapperV1(
                 },
             accountType = accountType,
             authorSubtitleInternal = authorSubtitle,
+            preferredMediaLayout = preferredMediaLayout?.toHost() ?: defaultMediaLayout,
         )
     }
 

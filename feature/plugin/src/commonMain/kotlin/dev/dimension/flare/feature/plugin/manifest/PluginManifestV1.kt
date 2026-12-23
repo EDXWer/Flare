@@ -3,6 +3,7 @@ package dev.dimension.flare.feature.plugin.manifest
 import dev.dimension.flare.feature.plugin.abi.PluginAbiV1
 import dev.dimension.flare.feature.plugin.wire.ComposeConfigV2
 import dev.dimension.flare.feature.plugin.wire.HostIconV1
+import dev.dimension.flare.feature.plugin.wire.MediaLayoutV1
 import dev.dimension.flare.feature.plugin.wire.PageDirectionV1
 import dev.dimension.flare.feature.plugin.wire.TimelineDisplayV1
 import kotlinx.serialization.SerialName
@@ -60,6 +61,7 @@ public data class PluginPlatformManifestV1(
     val composeDefaultsV3: ComposeConfigV2? = null,
     val recommendedOrigins: List<RecommendedOriginManifestV1> = emptyList(),
     val allowCustomOrigin: Boolean = true,
+    val mediaLayout: MediaLayoutV1? = null,
 )
 
 @Serializable

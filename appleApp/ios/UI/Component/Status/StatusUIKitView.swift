@@ -1112,7 +1112,7 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
                 appearanceShowSensitive: appearance.showSensitiveContent,
                 appearanceExpandMediaSize: appearance.expandMediaSize,
                 appearanceLimitMediaGridToNine: appearance.limitMediaGridToNine,
-                appearanceMediaLayout: allowsMediaCarousel ? appearance.mediaLayout : .grid,
+                appearanceMediaLayout: allowsMediaCarousel ? appearance.mediaLayout.resolve(preferred: data.preferredMediaLayout) : .grid,
                 carouselLeadingPadding: carouselEdgePadding + (wantsAvatar ? avatarSize + Self.mainRowSpacing : 0),
                 carouselTrailingPadding: carouselEdgePadding
             )

@@ -1,6 +1,8 @@
 package dev.dimension.flare.data.datasource.pixiv
 
 import dev.dimension.flare.data.datasource.microblog.ActionMenu
+import dev.dimension.flare.data.model.PostMediaLayout
+import dev.dimension.flare.data.network.pixiv.model.PixivComment
 import dev.dimension.flare.data.network.pixiv.model.PixivIllust
 import dev.dimension.flare.data.network.pixiv.model.PixivImageUrls
 import dev.dimension.flare.data.network.pixiv.model.PixivMetaPage
@@ -38,6 +40,25 @@ class PixivMapperTest {
         assertEquals("poster.jpg", animation.previewUrl)
         assertEquals("https://i.pximg.net/img-original/123_ugoira0.png", animation.originalFrameUrl)
         assertEquals("https://www.pixiv.net/artworks/146347478", animation.url)
+    }
+
+    @Test
+    fun mappedIllustAndCommentSetCarouselPreferredMediaLayout() {
+        val account = MicroBlogKey("viewer", "pixiv.net")
+        val illust = pixivIllust(imageUrls = PixivImageUrls(medium = "poster.jpg"))
+        val comment =
+            PixivComment(
+                id = 99L,
+                comment = "Nice artwork",
+                date = "2026-06-22T22:10:00+00:00",
+                user = PixivUser(id = 42L, name = "Viewer", account = "viewer"),
+            )
+
+        assertEquals(PostMediaLayout.Carousel, illust.toUiTimeline(account).preferredMediaLayout)
+        assertEquals(
+            PostMediaLayout.Carousel,
+            comment.toUiTimeline(accountKey = account, illustKey = pixivIllustKey(illust.id)).preferredMediaLayout,
+        )
     }
 
     @Test
