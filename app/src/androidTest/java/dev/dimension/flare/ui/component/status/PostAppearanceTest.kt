@@ -740,6 +740,86 @@ class PostAppearanceTest {
     }
 
     @Test
+    fun replyPreviewMatchesMainPostTypographyOnAndroid() {
+        val hiddenDate = Instant.fromEpochMilliseconds(Instant.DISTANT_PAST.toEpochMilliseconds()).toUi()
+        val rootPost =
+            post("main-post", "Main Author", "Main post body").copy(
+                createdAt = hiddenDate,
+            )
+        val reply =
+            post("reply-1", "Reply Author", "Reply preview body").copy(
+                authorSubtitleInternal = "Reply Subtitle",
+                createdAt = (Clock.System.now() - 2.minutes).toUi(),
+            )
+        val cwReply =
+            post("reply-2", "CW Author", "Hidden reply content").copy(
+                contentWarning = UiTranslatableText("Reply CW".toUiPlainText()),
+                createdAt = hiddenDate,
+            )
+        val item =
+            UiTimelineV2.TimelinePostItem(
+                post = rootPost,
+                presentation =
+                    UiTimelineV2.PostPresentation(
+                        replyPreview =
+                            UiTimelineV2.ReplyPreview(
+                                items = persistentListOf(reply, cwReply),
+                                target = ClickEvent.Deeplink("https://example.org/replies"),
+                                totalCount = 5,
+                            ),
+                    ),
+            )
+        lateinit var expectedBodyStyle: TextStyle
+        compose.setContent {
+            CompositionLocalProvider(
+                LocalGlobalAppearance provides GlobalAppearance(fontSizeDiff = 2f, lineHeightDiff = 4f),
+                LocalTimelineAppearance provides TimelineAppearance(showPlatformLogo = false, expandContentWarning = false),
+            ) {
+                FlareTheme(darkTheme = false, dynamicColor = false) {
+                    expectedBodyStyle = MaterialTheme.typography.bodyLarge
+                    Surface(color = MaterialTheme.colorScheme.background) {
+                        Box(Modifier.width(360.dp)) {
+                            StatusItem(item)
+                        }
+                    }
+                }
+            }
+        }
+
+        fun layoutOf(text: String): TextLayoutResult {
+            val layouts = mutableListOf<TextLayoutResult>()
+            compose
+                .onNodeWithText(text, useUnmergedTree = true)
+                .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            return layouts.single()
+        }
+
+        fun fontSizeOf(text: String): Float =
+            layoutOf(text)
+                .layoutInput.style.fontSize.value
+
+        val expectedBodySize = expectedBodyStyle.fontSize.value
+        val expectedSecondarySize = expectedBodySize - 2f
+        assertEquals(expectedBodySize, fontSizeOf("Main post body"), 0.01f)
+        val replyAuthorLayout = layoutOf("Reply Author")
+        assertEquals(expectedBodySize, replyAuthorLayout.layoutInput.style.fontSize.value, 0.01f)
+        assertEquals(
+            FontWeight.SemiBold,
+            replyAuthorLayout.layoutInput.text.spanStyles
+                .first()
+                .item.fontWeight,
+        )
+        val replyBodyLayout = layoutOf("Reply preview body")
+        assertEquals(expectedBodySize, replyBodyLayout.layoutInput.style.fontSize.value, 0.01f)
+        assertEquals(expectedBodyStyle.lineHeight, replyBodyLayout.layoutInput.style.lineHeight)
+        assertEquals(expectedBodySize, fontSizeOf("Reply CW"), 0.01f)
+        assertEquals(expectedBodySize, fontSizeOf("Show more"), 0.01f)
+        assertEquals(expectedSecondarySize, fontSizeOf("Reply Subtitle"), 0.01f)
+        assertEquals(expectedSecondarySize, fontSizeOf(reply.createdAt.relative), 0.01f)
+        assertEquals(expectedSecondarySize, fontSizeOf("View all replies (5)"), 0.01f)
+    }
+
+    @Test
     fun profileTabsStaySelectedWhenTheLastPageIsRemoved() {
         var titles by mutableStateOf(listOf(UiText.Raw("Posts"), UiText.Raw("Articles"), UiText.Raw("Likes")))
         compose.setContent {
