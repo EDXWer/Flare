@@ -15,21 +15,24 @@ final class PluginMarketplaceViewTests: XCTestCase {
             name: "知乎",
             description: "知乎热榜、推荐、关注动态与回答/文章详情",
             repository: "https://github.com/anamaxlec/flare-zhihu-plugin",
-            icon: "", version: "0.1.11", updatedAt: "2026-11-11", commitSha: nil
+            icon: "", version: "0.1.11", updatedAt: "2026-11-11", commitSha: nil,
+            defaultLocale: nil, localizations: [:]
         )
         let subPathEntry = PluginMarketplaceEntryV1(
             id: "dev.alice.zhihu",
             name: "知乎",
             description: "轻量只读版知乎时间线与热榜浏览",
             repository: "https://github.com/alice/flare-plugins.git?path=/plugins/My%20Plugin/",
-            icon: "", version: nil, updatedAt: nil, commitSha: commit
+            icon: "", version: nil, updatedAt: nil, commitSha: commit,
+            defaultLocale: nil, localizations: [:]
         )
         let malformed = PluginMarketplaceEntryV1(
             id: "broken.entry",
             name: "Broken",
             description: "Malformed source",
             repository: "not-a-github-url",
-            icon: "", version: nil, updatedAt: nil, commitSha: nil
+            icon: "", version: nil, updatedAt: nil, commitSha: nil,
+            defaultLocale: nil, localizations: [:]
         )
 
         XCTAssertEqual(rootEntry.repositoryFullName, "anamaxlec/flare-zhihu-plugin")
@@ -58,7 +61,8 @@ final class PluginMarketplaceViewTests: XCTestCase {
         let entry = PluginMarketplaceEntryV1(
             id: "dev.example.reader", name: "Reader", description: "Read timelines.",
             repository: "https://github.com/example/reader", icon: "",
-            version: nil, updatedAt: nil, commitSha: nil
+            version: nil, updatedAt: nil, commitSha: nil,
+            defaultLocale: nil, localizations: [:]
         )
         func rowText(installed: Bool, managed: Bool) throws -> String {
             let row = PluginMarketplaceRow(
@@ -84,6 +88,99 @@ final class PluginMarketplaceViewTests: XCTestCase {
         XCTAssertTrue(local.contains(manageLabel), local)
         XCTAssertFalse(try rowText(installed: true, managed: true).contains(localLabel))
         XCTAssertFalse(try rowText(installed: false, managed: false).contains(localLabel))
+    }
+
+    func testMarketplaceRowRendersLocalizedNameAndDescriptionAcrossLocales() throws {
+        let entry = PluginMarketplaceEntryV1(
+            id: "dev.maxlec.zhihu",
+            name: "知乎",
+            description: "中文简介",
+            repository: "https://github.com/anamaxlec/flare-zhihu-plugin",
+            icon: "",
+            version: nil,
+            updatedAt: nil,
+            commitSha: nil,
+            defaultLocale: "zh-Hans",
+            localizations: [
+                "en": PluginMarketplaceLocalizationV1(name: "Zhihu", description: "English summary"),
+                "zh-Hans": PluginMarketplaceLocalizationV1(name: "知乎", description: "中文简介"),
+            ]
+        )
+        func rowText(localeIdentifier: String) throws -> String {
+            let row = PluginMarketplaceRow(
+                entry: entry, installed: false, managed: false, canInstall: true,
+                onInstall: {}, onManage: {}
+            )
+            .environment(\.locale, Locale(identifier: localeIdentifier))
+            .frame(width: 720)
+            let data = NSMutableData()
+            let consumer = try XCTUnwrap(CGDataConsumer(data: data))
+            var bounds = CGRect(x: 0, y: 0, width: 720, height: 180)
+            let context = try XCTUnwrap(CGContext(consumer: consumer, mediaBox: &bounds, nil))
+            context.beginPDFPage(nil)
+            ImageRenderer(content: row).render { _, draw in draw(context) }
+            context.endPDFPage()
+            context.closePDF()
+            let text = try XCTUnwrap(PDFDocument(data: data as Data)?.string)
+            return text.precomposedStringWithCompatibilityMapping.filter { !$0.isWhitespace }
+        }
+
+        let englishText = try rowText(localeIdentifier: "en_US")
+        XCTAssertTrue(englishText.contains("Zhihu"), englishText)
+        XCTAssertTrue(englishText.contains("Englishsummary"), englishText)
+
+        let chineseText = try rowText(localeIdentifier: "zh_Hans_CN")
+        XCTAssertTrue(chineseText.contains("知乎"), chineseText)
+        XCTAssertTrue(chineseText.contains("中文简介"), chineseText)
+
+        let japaneseText = try rowText(localeIdentifier: "ja_JP")
+        XCTAssertTrue(japaneseText.contains("Zhihu"), japaneseText)
+        XCTAssertTrue(japaneseText.contains("Englishsummary"), japaneseText)
+
+        let moreLabel = String(localized: "more")
+        XCTAssertEqual(
+            PluginMarketplaceRow.repositoryMenuAccessibilityLabel(for: entry, localeIdentifier: "en_US"),
+            "\(moreLabel): Zhihu"
+        )
+        XCTAssertEqual(
+            PluginMarketplaceRow.repositoryMenuAccessibilityLabel(for: entry, localeIdentifier: "zh_Hans_CN"),
+            "\(moreLabel): 知乎"
+        )
+        XCTAssertEqual(
+            PluginMarketplaceRow.repositoryMenuAccessibilityLabel(for: entry, localeIdentifier: "ja_JP"),
+            "\(moreLabel): Zhihu"
+        )
+    }
+
+    func testMarketplaceLocaleIdentifierFallsBackFromPosixAndBlankIdentifiers() {
+        XCTAssertEqual(
+            marketplaceLocaleIdentifier(
+                environmentIdentifier: "zh_Hans_CN@calendar=chinese",
+                preferredLanguages: ["en-US"]
+            ),
+            "zh_Hans_CN@calendar=chinese"
+        )
+        XCTAssertEqual(
+            marketplaceLocaleIdentifier(
+                environmentIdentifier: "POSIX",
+                preferredLanguages: ["zh-Hans-CN"]
+            ),
+            "zh-Hans-CN"
+        )
+        XCTAssertEqual(
+            marketplaceLocaleIdentifier(
+                environmentIdentifier: "",
+                preferredLanguages: ["en-US"]
+            ),
+            "en-US"
+        )
+        XCTAssertEqual(
+            marketplaceLocaleIdentifier(
+                environmentIdentifier: "C",
+                preferredLanguages: ["POSIX", ""]
+            ),
+            "en"
+        )
     }
 
     func testMacActionsStaySideBySideAtTheHeightOfTheRowCenter() async throws {
@@ -122,14 +219,16 @@ final class PluginMarketplaceViewTests: XCTestCase {
             name: "Super Long Community Plugin Title That Wraps Cleanly On Narrow Screens",
             description: "知乎热榜、推荐、关注动态与回答/文章详情",
             repository: "https://github.com/bob-developer/super-long-plugin",
-            icon: "", version: "0.1.11", updatedAt: "2026-11-11", commitSha: nil
+            icon: "", version: "0.1.11", updatedAt: "2026-11-11", commitSha: nil,
+            defaultLocale: nil, localizations: [:]
         )
         let second = PluginMarketplaceEntryV1(
             id: "dev.alice.zhihu",
             name: "知乎",
             description: "轻量只读版知乎时间线与热榜浏览",
             repository: "https://github.com/alice/flare-plugins?path=/plugins/zhihu-lite",
-            icon: "", version: nil, updatedAt: nil, commitSha: nil
+            icon: "", version: nil, updatedAt: nil, commitSha: nil,
+            defaultLocale: nil, localizations: [:]
         )
 
         func measureHeight(width: CGFloat) -> CGFloat {
