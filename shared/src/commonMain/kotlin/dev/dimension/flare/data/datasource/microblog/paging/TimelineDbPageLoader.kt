@@ -25,13 +25,21 @@ internal class TimelineDbPageCache {
             if (!snapshot.loaded) {
                 return@withLock true
             }
+            val currentRevision = dao.getTimelineRevision(pagingKey)
+            if (currentRevision != null && currentRevision == snapshot.timelineRevision) {
+                return@withLock false
+            }
             val identities =
                 dao.getTimelinePageIdentities(
                     pagingKey = pagingKey,
                     offset = 0,
                     limit = snapshot.size + 1,
                 )
-            !snapshot.matches(identities)
+            val changed = !snapshot.matches(identities)
+            if (!changed) {
+                snapshot.updateTimelineRevision(currentRevision)
+            }
+            changed
         }
 
     suspend fun load(
@@ -44,6 +52,7 @@ internal class TimelineDbPageCache {
         mutex.withLock {
             database.withReadTransaction {
                 val dao = database.pagingTimelineDao()
+                val timelineRevision = dao.getTimelineRevision(pagingKey)
                 // Relocate only refreshes, in the same snapshot as the page read; cold starts keep their normal limit.
                 val refreshLimit =
                     if (refreshKey?.anchorId != null) {
@@ -59,6 +68,7 @@ internal class TimelineDbPageCache {
                     pagingKey = pagingKey,
                     offset = offset,
                     limit = refreshLimit,
+                    timelineRevision = timelineRevision,
                 )
             }
         }
@@ -68,6 +78,7 @@ internal class TimelineDbPageCache {
         pagingKey: String,
         offset: Int,
         limit: Int,
+        timelineRevision: Long?,
     ): List<TimelinePageItem> {
         val identityRows =
             dao.getTimelinePageIdentities(
@@ -80,7 +91,7 @@ internal class TimelineDbPageCache {
         repeat(pageSize) { pageIdentities += identityRows[it] }
         if (pageIdentities.isEmpty()) {
             if (offset == 0) {
-                snapshot.replace(emptyList(), emptyList(), identityRows.firstOrNull())
+                snapshot.replace(emptyList(), emptyList(), identityRows.firstOrNull(), timelineRevision)
                 canonicalProfiles.clear()
             }
             return emptyList()
@@ -111,6 +122,7 @@ internal class TimelineDbPageCache {
                 identities = retainedIdentities,
                 data = data,
                 nextIdentity = identityRows.getOrNull(data.size),
+                timelineRevision = timelineRevision,
             )
             TimelinePagingMapper.rebuildCanonicalProfiles(data, canonicalProfiles)
             return data
@@ -153,18 +165,26 @@ internal class TimelineDbPageCache {
             private set
         var size: Int = 0
             private set
+        var timelineRevision: Long? = null
+            private set
         private var nextIdentity: DbTimelinePageIdentity? = null
         private var segments = ArrayList<Segment>()
         private var itemByIdentity = HashMap<DbTimelinePageIdentity, TimelinePageItem>()
 
         operator fun get(identity: DbTimelinePageIdentity): TimelinePageItem? = itemByIdentity[identity]
 
+        fun updateTimelineRevision(timelineRevision: Long?) {
+            this.timelineRevision = timelineRevision
+        }
+
         fun replace(
             identities: List<DbTimelinePageIdentity>,
             data: List<TimelinePageItem>,
             nextIdentity: DbTimelinePageIdentity?,
+            timelineRevision: Long?,
         ) {
             loaded = true
+            this.timelineRevision = timelineRevision
             segments = ArrayList(1)
             itemByIdentity = HashMap(data.size * 4 / 3 + 1)
             size = 0

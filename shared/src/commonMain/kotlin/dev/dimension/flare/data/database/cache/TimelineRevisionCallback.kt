@@ -18,8 +18,10 @@ internal object TimelineRevisionCallback : RoomDatabase.Callback() {
         val fts5Enabled = resolveFts5Availability(connection)
         val state = readInstallState(connection)
         if (!state.timelineTriggersUpToDate) {
-            TRIGGERS.forEach { (oldName, sql) ->
-                connection.executeSQL("DROP TRIGGER IF EXISTS $oldName")
+            LEGACY_TRIGGER_NAMES.forEach { legacyName ->
+                connection.executeSQL("DROP TRIGGER IF EXISTS $legacyName")
+            }
+            TRIGGERS.forEach { (_, sql) ->
                 connection.executeSQL(sql)
             }
         }
@@ -256,15 +258,46 @@ internal object TimelineRevisionCallback : RoomDatabase.Callback() {
                 "(pagingKey = OLD.pagingKey AND _id = OLD.timelineId) " +
                     "OR (pagingKey = NEW.pagingKey AND _id = NEW.timelineId)",
             ),
+            pagingRevisionTrigger(
+                "timeline_paging_insert_revision",
+                "INSERT",
+                "NEW.pagingKey",
+            ),
+            pagingRevisionUpdateTrigger("timeline_paging_update_revision"),
+            pagingRevisionTrigger(
+                "timeline_paging_delete_revision",
+                "DELETE",
+                "OLD.pagingKey",
+            ),
         )
 
-    // Trigger existence is checked by versioned name (*_v2) to avoid running 22 DDL statements on every open.
-    // When modifying any trigger definition in TRIGGERS, bump the version suffix (e.g. _v3) and include the
-    // previous versioned names in the legacy drop list.
+    private const val TRIGGER_VERSION_SUFFIX = "_v3"
+
+    private val PREVIOUS_TRIGGER_BASE_NAMES =
+        listOf(
+            "timeline_status_insert_revision",
+            "timeline_status_delete_revision",
+            "timeline_status_update_revision",
+            "timeline_translation_insert_revision",
+            "timeline_translation_delete_revision",
+            "timeline_translation_update_revision",
+            "timeline_semantic_reference_insert_revision",
+            "timeline_semantic_reference_delete_revision",
+            "timeline_semantic_reference_update_revision",
+            "timeline_presentation_reference_delete_revision",
+            "timeline_presentation_reference_update_revision",
+        )
+
+    private val LEGACY_TRIGGER_NAMES =
+        PREVIOUS_TRIGGER_BASE_NAMES.flatMap { name -> listOf(name, "${name}_v2") }
+
+    // Trigger existence is checked by versioned name (*_v3) to avoid running DDL statements on every open.
+    // When modifying any trigger definition in TRIGGERS, bump TRIGGER_VERSION_SUFFIX (e.g. _v4) and include the
+    // previous versioned names in LEGACY_TRIGGER_NAMES.
     private val CHECK_INSTALL_STATE_SQL =
         buildString {
-            val currentNames = TRIGGERS.joinToString(", ") { (name, _) -> "'${name}_v2'" }
-            val legacyNames = TRIGGERS.joinToString(", ") { (name, _) -> "'$name'" }
+            val currentNames = TRIGGERS.joinToString(", ") { (name, _) -> "'$name$TRIGGER_VERSION_SUFFIX'" }
+            val legacyNames = LEGACY_TRIGGER_NAMES.joinToString(", ") { name -> "'$name'" }
             val statusFtsTriggerNames = STATUS_SEARCH_FTS_TRIGGERS.joinToString(", ") { (name, _) -> "'$name'" }
             val userFtsTriggerNames = USER_SEARCH_FTS_TRIGGERS.joinToString(", ") { (name, _) -> "'$name'" }
             append("SELECT ")
@@ -301,7 +334,7 @@ internal object TimelineRevisionCallback : RoomDatabase.Callback() {
     ): Pair<String, String> =
         name to
             """
-            CREATE TRIGGER IF NOT EXISTS ${name}_v2
+            CREATE TRIGGER IF NOT EXISTS $name$TRIGGER_VERSION_SUFFIX
             AFTER $event ON $table
             $condition
             BEGIN
@@ -324,22 +357,16 @@ internal object TimelineRevisionCallback : RoomDatabase.Callback() {
                 ON semantic.statusId = timeline.statusId
             WHERE semantic.referenceStatusId = $contentId
             UNION
-            SELECT timeline._id
-            FROM DbPagingTimeline AS timeline
-            INNER JOIN timeline_item_presentation_reference AS presentation
-                ON presentation.pagingKey = timeline.pagingKey
-                AND presentation.timelineId = timeline._id
+            SELECT presentation.timelineId
+            FROM timeline_item_presentation_reference AS presentation
             WHERE presentation.referenceStatusId = $contentId
             UNION
-            SELECT timeline._id
-            FROM DbPagingTimeline AS timeline
-            INNER JOIN timeline_item_presentation_reference AS parent
-                ON parent.pagingKey = timeline.pagingKey
-                AND parent.timelineId = timeline._id
-                AND parent.presentationType = 'InlineParent'
+            SELECT parent.timelineId
+            FROM timeline_item_presentation_reference AS parent
             INNER JOIN status_reference AS nested
                 ON nested.statusId = parent.referenceStatusId
             WHERE nested.referenceStatusId = $contentId
+                AND parent.presentationType = 'InlineParent'
         );
         """.trimIndent()
 
@@ -351,7 +378,7 @@ internal object TimelineRevisionCallback : RoomDatabase.Callback() {
     ): Pair<String, String> =
         name to
             """
-            CREATE TRIGGER IF NOT EXISTS ${name}_v2
+            CREATE TRIGGER IF NOT EXISTS $name$TRIGGER_VERSION_SUFFIX
             AFTER $event ON $table
             BEGIN
                 UPDATE DbPagingTimeline
@@ -360,16 +387,51 @@ internal object TimelineRevisionCallback : RoomDatabase.Callback() {
             END
             """.trimIndent()
 
+    private fun pagingRevisionTrigger(
+        name: String,
+        event: String,
+        pagingKeyExpr: String,
+    ): Pair<String, String> =
+        name to
+            """
+            CREATE TRIGGER IF NOT EXISTS $name$TRIGGER_VERSION_SUFFIX
+            AFTER $event ON DbPagingTimeline
+            BEGIN
+                INSERT INTO DbTimelineRevision(pagingKey, revision) VALUES ($pagingKeyExpr, 1)
+                ON CONFLICT(pagingKey) DO UPDATE SET revision = revision + 1;
+            END
+            """.trimIndent()
+
+    private fun pagingRevisionUpdateTrigger(name: String): Pair<String, String> =
+        name to
+            """
+            CREATE TRIGGER IF NOT EXISTS $name$TRIGGER_VERSION_SUFFIX
+            AFTER UPDATE ON DbPagingTimeline
+            WHEN OLD.pagingKey IS NOT NEW.pagingKey
+                OR OLD.sortId IS NOT NEW.sortId
+                OR OLD.statusId IS NOT NEW.statusId
+                OR OLD.messageRenderHash IS NOT NEW.messageRenderHash
+                OR OLD.contentRevision IS NOT NEW.contentRevision
+                OR OLD.isGap IS NOT NEW.isGap
+                OR OLD.message IS NOT NEW.message
+                OR OLD.replyPreview IS NOT NEW.replyPreview
+            BEGIN
+                INSERT INTO DbTimelineRevision(pagingKey, revision) VALUES (NEW.pagingKey, 1)
+                ON CONFLICT(pagingKey) DO UPDATE SET revision = revision + 1;
+                INSERT INTO DbTimelineRevision(pagingKey, revision)
+                SELECT OLD.pagingKey, 1
+                WHERE OLD.pagingKey IS NOT NEW.pagingKey
+                ON CONFLICT(pagingKey) DO UPDATE SET revision = revision + 1;
+            END
+            """.trimIndent()
+
     private fun statusAndParentTimelines(statusId: String): String =
         """
         statusId = $statusId OR _id IN (
-            SELECT timeline._id
-            FROM DbPagingTimeline AS timeline
-            INNER JOIN timeline_item_presentation_reference AS parent
-                ON parent.pagingKey = timeline.pagingKey
-                AND parent.timelineId = timeline._id
-                AND parent.presentationType = 'InlineParent'
+            SELECT parent.timelineId
+            FROM timeline_item_presentation_reference AS parent
             WHERE parent.referenceStatusId = $statusId
+                AND parent.presentationType = 'InlineParent'
         )
         """.trimIndent()
 }
