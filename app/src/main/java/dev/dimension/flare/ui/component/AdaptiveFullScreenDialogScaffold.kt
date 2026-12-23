@@ -10,14 +10,19 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -31,14 +36,18 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.offset
 import compose.icons.FontAwesomeIcons
 import compose.icons.fontawesomeicons.Solid
 import compose.icons.fontawesomeicons.solid.Xmark
@@ -177,6 +186,10 @@ internal fun AdaptiveFullScreenDialogScaffold(
                 color = bottomBarColor,
                 contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
             ) {
+                val isDismissingState =
+                    rememberUpdatedState(LocalFullScreenDialogOverlayHost.current?.isDismissing == true)
+                val bottomInsets = WindowInsets.ime.union(WindowInsets.navigationBars)
+                val frozenBottomInsetPx = remember { intArrayOf(0) }
                 Row(
                     modifier =
                         Modifier
@@ -185,7 +198,26 @@ internal fun AdaptiveFullScreenDialogScaffold(
                                 if (isDialog) {
                                     base
                                 } else {
-                                    base.navigationBarsPadding().imePadding()
+                                    base
+                                        .windowInsetsPadding(
+                                            WindowInsets.navigationBars.only(WindowInsetsSides.Horizontal),
+                                        ).layout { measurable, constraints ->
+                                            val bottomPaddingPx =
+                                                if (isDismissingState.value) {
+                                                    frozenBottomInsetPx[0]
+                                                } else {
+                                                    bottomInsets.getBottom(this).also {
+                                                        frozenBottomInsetPx[0] = it
+                                                    }
+                                                }
+                                            val placeable =
+                                                measurable.measure(
+                                                    constraints.offset(vertical = -bottomPaddingPx),
+                                                )
+                                            layout(placeable.width, placeable.height + bottomPaddingPx) {
+                                                placeable.placeRelative(0, 0)
+                                            }
+                                        }
                                 }
                             }.heightIn(min = if (isDialog) 64.dp else 56.dp)
                             .padding(

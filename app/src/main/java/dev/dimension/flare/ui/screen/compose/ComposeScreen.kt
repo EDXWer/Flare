@@ -60,6 +60,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -67,6 +68,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -106,6 +108,7 @@ import dev.dimension.flare.ui.component.EmojiPickerExpandedStyle
 import dev.dimension.flare.ui.component.EmojiPickerState
 import dev.dimension.flare.ui.component.FAIcon
 import dev.dimension.flare.ui.component.FlareDropdownMenu
+import dev.dimension.flare.ui.component.LocalFullScreenDialogOverlayHost
 import dev.dimension.flare.ui.component.adaptiveComposeContainerColor
 import dev.dimension.flare.ui.component.platform.LocalWindowSizeClass
 import dev.dimension.flare.ui.component.platform.WindowSizeClass
@@ -127,7 +130,9 @@ import dev.dimension.flare.ui.theme.FlareTheme
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import moe.tlaster.precompose.molecule.producePresenter
 import org.koin.compose.koinInject
 import java.util.Locale
@@ -196,6 +201,7 @@ internal fun ComposeScreen(
     initialMedias: ImmutableList<Uri> = persistentListOf(),
 ) {
     val appContext = LocalContext.current.applicationContext
+    val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val isExpandedLayout = LocalWindowSizeClass.current != WindowSizeClass.Compact
     val state by producePresenter(key = "compose") {
@@ -228,34 +234,67 @@ internal fun ComposeScreen(
                 notification.onError(Message.Compose, error)
             },
         )
+    val overlayHost = LocalFullScreenDialogOverlayHost.current
     val focusRequester = remember { FocusRequester() }
     val contentWarningFocusRequester = remember { FocusRequester() }
     var isContentWarningFocused by remember { mutableStateOf(false) }
     var shouldFocusFirstPollOption by remember { mutableStateOf(false) }
-    state.contentWarningState
-        .onSuccess {
-            LaunchedEffect(it.enabled) {
-                if (it.enabled) {
-                    contentWarningFocusRequester.requestFocus()
-                } else {
-                    focusRequester.requestFocus()
-                }
-            }
-        }.onError {
-            LaunchedEffect(Unit) {
-                focusRequester.requestFocus()
-            }
-        }
-
-    val handleDismiss: () -> Unit = {
-        if (state.hasTextContent) {
-            showCloseConfirmDialog = true
-        } else {
-            onBack()
+    var isClosing by remember { mutableStateOf(false) }
+    val isOverlayDismissing = overlayHost?.isDismissing == true
+    LaunchedEffect(isOverlayDismissing) {
+        if (isOverlayDismissing) {
+            focusManager.clearFocus(force = true)
+            keyboardController?.hide()
         }
     }
-    BackHandler(state.hasTextContent) {
+    DisposableEffect(keyboardController) {
+        onDispose {
+            keyboardController?.hide()
+        }
+    }
+    val cwEnabledKey =
+        when (val cw = state.contentWarningState) {
+            is UiState.Success -> cw.data.enabled
+            is UiState.Error -> false
+            is UiState.Loading -> null
+        }
+    LaunchedEffect(cwEnabledKey) {
+        val cwEnabled = cwEnabledKey ?: return@LaunchedEffect
+        if (overlayHost != null && overlayHost.isEnterTransitionRunning) {
+            withTimeoutOrNull(1_500L) {
+                snapshotFlow { overlayHost.isEnterTransitionRunning }.first { running -> !running }
+            }
+        }
+        if (isClosing || showCloseConfirmDialog || overlayHost?.isDismissing == true) {
+            return@LaunchedEffect
+        }
+        if (cwEnabled) {
+            contentWarningFocusRequester.requestFocus()
+        } else {
+            focusRequester.requestFocus()
+        }
+    }
+
+    val closeCompose: () -> Unit = {
+        isClosing = true
+        focusManager.clearFocus(force = true)
+        keyboardController?.hide()
+        onBack()
+    }
+    val requestCloseConfirm: () -> Unit = {
+        focusManager.clearFocus(force = true)
+        keyboardController?.hide()
         showCloseConfirmDialog = true
+    }
+    val handleDismiss: () -> Unit = {
+        if (state.hasTextContent) {
+            requestCloseConfirm()
+        } else {
+            closeCompose()
+        }
+    }
+    BackHandler(state.hasTextContent && !isOverlayDismissing && !isClosing) {
+        requestCloseConfirm()
     }
 
     val selectedProfiles =
@@ -332,7 +371,7 @@ internal fun ComposeScreen(
             Button(
                 onClick = {
                     state.send {
-                        onBack.invoke()
+                        closeCompose()
                     }
                 },
                 enabled = state.canSend,
@@ -688,7 +727,7 @@ internal fun ComposeScreen(
                         state.saveDraft { dispatched ->
                             if (dispatched) {
                                 showCloseConfirmDialog = false
-                                onBack()
+                                closeCompose()
                             }
                         }
                     },
@@ -700,7 +739,7 @@ internal fun ComposeScreen(
                 TextButton(
                     onClick = {
                         showCloseConfirmDialog = false
-                        onBack()
+                        closeCompose()
                     },
                 ) {
                     Text(text = stringResource(id = R.string.compose_close_discard))
@@ -773,7 +812,7 @@ private fun ComposeEmojiPickerSheet(
     val scope = rememberCoroutineScope()
     val sheetState =
         rememberBottomSheetState(
-            initialValue = SheetValue.PartiallyExpanded,
+            initialValue = SheetValue.Hidden,
             enabledValues = setOf(SheetValue.Hidden, SheetValue.PartiallyExpanded, SheetValue.Expanded),
         )
     ModalBottomSheet(

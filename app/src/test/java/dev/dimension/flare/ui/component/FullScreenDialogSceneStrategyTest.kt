@@ -1,11 +1,9 @@
 package dev.dimension.flare.ui.component
 
-import androidx.compose.ui.window.DialogProperties
 import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.scene.OverlayScene
 import androidx.navigation3.scene.SceneStrategyScope
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -24,22 +22,8 @@ class FullScreenDialogSceneStrategyTest {
         ) {}
 
     @Test
-    fun returnsNullOnCompactEvenWhenAnnotatedWithMultipleEntries() {
-        val strategy = FullScreenDialogSceneStrategy<String>(isCompact = true)
-        val entries =
-            listOf(
-                entry("home"),
-                entry("compose", metadata = FullScreenDialogSceneStrategy.fullScreenDialog()),
-            )
-
-        val scene = with(strategy) { SceneStrategyScope<String>().calculateScene(entries) }
-
-        assertNull(scene)
-    }
-
-    @Test
-    fun returnsNullOnMediumWhenOnlySingleEntryOnStack() {
-        val strategy = FullScreenDialogSceneStrategy<String>(isCompact = false)
+    fun returnsNullWhenOnlySingleEntryOnStack() {
+        val strategy = FullScreenDialogSceneStrategy<String>()
         val entries =
             listOf(
                 entry("compose", metadata = FullScreenDialogSceneStrategy.fullScreenDialog()),
@@ -51,8 +35,8 @@ class FullScreenDialogSceneStrategyTest {
     }
 
     @Test
-    fun returnsNullOnMediumWhenLastEntryLacksFullScreenDialogMetadata() {
-        val strategy = FullScreenDialogSceneStrategy<String>(isCompact = false)
+    fun returnsNullWhenLastEntryLacksFullScreenDialogMetadata() {
+        val strategy = FullScreenDialogSceneStrategy<String>()
         val entries = listOf(entry("home"), entry("detail"))
 
         val scene = with(strategy) { SceneStrategyScope<String>().calculateScene(entries) }
@@ -61,8 +45,8 @@ class FullScreenDialogSceneStrategyTest {
     }
 
     @Test
-    fun returnsOverlaySceneOnMediumWhenAnnotatedWithUnderlyingEntry() {
-        val strategy = FullScreenDialogSceneStrategy<String>(isCompact = false)
+    fun returnsOverlaySceneWhenAnnotatedWithUnderlyingEntry() {
+        val strategy = FullScreenDialogSceneStrategy<String>()
         val home = entry("home")
         val compose = entry("compose", metadata = FullScreenDialogSceneStrategy.fullScreenDialog())
 
@@ -79,7 +63,7 @@ class FullScreenDialogSceneStrategyTest {
 
     @Test
     fun sceneEqualityUsesContentKeysRatherThanNavEntryIdentity() {
-        val strategy = FullScreenDialogSceneStrategy<String>(isCompact = false)
+        val strategy = FullScreenDialogSceneStrategy<String>()
         val firstEntries =
             listOf(
                 entry("home"),
@@ -99,18 +83,21 @@ class FullScreenDialogSceneStrategyTest {
     }
 
     @Test
-    fun defaultPropertiesDisablePlatformWidthOutsideClickAndRawBackBypass() {
-        val metadata = FullScreenDialogSceneStrategy.fullScreenDialog()
-        val properties = metadata[FullScreenDialogSceneStrategy.FULL_SCREEN_DIALOG_KEY] as FullScreenDialogProperties
+    fun defaultPropertiesLeaveSharedBoundsKeyNullAndFabMetadataSetsSharedKey() {
+        val defaultMetadata = FullScreenDialogSceneStrategy.fullScreenDialog()
+        val defaultProperties =
+            defaultMetadata[FullScreenDialogSceneStrategy.FULL_SCREEN_DIALOG_KEY] as FullScreenDialogProperties
+        assertNull(defaultProperties.sharedBoundsKey)
 
-        assertFalse(properties.dialogProperties.dismissOnBackPress)
-        assertFalse(properties.dialogProperties.dismissOnClickOutside)
-        assertFalse(properties.dialogProperties.usePlatformDefaultWidth)
+        val fabMetadata = composeFabContainerTransformMetadata()
+        val fabProperties =
+            fabMetadata[FullScreenDialogSceneStrategy.FULL_SCREEN_DIALOG_KEY] as FullScreenDialogProperties
+        assertEquals(COMPOSE_FAB_SHARED_KEY, fabProperties.sharedBoundsKey)
     }
 
     @Test
     fun scenesDifferWhenPropertiesOverlaidEntriesOrContentKeyChange() {
-        val strategy = FullScreenDialogSceneStrategy<String>(isCompact = false)
+        val strategy = FullScreenDialogSceneStrategy<String>()
         val base =
             with(strategy) {
                 SceneStrategyScope<String>().calculateScene(
@@ -129,7 +116,7 @@ class FullScreenDialogSceneStrategyTest {
                             "compose",
                             metadata =
                                 FullScreenDialogSceneStrategy.fullScreenDialog(
-                                    dialogProperties = DialogProperties(dismissOnClickOutside = true),
+                                    sharedBoundsKey = COMPOSE_FAB_SHARED_KEY,
                                 ),
                         ),
                     ),
@@ -157,5 +144,26 @@ class FullScreenDialogSceneStrategyTest {
         assertNotEquals(base, differentProps)
         assertNotEquals(base, differentUnderlying)
         assertNotEquals(base, differentKey)
+    }
+
+    @Test
+    fun emphasizedEasingMatchesMaterial3TwoSegmentCurve() {
+        assertEquals(0f, M3EmphasizedEasing.transform(0f), 1e-4f)
+        assertEquals(1f, M3EmphasizedEasing.transform(1f), 1e-4f)
+        // Inflection point of M3 emphasized path: (0.166666, 0.4)
+        assertEquals(0.4f, M3EmphasizedEasing.transform(0.166666f), 0.01f)
+        // Gentle acceleration out of resting FAB (unlike EmphasizedDecelerate which jumps > 0.7 by 0.10)
+        assertTrue(M3EmphasizedEasing.transform(0.05f) < 0.03f)
+        assertTrue(M3EmphasizedEasing.transform(0.10f) < 0.15f)
+        // Rapid mid-sweep followed by long deceleration
+        assertTrue(M3EmphasizedEasing.transform(0.25f) > 0.70f)
+        assertTrue(M3EmphasizedEasing.transform(0.50f) > 0.90f)
+        // Strictly monotonic across [0, 1]
+        var prev = -1f
+        for (i in 0..100) {
+            val y = M3EmphasizedEasing.transform(i / 100f)
+            assertTrue("Expected monotonic curve at $i: $y >= $prev", y >= prev)
+            prev = y
+        }
     }
 }

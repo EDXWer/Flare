@@ -9,6 +9,7 @@ import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -33,7 +34,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.BadgedBox
@@ -111,7 +111,7 @@ fun NavigationSuiteScaffold2(
     modifier: Modifier = Modifier,
     bottomBarAutoHideEnabled: Boolean = true,
     showFab: Boolean = true,
-    showNavigationChrome: Boolean = true,
+    useSharedFabTransform: Boolean = false,
     onFabClicked: () -> Unit = {},
     layoutType: NavigationSuiteType =
         NavigationSuiteScaffoldDefaults.calculateFromAdaptiveInfo(currentWindowAdaptiveInfoV2()),
@@ -281,13 +281,12 @@ fun NavigationSuiteScaffold2(
             Box {
                 CompositionLocalProvider(
                     LocalBottomBarHeight provides
-                        if (showNavigationChrome && isPodcastShowing) {
+                        if (isPodcastShowing) {
                             bottomBarHeight
                         } else {
                             0.dp
                         } +
                         if (
-                            showNavigationChrome &&
                             scope.itemList.any { item ->
                                 item is NavigationSuiteItem.DefaultItem && item.selected
                             } && layoutType == NavigationSuiteType.NavigationBar
@@ -306,7 +305,7 @@ fun NavigationSuiteScaffold2(
                                 ).getBottom(this)
                                 .toDp()
                         },
-                    LocalBottomBarShowing provides (showNavigationChrome && layoutType == NavigationSuiteType.NavigationBar),
+                    LocalBottomBarShowing provides (layoutType == NavigationSuiteType.NavigationBar),
                 ) {
                     content.invoke()
                 }
@@ -331,59 +330,58 @@ fun NavigationSuiteScaffold2(
                             BottomBarState.ClassicHidden -> true
                         }
                     }
-                if (showNavigationChrome) {
-                    Column(
+                Column(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .align(Alignment.BottomCenter)
+                            .windowInsetsPadding(
+                                WindowInsets.systemBars.only(
+                                    WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom,
+                                ),
+                            ).let {
+                                if (!isHidden) {
+                                    if (isFloating) {
+                                        it.padding(bottom = bottomBarHeight)
+                                    } else {
+                                        it.padding(bottom = bottomBarHeight + 24.dp, end = bottomBarHeight)
+                                    }
+                                } else {
+                                    it
+                                }
+                            }.animateContentSize(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Bottom,
+                ) {
+                    PodcastFAB(
+                        onVisibilityChanged = {
+                            isPodcastShowing = it
+                        },
                         modifier =
                             Modifier
-                                .fillMaxWidth()
-                                .align(Alignment.BottomCenter)
-                                .windowInsetsPadding(
-                                    WindowInsets.systemBars.only(
-                                        WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom,
-                                    ),
-                                ).let {
-                                    if (!isHidden) {
-                                        if (isFloating) {
-                                            it.padding(bottom = bottomBarHeight)
-                                        } else {
-                                            it.padding(bottom = bottomBarHeight + 24.dp, end = bottomBarHeight)
-                                        }
-                                    } else {
+                                .let {
+                                    if (layoutType == NavigationSuiteType.NavigationBar) {
                                         it
+                                    } else {
+                                        it.windowInsetsPadding(
+                                            WindowInsets.systemBars.only(
+                                                WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom,
+                                            ),
+                                        )
                                     }
-                                }.animateContentSize(),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Bottom,
-                    ) {
-                        PodcastFAB(
-                            onVisibilityChanged = {
-                                isPodcastShowing = it
-                            },
-                            modifier =
-                                Modifier
-                                    .let {
-                                        if (layoutType == NavigationSuiteType.NavigationBar) {
-                                            it
-                                        } else {
-                                            it.windowInsetsPadding(
-                                                WindowInsets.systemBars.only(
-                                                    WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom,
-                                                ),
-                                            )
-                                        }
-                                    },
-                        )
-                    }
+                                },
+                    )
                 }
 
-                androidx.compose.animation.AnimatedVisibility(
-                    showNavigationChrome &&
-                        layoutType == NavigationSuiteType.NavigationBar &&
+                val showBottomChrome =
+                    layoutType == NavigationSuiteType.NavigationBar &&
                         scope.itemList.any { item -> item is NavigationSuiteItem.DefaultItem && item.selected } &&
                         (
                             bottomBarState != BottomBarState.FloatingHidden &&
                                 bottomBarState != BottomBarState.ClassicHidden
-                        ),
+                        )
+                androidx.compose.animation.AnimatedVisibility(
+                    showBottomChrome,
                     enter = slideInVertically { it },
                     exit = slideOutVertically { it },
                     modifier =
@@ -411,7 +409,7 @@ fun NavigationSuiteScaffold2(
                             }
                         }
                         androidx.compose.animation.AnimatedVisibility(
-                            showFab,
+                            visible = showFab,
                             modifier =
                                 Modifier.align(
                                     if (bottomBarStyle == BottomBarStyle.Classic) {
@@ -421,26 +419,27 @@ fun NavigationSuiteScaffold2(
                                     },
                                 ),
                             enter =
-                                materialElevationScaleIn(
-                                    initialAlpha = 0f,
-                                ),
-                            exit =
-                                materialElevationScaleOut(
-                                    targetAlpha = 0f,
-                                ),
-                        ) {
-                            SharedTransitionLayout {
-                                AnimatedContent(
-                                    bottomBarState,
-                                ) { bottomBarState ->
-                                    BottomFab(
-                                        state = bottomBarState,
-                                        bottomBarHeight = bottomBarHeight,
-                                        animatedVisibilityScope = this@AnimatedContent,
-                                        onFabClicked = onFabClicked,
+                                if (useSharedFabTransform) {
+                                    composeFabVisibilityEnter()
+                                } else {
+                                    materialElevationScaleIn(
+                                        initialAlpha = 0f,
                                     )
-                                }
-                            }
+                                },
+                            exit =
+                                if (useSharedFabTransform) {
+                                    composeFabVisibilityExit()
+                                } else {
+                                    materialElevationScaleOut(
+                                        targetAlpha = 0f,
+                                    )
+                                },
+                        ) {
+                            BottomFab(
+                                state = bottomBarState,
+                                bottomBarHeight = bottomBarHeight,
+                                onFabClicked = onFabClicked,
+                            )
                         }
                     }
                 }
@@ -457,11 +456,9 @@ enum class BottomBarState {
     ClassicHidden,
 }
 
-@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
-private fun SharedTransitionScope.BottomFab(
+private fun BottomFab(
     state: BottomBarState,
-    animatedVisibilityScope: AnimatedVisibilityScope,
     onFabClicked: () -> Unit,
     bottomBarHeight: Dp,
     modifier: Modifier = Modifier,
@@ -486,45 +483,47 @@ private fun SharedTransitionScope.BottomFab(
                 BottomBarState.ClassicHidden -> true
             }
         }
-    Glassify(
-        onClick = onFabClicked,
-        shape = CircleShape,
-        shadowElevation = 8.dp,
-        tonalElevation = 8.dp,
-        color = MaterialTheme.colorScheme.primaryContainer,
+    val fabSize by animateDpAsState(
+        targetValue = if (isExpanded) 56.dp else 40.dp,
+        animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+        label = "BottomFabSize",
+    )
+    val classicBottomOffset by animateDpAsState(
+        targetValue = if (isFloating) 0.dp else bottomBarHeight + 24.dp,
+        animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+        label = "BottomFabOffset",
+    )
+    val fabCornerRadius = 28.dp
+    val fabShape = RoundedCornerShape(fabCornerRadius)
+    Box(
         modifier =
             modifier
-                .sharedElement(
-                    rememberSharedContentState("compose_fab"),
-                    animatedVisibilityScope = animatedVisibilityScope,
-                ).padding(
+                .padding(
                     horizontal = 16.dp,
                     vertical = 8.dp,
                 ).windowInsetsPadding(
                     WindowInsets.systemBars.only(
                         WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom,
                     ),
-                ).let {
-                    if (isFloating) {
-                        it
-                    } else {
-                        it.padding(
-                            bottom = bottomBarHeight + 24.dp,
-                        )
-                    }
-                }.size(
-                    if (isExpanded) {
-                        56.dp
-                    } else {
-                        40.dp
-                    },
-                ),
+                ).padding(bottom = classicBottomOffset.coerceAtLeast(0.dp)),
     ) {
-        Icon(
-            imageVector = FontAwesomeIcons.Solid.Pen,
-            contentDescription = stringResource(id = R.string.compose_title),
-            modifier = Modifier.size(20.dp),
-        )
+        Glassify(
+            onClick = onFabClicked,
+            shape = fabShape,
+            shadowElevation = 8.dp,
+            tonalElevation = 8.dp,
+            color = MaterialTheme.colorScheme.primaryContainer,
+            modifier =
+                Modifier
+                    .then(composeFabAnchorModifier(cornerRadius = fabCornerRadius))
+                    .size(fabSize.coerceAtLeast(1.dp)),
+        ) {
+            Icon(
+                imageVector = FontAwesomeIcons.Solid.Pen,
+                contentDescription = stringResource(id = R.string.compose_title),
+                modifier = Modifier.size(20.dp),
+            )
+        }
     }
 }
 

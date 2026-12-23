@@ -2,6 +2,7 @@ package dev.dimension.flare.ui.screen.compose
 
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
@@ -18,6 +20,7 @@ import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MaterialTheme
@@ -53,6 +56,7 @@ import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -68,13 +72,21 @@ import dev.dimension.flare.data.model.appearance.TimelineAppearance
 import dev.dimension.flare.model.MicroBlogKey
 import dev.dimension.flare.ui.component.AdaptiveFullScreenDialogScaffold
 import dev.dimension.flare.ui.component.AdaptiveFullScreenDialogTags
+import dev.dimension.flare.ui.component.COMPOSE_FAB_SHARED_KEY
+import dev.dimension.flare.ui.component.FullScreenDialogOverlayHost
 import dev.dimension.flare.ui.component.FullScreenDialogSceneStrategy
 import dev.dimension.flare.ui.component.LocalBottomBarShowing
+import dev.dimension.flare.ui.component.LocalFullScreenDialogOverlayHost
 import dev.dimension.flare.ui.component.LocalGlobalAppearance
 import dev.dimension.flare.ui.component.LocalTimelineAppearance
 import dev.dimension.flare.ui.component.NavigationSuiteScaffold2
+import dev.dimension.flare.ui.component.composeFabAnchorModifier
+import dev.dimension.flare.ui.component.composeFabContainerTransformMetadata
+import dev.dimension.flare.ui.component.composeFabVisibilityEnter
+import dev.dimension.flare.ui.component.composeFabVisibilityExit
 import dev.dimension.flare.ui.component.platform.LocalWindowSizeClass
 import dev.dimension.flare.ui.component.platform.WindowSizeClass
+import dev.dimension.flare.ui.component.rememberFullScreenDialogSceneStrategy
 import dev.dimension.flare.ui.component.status.StatusVisibilityComponent
 import dev.dimension.flare.ui.model.UiHandle
 import dev.dimension.flare.ui.model.UiProfile
@@ -119,7 +131,7 @@ class AdaptiveComposeDialogTest {
         compose.setContent {
             MaterialExpressiveTheme {
                 CompositionLocalProvider(LocalWindowSizeClass provides WindowSizeClass.Compact) {
-                    val strategy = remember { FullScreenDialogSceneStrategy<NavKey>(isCompact = true) }
+                    val strategy = remember { FullScreenDialogSceneStrategy<NavKey>() }
                     val provider =
                         remember {
                             { key: NavKey ->
@@ -205,8 +217,7 @@ class AdaptiveComposeDialogTest {
         compose.setContent {
             MaterialExpressiveTheme {
                 CompositionLocalProvider(LocalWindowSizeClass provides windowSize) {
-                    val isCompact = windowSize == WindowSizeClass.Compact
-                    val strategy = remember(isCompact) { FullScreenDialogSceneStrategy<NavKey>(isCompact = isCompact) }
+                    val strategy = remember { FullScreenDialogSceneStrategy<NavKey>() }
                     val provider =
                         remember {
                             { key: NavKey ->
@@ -484,7 +495,7 @@ class AdaptiveComposeDialogTest {
         compose.setContent {
             MaterialExpressiveTheme {
                 CompositionLocalProvider(LocalWindowSizeClass provides WindowSizeClass.Expanded) {
-                    val strategy = remember { FullScreenDialogSceneStrategy<NavKey>(isCompact = false) }
+                    val strategy = remember { FullScreenDialogSceneStrategy<NavKey>() }
                     val provider =
                         remember {
                             { key: NavKey ->
@@ -632,35 +643,88 @@ class AdaptiveComposeDialogTest {
 
     @OptIn(ExperimentalMaterial3AdaptiveNavigationSuiteApi::class)
     @Test
-    fun navigationSuiteScaffoldHidesBottomChromeWhenShowNavigationChromeIsFalse() {
-        var showChrome by mutableStateOf(true)
+    fun fullScreenDialogOverlayKeepsCompactBottomBarShowingActiveWhileCoveringNavigationSuite() {
+        val backStack = mutableStateListOf<NavKey>(HomeKey)
 
         compose.setContent {
             MaterialExpressiveTheme {
                 CompositionLocalProvider(
+                    LocalWindowSizeClass provides WindowSizeClass.Compact,
                     LocalGlobalAppearance provides GlobalAppearance(),
                     LocalTimelineAppearance provides TimelineAppearance(),
                 ) {
                     val railState = rememberWideNavigationRailState()
-                    NavigationSuiteScaffold2(
-                        wideNavigationRailState = railState,
-                        layoutType = NavigationSuiteType.NavigationBar,
-                        showFab = false,
-                        showNavigationChrome = showChrome,
-                        navigationSuiteItems = {
-                            item(
-                                selected = true,
-                                onClick = {},
-                                icon = { Text("HomeTabIcon") },
-                                label = { Text("HomeTab") },
-                            )
-                        },
-                        secondaryItems = {},
+                    val overlayHost = remember { FullScreenDialogOverlayHost() }
+                    val strategy = rememberFullScreenDialogSceneStrategy<NavKey>()
+                    val provider =
+                        remember {
+                            { key: NavKey ->
+                                when (key) {
+                                    HomeKey -> {
+                                        NavEntry(key) {
+                                            Text(
+                                                text = "BottomBarShowing=${LocalBottomBarShowing.current}",
+                                                modifier = Modifier.testTag("bottom_bar_showing"),
+                                            )
+                                        }
+                                    }
+
+                                    ComposeKey -> {
+                                        NavEntry(
+                                            key,
+                                            metadata = FullScreenDialogSceneStrategy.fullScreenDialog(),
+                                        ) {
+                                            AdaptiveFullScreenDialogScaffold(
+                                                title = { Text("Compose") },
+                                                onDismiss = { backStack.removeLastOrNull() },
+                                                primaryAction = { Button(onClick = {}) { Text("Post") } },
+                                            ) {
+                                                Text("Overlay Compose", modifier = Modifier.testTag("overlay_compose_body"))
+                                            }
+                                        }
+                                    }
+
+                                    else -> {
+                                        error("Unexpected key: $key")
+                                    }
+                                }
+                            }
+                        }
+
+                    CompositionLocalProvider(
+                        LocalFullScreenDialogOverlayHost provides overlayHost,
                     ) {
-                        Text(
-                            text = "BottomBarShowing=${LocalBottomBarShowing.current}",
-                            modifier = Modifier.testTag("bottom_bar_showing"),
-                        )
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            NavigationSuiteScaffold2(
+                                wideNavigationRailState = railState,
+                                layoutType = NavigationSuiteType.NavigationBar,
+                                showFab = false,
+                                navigationSuiteItems = {
+                                    item(
+                                        selected = true,
+                                        onClick = {},
+                                        icon = { Text("HomeTabIcon") },
+                                        label = { Text("HomeTab") },
+                                    )
+                                },
+                                secondaryItems = {},
+                            ) {
+                                AndroidNavDisplay(
+                                    entries =
+                                        rememberDecoratedNavEntries(
+                                            backStack = backStack,
+                                            entryDecorators = listOf(rememberSaveableStateHolderNavEntryDecorator()),
+                                            entryProvider = provider,
+                                        ),
+                                    sceneStrategies = remember(strategy) { listOf(strategy) },
+                                    cornerShape = null,
+                                    transitionSpec = { fadeIn() togetherWith fadeOut() },
+                                    popTransitionSpec = { fadeIn() togetherWith fadeOut() },
+                                    onBack = { backStack.removeLastOrNull() },
+                                )
+                            }
+                            overlayHost.overlayContent?.invoke()
+                        }
                     }
                 }
             }
@@ -669,9 +733,10 @@ class AdaptiveComposeDialogTest {
         compose.onNodeWithText("BottomBarShowing=true").assertIsDisplayed()
         compose.onNodeWithText("HomeTabIcon").assertIsDisplayed()
 
-        compose.runOnIdle { showChrome = false }
-        compose.onNodeWithText("BottomBarShowing=false").assertIsDisplayed()
-        compose.onNodeWithText("HomeTabIcon").assertDoesNotExist()
+        compose.runOnIdle { backStack.add(ComposeKey) }
+        compose.onNodeWithTag("overlay_compose_body").assertIsDisplayed()
+        // Home keeps LocalBottomBarShowing = true underneath the full-screen overlay so its top-left avatar never disappears.
+        compose.onNodeWithText("BottomBarShowing=true").assertExists()
     }
 
     @Test
@@ -869,5 +934,175 @@ class AdaptiveComposeDialogTest {
         compose.onNodeWithText("Content warning").assertIsFocused()
         compose.onNodeWithText("Content warning").performImeAction()
         compose.onNodeWithTag("content_field").assertIsFocused()
+    }
+
+    @Test
+    fun fabContainerTransformOpensAndDismissesCleanlyOnCompactAndExpanded() {
+        var windowSize by mutableStateOf(WindowSizeClass.Compact)
+        val backStack = mutableStateListOf<NavKey>(HomeKey)
+
+        compose.setContent {
+            MaterialExpressiveTheme {
+                CompositionLocalProvider(LocalWindowSizeClass provides windowSize) {
+                    val isCompact = windowSize == WindowSizeClass.Compact
+                    val strategy = rememberFullScreenDialogSceneStrategy<NavKey>()
+                    val overlayHost = remember { FullScreenDialogOverlayHost() }
+                    val isCompactFabHidden = isCompact && overlayHost.isSharedBoundsTargetVisible(COMPOSE_FAB_SHARED_KEY)
+                    val provider =
+                        remember {
+                            { key: NavKey ->
+                                when (key) {
+                                    HomeKey -> {
+                                        NavEntry(key) {
+                                            Box(Modifier.fillMaxSize().testTag("home_backdrop"))
+                                        }
+                                    }
+
+                                    ComposeKey -> {
+                                        NavEntry(
+                                            key,
+                                            metadata = composeFabContainerTransformMetadata(),
+                                        ) {
+                                            AdaptiveFullScreenDialogScaffold(
+                                                title = { Text("Compose") },
+                                                dismissContentDescription = "Close compose",
+                                                onDismiss = { backStack.removeLastOrNull() },
+                                                primaryAction = {
+                                                    Button(onClick = {}) { Text("Post") }
+                                                },
+                                            ) {
+                                                Text("Transform body", modifier = Modifier.testTag("transform_body"))
+                                            }
+                                        }
+                                    }
+
+                                    else -> {
+                                        error("Unexpected key: $key")
+                                    }
+                                }
+                            }
+                        }
+
+                    CompositionLocalProvider(
+                        LocalFullScreenDialogOverlayHost provides overlayHost,
+                    ) {
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            AndroidNavDisplay(
+                                entries =
+                                    rememberDecoratedNavEntries(
+                                        backStack = backStack,
+                                        entryDecorators = listOf(rememberSaveableStateHolderNavEntryDecorator()),
+                                        entryProvider = provider,
+                                    ),
+                                sceneStrategies = remember(strategy) { listOf(strategy) },
+                                cornerShape = null,
+                                transitionSpec = { fadeIn() togetherWith fadeOut() },
+                                popTransitionSpec = { fadeIn() togetherWith fadeOut() },
+                                onBack = { backStack.removeLastOrNull() },
+                            )
+                            AnimatedVisibility(
+                                visible = !isCompactFabHidden,
+                                enter = composeFabVisibilityEnter(),
+                                exit = composeFabVisibilityExit(),
+                            ) {
+                                FloatingActionButton(
+                                    onClick = { backStack.add(ComposeKey) },
+                                    modifier =
+                                        Modifier
+                                            .testTag("compose_fab")
+                                            .then(composeFabAnchorModifier(cornerRadius = 28.dp))
+                                            .size(56.dp),
+                                ) {
+                                    Text("+")
+                                }
+                            }
+                            overlayHost.overlayContent?.invoke()
+                        }
+                    }
+                }
+            }
+        }
+
+        // Compact: step frames through 1:1 FAB reveal open -> downward slide-out dismiss back to FAB.
+        val trace = StringBuilder()
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.onNodeWithTag("compose_fab").assertIsDisplayed().performClick()
+            var compactFullSizeUnscaled = false
+            for (frame in 1..30) {
+                compose.mainClock.advanceTimeByFrame()
+                if (frame % 4 == 0) {
+                    val nodes = compose.onAllNodesWithTag(AdaptiveFullScreenDialogTags.CONTAINER).fetchSemanticsNodes()
+                    val bounds = nodes.firstOrNull()?.boundsInRoot
+                    trace.append("C_OPEN f$frame=$bounds; ")
+                    if (frame in 4..24 && bounds != null && bounds.width > 300f) {
+                        compactFullSizeUnscaled = true
+                    }
+                }
+            }
+            compose.mainClock.advanceTimeBy(600L)
+            assertTrue("Expected Compact Compose container to stay full-size during unmask, trace=$trace", compactFullSizeUnscaled)
+            compose.onNodeWithTag("transform_body").assertIsDisplayed()
+            compose.onNodeWithTag("compose_fab").assertDoesNotExist()
+
+            compose.onNodeWithContentDescription("Close compose").performClick()
+            var compactSlidDownMidway = false
+            for (frame in 1..30) {
+                compose.mainClock.advanceTimeByFrame()
+                if (frame % 4 == 0) {
+                    val nodes = compose.onAllNodesWithTag(AdaptiveFullScreenDialogTags.CONTAINER).fetchSemanticsNodes()
+                    val bounds = nodes.firstOrNull()?.boundsInRoot
+                    trace.append("C_CLOSE f$frame=$bounds; ")
+                    if (frame in 4..20 && bounds != null && bounds.top > 50f) {
+                        compactSlidDownMidway = true
+                    }
+                }
+            }
+            compose.mainClock.advanceTimeBy(600L)
+            assertTrue("Expected Compact Compose container to slide downward on dismiss, trace=$trace", compactSlidDownMidway)
+            compose.onNodeWithTag("transform_body").assertDoesNotExist()
+            compose.onNodeWithTag("compose_fab").assertIsDisplayed()
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+
+        // Expanded: step frames through centered M3 basic dialog enter/exit while Rail FAB remains anchored.
+        compose.runOnIdle { windowSize = WindowSizeClass.Expanded }
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.onNodeWithTag("compose_fab").assertIsDisplayed().performClick()
+            var expandedDisplayedMidway = false
+            for (frame in 1..25) {
+                compose.mainClock.advanceTimeByFrame()
+                if (frame % 4 == 0) {
+                    val nodes = compose.onAllNodesWithTag(AdaptiveFullScreenDialogTags.CONTAINER).fetchSemanticsNodes()
+                    val bounds = nodes.firstOrNull()?.boundsInRoot
+                    trace.append("E_OPEN f$frame=$bounds; ")
+                    if (frame in 4..20 && bounds != null && bounds.width > 300f) {
+                        expandedDisplayedMidway = true
+                    }
+                }
+            }
+            compose.mainClock.advanceTimeBy(600L)
+            assertTrue(
+                "Expected Expanded Compose dialog to display full width during vertical unmask, trace=$trace",
+                expandedDisplayedMidway,
+            )
+            compose.onNodeWithTag("transform_body").assertIsDisplayed()
+
+            compose.onNodeWithContentDescription("Close compose").performClick()
+            for (frame in 1..25) {
+                compose.mainClock.advanceTimeByFrame()
+                if (frame % 5 == 0) {
+                    val nodes = compose.onAllNodesWithTag(AdaptiveFullScreenDialogTags.CONTAINER).fetchSemanticsNodes()
+                    trace.append("E_CLOSE f$frame=${nodes.firstOrNull()?.boundsInRoot}; ")
+                }
+            }
+            compose.mainClock.advanceTimeBy(600L)
+            compose.onNodeWithTag("transform_body").assertDoesNotExist()
+            compose.onNodeWithTag("compose_fab").assertIsDisplayed()
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
     }
 }
