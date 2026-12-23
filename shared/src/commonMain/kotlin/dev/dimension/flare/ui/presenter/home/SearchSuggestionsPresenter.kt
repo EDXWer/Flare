@@ -58,12 +58,6 @@ public class SearchSuggestionsPresenter(
         searchHistoryRepository.allSearchHistory.map { it.toImmutableList() }
     }
 
-    private val allRecentProfilesFlow by lazy {
-        accountTypeFlow.flatMapLatest { accountType ->
-            searchProfileHistoryRepository.observeRecentProfiles(accountType)
-        }
-    }
-
     private data class RemoteSuggestionsResult(
         val users: ImmutableList<UiProfile> = persistentListOf(),
         val hashtags: ImmutableList<UiHashtag> = persistentListOf(),
@@ -75,7 +69,11 @@ public class SearchSuggestionsPresenter(
         val draftQuery by draftQueryFlow.collectAsState()
         val accountType by accountTypeFlow.collectAsState()
         val allKeywords by allKeywordsFlow.collectAsState(initial = persistentListOf())
-        val allProfiles by allRecentProfilesFlow.collectAsState(initial = persistentListOf())
+        val allProfiles by key(accountType) {
+            remember {
+                searchProfileHistoryRepository.observeRecentProfiles(accountType)
+            }.collectAsState(initial = persistentListOf())
+        }
         val (serviceState, _) = rememberSearchAccountService(accountType, accountRepository)
         val dataSource = serviceState.takeSuccess()
         val search = remember(dataSource) { dataSource?.capabilities?.search }
@@ -163,7 +161,7 @@ public class SearchSuggestionsPresenter(
             }
 
             override fun recordSearchedProfile(profile: UiProfile) {
-                searchProfileHistoryRepository.recordSearchedProfile(accountTypeFlow.value, profile)
+                searchProfileHistoryRepository.recordSearchedProfile(accountType, profile)
             }
 
             override fun recordSearchedProfileByKey(userKey: MicroBlogKey) {
@@ -171,15 +169,15 @@ public class SearchSuggestionsPresenter(
                     suggestedUsers.firstOrNull { it.key == userKey }
                         ?: recentProfiles.firstOrNull { it.key == userKey }
                         ?: return
-                searchProfileHistoryRepository.recordSearchedProfile(accountTypeFlow.value, profile)
+                searchProfileHistoryRepository.recordSearchedProfile(accountType, profile)
             }
 
             override fun deleteSearchedProfile(userKey: MicroBlogKey) {
-                searchProfileHistoryRepository.deleteSearchedProfile(accountTypeFlow.value, userKey)
+                searchProfileHistoryRepository.deleteSearchedProfile(accountType, userKey)
             }
 
             override fun clearSearchedProfiles() {
-                searchProfileHistoryRepository.clearSearchedProfiles(accountTypeFlow.value)
+                searchProfileHistoryRepository.clearSearchedProfiles(accountType)
             }
         }
     }

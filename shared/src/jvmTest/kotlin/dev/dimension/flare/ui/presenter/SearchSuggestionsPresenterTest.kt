@@ -415,19 +415,29 @@ class SearchSuggestionsPresenterTest {
                 // 2) empty SearchSuggestions() suppresses fallback completely.
                 userTabCalls = 0
                 hashtagTabCalls = 0
+                var emptySuggestCalls = 0
                 behaviorByAccount[accountB] =
                     SourceBehavior(
                         supportsRemote = true,
-                        suggest = { SearchSuggestions() },
+                        suggest = {
+                            emptySuggestCalls++
+                            SearchSuggestions()
+                        },
                         tabs = fallbackTabs,
                     )
                 fallbackState.updateAccountType(accountTypeB)
+                awaitState(states) { accountB in resolvedAccounts && it.canSuggest }
                 testScope.advanceTimeBy(300)
                 testScope.runCurrent()
                 val emptySuggest =
                     awaitState(states) {
-                        it.canSuggest && it.suggestedUsers.isEmpty() && it.suggestedHashtags.isEmpty() && !it.isLoadingSuggestions
+                        emptySuggestCalls == 1 &&
+                            it.canSuggest &&
+                            it.suggestedUsers.isEmpty() &&
+                            it.suggestedHashtags.isEmpty() &&
+                            !it.isLoadingSuggestions
                     }
+                assertEquals(1, emptySuggestCalls)
                 assertEquals(0, userTabCalls)
                 assertEquals(0, hashtagTabCalls)
                 assertEquals(0, timelineTabCalls)
@@ -451,13 +461,18 @@ class SearchSuggestionsPresenterTest {
                         },
                     )
                 emptySuggest.updateAccountType(accountTypeC)
-                testScope.runCurrent()
-                val disabled = awaitState(states) { !it.canSuggest }
+                val disabled =
+                    awaitState(states) {
+                        accountC in resolvedAccounts &&
+                            accountC in supportsRemoteChecked &&
+                            !it.canSuggest
+                    }
                 disabled.updateDraftQuery("weibo")
                 testScope.advanceTimeBy(500)
                 testScope.runCurrent()
-                assertFalse(disabled.canSuggest)
-                assertFalse(disabled.isLoadingSuggestions)
+                val settledDisabled = states.value!!
+                assertFalse(settledDisabled.canSuggest)
+                assertFalse(settledDisabled.isLoadingSuggestions)
                 assertEquals(0, disabledSuggestCalls)
                 assertEquals(0, disabledTabCalls)
             } finally {
@@ -528,6 +543,8 @@ class SearchSuggestionsPresenterTest {
         val searchHistoryRepository = SearchHistoryRepository(app, repoScope)
         val profileHistoryRepository = SearchProfileHistoryRepository(cache, repoScope)
         val behaviorByAccount = mutableMapOf<MicroBlogKey, SourceBehavior>()
+        val resolvedAccounts = mutableSetOf<MicroBlogKey>()
+        val supportsRemoteChecked = mutableSetOf<MicroBlogKey>()
         val registry =
             PlatformRegistry(
                 PlatformRuntimeData(
@@ -535,7 +552,7 @@ class SearchSuggestionsPresenterTest {
                         listOf(
                             object : PlatformSpec by testPlatformRegistry().defaultGuest {
                                 override fun createDataSource(context: PlatformDataSourceContext): MicroblogDataSource =
-                                    FakeSource(context.accountKey)
+                                    FakeSource(context.accountKey).also { resolvedAccounts += context.accountKey }
                             },
                         ),
                     extraTimelineSpecs = emptyList(),
@@ -616,7 +633,10 @@ class SearchSuggestionsPresenterTest {
             override val capabilitySet = DataSourceCapabilitySet(search = SearchCapability(this))
 
             override val supportsRemoteSearchSuggestions: Boolean
-                get() = behaviorByAccount[authenticatedAccountKey]?.supportsRemote ?: true
+                get() {
+                    supportsRemoteChecked += authenticatedAccountKey
+                    return behaviorByAccount[authenticatedAccountKey]?.supportsRemote ?: true
+                }
 
             override suspend fun searchSuggestions(query: String): SearchSuggestions? =
                 behaviorByAccount[authenticatedAccountKey]?.suggest?.invoke(query)
