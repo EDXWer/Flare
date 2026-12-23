@@ -818,10 +818,11 @@ final class MediaViewerInteractionTests: XCTestCase {
         defer { app.terminate() }
 
         let grabber = app.buttons["Sheet Grabber"]
-        let slider = app.sliders["Playback position"]
-        XCTAssertTrue(slider.waitForExistence(timeout: 5))
-        XCTAssertGreaterThanOrEqual(slider.frame.minY, grabber.frame.maxY, "The playback slider should be below the sheet grabber")
-        XCTAssertTrue(slider.isHittable)
+        let scrubber = app.otherElements["video-progress-scrubber"]
+        XCTAssertTrue(scrubber.waitForExistence(timeout: 5))
+        XCTAssertEqual(scrubber.label, "Playback position")
+        XCTAssertGreaterThanOrEqual(scrubber.frame.minY, grabber.frame.maxY, "The playback scrubber should be below the sheet grabber")
+        XCTAssertTrue(scrubber.isHittable)
     }
 
     @MainActor

@@ -268,6 +268,7 @@ targets:
       - path: Shared/FlareAppleCore/Sources/FlareAppleUI/SharedVideoPlayer.swift
       - path: Shared/FlareAppleCore/Sources/FlareAppleUI/AudioSessionManager.swift
       - path: Shared/FlareAppleCore/Sources/FlareAppleUI/MediaPlaybackMemory.swift
+      - path: Shared/FlareAppleCore/Sources/FlareAppleUI/TimelineItem/VideoScrubberEngine.swift
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES
