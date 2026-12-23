@@ -71,6 +71,7 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -229,6 +230,8 @@ internal fun ComposeScreen(
         )
     val focusRequester = remember { FocusRequester() }
     val contentWarningFocusRequester = remember { FocusRequester() }
+    var isContentWarningFocused by remember { mutableStateOf(false) }
+    var shouldFocusFirstPollOption by remember { mutableStateOf(false) }
     state.contentWarningState
         .onSuccess {
             LaunchedEffect(it.enabled) {
@@ -267,71 +270,49 @@ internal fun ComposeScreen(
             .orEmpty()
     val hasAccounts = allAccounts.isNotEmpty()
     val canSwitchAccounts = allAccounts.size > 1 || (hasAccounts && selectedProfiles.isEmpty())
-    val selectAccountsFallback = stringResource(id = R.string.compose_select_accounts)
-    val multiSummaryPattern = stringResource(id = R.string.compose_accounts_summary_many)
-    val accountSummary =
-        remember(selectedProfiles, selectAccountsFallback, multiSummaryPattern) {
-            formatComposeAccountSummary(
-                selectedProfiles = selectedProfiles,
-                selectAccountsFallback = selectAccountsFallback,
-                multiSummaryFormat = { firstHandle, totalCount ->
-                    String.format(Locale.getDefault(), multiSummaryPattern, firstHandle, totalCount)
-                },
-            )
-        }
-    val accountSelectorDescription =
-        if (selectedProfiles.isEmpty()) {
-            selectAccountsFallback
-        } else {
-            stringResource(
-                id = R.string.compose_select_accounts_current,
-                selectedProfiles.joinToString { it.handle.display },
-            )
-        }
-
     val containerColor = adaptiveComposeContainerColor(isDialog = isExpandedLayout)
+    val contextTitleRes =
+        when (state.state.composeStatus) {
+            is ComposeStatus.VVOComment -> R.string.compose_vvo_comment_title
+            is ComposeStatus.Quote -> R.string.compose_quote_title
+            is ComposeStatus.Reply -> R.string.compose_reply_title
+            null -> null
+        }
+    val accountSelectorBar: (@Composable () -> Unit)? =
+        if (hasAccounts) {
+            {
+                ComposeAccountSelectorBar(
+                    accounts = allAccounts,
+                    selectedProfiles = selectedProfiles,
+                    expanded = state.showAccountSelectMenu,
+                    canSwitchAccounts = canSwitchAccounts,
+                    badgeBackgroundColor = containerColor,
+                    onExpandedChange = state::setShowAccountSelectMenu,
+                    onToggleAccount = state.state::selectAccount,
+                )
+            }
+        } else {
+            null
+        }
 
     AdaptiveFullScreenDialogScaffold(
         modifier = modifier,
         isDialog = isExpandedLayout,
         containerColor = containerColor,
-        title = {
-            Text(
-                text =
-                    when (state.state.composeStatus) {
-                        is ComposeStatus.VVOComment -> stringResource(id = R.string.compose_vvo_comment_title)
-                        is ComposeStatus.Quote -> stringResource(id = R.string.compose_quote_title)
-                        is ComposeStatus.Reply -> stringResource(id = R.string.compose_reply_title)
-                        null -> stringResource(id = R.string.compose_title)
-                    },
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        },
-        subtitle =
-            if (hasAccounts) {
+        title =
+            if (contextTitleRes != null) {
                 {
-                    ComposeAccountSubtitle(
-                        summary = accountSummary,
-                        showChevron = canSwitchAccounts,
-                        ringColor = containerColor,
+                    Text(
+                        text = stringResource(id = contextTitleRes),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.semantics { heading() },
                     )
                 }
             } else {
-                null
+                accountSelectorBar
             },
-        onSubtitleClick =
-            if (canSwitchAccounts) {
-                {
-                    if (!isExpandedLayout) {
-                        keyboardController?.hide()
-                    }
-                    state.setShowAccountSelectMenu(true)
-                }
-            } else {
-                null
-            },
-        subtitleContentDescription = if (canSwitchAccounts) accountSelectorDescription else null,
+        subtitle = if (contextTitleRes != null) accountSelectorBar else null,
         onDismiss = handleDismiss,
         secondaryAction = {
             if (onOpenDraftBox != null && state.state.showDraft) {
@@ -375,7 +356,17 @@ internal fun ComposeScreen(
 
             state.pollState.takeIf { it.isSupported || it.enabled }?.let { pollState ->
                 IconButton(
-                    onClick = { pollState.togglePoll() },
+                    onClick = {
+                        if (pollState.enabled) {
+                            shouldFocusFirstPollOption = false
+                            if (!isContentWarningFocused) {
+                                focusRequester.requestFocus()
+                            }
+                        } else {
+                            shouldFocusFirstPollOption = true
+                        }
+                        pollState.togglePoll()
+                    },
                     enabled = state.canPoll,
                 ) {
                     FAIcon(
@@ -601,6 +592,8 @@ internal fun ComposeScreen(
                 keyboardOptions = composeKeyboardOptions,
                 focusRequester = contentWarningFocusRequester,
                 onDismiss = { cwState.toggle() },
+                onFocusChanged = { isContentWarningFocused = it },
+                onReturnToContent = { focusRequester.requestFocus() },
             )
         }
 
@@ -664,6 +657,9 @@ internal fun ComposeScreen(
                 onShowExpirationMenu = pollState::setShowExpirationMenu,
                 onSelectExpiration = pollState::setExpiredAt,
                 isDialog = isExpandedLayout,
+                autoFocusFirstOption = shouldFocusFirstPollOption,
+                onDidAutoFocusFirstOption = { shouldFocusFirstPollOption = false },
+                onReturnToContent = { focusRequester.requestFocus() },
             )
         }
 
@@ -710,28 +706,6 @@ internal fun ComposeScreen(
                     Text(text = stringResource(id = R.string.compose_close_discard))
                 }
             },
-        )
-    }
-
-    if (state.showAccountSelectMenu && canSwitchAccounts) {
-        val selectedKeys = remember(selectedProfiles) { selectedProfiles.map { it.key }.toSet() }
-        ComposeAccountPickerOverlay(
-            accounts = allAccounts,
-            selectedKeys = selectedKeys,
-            isExpandedLayout = isExpandedLayout,
-            onSelectSingle = { targetKey ->
-                state.state.setSelectedAccounts(listOf(targetKey))
-            },
-            onToggleAccount = state.state::selectAccount,
-            onSelectAll = {
-                state.state.setSelectedAccounts(allAccounts.map { it.key })
-            },
-            onKeepFirstOnly = {
-                selectedProfiles.firstOrNull()?.let { first ->
-                    state.state.setSelectedAccounts(listOf(first.key))
-                }
-            },
-            onDismiss = { state.setShowAccountSelectMenu(false) },
         )
     }
 

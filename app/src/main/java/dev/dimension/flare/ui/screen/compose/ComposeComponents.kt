@@ -1,6 +1,10 @@
 package dev.dimension.flare.ui.screen.compose
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -42,9 +46,12 @@ import androidx.compose.material3.ToggleButtonShapes
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -52,6 +59,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -61,6 +69,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupProperties
@@ -89,6 +98,9 @@ import dev.dimension.flare.ui.component.status.StatusComponentDefaults
 import dev.dimension.flare.ui.model.UiTimelineV2
 import dev.dimension.flare.ui.model.toUiImage
 import kotlinx.collections.immutable.ImmutableList
+
+private val ComposeSectionEnter = fadeIn() + expandVertically(expandFrom = Alignment.Top)
+private val ComposeSectionExit = fadeOut() + shrinkVertically(shrinkTowards = Alignment.Top)
 
 internal fun composeCharacterProgress(
     remaining: Int,
@@ -170,8 +182,15 @@ internal fun ComposeCwCard(
     focusRequester: FocusRequester,
     modifier: Modifier = Modifier,
     onDismiss: (() -> Unit)? = null,
+    onFocusChanged: ((Boolean) -> Unit)? = null,
+    onReturnToContent: (() -> Unit)? = null,
 ) {
-    AnimatedVisibility(visible = visible, modifier = modifier) {
+    AnimatedVisibility(
+        visible = visible,
+        enter = ComposeSectionEnter,
+        exit = ComposeSectionExit,
+        modifier = modifier,
+    ) {
         Surface(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(14.dp),
@@ -200,7 +219,10 @@ internal fun ComposeCwCard(
                 )
                 BasicTextField(
                     state = textFieldState,
-                    keyboardOptions = keyboardOptions,
+                    keyboardOptions = keyboardOptions.copy(imeAction = ImeAction.Next),
+                    onKeyboardAction = { performDefaultAction ->
+                        onReturnToContent?.invoke() ?: performDefaultAction()
+                    },
                     lineLimits = TextFieldLineLimits.SingleLine,
                     textStyle =
                         MaterialTheme.typography.bodyMedium.copy(
@@ -210,7 +232,8 @@ internal fun ComposeCwCard(
                     modifier =
                         Modifier
                             .weight(1f)
-                            .focusRequester(focusRequester),
+                            .focusRequester(focusRequester)
+                            .onFocusChanged { onFocusChanged?.invoke(it.isFocused) },
                     decorator = { innerTextField ->
                         Box(contentAlignment = Alignment.CenterStart) {
                             if (textFieldState.text.isEmpty()) {
@@ -256,7 +279,12 @@ internal fun ComposeMediaStrip(
     modifier: Modifier = Modifier,
 ) {
     val editAltTextLabel = stringResource(R.string.compose_edit_alt_text)
-    AnimatedVisibility(visible = medias.isNotEmpty(), modifier = modifier) {
+    AnimatedVisibility(
+        visible = medias.isNotEmpty(),
+        enter = ComposeSectionEnter,
+        exit = ComposeSectionExit,
+        modifier = modifier,
+    ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
                 modifier =
@@ -466,6 +494,9 @@ internal fun ComposePollCard(
     onSelectExpiration: (PollExpiration) -> Unit,
     modifier: Modifier = Modifier,
     isDialog: Boolean = false,
+    autoFocusFirstOption: Boolean = false,
+    onDidAutoFocusFirstOption: (() -> Unit)? = null,
+    onReturnToContent: (() -> Unit)? = null,
 ) {
     val isDark = MaterialTheme.colorScheme.isDarkComposeSurface()
     val canvasColor = adaptiveComposeContainerColor(isDialog)
@@ -482,8 +513,47 @@ internal fun ComposePollCard(
             id = R.string.compose_poll_expiration_at,
             expirationDurationLabel,
         )
+    val requesterCache = remember { mutableMapOf<TextFieldState, FocusRequester>() }
+    val optionFocusRequesters =
+        remember(options) {
+            options.map { state -> requesterCache[state] ?: FocusRequester() }
+        }
+    SideEffect {
+        requesterCache.clear()
+        options.forEachIndexed { index, state ->
+            requesterCache[state] = optionFocusRequesters[index]
+        }
+    }
+    var pendingFocusOptionIndex by remember { mutableStateOf<Int?>(null) }
+    var focusedOption by remember { mutableStateOf<TextFieldState?>(null) }
+    var removeButtonFocusedOption by remember { mutableStateOf<TextFieldState?>(null) }
+    LaunchedEffect(visible) {
+        if (!visible) {
+            pendingFocusOptionIndex = null
+            focusedOption = null
+            removeButtonFocusedOption = null
+        }
+    }
 
-    AnimatedVisibility(visible = visible, modifier = modifier) {
+    AnimatedVisibility(
+        visible = visible,
+        enter = ComposeSectionEnter,
+        exit = ComposeSectionExit,
+        modifier = modifier,
+    ) {
+        LaunchedEffect(autoFocusFirstOption) {
+            if (autoFocusFirstOption) {
+                optionFocusRequesters.firstOrNull()?.requestFocus()
+                onDidAutoFocusFirstOption?.invoke()
+            }
+        }
+        LaunchedEffect(pendingFocusOptionIndex, options.size) {
+            val targetIndex = pendingFocusOptionIndex ?: return@LaunchedEffect
+            if (targetIndex in optionFocusRequesters.indices) {
+                optionFocusRequesters[targetIndex].requestFocus()
+                pendingFocusOptionIndex = null
+            }
+        }
         Surface(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(20.dp),
@@ -554,95 +624,159 @@ internal fun ComposePollCard(
 
                 Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
                     options.forEachIndexed { index, textFieldState ->
-                        val shape =
-                            when {
-                                options.size <= 1 -> {
-                                    RoundedCornerShape(14.dp)
-                                }
+                        key(textFieldState) {
+                            val shape =
+                                when {
+                                    options.size <= 1 -> {
+                                        RoundedCornerShape(14.dp)
+                                    }
 
-                                index == 0 -> {
-                                    RoundedCornerShape(
-                                        topStart = 14.dp,
-                                        topEnd = 14.dp,
-                                        bottomStart = 4.dp,
-                                        bottomEnd = 4.dp,
-                                    )
-                                }
-
-                                index == options.lastIndex -> {
-                                    RoundedCornerShape(
-                                        topStart = 4.dp,
-                                        topEnd = 4.dp,
-                                        bottomStart = 14.dp,
-                                        bottomEnd = 14.dp,
-                                    )
-                                }
-
-                                else -> {
-                                    RoundedCornerShape(4.dp)
-                                }
-                            }
-                        val canRemove = index > 1
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = shape,
-                            color = fieldColor,
-                        ) {
-                            Row(
-                                modifier =
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .heightIn(min = 46.dp)
-                                        .padding(
-                                            start = 14.dp,
-                                            end = if (canRemove) 4.dp else 14.dp,
-                                            top = 4.dp,
-                                            bottom = 4.dp,
-                                        ),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                BasicTextField(
-                                    state = textFieldState,
-                                    keyboardOptions = keyboardOptions,
-                                    lineLimits = TextFieldLineLimits.SingleLine,
-                                    textStyle =
-                                        MaterialTheme.typography.bodyMedium.copy(
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                        ),
-                                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                                    modifier = Modifier.weight(1f),
-                                    decorator = { innerTextField ->
-                                        Box(contentAlignment = Alignment.CenterStart) {
-                                            if (textFieldState.text.isEmpty()) {
-                                                Text(
-                                                    text =
-                                                        stringResource(
-                                                            id = R.string.compose_poll_option_hint,
-                                                            index + 1,
-                                                        ),
-                                                    style = MaterialTheme.typography.bodyMedium,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                )
-                                            }
-                                            innerTextField()
-                                        }
-                                    },
-                                )
-                                if (canRemove) {
-                                    IconButton(onClick = { onRemoveOption(index) }) {
-                                        FAIcon(
-                                            imageVector = FontAwesomeIcons.Solid.Xmark,
-                                            contentDescription =
-                                                stringResource(
-                                                    id = R.string.compose_remove_poll_option,
-                                                    index + 1,
-                                                ),
-                                            height = 13.dp,
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    index == 0 -> {
+                                        RoundedCornerShape(
+                                            topStart = 14.dp,
+                                            topEnd = 14.dp,
+                                            bottomStart = 4.dp,
+                                            bottomEnd = 4.dp,
                                         )
+                                    }
+
+                                    index == options.lastIndex -> {
+                                        RoundedCornerShape(
+                                            topStart = 4.dp,
+                                            topEnd = 4.dp,
+                                            bottomStart = 14.dp,
+                                            bottomEnd = 14.dp,
+                                        )
+                                    }
+
+                                    else -> {
+                                        RoundedCornerShape(4.dp)
+                                    }
+                                }
+                            val canRemove = index > 1
+                            val isLastOption = index == options.lastIndex
+                            val canAdvanceInPoll = !isLastOption || canAddPollOption
+                            val optionFocusRequester = optionFocusRequesters[index]
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = shape,
+                                color = fieldColor,
+                            ) {
+                                Row(
+                                    modifier =
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 46.dp)
+                                            .padding(
+                                                start = 14.dp,
+                                                end = if (canRemove) 4.dp else 14.dp,
+                                                top = 4.dp,
+                                                bottom = 4.dp,
+                                            ),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    BasicTextField(
+                                        state = textFieldState,
+                                        keyboardOptions =
+                                            keyboardOptions.copy(
+                                                imeAction =
+                                                    if (canAdvanceInPoll || onReturnToContent != null) {
+                                                        ImeAction.Next
+                                                    } else {
+                                                        ImeAction.Done
+                                                    },
+                                            ),
+                                        onKeyboardAction = { performDefaultAction ->
+                                            val currentIndex = options.indexOf(textFieldState)
+                                            if (currentIndex < 0) {
+                                                return@BasicTextField
+                                            }
+                                            if (currentIndex + 1 < options.size) {
+                                                optionFocusRequesters.getOrNull(currentIndex + 1)?.requestFocus()
+                                            } else if (canAddPollOption) {
+                                                pendingFocusOptionIndex = options.size
+                                                onAddOption()
+                                            } else {
+                                                onReturnToContent?.invoke() ?: performDefaultAction()
+                                            }
+                                        },
+                                        lineLimits = TextFieldLineLimits.SingleLine,
+                                        textStyle =
+                                            MaterialTheme.typography.bodyMedium.copy(
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                            ),
+                                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                        modifier =
+                                            Modifier
+                                                .weight(1f)
+                                                .focusRequester(optionFocusRequester)
+                                                .onFocusChanged { focusState ->
+                                                    if (focusState.isFocused) {
+                                                        focusedOption = textFieldState
+                                                    } else if (focusedOption === textFieldState) {
+                                                        focusedOption = null
+                                                    }
+                                                },
+                                        decorator = { innerTextField ->
+                                            Box(contentAlignment = Alignment.CenterStart) {
+                                                if (textFieldState.text.isEmpty()) {
+                                                    Text(
+                                                        text =
+                                                            stringResource(
+                                                                id = R.string.compose_poll_option_hint,
+                                                                index + 1,
+                                                            ),
+                                                        style = MaterialTheme.typography.bodyMedium,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
+                                                }
+                                                innerTextField()
+                                            }
+                                        },
+                                    )
+                                    if (canRemove) {
+                                        IconButton(
+                                            modifier =
+                                                Modifier.onFocusChanged { focusState ->
+                                                    if (focusState.isFocused) {
+                                                        removeButtonFocusedOption = textFieldState
+                                                    } else if (removeButtonFocusedOption === textFieldState) {
+                                                        removeButtonFocusedOption = null
+                                                    }
+                                                },
+                                            onClick = {
+                                                val currentIndex = options.indexOf(textFieldState)
+                                                if (currentIndex >= 0) {
+                                                    val wasRowFocused =
+                                                        focusedOption === textFieldState ||
+                                                            removeButtonFocusedOption === textFieldState
+                                                    if (wasRowFocused && currentIndex > 0) {
+                                                        optionFocusRequesters.getOrNull(currentIndex - 1)?.requestFocus()
+                                                    }
+                                                    if (focusedOption === textFieldState) {
+                                                        focusedOption = null
+                                                    }
+                                                    if (removeButtonFocusedOption === textFieldState) {
+                                                        removeButtonFocusedOption = null
+                                                    }
+                                                    onRemoveOption(currentIndex)
+                                                }
+                                            },
+                                        ) {
+                                            FAIcon(
+                                                imageVector = FontAwesomeIcons.Solid.Xmark,
+                                                contentDescription =
+                                                    stringResource(
+                                                        id = R.string.compose_remove_poll_option,
+                                                        index + 1,
+                                                    ),
+                                                height = 13.dp,
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -657,7 +791,10 @@ internal fun ComposePollCard(
                 ) {
                     if (canAddPollOption) {
                         TextButton(
-                            onClick = onAddOption,
+                            onClick = {
+                                pendingFocusOptionIndex = options.size
+                                onAddOption()
+                            },
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                             modifier = Modifier.heightIn(min = 36.dp),
                         ) {

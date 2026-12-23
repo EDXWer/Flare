@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -18,7 +19,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ColorScheme
@@ -38,12 +38,6 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import compose.icons.FontAwesomeIcons
 import compose.icons.fontawesomeicons.Solid
@@ -84,15 +78,13 @@ internal fun adaptiveComposeBottomBarColor(isDialog: Boolean): Color {
 
 @Composable
 internal fun AdaptiveFullScreenDialogScaffold(
-    title: @Composable () -> Unit,
     onDismiss: () -> Unit,
     primaryAction: @Composable () -> Unit,
     modifier: Modifier = Modifier,
+    title: (@Composable () -> Unit)? = null,
     isDialog: Boolean = LocalWindowSizeClass.current != WindowSizeClass.Compact,
     dismissContentDescription: String = stringResource(id = R.string.navigate_back),
     subtitle: (@Composable () -> Unit)? = null,
-    onSubtitleClick: (() -> Unit)? = null,
-    subtitleContentDescription: String? = null,
     secondaryAction: @Composable RowScope.() -> Unit = {},
     bottomBarLeading: @Composable RowScope.() -> Unit = {},
     bottomBarTrailing: @Composable RowScope.() -> Unit = {},
@@ -148,8 +140,6 @@ internal fun AdaptiveFullScreenDialogScaffold(
                 isDialog = isDialog,
                 title = title,
                 subtitle = subtitle,
-                onSubtitleClick = onSubtitleClick,
-                subtitleContentDescription = subtitleContentDescription,
                 onDismiss = onDismiss,
                 dismissContentDescription = dismissContentDescription,
                 secondaryAction = secondaryAction,
@@ -233,10 +223,8 @@ internal fun AdaptiveFullScreenDialogScaffold(
 @Composable
 private fun AdaptiveFullScreenDialogHeader(
     isDialog: Boolean,
-    title: @Composable () -> Unit,
+    title: (@Composable () -> Unit)?,
     subtitle: (@Composable () -> Unit)?,
-    onSubtitleClick: (() -> Unit)?,
-    subtitleContentDescription: String?,
     onDismiss: () -> Unit,
     dismissContentDescription: String,
     secondaryAction: @Composable RowScope.() -> Unit,
@@ -251,13 +239,13 @@ private fun AdaptiveFullScreenDialogHeader(
             Modifier
                 .fillMaxWidth()
                 .statusBarsPadding()
-                .heightIn(min = 64.dp)
+                .heightIn(min = 56.dp)
                 .padding(start = 6.dp, end = 14.dp, top = 6.dp, bottom = 8.dp)
         }
 
     Column(
         modifier = headerModifier.testTag(AdaptiveFullScreenDialogTags.HEADER),
-        verticalArrangement = Arrangement.spacedBy(if (isDialog) 2.dp else 0.dp),
+        verticalArrangement = Arrangement.spacedBy(if (isDialog) 6.dp else 4.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -274,24 +262,27 @@ private fun AdaptiveFullScreenDialogHeader(
                 }
             }
 
-            Box(
-                modifier =
-                    Modifier
-                        .weight(1f)
-                        .padding(horizontal = if (isDialog) 0.dp else 4.dp)
-                        .semantics { heading() },
-            ) {
-                CompositionLocalProvider(
-                    LocalTextStyle provides
-                        if (isDialog) {
-                            MaterialTheme.typography.headlineSmallEmphasized
-                        } else {
-                            MaterialTheme.typography.titleLargeEmphasized
-                        },
-                    LocalContentColor provides MaterialTheme.colorScheme.onSurface,
+            if (title != null) {
+                Box(
+                    modifier =
+                        Modifier
+                            .weight(1f)
+                            .padding(horizontal = if (isDialog) 0.dp else 4.dp),
                 ) {
-                    title()
+                    CompositionLocalProvider(
+                        LocalTextStyle provides
+                            if (isDialog) {
+                                MaterialTheme.typography.headlineSmallEmphasized
+                            } else {
+                                MaterialTheme.typography.titleLargeEmphasized
+                            },
+                        LocalContentColor provides MaterialTheme.colorScheme.onSurface,
+                    ) {
+                        title()
+                    }
                 }
+            } else {
+                Spacer(modifier = Modifier.weight(1f))
             }
 
             secondaryAction()
@@ -312,61 +303,14 @@ private fun AdaptiveFullScreenDialogHeader(
         if (subtitle != null) {
             Box(
                 modifier =
-                    Modifier.padding(
-                        start = if (isDialog) 0.dp else 56.dp,
-                        end = if (isDialog) 12.dp else 0.dp,
-                    ),
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(
+                            start = if (isDialog) 0.dp else 14.dp,
+                            end = if (isDialog) 12.dp else 6.dp,
+                        ).testTag(AdaptiveFullScreenDialogTags.SUBTITLE),
             ) {
-                if (onSubtitleClick != null) {
-                    val surfaceModifier =
-                        Modifier
-                            .let { base ->
-                                if (subtitleContentDescription != null) {
-                                    base.semantics {
-                                        contentDescription = subtitleContentDescription
-                                        role = Role.Button
-                                    }
-                                } else {
-                                    base
-                                }
-                            }.testTag(AdaptiveFullScreenDialogTags.SUBTITLE)
-                    Surface(
-                        onClick = onSubtitleClick,
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f),
-                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = surfaceModifier,
-                    ) {
-                        Box(
-                            modifier =
-                                Modifier
-                                    .padding(start = 4.dp, end = 10.dp, top = 4.dp, bottom = 4.dp)
-                                    .let { inner ->
-                                        if (subtitleContentDescription != null) {
-                                            inner.clearAndSetSemantics {}
-                                        } else {
-                                            inner
-                                        }
-                                    },
-                        ) {
-                            CompositionLocalProvider(
-                                LocalTextStyle provides MaterialTheme.typography.labelMedium,
-                                LocalContentColor provides MaterialTheme.colorScheme.onSurfaceVariant,
-                            ) {
-                                subtitle()
-                            }
-                        }
-                    }
-                } else {
-                    Box(modifier = Modifier.padding(vertical = 2.dp)) {
-                        CompositionLocalProvider(
-                            LocalTextStyle provides MaterialTheme.typography.labelMedium,
-                            LocalContentColor provides MaterialTheme.colorScheme.onSurfaceVariant,
-                        ) {
-                            subtitle()
-                        }
-                    }
-                }
+                subtitle()
             }
         }
     }

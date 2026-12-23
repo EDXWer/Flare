@@ -338,15 +338,20 @@ public struct ComposePollSection: View {
 
         return HStack(spacing: 8) {
             #if os(iOS)
-            PollChoiceTextField(
-                id: choice.id,
+            ComposeSingleLineTextField(
                 text: $choice.text,
                 placeholder: String(
                     localized: "compose_poll_choice_placeholder",
                     bundle: FlareAppleUILocalization.bundle
                 ),
+                textStyle: .body,
                 returnKeyType: canAdvanceInPoll ? .next : .default,
-                focusRegistry: focusRegistry,
+                onBind: { field in
+                    focusRegistry.register(id: choice.id, field: field)
+                },
+                onUnbind: { field in
+                    focusRegistry.unregister(id: choice.id, field: field)
+                },
                 onSubmit: {
                     handleChoiceSubmit(for: choice.id)
                 }
@@ -455,19 +460,19 @@ public struct ComposePollSection: View {
 @MainActor
 private final class PollChoiceFocusRegistry {
     private final class WeakField {
-        weak var value: FocusablePollTextField?
-        init(_ value: FocusablePollTextField) { self.value = value }
+        weak var value: ComposeFocusableTextField?
+        init(_ value: ComposeFocusableTextField) { self.value = value }
     }
 
     private var fields: [UUID: WeakField] = [:]
     private var pendingFocusID: UUID?
 
-    func register(id: UUID, field: FocusablePollTextField) {
+    func register(id: UUID, field: ComposeFocusableTextField) {
         fields[id] = WeakField(field)
         applyPendingFocusIfPossible(for: id, field: field)
     }
 
-    func unregister(id: UUID, field: FocusablePollTextField) {
+    func unregister(id: UUID, field: ComposeFocusableTextField) {
         if fields[id]?.value === field {
             fields.removeValue(forKey: id)
         }
@@ -482,7 +487,7 @@ private final class PollChoiceFocusRegistry {
         }
     }
 
-    func applyPendingFocusIfPossible(for id: UUID, field: FocusablePollTextField) {
+    func applyPendingFocusIfPossible(for id: UUID, field: ComposeFocusableTextField) {
         guard pendingFocusID == id, field.window != nil else { return }
         pendingFocusID = nil
         field.becomeFirstResponder()
@@ -498,10 +503,10 @@ private final class PollChoiceFocusRegistry {
 }
 
 @MainActor
-private final class FocusablePollTextField: UITextField {
-    var onDidMoveToWindow: ((FocusablePollTextField) -> Void)?
+public final class ComposeFocusableTextField: UITextField {
+    public var onDidMoveToWindow: ((ComposeFocusableTextField) -> Void)?
 
-    override func didMoveToWindow() {
+    public override func didMoveToWindow() {
         super.didMoveToWindow()
         if window != nil {
             onDidMoveToWindow?(self)
@@ -509,22 +514,41 @@ private final class FocusablePollTextField: UITextField {
     }
 }
 
-private struct PollChoiceTextField: UIViewRepresentable {
-    let id: UUID
-    @Binding var text: String
-    let placeholder: String
-    let returnKeyType: UIReturnKeyType
-    let focusRegistry: PollChoiceFocusRegistry
-    let onSubmit: () -> Void
+public struct ComposeSingleLineTextField: UIViewRepresentable {
+    @Binding private var text: String
+    private let placeholder: String
+    private let textStyle: UIFont.TextStyle
+    private let returnKeyType: UIReturnKeyType
+    private let onBind: (ComposeFocusableTextField) -> Void
+    private let onUnbind: (ComposeFocusableTextField) -> Void
+    private let onSubmit: () -> Void
 
-    func makeCoordinator() -> Coordinator {
-        Coordinator(id: id, text: $text, focusRegistry: focusRegistry, onSubmit: onSubmit)
+    public init(
+        text: Binding<String>,
+        placeholder: String,
+        textStyle: UIFont.TextStyle = .body,
+        returnKeyType: UIReturnKeyType = .next,
+        onBind: @escaping (ComposeFocusableTextField) -> Void = { _ in },
+        onUnbind: @escaping (ComposeFocusableTextField) -> Void = { _ in },
+        onSubmit: @escaping () -> Void = {}
+    ) {
+        _text = text
+        self.placeholder = placeholder
+        self.textStyle = textStyle
+        self.returnKeyType = returnKeyType
+        self.onBind = onBind
+        self.onUnbind = onUnbind
+        self.onSubmit = onSubmit
     }
 
-    func makeUIView(context: Context) -> FocusablePollTextField {
-        let textField = FocusablePollTextField(frame: .zero)
+    public func makeCoordinator() -> Coordinator {
+        Coordinator(text: $text, textStyle: textStyle, onBind: onBind, onUnbind: onUnbind, onSubmit: onSubmit)
+    }
+
+    public func makeUIView(context: Context) -> ComposeFocusableTextField {
+        let textField = ComposeFocusableTextField(frame: .zero)
         textField.borderStyle = .none
-        textField.font = UIFont.preferredFont(forTextStyle: .body)
+        textField.font = UIFont.preferredFont(forTextStyle: textStyle)
         textField.adjustsFontForContentSizeCategory = true
         textField.textColor = .flareLabel
         textField.keyboardType = .twitter
@@ -542,19 +566,22 @@ private struct PollChoiceTextField: UIViewRepresentable {
         )
         let coordinator = context.coordinator
         textField.onDidMoveToWindow = { [weak coordinator] field in
-            guard let coordinator else { return }
-            coordinator.focusRegistry.register(id: coordinator.id, field: field)
+            coordinator?.onBind(field)
         }
-        focusRegistry.register(id: id, field: textField)
+        onBind(textField)
         return textField
     }
 
-    func updateUIView(_ uiView: FocusablePollTextField, context: Context) {
-        context.coordinator.id = id
+    public func updateUIView(_ uiView: ComposeFocusableTextField, context: Context) {
         context.coordinator.text = $text
-        context.coordinator.focusRegistry = focusRegistry
+        context.coordinator.onBind = onBind
+        context.coordinator.onUnbind = onUnbind
         context.coordinator.onSubmit = onSubmit
 
+        if context.coordinator.textStyle != textStyle {
+            context.coordinator.textStyle = textStyle
+            uiView.font = UIFont.preferredFont(forTextStyle: textStyle)
+        }
         if uiView.markedTextRange == nil, uiView.text != text {
             uiView.text = text
         }
@@ -567,16 +594,16 @@ private struct PollChoiceTextField: UIViewRepresentable {
                 uiView.reloadInputViews()
             }
         }
-        focusRegistry.register(id: id, field: uiView)
+        onBind(uiView)
     }
 
-    static func dismantleUIView(_ uiView: FocusablePollTextField, coordinator: Coordinator) {
-        coordinator.focusRegistry.unregister(id: coordinator.id, field: uiView)
+    public static func dismantleUIView(_ uiView: ComposeFocusableTextField, coordinator: Coordinator) {
+        coordinator.onUnbind(uiView)
         uiView.onDidMoveToWindow = nil
         uiView.delegate = nil
     }
 
-    func sizeThatFits(_ proposal: ProposedViewSize, uiView: FocusablePollTextField, context: Context) -> CGSize? {
+    public func sizeThatFits(_ proposal: ProposedViewSize, uiView: ComposeFocusableTextField, context: Context) -> CGSize? {
         let finiteWidth = proposal.width.flatMap { $0.isFinite ? $0 : nil }
         let fitting = uiView.sizeThatFits(
             CGSize(
@@ -588,21 +615,24 @@ private struct PollChoiceTextField: UIViewRepresentable {
     }
 
     @MainActor
-    final class Coordinator: NSObject, UITextFieldDelegate {
-        var id: UUID
+    public final class Coordinator: NSObject, UITextFieldDelegate {
         var text: Binding<String>
-        var focusRegistry: PollChoiceFocusRegistry
+        var textStyle: UIFont.TextStyle
+        var onBind: (ComposeFocusableTextField) -> Void
+        var onUnbind: (ComposeFocusableTextField) -> Void
         var onSubmit: () -> Void
 
         init(
-            id: UUID,
             text: Binding<String>,
-            focusRegistry: PollChoiceFocusRegistry,
+            textStyle: UIFont.TextStyle,
+            onBind: @escaping (ComposeFocusableTextField) -> Void,
+            onUnbind: @escaping (ComposeFocusableTextField) -> Void,
             onSubmit: @escaping () -> Void
         ) {
-            self.id = id
             self.text = text
-            self.focusRegistry = focusRegistry
+            self.textStyle = textStyle
+            self.onBind = onBind
+            self.onUnbind = onUnbind
             self.onSubmit = onSubmit
         }
 
@@ -613,7 +643,7 @@ private struct PollChoiceTextField: UIViewRepresentable {
             }
         }
 
-        func textFieldShouldReturn(_ textField: UITextField) -> Bool {
+        public func textFieldShouldReturn(_ textField: UITextField) -> Bool {
             if textField.markedTextRange != nil {
                 return true
             }

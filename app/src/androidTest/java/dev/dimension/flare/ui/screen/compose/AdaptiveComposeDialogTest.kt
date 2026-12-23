@@ -36,6 +36,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -45,13 +47,17 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.unit.dp
 import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.runtime.NavKey
@@ -303,7 +309,7 @@ class AdaptiveComposeDialogTest {
     }
 
     @Test
-    fun accountPickerHandlesSixDistinctUsernamesWithoutJumpingAndEnforcesLastAccount() {
+    fun accountSelectorBarShowsHandleForSingleAccountAllAvatarsForMultiAndOriginalDropdown() {
         val accounts =
             listOf(
                 sampleProfile("1", "tlaster", "misskey.io", displayName = "Tlaster"),
@@ -323,15 +329,9 @@ class AdaptiveComposeDialogTest {
         compose.setContent {
             MaterialExpressiveTheme {
                 CompositionLocalProvider(LocalTimelineAppearance provides TimelineAppearance()) {
-                    var selectedKeys by remember { mutableStateOf(accounts.map { it.key }.toSet()) }
-                    var showPicker by remember { mutableStateOf(false) }
+                    var selectedKeys by remember { mutableStateOf(setOf(accounts[0].key)) }
+                    var expanded by remember { mutableStateOf(false) }
                     val selectedProfiles = accounts.filter { it.key in selectedKeys }
-                    val summary =
-                        formatComposeAccountSummary(
-                            selectedProfiles = selectedProfiles,
-                            selectAccountsFallback = "Select posting accounts",
-                            multiSummaryFormat = { first, total -> "$first ($total accounts)" },
-                        )
                     val toggleAccount: (MicroBlogKey) -> Unit = { key ->
                         if (key in selectedKeys) {
                             if (selectedKeys.size > 1) selectedKeys = selectedKeys - key
@@ -342,63 +342,50 @@ class AdaptiveComposeDialogTest {
 
                     AdaptiveFullScreenDialogScaffold(
                         isDialog = false,
-                        title = { Text("Compose") },
-                        subtitle = {
-                            ComposeAccountSubtitle(
-                                summary = summary,
-                                showChevron = true,
-                                ringColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                        title = {
+                            ComposeAccountSelectorBar(
+                                accounts = accounts,
+                                selectedProfiles = selectedProfiles,
+                                expanded = expanded,
+                                canSwitchAccounts = true,
+                                badgeBackgroundColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                                onExpandedChange = { expanded = it },
+                                onToggleAccount = toggleAccount,
                             )
                         },
-                        onSubtitleClick = { showPicker = true },
+                        subtitle = null,
                         onDismiss = {},
                         primaryAction = { Button(onClick = {}) { Text("Post") } },
                     ) {
                         Text("Editor")
                     }
-
-                    if (showPicker) {
-                        ComposeAccountPickerOverlay(
-                            accounts = accounts,
-                            selectedKeys = selectedKeys,
-                            isExpandedLayout = false,
-                            onSelectSingle = { target -> selectedKeys = setOf(target) },
-                            onToggleAccount = toggleAccount,
-                            onSelectAll = { selectedKeys = accounts.map { it.key }.toSet() },
-                            onKeepFirstOnly = {
-                                selectedProfiles.firstOrNull()?.let { first -> selectedKeys = setOf(first.key) }
-                            },
-                            onDismiss = { showPicker = false },
-                        )
-                    }
                 }
             }
         }
 
-        // Verify capped 3 + (+3) badge (decorative semantics cleared) and formatted label
-        compose.onNodeWithTag(ComposeAccountPickerTags.OVERFLOW_BADGE, useUnmergedTree = true).assertIsDisplayed()
-        compose.onNodeWithText("@tlaster (6 accounts)", useUnmergedTree = true).assertIsDisplayed()
+        // Single account: exposes single TalkBack label + >=48dp touch target + avatar + add button
+        compose.onNodeWithContentDescription("@tlaster@misskey.io", substring = true).assertIsDisplayed()
+        val selectorBounds = compose.onNodeWithTag(ComposeAccountPickerTags.SELECTOR_BAR).getUnclippedBoundsInRoot()
+        assertTrue(
+            "Expected account selector touch target height (${selectorBounds.bottom - selectorBounds.top}) >= 48.dp",
+            selectorBounds.bottom - selectorBounds.top >= 48.dp,
+        )
+        compose.onNodeWithTag(ComposeAccountPickerTags.avatarTag(accounts[0].key), useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithTag(ComposeAccountPickerTags.ADD_BUTTON, useUnmergedTree = true).assertIsDisplayed()
 
-        // Open picker
-        compose.onNodeWithTag(AdaptiveFullScreenDialogTags.SUBTITLE).performClick()
-        compose.onNodeWithTag(ComposeAccountPickerTags.PICKER_LIST).assertIsDisplayed()
-
-        // Toggling first checkbox must NOT re-sort/jump its row position while open
-        val firstKey = accounts[0].key
-        val secondKey = accounts[1].key
-        val row0TopBefore = compose.onNodeWithTag(ComposeAccountPickerTags.rowTag(firstKey)).getUnclippedBoundsInRoot().top
-        compose.onNodeWithTag(ComposeAccountPickerTags.checkboxTag(firstKey)).performClick()
-        val row0TopAfter = compose.onNodeWithTag(ComposeAccountPickerTags.rowTag(firstKey)).getUnclippedBoundsInRoot().top
-        assertEquals(row0TopBefore, row0TopAfter)
-
-        // Tap "Single account" -> reduces to 1 selected account and disables sole remaining checkbox
-        compose.onNodeWithText("Single account").performClick()
-        compose.onNodeWithTag(ComposeAccountPickerTags.checkboxTag(secondKey)).assertIsNotEnabled()
-
-        // Tap another account row -> switches exclusively to that account and closes picker
+        // Open original dropdown menu and select multiple accounts without dismissing
+        compose.onNodeWithTag(ComposeAccountPickerTags.SELECTOR_BAR).performClick()
+        compose.onNodeWithTag(ComposeAccountPickerTags.rowTag(accounts[0].key)).assertIsEnabled().assertIsOn()
+        compose.onNodeWithTag(ComposeAccountPickerTags.rowTag(accounts[1].key)).assertIsDisplayed().assertIsOff()
+        compose.onNodeWithTag(ComposeAccountPickerTags.rowTag(accounts[1].key)).performClick()
+        compose.onNodeWithTag(ComposeAccountPickerTags.rowTag(accounts[1].key)).assertIsOn()
         compose.onNodeWithTag(ComposeAccountPickerTags.rowTag(accounts[2].key)).performClick()
-        compose.onNodeWithTag(ComposeAccountPickerTags.PICKER_LIST).assertDoesNotExist()
-        compose.onNodeWithText("@flareapp.bsky.social").assertIsDisplayed()
+
+        // Multi-account mode: displays every selected avatar directly without collapsing into +N badge
+        compose.onNodeWithTag(ComposeAccountPickerTags.avatarTag(accounts[0].key), useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithTag(ComposeAccountPickerTags.avatarTag(accounts[1].key), useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithTag(ComposeAccountPickerTags.avatarTag(accounts[2].key), useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithTag(ComposeAccountPickerTags.rowTag(accounts[0].key)).assertIsEnabled().assertIsOn()
     }
 
     @Test
@@ -589,62 +576,58 @@ class AdaptiveComposeDialogTest {
     }
 
     @Test
-    fun expandedAccountPickerDialogSwitchesSingleAccountAndDismisses() {
+    fun expandedDialogPlacesAccountSelectorDirectlyInHeaderWhenTitleOmitted() {
         val accounts =
             listOf(
                 sampleProfile("1", "tlaster", "misskey.io", displayName = "Tlaster"),
                 sampleProfile("2", "shinobu_dev", "mastodon.social", displayName = "Shinobu K."),
-                sampleProfile(
-                    "3",
-                    "flareapp.bsky.social",
-                    "bsky.social",
-                    displayOverride = "@flareapp.bsky.social",
-                    displayName = "Flare App",
-                ),
             )
 
         compose.setContent {
             MaterialExpressiveTheme {
                 CompositionLocalProvider(LocalTimelineAppearance provides TimelineAppearance()) {
-                    var selectedKeys by remember { mutableStateOf(setOf(accounts[0].key, accounts[1].key)) }
-                    var showPicker by remember { mutableStateOf(true) }
-                    val toggleAccount: (MicroBlogKey) -> Unit = { key ->
-                        if (key in selectedKeys) {
-                            if (selectedKeys.size > 1) selectedKeys = selectedKeys - key
-                        } else {
-                            selectedKeys = selectedKeys + key
-                        }
-                    }
+                    var selectedKeys by remember { mutableStateOf(setOf(accounts[0].key)) }
+                    var expanded by remember { mutableStateOf(false) }
+                    val selectedProfiles = accounts.filter { it.key in selectedKeys }
 
-                    Text(
-                        text = selectedKeys.joinToString { it.toString() },
-                        modifier = Modifier.testTag("selected_keys_readout"),
-                    )
-
-                    if (showPicker) {
-                        ComposeAccountPickerOverlay(
-                            accounts = accounts,
-                            selectedKeys = selectedKeys,
-                            isExpandedLayout = true,
-                            onSelectSingle = { target -> selectedKeys = setOf(target) },
-                            onToggleAccount = toggleAccount,
-                            onSelectAll = { selectedKeys = accounts.map { it.key }.toSet() },
-                            onKeepFirstOnly = {
-                                accounts.firstOrNull { it.key in selectedKeys }?.let { first ->
-                                    selectedKeys = setOf(first.key)
-                                }
-                            },
-                            onDismiss = { showPicker = false },
-                        )
+                    AdaptiveFullScreenDialogScaffold(
+                        isDialog = true,
+                        title = {
+                            ComposeAccountSelectorBar(
+                                accounts = accounts,
+                                selectedProfiles = selectedProfiles,
+                                expanded = expanded,
+                                canSwitchAccounts = true,
+                                badgeBackgroundColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                                onExpandedChange = { expanded = it },
+                                onToggleAccount = { key ->
+                                    if (key in selectedKeys) {
+                                        if (selectedKeys.size > 1) selectedKeys = selectedKeys - key
+                                    } else {
+                                        selectedKeys = selectedKeys + key
+                                    }
+                                },
+                            )
+                        },
+                        subtitle = null,
+                        onDismiss = {},
+                        primaryAction = { Button(onClick = {}) { Text("Post") } },
+                    ) {
+                        Text("Body")
                     }
                 }
             }
         }
 
-        compose.onNodeWithTag(ComposeAccountPickerTags.PICKER_LIST).assertIsDisplayed()
-        compose.onNodeWithTag(ComposeAccountPickerTags.rowTag(accounts[2].key)).performClick()
-        compose.onNodeWithTag(ComposeAccountPickerTags.PICKER_LIST).assertDoesNotExist()
-        compose.onNodeWithText(accounts[2].key.toString()).assertIsDisplayed()
+        val selectorBounds = compose.onNodeWithTag(ComposeAccountPickerTags.SELECTOR_BAR).getUnclippedBoundsInRoot()
+        val bodyBounds = compose.onNodeWithTag(AdaptiveFullScreenDialogTags.BODY).getUnclippedBoundsInRoot()
+        assertTrue(
+            "Expected account selector (${selectorBounds.bottom}) directly inside dialog header above body (${bodyBounds.top})",
+            selectorBounds.bottom <= bodyBounds.top + 4.dp,
+        )
+        compose.onNodeWithTag(ComposeAccountPickerTags.SELECTOR_BAR).performClick()
+        compose.onNodeWithTag(ComposeAccountPickerTags.rowTag(accounts[1].key)).performClick()
+        compose.onNodeWithTag(ComposeAccountPickerTags.avatarTag(accounts[1].key), useUnmergedTree = true).assertIsDisplayed()
     }
 
     @OptIn(ExperimentalMaterial3AdaptiveNavigationSuiteApi::class)
@@ -779,5 +762,112 @@ class AdaptiveComposeDialogTest {
         assertTrue("Expected Drafts in top header above body on Dialog", draftsDialog.bottom <= bodyDialog.top + 4.dp)
         compose.onNodeWithTag("drafts_btn").performClick()
         compose.runOnIdle { assertEquals(2, draftClicks) }
+    }
+
+    @Test
+    fun pollCardAutoFocusesFirstOptionAdvancesOnImeActionAddsOptionAndReturnsToContent() {
+        compose.setContent {
+            MaterialExpressiveTheme {
+                val contentFocusRequester = remember { FocusRequester() }
+                val contentState = rememberTextFieldState()
+                var pollVisible by remember { mutableStateOf(false) }
+                var autoFocusFirst by remember { mutableStateOf(false) }
+                var options by remember { mutableStateOf(listOf(TextFieldState(), TextFieldState())) }
+                val maxOptions = 3
+
+                androidx.compose.foundation.layout.Column {
+                    Button(
+                        onClick = {
+                            if (pollVisible) {
+                                autoFocusFirst = false
+                                contentFocusRequester.requestFocus()
+                            } else {
+                                autoFocusFirst = true
+                            }
+                            pollVisible = !pollVisible
+                        },
+                        modifier = Modifier.testTag("toggle_poll_btn"),
+                    ) {
+                        Text("Toggle Poll")
+                    }
+                    TextField(
+                        state = contentState,
+                        modifier = Modifier.focusRequester(contentFocusRequester).testTag("content_field"),
+                    )
+                    ComposePollCard(
+                        visible = pollVisible,
+                        allowsMultiple = false,
+                        pollSingleChoice = true,
+                        isSupported = true,
+                        canAddPollOption = options.size < maxOptions,
+                        options = options.toPersistentList(),
+                        expiredAt = PollExpiration.Days1,
+                        showExpirationMenu = false,
+                        keyboardOptions = KeyboardOptions.Default,
+                        onSelectSingleChoice = {},
+                        onAddOption = { options = options + TextFieldState() },
+                        onRemoveOption = { idx -> options = options.filterIndexed { i, _ -> i != idx } },
+                        onShowExpirationMenu = {},
+                        onSelectExpiration = {},
+                        autoFocusFirstOption = autoFocusFirst,
+                        onDidAutoFocusFirstOption = { autoFocusFirst = false },
+                        onReturnToContent = { contentFocusRequester.requestFocus() },
+                    )
+                }
+            }
+        }
+
+        // Open poll -> first option auto-focused
+        compose.onNodeWithTag("toggle_poll_btn").performClick()
+        compose.onNodeWithText("Option 1").assertIsFocused()
+
+        // IME Next on option 1 -> focuses option 2
+        compose.onNodeWithText("Option 1").performImeAction()
+        compose.onNodeWithText("Option 2").assertIsFocused()
+
+        // IME Next on option 2 (last, canAdd=true) -> adds & focuses option 3
+        compose.onNodeWithText("Option 2").performImeAction()
+        compose.onNodeWithText("Option 3").assertIsFocused()
+
+        // IME Done on option 3 (maxOptions reached) -> returns focus to content field
+        compose.onNodeWithText("Option 3").performImeAction()
+        compose.onNodeWithTag("content_field").assertIsFocused()
+
+        // Refocus option 2 and close poll -> returns focus to content field
+        compose.onNodeWithText("Option 2").performClick()
+        compose.onNodeWithText("Option 2").assertIsFocused()
+        compose.onNodeWithTag("toggle_poll_btn").performClick()
+        compose.onNodeWithTag("content_field").assertIsFocused()
+    }
+
+    @Test
+    fun cwCardImeNextMovesFocusToContentField() {
+        compose.setContent {
+            MaterialExpressiveTheme {
+                val cwFocusRequester = remember { FocusRequester() }
+                val contentFocusRequester = remember { FocusRequester() }
+                val cwState = rememberTextFieldState()
+                val contentState = rememberTextFieldState()
+
+                androidx.compose.foundation.layout.Column {
+                    ComposeCwCard(
+                        visible = true,
+                        textFieldState = cwState,
+                        keyboardOptions = KeyboardOptions.Default,
+                        focusRequester = cwFocusRequester,
+                        onReturnToContent = { contentFocusRequester.requestFocus() },
+                    )
+                    TextField(
+                        state = contentState,
+                        modifier = Modifier.focusRequester(contentFocusRequester).testTag("content_field"),
+                    )
+                }
+            }
+        }
+
+        compose.onNodeWithText("Content warning").performClick()
+        compose.onNodeWithText("Content warning").assertIsFocused()
+        compose.onNodeWithText("Content warning").performImeAction()
+        compose.onNodeWithTag("content_field").assertIsFocused()
     }
 }

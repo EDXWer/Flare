@@ -43,12 +43,12 @@ struct ComposeScreen: View {
     let draftGroupId: String?
     let prefill: ComposePrefill?
     @FocusState private var keyboardFocused: Bool
-    @FocusState private var cwKeyboardFocused: Bool
     @State private var presenter: KotlinPresenter<ComposeState>
     @State private var viewModel = ComposeContentViewModel()
     @State private var mediaViewModel = MediaViewModel()
     @State private var imageInput = ComposeImageInput()
     @State private var uiTextView: UITextView?
+    @State private var cwTextFieldRef = ComposeTextFieldBox()
     @State private var pendingCursor: Int?
     @State private var initialTextApplied = false
     @State private var prefillApplied = false
@@ -158,7 +158,7 @@ struct ComposeScreen: View {
             try? await Task.sleep(for: .milliseconds(250))
             guard !Task.isCancelled, shouldFocusCW, viewModel.enableContentWarning else { return }
             shouldFocusCW = false
-            cwKeyboardFocused = true
+            cwTextFieldRef.value?.becomeFirstResponder()
         }
         .onAppear {
             let currentPresenter = presenter
@@ -389,15 +389,24 @@ struct ComposeScreen: View {
                 .font(.subheadline)
                 .foregroundStyle(.orange)
 
-            TextField(text: $viewModel.contentWarning) {
-                Text("compose_cw_placeholder")
-            }
-            .foregroundStyle(FlarePrimaryTextStyle())
-            .font(.subheadline)
-            .textFieldStyle(.plain)
-            .textInputAutocapitalization(.sentences)
-            .keyboardType(.twitter)
-            .focused($cwKeyboardFocused)
+            ComposeSingleLineTextField(
+                text: $viewModel.contentWarning,
+                placeholder: String(localized: "compose_cw_placeholder"),
+                textStyle: .subheadline,
+                returnKeyType: .next,
+                onBind: { field in
+                    cwTextFieldRef.value = field
+                },
+                onUnbind: { field in
+                    if cwTextFieldRef.value === field {
+                        cwTextFieldRef.value = nil
+                    }
+                },
+                onSubmit: {
+                    uiTextView?.becomeFirstResponder()
+                    keyboardFocused = true
+                }
+            )
 
             Button {
                 shouldFocusCW = false
@@ -504,7 +513,7 @@ struct ComposeScreen: View {
                 shouldFocusCW = false
                 if viewModel.pollViewModel.enabled {
                     shouldFocusFirstPollChoice = false
-                    if !cwKeyboardFocused {
+                    if cwTextFieldRef.value?.isFirstResponder != true {
                         uiTextView?.becomeFirstResponder()
                         keyboardFocused = true
                     }
@@ -778,6 +787,11 @@ struct ComposeScreen: View {
         }
         .presentationDetents([.medium, .large])
     }
+}
+
+@MainActor
+private final class ComposeTextFieldBox {
+    weak var value: ComposeFocusableTextField?
 }
 
 private struct ComposeCollapsibleBanner<Content: View>: View {
