@@ -1,26 +1,428 @@
+import FlareAppleCore
 import FlareAppleUI
 @preconcurrency import KotlinSharedUI
 import SwiftUI
+import UIKit
 
 struct DiscoverScreen: View {
+    @Environment(\.openURL) private var openURL
+    @Environment(\.self) private var environment
+    @Environment(\.tabBarNotificationCenter) private var tabBarNotificationCenter
     @Environment(\.timelineAppearance.aiConfig.agent) private var agentEnabled
+    @Environment(\.timelineAppearance.timelineDisplayMode) private var timelineDisplayMode
 
-    let onAskAi: (String?) -> Void
+    @State private var presenter = KotlinPresenter(presenter: DiscoverPresenter())
+    @State private var searchPresenter = KotlinPresenter(
+        presenter: SearchPresenter(
+            accountType: AccountType.Guest.shared,
+            initialQuery: "",
+            initialTabId: nil,
+            initialFilterId: nil
+        )
+    )
+    @State private var searchSuggestionsPresenter = KotlinPresenter(
+        presenter: SearchSuggestionsPresenter(initialAccountType: AccountType.Guest.shared)
+    )
+    @State private var phaseMachine = DiscoverSearchPhaseMachine()
+    @State private var isSearchPresented = false
+    @State private var initializedSearchAccountId: String?
+    @State private var usersAccessoryView = TimelineHostedAccessoryView()
+    @State private var hashtagsAccessoryView = TimelineHostedAccessoryView()
+    @State private var postsHeaderAccessoryView = TimelineHostedAccessoryView()
+    @State private var isAtTop = true
+    @State private var isTabRefreshInFlight = false
+
+    private let onAskAi: (String?) -> Void
 
     init(onAskAi: @escaping (String?) -> Void = { _ in }) {
         self.onAskAi = onAskAi
     }
 
+    private var presenterAccountIdentity: String {
+        searchAccountIdentity(presenter.state.selectedAccountType)
+    }
+
+    private var searchAccountId: String {
+        searchAccountIdentity(searchPresenter.state.selectedAccountType)
+    }
+
+    private var searchTextBinding: Binding<String> {
+        Binding(
+            get: { phaseMachine.searchText },
+            set: { newValue in
+                if newValue.isEmpty && !isSearchPresented && phaseMachine.isShowingResults {
+                    return
+                }
+                phaseMachine.updateDraftText(newValue)
+                searchSuggestionsPresenter.state.updateDraftQuery(query: newValue)
+            }
+        )
+    }
+
+    private var isDiscoverRefreshing: Bool {
+        if case .success(let state) = onEnum(of: presenter.state.status), state.isRefreshing {
+            return true
+        }
+        if case .success(let state) = onEnum(of: presenter.state.users), state.isRefreshing {
+            return true
+        }
+        if case .success(let state) = onEnum(of: presenter.state.hashtags), state.isRefreshing {
+            return true
+        }
+        return false
+    }
+
     var body: some View {
-        DiscoverContentScreen(onAskAi: onAskAi) { isSearchPresented, askAi in
-            if agentEnabled && isSearchPresented {
-                AskAiSearchAccessory(action: askAi)
-                    .padding(.bottom, 16)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-                    .zIndex(1)
+        phaseContent
+            .background(Color.flareSystemGroupedBackground)
+            .navigationTitle(navigationTitle)
+            .navigationBarTitleDisplayMode(phaseMachine.isShowingResults ? .inline : .automatic)
+            .toolbar {
+                if phaseMachine.isShowingResults {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button {
+                            cancelSearch()
+                        } label: {
+                            Image(systemName: "chevron.backward")
+                        }
+                        .accessibilityLabel(Text("Cancel"))
+                    }
+                }
+                accountToolbarItem
+            }
+            .searchable(text: searchTextBinding, isPresented: $isSearchPresented)
+            .onSubmit(of: .search) {
+                commitSearch(phaseMachine.searchText)
+            }
+            .onChange(of: isSearchPresented) { _, presented in
+                if presented {
+                    phaseMachine.beginEditing()
+                } else {
+                    phaseMachine.endEditingWithoutCommit()
+                }
+                searchSuggestionsPresenter.state.updateDraftQuery(query: phaseMachine.searchText)
+            }
+            .onChange(of: presenterAccountIdentity, initial: true) { _, _ in
+                syncSearchAccount()
+            }
+            .onChange(of: presenter.state.isAccountReady) { _, ready in
+                if ready {
+                    syncSearchAccount()
+                }
+            }
+            .onReceive((tabBarNotificationCenter ?? .default).publisher(for: .tabDoubleTapped)) { notification in
+                guard notification.object as? String == HomeTabsPresenterStateHomeTabs.discover.name.lowercased(),
+                      phaseMachine.phase == .discover,
+                      isAtTop,
+                      !isTabRefreshInFlight,
+                      !isDiscoverRefreshing else { return }
+                isTabRefreshInFlight = true
+                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                Task {
+                    defer { isTabRefreshInFlight = false }
+                    try? await presenter.state.refreshSuspend()
+                }
+            }
+            .detectScrolling()
+            .onAppear {
+                searchSuggestionsPresenter.state.updateDraftQuery(query: phaseMachine.searchText)
+            }
+    }
+
+    private var navigationTitle: Text {
+        if case .results(let query) = phaseMachine.phase {
+            Text(verbatim: query)
+        } else {
+            Text("discover_title", bundle: FlareAppleUILocalization.bundle)
+        }
+    }
+
+    @ViewBuilder
+    private var phaseContent: some View {
+        switch phaseMachine.phase {
+        case .discover:
+            discoverContent
+        case .suggestions:
+            IOSSearchSuggestionsView(
+                state: searchSuggestionsPresenter.state,
+                agentEnabled: agentEnabled,
+                onSubmitQuery: commitSearch,
+                onSelectProfile: openSuggestedProfile,
+                onAskAi: askAi
+            )
+        case .results:
+            IOSSearchResultsView(
+                state: searchPresenter.state,
+                onSelectHashtag: commitSearch,
+                onSelectUser: openSearchResultUser,
+                onRefresh: {
+                    try? await searchPresenter.state.refreshSuspend()
+                }
+            )
+            .id("results:\(searchAccountId)")
+        }
+    }
+
+    private var discoverContent: some View {
+        let state = presenter.state
+        let accessories = discoverAccessories(for: state)
+        return GeometryReader { proxy in
+            let columnCount = TimelineColumnPolicy.adaptive.columnCount(for: proxy.size.width)
+            UITimelineCollectionView(
+                data: state.status.isEmpty ? nil : state.status,
+                detailStatusKey: nil,
+                columnCount: columnCount,
+                accessoryItems: accessories,
+                onIsAtTopChanged: { isAtTop = $0 }
+            )
+            .id("discover:\(presenterAccountIdentity)")
+            .modifier(TimelineListBackground(columnPolicy: .adaptive))
+            .overlay {
+                if state.hasNoRecommendations {
+                    ListEmptyView("discover_empty_title", icon: .globe)
+                        .allowsHitTesting(false)
+                }
+            }
+            .refreshable {
+                try? await presenter.state.refreshSuspend()
             }
         }
-        .environment(\.timelineListRenderer, nil)
-        .animation(.easeInOut(duration: 0.2), value: agentEnabled)
+    }
+
+    private func discoverAccessories(for state: DiscoverState) -> [UITimelineCollectionViewAccessoryItem] {
+        var items: [UITimelineCollectionViewAccessoryItem] = []
+        let envKey: [AnyHashable] = [
+            presenterAccountIdentity,
+            timelineDisplayMode,
+            environment.colorScheme,
+            environment.colorSchemeContrast,
+            environment.dynamicTypeSize,
+            environment.locale,
+            environment.layoutDirection,
+        ]
+
+        if !state.users.isEmpty {
+            let usersKey = envKey + [
+                pagingStateSignature(state.users, itemKey: { "\($0.key.host):\($0.key.id)" }),
+            ]
+            usersAccessoryView.update(
+                AnyView(
+                    DiscoverUserCarouselView(titleKey: "discover_users", state: state.users)
+                        .environment(\.self, environment)
+                ),
+                key: usersKey
+            )
+            items.append(UITimelineCollectionViewAccessoryItem(id: "discover_users", view: usersAccessoryView))
+        }
+
+        if !state.hashtags.isEmpty {
+            let hashtagsKey = envKey + [
+                state.canSearch,
+                pagingStateSignature(state.hashtags, itemKey: { $0.hashtag }),
+            ]
+            hashtagsAccessoryView.update(
+                AnyView(
+                    DiscoverHashtagFlowView(
+                        state: state.hashtags,
+                        canSearch: state.canSearch,
+                        onSelect: commitHashtag
+                    )
+                    .environment(\.self, environment)
+                ),
+                key: hashtagsKey
+            )
+            items.append(UITimelineCollectionViewAccessoryItem(id: "discover_hashtags", view: hashtagsAccessoryView))
+        }
+
+        if !state.status.isEmpty {
+            postsHeaderAccessoryView.update(
+                AnyView(
+                    Text("discover_status", bundle: FlareAppleUILocalization.bundle)
+                        .font(.subheadline.weight(.semibold))
+                        .flareSecondaryText()
+                        .padding(.horizontal, 16)
+                        .padding(.top, 10)
+                        .padding(.bottom, 4)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .environment(\.self, environment)
+                ),
+                key: envKey
+            )
+            items.append(UITimelineCollectionViewAccessoryItem(id: "discover_status_header", view: postsHeaderAccessoryView))
+        }
+
+        return items
+    }
+
+    @ToolbarContentBuilder
+    private var accountToolbarItem: some ToolbarContent {
+        if case .success(let data) = onEnum(of: presenter.state.accounts) {
+            let accounts = data.data
+            if presenter.state.canSwitchAccount {
+                ToolbarItem(placement: .primaryAction) {
+                    Menu {
+                        ForEach(0..<accounts.count, id: \.self) { index in
+                            let account = accounts[index] as! UiProfile
+                            Toggle(isOn: Binding(get: {
+                                presenter.state.selectedAccountKey == account.key
+                            }, set: { value in
+                                if value {
+                                    presenter.state.setAccount(profile: account)
+                                }
+                            })) {
+                                Label {
+                                    Text(account.handle.display)
+                                } icon: {
+                                    AvatarView(data: account.avatar)
+                                }
+                            }
+                        }
+                    } label: {
+                        if let selectedAccount = presenter.state.selectedAccount {
+                            HStack(spacing: 8) {
+                                AvatarView(data: selectedAccount.avatar)
+                                    .frame(width: 24, height: 24)
+                                Text(selectedAccount.handle.display)
+                                Image(fontAwesome: .chevronDown)
+                                    .font(.footnote)
+                                    .flareSecondaryText()
+                                    .scaledToFit()
+                                    .frame(width: 8, height: 8)
+                                    .padding(8)
+                                    .background(
+                                        Circle()
+                                            .fill(Color.secondary.opacity(0.2))
+                                    )
+                                    .scaleEffect(0.66)
+                            }
+                        } else {
+                            Label {
+                                Text("discover_title", bundle: FlareAppleUILocalization.bundle)
+                            } icon: {
+                                Image(systemName: "person.crop.circle")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func syncSearchAccount() {
+        guard presenter.state.isAccountReady else { return }
+        let accountType = presenter.state.selectedAccountType
+        let accountId = searchAccountIdentity(accountType)
+        searchSuggestionsPresenter.state.updateAccountType(accountType: accountType)
+        guard initializedSearchAccountId != accountId else { return }
+        initializedSearchAccountId = accountId
+        searchPresenter = KotlinPresenter(
+            presenter: SearchPresenter(
+                accountType: accountType,
+                initialQuery: phaseMachine.committedQuery,
+                initialTabId: nil,
+                initialFilterId: nil
+            )
+        )
+    }
+
+    private func commitSearch(_ rawQuery: String) {
+        guard phaseMachine.commitSearch(rawQuery) else { return }
+        finishCommitSearch()
+    }
+
+    private func commitHashtag(_ rawHashtag: String) {
+        guard phaseMachine.selectHashtag(rawHashtag) else { return }
+        finishCommitSearch()
+    }
+
+    private func finishCommitSearch() {
+        let query = phaseMachine.committedQuery
+        searchSuggestionsPresenter.state.recordKeyword(keyword: query)
+        searchSuggestionsPresenter.state.updateDraftQuery(query: query)
+        presenter.state.setSearchActive(active: true)
+        if presenter.state.isAccountReady {
+            searchPresenter.state.search(query: query)
+        }
+        isSearchPresented = false
+    }
+
+    private func cancelSearch() {
+        phaseMachine.cancelSearch()
+        searchSuggestionsPresenter.state.updateDraftQuery(query: "")
+        presenter.state.setSearchActive(active: false)
+        if presenter.state.isAccountReady {
+            searchPresenter.state.search(query: "")
+        }
+        isSearchPresented = false
+    }
+
+    private func openSuggestedProfile(_ profile: UiProfile) {
+        searchSuggestionsPresenter.state.recordSearchedProfile(profile: profile)
+        isSearchPresented = false
+        profile.onClicked(ClickContext(launcher: AppleUriLauncher(openUrl: openURL)))
+    }
+
+    private func openSearchResultUser(_ profile: UiProfile) {
+        searchPresenter.state.recordSelectedUserByKey(userKey: profile.key)
+        profile.onClicked(ClickContext(launcher: AppleUriLauncher(openUrl: openURL)))
+    }
+
+    private func askAi(_ query: String?) {
+        let trimmed = query?.trimmingCharacters(in: .whitespacesAndNewlines)
+        isSearchPresented = false
+        onAskAi(trimmed?.isEmpty == false ? trimmed : nil)
+    }
+}
+
+func searchAccountIdentity(_ accountType: AccountType) -> String {
+    switch onEnum(of: accountType) {
+    case .guest:
+        "guest"
+    case .guestHost(let guestHost):
+        "guest_host:\(guestHost.host)"
+    case .guestPlugin(let guestPlugin):
+        "guest_plugin:\(guestPlugin.platformId):\(guestPlugin.host)"
+    case .specific(let specific):
+        "specific:\(specific.accountKey.host):\(specific.accountKey.id)"
+    }
+}
+
+private func pagingStateSignature<Item: AnyObject>(
+    _ state: PagingState<Item>,
+    itemKey: (Item) -> String
+) -> String {
+    switch onEnum(of: state) {
+    case .empty:
+        return "empty"
+    case .loading:
+        return "loading"
+    case .error(let error):
+        return "error:\(error.error.hash):\(error.error.message ?? "")"
+    case .success(let success):
+        let count = Int(success.itemCount)
+        let sampleCount = min(count, 60)
+        var loadedCount = 0
+        var firstKey = "none"
+        var lastKey = "none"
+        for index in 0..<sampleCount {
+            if let item = success.peek(index: Int32(index)) {
+                let key = itemKey(item)
+                if loadedCount == 0 {
+                    firstKey = key
+                }
+                lastKey = key
+                loadedCount += 1
+            }
+        }
+        let appendKey: String
+        switch onEnum(of: success.appendState) {
+        case .notLoading:
+            appendKey = "idle"
+        case .loading:
+            appendKey = "loading"
+        case .error(let error):
+            appendKey = "error:\(error.error.hash)"
+        }
+        return "success:\(count):\(loadedCount):\(success.isRefreshing):\(firstKey):\(lastKey):\(appendKey)"
     }
 }
