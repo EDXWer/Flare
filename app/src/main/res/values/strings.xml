@@ -338,6 +338,12 @@
 
     <string name="search_users">Users</string>
     <string name="search_status">Posts</string>
+    <string name="search_hashtags">Hashtags</string>
+    <string name="search_recent_accounts">Recent accounts</string>
+    <string name="search_recent_keywords">Recent searches</string>
+    <string name="search_clear_all">Clear</string>
+    <string name="search_for_query">Search “%1$s”</string>
+    <string name="search_filter">Filter</string>
 
     <string name="quick_menu_add_account">Add account</string>
 
