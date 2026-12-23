@@ -115,7 +115,7 @@ public class PagingItems<T : Any> internal constructor(cached: PagingData<T>?) {
         }
     }
 
-    internal suspend fun refreshSuspend(): Unit =
+    public suspend fun refreshSuspend(): Unit =
         withContext(Dispatchers.Main) {
             val request = pendingRefresh ?: run {
                 // Static and disposed PagingData cannot start an active refresh.

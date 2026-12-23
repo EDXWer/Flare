@@ -99,9 +99,22 @@ public struct PluginManagementView<MarketplaceDestination: Hashable>: View {
                 gitHubInstallSheet
             }
             .modifier(PluginInstallPresentationModifier(
-                facade: facade,
-                presenter: presenter,
-                suppressParentDialogs: showsGitHubInstall
+                pendingInstall: presenter.state.pendingInstall,
+                needsRepositoryDownloadConfirmation: presenter.state.needsRepositoryDownloadConfirmation,
+                busy: presenter.state.busy,
+                suppressParentDialogs: showsGitHubInstall,
+                onConfirmInstall: { addDefaultTabs in
+                    try? await facade.confirmInstall(addDefaultTabs: addDefaultTabs)
+                },
+                onCancelInstall: {
+                    try? await facade.cancelInstall()
+                },
+                onConfirmDownload: {
+                    try? await facade.confirmRepositoryDownload()
+                },
+                onCancelDownload: {
+                    try? await facade.cancelRepositoryDownload()
+                }
             ))
             .alert(
                 "plugin_uninstall_confirm_title",
@@ -715,25 +728,33 @@ public struct PluginManagementView<MarketplaceDestination: Hashable>: View {
 public struct PluginMarketplaceView: View {
     #if os(macOS)
     @Environment(\.openSettings) private var openSettings
+    @Environment(\.controlActiveState) private var controlActiveState
     #else
     @Environment(\.dismiss) private var dismiss
     #endif
-    @State private var facade: PluginAppleFacadeV1
-    @State private var presenter: KotlinPresenter<PluginManagementStateV1>
+    @State private var presenter = KotlinPresenter(presenter: PluginMarketplacePresenter())
     @State private var marketplaceQuery = ""
     private let onSelectPluginSettings: (() -> Void)?
 
     public init(onSelectPluginSettings: (() -> Void)? = nil) {
         self.onSelectPluginSettings = onSelectPluginSettings
-        let facade = PluginAppleFacadeV1()
-        _facade = State(initialValue: facade)
-        _presenter = State(initialValue: KotlinPresenter(presenter: facade))
+    }
+
+    private var isItemsLoading: Bool {
+        if case .loading = onEnum(of: presenter.state.items) { true } else { false }
+    }
+
+    private var isItemsSuccess: Bool {
+        if case .success = onEnum(of: presenter.state.items) { true } else { false }
     }
 
     public var body: some View {
         marketplaceContent
             .searchable(text: $marketplaceQuery, prompt: Text("plugin_marketplace_search"))
-            .refreshable { try? await facade.refreshMarketplace() }
+            .onChange(of: marketplaceQuery) { _, newValue in
+                presenter.state.setQuery(query: newValue)
+            }
+            .refreshable { try? await presenter.state.refreshSuspend() }
             .overlay {
                 if presenter.state.busy {
                     ProgressView()
@@ -742,9 +763,14 @@ public struct PluginMarketplaceView: View {
                 }
             }
             #if os(macOS)
+            .onChange(of: controlActiveState) { _, state in
+                if state == .key {
+                    presenter.state.refreshIfStale()
+                }
+            }
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
-                    marketplaceRefreshButton.disabled(presenter.state.busy)
+                    marketplaceRefreshButton
                 }
             }
             .listStyle(.plain)
@@ -753,13 +779,23 @@ public struct PluginMarketplaceView: View {
             .padding(.top, 6)
             #endif
             .navigationTitle(String(localized: "plugin_marketplace"))
-            .task {
-                facade.loadMarketplace(forceRefresh: false)
-            }
             .modifier(PluginInstallPresentationModifier(
-                facade: facade,
-                presenter: presenter,
-                suppressParentDialogs: false
+                pendingInstall: presenter.state.pendingInstall,
+                needsRepositoryDownloadConfirmation: presenter.state.needsRepositoryDownloadConfirmation,
+                busy: presenter.state.busy,
+                suppressParentDialogs: false,
+                onConfirmInstall: { addDefaultTabs in
+                    try? await presenter.state.confirmInstall(addDefaultTabs: addDefaultTabs)
+                },
+                onCancelInstall: {
+                    try? await presenter.state.cancelInstall()
+                },
+                onConfirmDownload: {
+                    try? await presenter.state.confirmRepositoryDownload()
+                },
+                onCancelDownload: {
+                    try? await presenter.state.cancelRepositoryDownload()
+                }
             ))
     }
 
@@ -767,29 +803,48 @@ public struct PluginMarketplaceView: View {
     private var marketplaceContent: some View {
         #if os(macOS)
         let state = presenter.state
-        let catalog = state.marketplace
-        if catalog.plugins.isEmpty {
+        switch onEnum(of: state.items) {
+        case .loading:
+            VStack(spacing: 0) {
+                if let error = state.error {
+                    macPluginOperationNotice(error)
+                        .padding(.horizontal, MacPluginLayout.nativeRowInset)
+                }
+                ProgressView("plugin_marketplace_loading")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        case .error(let error):
+            VStack(spacing: 0) {
+                if let operationError = state.error {
+                    macPluginOperationNotice(operationError)
+                        .padding(.horizontal, MacPluginLayout.nativeRowInset)
+                }
+                ContentUnavailableView {
+                    Label("plugin_marketplace_failed", systemImage: "exclamationmark.triangle")
+                } actions: {
+                    Button("plugin_retry") { _ = error.onRetry() }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(state.busy)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        case .empty:
             VStack(spacing: 0) {
                 if let error = state.error {
                     macPluginOperationNotice(error)
                         .padding(.horizontal, MacPluginLayout.nativeRowInset)
                 }
                 Group {
-                    if catalog.error != nil {
-                        ContentUnavailableView {
-                            Label("plugin_marketplace_failed", systemImage: "exclamationmark.triangle")
-                        } actions: {
-                            marketplaceRetryButton.buttonStyle(.borderedProminent)
-                        }
-                    } else if catalog.loading || !catalog.loaded {
-                        ProgressView("plugin_marketplace_loading")
-                    } else {
+                    let trimmedQuery = state.query.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if trimmedQuery.isEmpty {
                         ListEmptyView("plugin_marketplace_empty", icon: .puzzlePiece)
+                    } else {
+                        ContentUnavailableView.search(text: trimmedQuery)
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-        } else {
+        case .success:
             List { marketplaceSections }
         }
         #else
@@ -800,11 +855,8 @@ public struct PluginMarketplaceView: View {
     @ViewBuilder
     private var marketplaceSections: some View {
         let state = presenter.state
-        let marketplace = state.marketplace
-        let plugins = marketplace.search(query: marketplaceQuery)
-        let showsCommunityNotice = showsMarketplaceCommunityNotice(query: marketplaceQuery, hasPlugins: !plugins.isEmpty)
         #if os(macOS)
-        if showsCommunityNotice {
+        if showsMarketplaceCommunityNotice(query: state.query, hasPlugins: true) {
             Section {
                 GroupBox {
                     PluginMarketplaceCommunityNoticeView().padding(4)
@@ -815,60 +867,41 @@ public struct PluginMarketplaceView: View {
                 .listRowSeparator(.hidden)
             }
         }
-        if marketplace.error != nil {
-            Section {
-                macPluginNotice("plugin_marketplace_refresh_failed", detail: Text("plugin_marketplace_cached")) {
-                    marketplaceRetryButton
-                }
-            }
-        }
         if let error = state.error {
             Section { macPluginOperationNotice(error) }
         }
-        if plugins.isEmpty {
-            ContentUnavailableView.search(text: marketplaceQuery.trimmingCharacters(in: .whitespacesAndNewlines))
-                .macPluginStateRow()
-        }
         #else
-        if showsCommunityNotice {
+        if showsMarketplaceCommunityNotice(query: state.query, hasPlugins: isItemsSuccess) {
             Section {
                 PluginMarketplaceCommunityNoticeView()
             }
         }
-        if marketplace.loading && marketplace.plugins.isEmpty {
-            Section { UiListPlaceholder() }
-        }
-        if marketplace.error != nil || state.error != nil {
+        if let error = state.error {
             Section {
-                if marketplace.error != nil {
-                    Text("plugin_marketplace_failed").foregroundStyle(.red)
-                    if marketplace.loaded { Text("plugin_marketplace_cached").foregroundStyle(.secondary) }
-                    Button("plugin_retry") { facade.loadMarketplace(forceRefresh: true) }
-                        .disabled(marketplace.loading)
-                }
-                if let error = state.error {
-                    Text("plugin_operation_failed").foregroundStyle(.red)
-                    Text(verbatim: String(error.prefix(512))).font(.caption).foregroundStyle(.red)
-                }
-            }
-        }
-        if marketplace.loaded && plugins.isEmpty && !marketplace.loading {
-            if marketplaceQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                ListEmptyView("plugin_marketplace_empty", icon: .puzzlePiece)
-            } else {
-                ListEmptyView("search_empty_title", icon: .magnifyingGlass)
+                Text("plugin_operation_failed").foregroundStyle(.red)
+                Text(verbatim: String(error.prefix(512))).font(.caption).foregroundStyle(.red)
             }
         }
         #endif
         Section {
-            ForEach(plugins, id: \.id) { entry in
+            marketplacePagingView
+        }
+    }
+
+    private var marketplacePagingView: some View {
+        let state = presenter.state
+        let trimmedQuery = state.query.trimmingCharacters(in: .whitespacesAndNewlines)
+        return PagingView(
+            data: state.items,
+            id: { $0.id },
+            successContent: { entry in
                 PluginMarketplaceRow(
                     entry: entry,
                     installed: state.isInstalled(pluginId: entry.id),
                     managed: state.isManaged(pluginId: entry.id),
-                    canInstall: state.canInstallFromMarketplace,
+                    canInstall: state.canInstall,
                     onInstall: {
-                        Task { try? await facade.inspectMarketplace(pluginId: entry.id) }
+                        Task { try? await presenter.state.inspectMarketplace(entry: entry) }
                     },
                     onManage: {
                         #if os(macOS)
@@ -879,22 +912,36 @@ public struct PluginMarketplaceView: View {
                         #endif
                     },
                     onIcon: {
-                        try? await facade.marketplaceIcon(pluginId: entry.id)
+                        try? await presenter.state.icon(entry: entry)
                     }
                 )
+            },
+            loadingContent: {
+                UiListPlaceholder()
+            },
+            errorContent: { _, retry in
+                VStack(spacing: 8) {
+                    Text("plugin_marketplace_failed").foregroundStyle(.red)
+                    Button("plugin_retry", action: retry)
+                        .disabled(state.busy)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 8)
+            },
+            emptyContent: {
+                if trimmedQuery.isEmpty {
+                    ListEmptyView("plugin_marketplace_empty", icon: .puzzlePiece)
+                } else {
+                    ListEmptyView("search_empty_title", icon: .magnifyingGlass)
+                }
             }
-        }
+        )
     }
 
     #if os(macOS)
-    private var marketplaceRetryButton: some View {
-        Button("plugin_retry") { facade.loadMarketplace(forceRefresh: true) }
-            .disabled(presenter.state.marketplace.loading || presenter.state.busy)
-    }
-
     private var marketplaceRefreshButton: some View {
         Button {
-            facade.loadMarketplace(forceRefresh: true)
+            presenter.state.refresh()
         } label: {
             Label {
                 Text("plugin_marketplace_refresh")
@@ -904,15 +951,20 @@ public struct PluginMarketplaceView: View {
         }
         .labelStyle(.iconOnly)
         .help("plugin_marketplace_refresh")
-        .disabled(presenter.state.marketplace.loading)
+        .disabled(presenter.state.isRefreshing || isItemsLoading || presenter.state.busy)
     }
     #endif
 }
 
 private struct PluginInstallPresentationModifier: ViewModifier {
-    let facade: PluginAppleFacadeV1
-    let presenter: KotlinPresenter<PluginManagementStateV1>
+    let pendingInstall: PluginInstallReviewV1?
+    let needsRepositoryDownloadConfirmation: Bool
+    let busy: Bool
     let suppressParentDialogs: Bool
+    let onConfirmInstall: (Bool) async -> Void
+    let onCancelInstall: () async -> Void
+    let onConfirmDownload: () async -> Void
+    let onCancelDownload: () async -> Void
     @State private var addDefaultTabs = true
 
     func body(content: Content) -> some View {
@@ -920,27 +972,27 @@ private struct PluginInstallPresentationModifier: ViewModifier {
             .alert(
                 "plugin_large_repository_title",
                 isPresented: Binding(
-                    get: { presenter.state.needsRepositoryDownloadConfirmation && !suppressParentDialogs },
+                    get: { needsRepositoryDownloadConfirmation && !suppressParentDialogs },
                     set: { _ in }
                 )
             ) {
                 Button("Cancel", role: .cancel) {
-                    Task { try? await facade.cancelRepositoryDownload() }
+                    Task { await onCancelDownload() }
                 }
                 Button("plugin_continue_download") {
-                    Task { try? await facade.confirmRepositoryDownload() }
+                    Task { await onConfirmDownload() }
                 }
             } message: {
                 Text("plugin_large_repository_message")
             }
-            .onChange(of: presenter.state.pendingInstall?.pluginId, initial: true) { _, _ in
+            .onChange(of: pendingInstall?.pluginId, initial: true) { _, _ in
                 addDefaultTabs = true
             }
             .sheet(isPresented: Binding(
-                get: { presenter.state.pendingInstall != nil && !suppressParentDialogs },
+                get: { pendingInstall != nil && !suppressParentDialogs },
                 set: { visible in
-                    if !visible && presenter.state.pendingInstall != nil && !suppressParentDialogs {
-                        Task { try? await facade.cancelInstall() }
+                    if !visible && pendingInstall != nil && !suppressParentDialogs {
+                        Task { await onCancelInstall() }
                     }
                 }
             )) {
@@ -949,10 +1001,9 @@ private struct PluginInstallPresentationModifier: ViewModifier {
     }
 
     private var installReviewSheet: some View {
-        let busy = presenter.state.busy
-        return NavigationStack {
+        NavigationStack {
             Form {
-                if let review = presenter.state.pendingInstall {
+                if let review = pendingInstall {
                     Section {
                         Text(installReviewText(review))
                     } header: {
@@ -965,11 +1016,11 @@ private struct PluginInstallPresentationModifier: ViewModifier {
             .formStyle(.grouped)
             #endif
             .disabled(busy)
-            .navigationTitle(presenter.state.pendingInstall.map { "\($0.name) \($0.version)" } ?? String(localized: "plugin_confirm_install"))
+            .navigationTitle(pendingInstall.map { "\($0.name) \($0.version)" } ?? String(localized: "plugin_confirm_install"))
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(role: .cancel) {
-                        Task { try? await facade.cancelInstall() }
+                        Task { await onCancelInstall() }
                     } label: {
                         Label {
                             Text("Cancel")
@@ -986,7 +1037,8 @@ private struct PluginInstallPresentationModifier: ViewModifier {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button {
-                        Task { try? await facade.confirmInstall(addDefaultTabs: addDefaultTabs) }
+                        let addTabs = addDefaultTabs
+                        Task { await onConfirmInstall(addTabs) }
                     } label: {
                         Label {
                             Text("plugin_confirm_install")

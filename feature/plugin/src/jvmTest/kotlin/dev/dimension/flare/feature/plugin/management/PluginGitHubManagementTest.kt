@@ -13,6 +13,7 @@ import dev.dimension.flare.feature.plugin.lifecycle.PluginInstallSourceV1
 import dev.dimension.flare.feature.plugin.login.PluginOAuthPendingStoreV1
 import dev.dimension.flare.feature.plugin.login.PluginOAuthPendingV1
 import dev.dimension.flare.feature.plugin.marketplace.PluginMarketplace
+import dev.dimension.flare.feature.plugin.marketplace.PluginMarketplaceEntryV1
 import dev.dimension.flare.ui.model.PluginMediaPermissions
 import dev.dimension.flare.ui.model.UiProfile
 import dev.dimension.flare.ui.model.createSampleUser
@@ -952,9 +953,9 @@ class PluginGitHubManagementTest {
         runBlocking {
             archives[SECOND_SHA] = archive("2.0.0")
             tags = listOf("v2.0.0" to SECOND_SHA, "v1.0.0" to FIRST_SHA)
-            withPresenter { subsystem, presenter ->
-                loadMarketplace(presenter)
-                presenter.inspectMarketplace(PLUGIN_ID)
+            withMarketplacePresenter { subsystem, marketplace, presenter ->
+                val entry = refreshCatalog(marketplace)
+                presenter.inspectMarketplace(entry)
                 assertEquals(
                     "1.0.0",
                     presenter.state.value.pendingInstall
@@ -975,9 +976,9 @@ class PluginGitHubManagementTest {
             marketplaceRelease = ""
             archives[SECOND_SHA] = archive("2.0.0")
             tags = listOf("v1.0.0" to FIRST_SHA, "v2.0.0" to SECOND_SHA)
-            withPresenter { _, presenter ->
-                loadMarketplace(presenter)
-                presenter.inspectMarketplace(PLUGIN_ID)
+            withMarketplacePresenter { _, marketplace, presenter ->
+                val entry = refreshCatalog(marketplace)
+                presenter.inspectMarketplace(entry)
                 assertEquals("2.0.0", assertNotNull(presenter.state.value.pendingInstall).version)
             }
         }
@@ -985,14 +986,14 @@ class PluginGitHubManagementTest {
     @Test
     fun movedSnapshotAndMismatchedManifestCannotBeInstalledFromTheListing() =
         runBlocking {
-            withPresenter { _, presenter ->
-                loadMarketplace(presenter)
+            withMarketplacePresenter { _, marketplace, presenter ->
+                val entry = refreshCatalog(marketplace)
                 tags = listOf("v1.0.0" to SECOND_SHA)
-                assertFails { presenter.inspectMarketplace(PLUGIN_ID) }
+                assertFails { presenter.inspectMarketplace(entry) }
                 assertEquals(0, downloads)
                 tags = listOf("v1.0.0" to FIRST_SHA)
                 archives[FIRST_SHA] = archive("2.0.0")
-                assertFails { presenter.inspectMarketplace(PLUGIN_ID) }
+                assertFails { presenter.inspectMarketplace(entry) }
                 assertNull(presenter.state.value.pendingInstall)
             }
         }
@@ -1000,10 +1001,10 @@ class PluginGitHubManagementTest {
     @Test
     fun marketplaceInstallationUsesTheExistingReviewAndUpdatesInstalledState() =
         runBlocking {
-            withPresenter { subsystem, presenter ->
-                loadMarketplace(presenter)
+            withMarketplacePresenter { subsystem, marketplace, presenter ->
+                val entry = refreshCatalog(marketplace)
                 assertFalse(presenter.state.value.busy)
-                presenter.inspectMarketplace(PLUGIN_ID)
+                presenter.inspectMarketplace(entry)
                 val review = assertNotNull(presenter.state.value.pendingInstall)
                 assertEquals(PLUGIN_ID, review.pluginId)
                 assertEquals(REPOSITORY_URL, review.sourceUrl)
@@ -1012,7 +1013,7 @@ class PluginGitHubManagementTest {
                     subsystem.stateStore.desired.value.plugins
                         .isEmpty(),
                 )
-                assertFails { presenter.inspectMarketplace(PLUGIN_ID) }
+                assertFails { presenter.inspectMarketplace(entry) }
                 assertEquals(review, presenter.state.value.pendingInstall)
                 presenter.confirmInstall()
                 assertTrue(
@@ -1028,15 +1029,17 @@ class PluginGitHubManagementTest {
                 assertEquals(0, historyRequests)
                 assertEquals(
                     PLUGIN_ID,
-                    presenter.state.value.marketplace.plugins
+                    assertNotNull(marketplace.cachedCatalog())
+                        .plugins
                         .single()
                         .id,
                 )
-                assertFails { presenter.inspectMarketplace(PLUGIN_ID) }
+                assertFails { presenter.inspectMarketplace(entry) }
                 presenter.checkUpdates(forceRefresh = false)
                 assertEquals(
                     PLUGIN_ID,
-                    presenter.state.value.marketplace.plugins
+                    assertNotNull(marketplace.cachedCatalog())
+                        .plugins
                         .single()
                         .id,
                 )
@@ -1046,7 +1049,7 @@ class PluginGitHubManagementTest {
     @Test
     fun backfillsAnOldInstallationAndKeepsItsDateUntilAnotherSnapshotIsInstalled() =
         runBlocking {
-            withPresenter { _, presenter ->
+            withMarketplacePresenter { _, marketplace, presenter ->
                 presenter.inspectGitHub(REPOSITORY_URL)
                 presenter.confirmInstall()
                 assertNull(
@@ -1054,7 +1057,7 @@ class PluginGitHubManagementTest {
                         .single()
                         .updatedAt,
                 )
-                loadMarketplace(presenter)
+                refreshCatalog(marketplace)
                 catalogStatus = HttpStatusCode.ServiceUnavailable
                 presenter.checkUpdates()
                 assertEquals(
@@ -1126,19 +1129,19 @@ class PluginGitHubManagementTest {
 
     private suspend fun assertMarketplaceKeepsTheLocalInstall(confirmLocalWhileDownloading: Boolean) =
         coroutineScope {
-            withPresenters { subsystem, createPresenter ->
+            withMarketplacePresenters { subsystem, marketplaceClient, createPresenter ->
                 val marketplace = createPresenter()
                 val settings = createPresenter()
                 val input = root / "local.fpp"
                 TestFppFactory.write(input)
-                loadMarketplace(marketplace)
+                val entry = refreshCatalog(marketplaceClient)
 
                 val release = CompletableDeferred<Unit>()
                 blocked = true
                 downloadRelease = release
                 val download =
                     launch {
-                        val error = assertFailsWith<IllegalStateException> { marketplace.inspectMarketplace(PLUGIN_ID) }
+                        val error = assertFailsWith<IllegalStateException> { marketplace.inspectMarketplace(entry) }
                         val expected =
                             if (confirmLocalWhileDownloading) {
                                 "Plugin is already installed"
@@ -1174,12 +1177,12 @@ class PluginGitHubManagementTest {
     @Test
     fun marketplaceConfirmationRejectsAnInstallThatAppearedAfterPreview() =
         runBlocking {
-            withPresenter { subsystem, presenter ->
+            withMarketplacePresenter { subsystem, marketplace, presenter ->
                 val input = root / "recoverable.fpp"
                 TestFppFactory.write(input)
                 val local = subsystem.installer.commit(subsystem.installer.inspect(input), confirmed = true, activate = {})
-                loadMarketplace(presenter)
-                presenter.inspectMarketplace(PLUGIN_ID)
+                val entry = refreshCatalog(marketplace)
+                presenter.inspectMarketplace(entry)
                 assertNotNull(presenter.state.value.pendingInstall)
 
                 subsystem.mutationMutex.withLock { subsystem.stateStore.install(local) }
@@ -1195,9 +1198,9 @@ class PluginGitHubManagementTest {
     fun marketplaceMismatchDiscardsThePreviewAndAllowsRetryingTheSameEntry() =
         runBlocking {
             archives[FIRST_SHA] = archive("1.0.0", id = "other.plugin")
-            withPresenter { subsystem, presenter ->
-                loadMarketplace(presenter)
-                assertFails { presenter.inspectMarketplace(PLUGIN_ID) }
+            withMarketplacePresenter { subsystem, marketplace, presenter ->
+                val entry = refreshCatalog(marketplace)
+                assertFails { presenter.inspectMarketplace(entry) }
                 assertNull(presenter.state.value.pendingInstall)
                 assertNotNull(presenter.state.value.error)
                 assertTrue(
@@ -1205,7 +1208,7 @@ class PluginGitHubManagementTest {
                         .isEmpty(),
                 )
                 archives[FIRST_SHA] = archive("1.0.0")
-                presenter.inspectMarketplace(PLUGIN_ID)
+                presenter.inspectMarketplace(entry)
                 assertNull(presenter.state.value.error)
                 assertNotNull(presenter.state.value.pendingInstall)
                 presenter.cancelInstall()
@@ -1218,9 +1221,9 @@ class PluginGitHubManagementTest {
         runBlocking {
             reportedArchiveSize = 21L * 1024 * 1024
             archives[FIRST_SHA] = archive("1.0.0", id = "other.plugin")
-            withPresenter { subsystem, presenter ->
-                loadMarketplace(presenter)
-                presenter.inspectMarketplace(PLUGIN_ID)
+            withMarketplacePresenter { subsystem, marketplace, presenter ->
+                val entry = refreshCatalog(marketplace)
+                presenter.inspectMarketplace(entry)
                 assertTrue(presenter.state.value.needsRepositoryDownloadConfirmation)
                 assertFails { presenter.confirmRepositoryDownload() }
                 assertFalse(presenter.state.value.needsRepositoryDownloadConfirmation)
@@ -1232,11 +1235,8 @@ class PluginGitHubManagementTest {
             }
         }
 
-    private suspend fun loadMarketplace(presenter: PluginManagementPresenterV1) {
-        withTimeout(5_000) { presenter.refreshMarketplace() }
-        assertFalse(presenter.state.value.marketplace.loading)
-        assertNull(presenter.state.value.marketplace.error)
-    }
+    private suspend fun refreshCatalog(marketplace: PluginMarketplace): PluginMarketplaceEntryV1 =
+        withTimeout(5_000) { marketplace.refresh() }.plugins.single()
 
     private fun multiPluginArchive(
         firstVersion: String,
@@ -1276,9 +1276,15 @@ class PluginGitHubManagementTest {
     }
 
     private suspend fun withPresenter(block: suspend (PluginSubsystemV1, PluginManagementPresenterV1) -> Unit) =
-        withPresenters { subsystem, createPresenter -> block(subsystem, createPresenter()) }
+        withMarketplacePresenters { subsystem, _, createPresenter -> block(subsystem, createPresenter()) }
 
-    private suspend fun withPresenters(block: suspend (PluginSubsystemV1, () -> PluginManagementPresenterV1) -> Unit) {
+    private suspend fun withMarketplacePresenter(
+        block: suspend (PluginSubsystemV1, PluginMarketplace, PluginManagementPresenterV1) -> Unit,
+    ) = withMarketplacePresenters { subsystem, marketplace, createPresenter -> block(subsystem, marketplace, createPresenter()) }
+
+    private suspend fun withMarketplacePresenters(
+        block: suspend (PluginSubsystemV1, PluginMarketplace, () -> PluginManagementPresenterV1) -> Unit,
+    ) {
         val subsystem =
             PluginSubsystemV1(
                 appFiles =
@@ -1319,7 +1325,7 @@ class PluginGitHubManagementTest {
             )
         val presenters = mutableListOf<PluginManagementPresenterV1>()
         try {
-            block(subsystem) {
+            block(subsystem, marketplace) {
                 PluginManagementPresenterV1(
                     subsystem,
                     scope,
