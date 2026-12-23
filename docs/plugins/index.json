@@ -72,7 +72,18 @@
       "icon": "https://raw.githubusercontent.com/anamaxlec/flare-bilibili-plugin/2ea5827991ef14906a8c68c5de64d6bda24e22a4/assets/icon.png",
       "version": "0.2.0",
       "updatedAt": "2026-12-21",
-      "commitSha": "2ea5827991ef14906a8c68c5de64d6bda24e22a4"
+      "commitSha": "2ea5827991ef14906a8c68c5de64d6bda24e22a4",
+      "defaultLocale": "zh-Hans",
+      "localizations": {
+        "en": {
+          "name": "Bilibili",
+          "description": "Videos, creator updates and comments"
+        },
+        "zh-Hans": {
+          "name": "哔哩哔哩",
+          "description": "看视频、读动态、逛评论区"
+        }
+      }
     }
   ]
 }
