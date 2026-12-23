@@ -380,7 +380,7 @@ private fun SearchContent(
             modifier =
                 modifier
                     .windowInsetsPadding(SearchBarDefaults.windowInsets)
-                    .padding(vertical = 8.dp),
+                    .padding(horizontal = screenHorizontalPadding, vertical = 8.dp),
         )
         ExpandedFullScreenSearchBar(
             state = searchBarState,
