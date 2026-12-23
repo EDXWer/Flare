@@ -87,7 +87,7 @@ class TranslationBarTest {
         }
 
         compose
-            .onNodeWithText("Translated from Japanese")
+            .onNodeWithText("Translated from Japanese · Show original")
             .assertIsDisplayed()
             .assertHasClickAction()
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
@@ -113,7 +113,7 @@ class TranslationBarTest {
         }
 
         compose
-            .onNodeWithText("Translated")
+            .onNodeWithText("Translated · Show original")
             .assertIsDisplayed()
             .assertHasClickAction()
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
@@ -139,7 +139,7 @@ class TranslationBarTest {
         }
 
         compose
-            .onNodeWithText("Translated")
+            .onNodeWithText("Translated · Show original")
             .assertIsDisplayed()
             .assertHasClickAction()
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))

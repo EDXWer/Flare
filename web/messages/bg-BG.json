@@ -568,6 +568,12 @@
   "statusDetailLikedBy": "Харесано от",
   "statusDetailReactions": "Реакции",
   "statusDetailAllReactions": "Всички реакции",
+  "searchTabUsers": "Потребители",
+  "searchTabHashtags": "Хаштагове",
+  "searchFilterTop": "Най-популярни",
+  "searchFilterLatest": "Най-нови",
+  "searchTabCreators": "Автори",
+  "searchFilterRealtime": "В реално време",
   "statusDetailFilterEmpty": "Няма резултати за този филтър",
   "statusDetailTabs": "Раздели с подробности за публикацията",
   "statusDetailFilter": "Сортиране и филтриране",
@@ -602,5 +608,11 @@
   "settingsAiUseSharedDescription": "Изключете, за да конфигурирате отделен сървър, модел и настройки за логическо мислене за Агента.",
   "settingsAiAgentEnabled": "Включи AI Агент",
   "settingsAiAgentDescription": "Показване на входни точки на AI Агента, когато е конфигуриран съвместим модел.",
-  "settingsAiModelLoadError": "Неуспешно зареждане на модели"
+  "settingsAiModelLoadError": "Неуспешно зареждане на модели",
+  "searchRecentAccounts": "Recent accounts",
+  "searchRecentKeywords": "Recent searches",
+  "searchClearAll": "Clear",
+  "searchTabsAriaLabel": "Search result tabs",
+  "searchFilterAriaLabel": "Filter",
+  "searchSuggestionsLoading": "Loading suggestions"
 }

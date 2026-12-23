@@ -2,13 +2,19 @@ import SwiftUI
 import KotlinSharedUI
 import FlareAppleCore
 
+#if os(macOS)
+import AppKit
+#endif
+
 public struct ReplyPreviewView: View {
     @Environment(\.openURL) private var openURL
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    #if os(iOS)
+    #if os(macOS)
+    @ScaledMetric(relativeTo: .body) private var bodyFontSize = NSFont.preferredFont(forTextStyle: .body).pointSize
+    #else
     @Environment(\.globalAppearance.postLineSpacing) private var postLineSpacing
     @Environment(\.lineSpacing) private var defaultLineSpacing
-    @ScaledMetric(relativeTo: .subheadline) private var replyFontSize: CGFloat = 15
+    @ScaledMetric(relativeTo: .body) private var bodyFontSize: CGFloat = 17
     #endif
     @State private var expanded = false
     @State private var revealedWarnings: [String: StatusReadingContent] = [:]
@@ -63,7 +69,7 @@ public struct ReplyPreviewView: View {
                     }
                 } label: {
                     actionLabel(isExpanded: isExpanded, hasTarget: target != nil)
-                        .font(.footnote.weight(.medium))
+                        .font(.system(size: secondaryFontSize, weight: .medium))
                         .foregroundStyle(Color.accentColor)
                         .padding(.vertical, 4)
                 }
@@ -82,6 +88,10 @@ public struct ReplyPreviewView: View {
                     .accessibilityHidden(true)
             }
         }
+    }
+
+    private var secondaryFontSize: CGFloat {
+        max(bodyFontSize - 2, 1)
     }
 
     @ViewBuilder
@@ -129,7 +139,7 @@ public struct ReplyPreviewView: View {
                                 .fontWeight(.semibold)
                             if !subtitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                                 Text(subtitle)
-                                    .font(.caption)
+                                    .font(.system(size: secondaryFontSize))
                                     .flareSecondaryText()
                             }
                         }
@@ -138,15 +148,26 @@ public struct ReplyPreviewView: View {
                 }
                 if showTranslate, let bar = reply.translationBar {
                     TranslationBarView(state: bar)
+                        .padding(.top, 4)
                 }
-                ForEach(Array(contents.filter { !$0.isEmpty }.enumerated()), id: \.offset) { _, text in
+                let nonEmptyContents = contents.filter { !$0.isEmpty }
+                let isBilingual = nonEmptyContents.count > 1
+                ForEach(Array(nonEmptyContents.enumerated()), id: \.offset) { index, text in
+                    let isOriginalInBilingual = isBilingual && index == 0
                     RichText(text: text)
+                        .if(isOriginalInBilingual) { view in
+                            view.bilingualOriginalStyle()
+                        }
                         #if os(iOS)
                         .lineSpacing((postLineSpacingOverride ?? postLineSpacing).richTextLineSpacing(
-                            fontSize: replyFontSize, defaultSpacing: defaultLineSpacing
+                            fontSize: bodyFontSize, defaultSpacing: defaultLineSpacing
                         ))
                         #endif
                         .lineLimit(limitText ? 3 : nil)
+                    if isOriginalInBilingual {
+                        BilingualDividerView()
+                            .padding(.vertical, 3)
+                    }
                 }
                 if canRevealWarning {
                     Button {
@@ -172,10 +193,10 @@ public struct ReplyPreviewView: View {
                         DateTimeText(data: date)
                     }
                 }
-                .font(.caption)
+                .font(.system(size: secondaryFontSize))
                 .flareSecondaryText()
             }
-            .font(.subheadline)
+            .font(.body)
             .frame(maxWidth: .infinity, alignment: .leading)
 
             if let thumbnail {

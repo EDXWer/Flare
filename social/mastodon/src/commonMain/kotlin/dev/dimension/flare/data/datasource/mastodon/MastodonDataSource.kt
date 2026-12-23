@@ -13,6 +13,10 @@ import dev.dimension.flare.data.datasource.microblog.NotificationTimelineDataSou
 import dev.dimension.flare.data.datasource.microblog.PostDetailTabs
 import dev.dimension.flare.data.datasource.microblog.PostEvent
 import dev.dimension.flare.data.datasource.microblog.ProfileTab
+import dev.dimension.flare.data.datasource.microblog.SearchSuggestions
+import dev.dimension.flare.data.datasource.microblog.SearchTab
+import dev.dimension.flare.data.datasource.microblog.account.AccountSettingsCapability
+import dev.dimension.flare.data.datasource.microblog.account.AccountSettingsDataSource
 import dev.dimension.flare.data.datasource.microblog.datasource.ListDataSource
 import dev.dimension.flare.data.datasource.microblog.datasource.NotificationDataSource
 import dev.dimension.flare.data.datasource.microblog.datasource.PinnableTimelineTabDataSource
@@ -41,6 +45,7 @@ import dev.dimension.flare.data.model.tab.TimelineSpec
 import dev.dimension.flare.data.network.mastodon.DefaultMastodonMaxStatusCharactersProvider
 import dev.dimension.flare.data.network.mastodon.MastodonMaxStatusCharactersProvider
 import dev.dimension.flare.data.network.mastodon.MastodonService
+import dev.dimension.flare.data.network.mastodon.api.SearchResources
 import dev.dimension.flare.data.network.mastodon.api.model.PostPoll
 import dev.dimension.flare.data.network.mastodon.api.model.PostReport
 import dev.dimension.flare.data.network.mastodon.api.model.PostStatus
@@ -63,6 +68,7 @@ import dev.dimension.flare.ui.model.UiProfile
 import dev.dimension.flare.ui.model.UiStrings
 import dev.dimension.flare.ui.model.UiText
 import dev.dimension.flare.ui.model.UiTimelineV2
+import dev.dimension.flare.ui.model.asText
 import dev.dimension.flare.ui.presenter.compose.ComposeStatus
 import dev.dimension.flare.ui.route.DeeplinkRoute
 import kotlinx.collections.immutable.ImmutableList
@@ -87,6 +93,7 @@ internal open class MastodonDataSource(
     private val credentialFlow: Flow<MastodonCredential>,
     private val maxStatusCharactersProvider: MastodonMaxStatusCharactersProvider =
         DefaultMastodonMaxStatusCharactersProvider,
+    searchResources: SearchResources? = null,
 ) : AuthenticatedMicroblogDataSource,
     NotificationTimelineDataSource,
     ComposeDataSource,
@@ -97,6 +104,7 @@ internal open class MastodonDataSource(
     PinnableTimelineTabDataSource,
     TimelineTabConfigurationDataSource,
     RelationDataSource,
+    AccountSettingsDataSource,
     PostEventHandler.Handler {
     private val imageCompressor: ImageCompressor by koinInject()
     private val service by lazy {
@@ -106,6 +114,7 @@ internal open class MastodonDataSource(
             accessTokenFlow = credentialFlow.map { it.accessToken },
         )
     }
+    private val searchResources: SearchResources by lazy { searchResources ?: service }
     private val quoteSupport by lazy { MastodonQuoteSupport(service) }
 
     private val textLimitsFlow by lazy {
@@ -142,6 +151,19 @@ internal open class MastodonDataSource(
             proxy = ProxyRef.forAccount(accountKey),
             host = accountKey.host,
             loader = loader,
+        )
+    }
+
+    override val accountSettingsCapability: AccountSettingsCapability by lazy {
+        MastodonAccountSettingsCapability(
+            profileEditorFactory = {
+                MastodonAccountProfileEditor(
+                    accountKey = accountKey,
+                    resources = service,
+                    imageCompressor = imageCompressor,
+                    onProfileUpdated = { userHandler.updateUser(it) },
+                )
+            },
         )
     }
 
@@ -442,6 +464,35 @@ internal open class MastodonDataSource(
     override fun discoverHashtags(): RemoteLoader<UiHashtag> =
         TrendHashtagPagingSource(
             service = service,
+        )
+
+    override fun searchTabs(query: String): ImmutableList<SearchTab> =
+        persistentListOf(
+            SearchTab.timeline(
+                id = "posts",
+                title = UiStrings.Posts.asText(),
+            ) { searchStatus(query) },
+            SearchTab.users(
+                id = "users",
+                title = UiStrings.Users.asText(),
+            ) { searchUser(query) },
+            SearchTab.hashtags(
+                id = "hashtags",
+                title = UiStrings.Hashtags.asText(),
+            ) {
+                SearchHashtagPagingSource(
+                    service = searchResources,
+                    query = query,
+                )
+            },
+        )
+
+    override suspend fun searchSuggestions(query: String): SearchSuggestions =
+        loadMastodonSearchSuggestions(
+            service = searchResources,
+            query = query,
+            host = accountKey.host,
+            accountKey = accountKey,
         )
 
     override fun searchStatus(query: String) =

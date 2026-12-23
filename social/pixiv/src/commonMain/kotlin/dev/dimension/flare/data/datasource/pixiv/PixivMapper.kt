@@ -10,12 +10,14 @@ import dev.dimension.flare.data.network.pixiv.PIXIV_IMAGE_REFERER
 import dev.dimension.flare.data.network.pixiv.model.PixivComment
 import dev.dimension.flare.data.network.pixiv.model.PixivCommentStamp
 import dev.dimension.flare.data.network.pixiv.model.PixivIllust
+import dev.dimension.flare.data.network.pixiv.model.PixivTag
 import dev.dimension.flare.data.network.pixiv.model.PixivTrendTag
 import dev.dimension.flare.data.network.pixiv.model.PixivUser
 import dev.dimension.flare.data.network.pixiv.model.PixivUserDetailResponse
 import dev.dimension.flare.data.platform.PIXIV_HOST
 import dev.dimension.flare.data.platform.PIXIV_PLATFORM_ID
 import dev.dimension.flare.data.platform.PixivCredential
+import dev.dimension.flare.data.platform.PixivPlatformSpec
 import dev.dimension.flare.model.AccountType
 import dev.dimension.flare.model.MicroBlogKey
 import dev.dimension.flare.ui.model.ClickEvent
@@ -49,6 +51,7 @@ internal fun PixivIllust.toUiTimeline(accountKey: MicroBlogKey): UiTimelineV2.Po
     val statusKey = pixivIllustKey(id)
     return UiTimelineV2.Post(
         platformId = PIXIV_PLATFORM_ID,
+        preferredMediaLayout = PixivPlatformSpec.defaultMediaLayout,
         images = toUiMedia(accountKey).toPersistentList(),
         sensitive = xRestrict > 0 || sanityLevel >= 6,
         contentWarning = UiTranslatableText(original = title.toUiPlainText()),
@@ -124,6 +127,7 @@ internal fun PixivComment.toUiTimeline(
 ): UiTimelineV2.Post =
     UiTimelineV2.Post(
         platformId = PIXIV_PLATFORM_ID,
+        preferredMediaLayout = PixivPlatformSpec.defaultMediaLayout,
         images =
             stamp
                 ?.toUiMedia()
@@ -253,6 +257,13 @@ internal fun PixivTrendTag.toUiHashtag(): UiHashtag =
         hashtag = tag,
         description = translatedName,
         searchContent = tag,
+    )
+
+internal fun PixivTag.toUiHashtag(): UiHashtag =
+    UiHashtag(
+        hashtag = name,
+        description = translatedName,
+        searchContent = name,
     )
 
 internal fun pixivIllustKey(id: Long): MicroBlogKey = MicroBlogKey(id.toString(), PIXIV_HOST)

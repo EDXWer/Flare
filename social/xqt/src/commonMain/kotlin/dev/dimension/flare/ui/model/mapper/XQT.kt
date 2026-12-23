@@ -50,6 +50,7 @@ import dev.dimension.flare.data.network.xqt.model.UserResults
 import dev.dimension.flare.data.network.xqt.model.UserUnavailable
 import dev.dimension.flare.data.network.xqt.xTwitterClientLanguage
 import dev.dimension.flare.data.platform.XQT_PLATFORM_ID
+import dev.dimension.flare.data.platform.XqtPlatformSpec
 import dev.dimension.flare.model.AccountType
 import dev.dimension.flare.model.MicroBlogKey
 import dev.dimension.flare.model.ReferenceType
@@ -738,6 +739,7 @@ internal fun Tweet.renderStatus(
 
     return UiTimelineV2.Post(
         platformId = XQT_PLATFORM_ID,
+        preferredMediaLayout = XqtPlatformSpec.defaultMediaLayout,
         images = medias,
         sensitive = legacy?.possiblySensitive == true,
         contentWarning = null,

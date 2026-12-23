@@ -145,7 +145,7 @@ struct StatusMediaView: View {
     }
 
     private var usesCarousel: Bool {
-        allowsCarousel && mediaLayout == .carousel && data.count > 1
+        allowsCarousel && mediaLayout.resolve(preferred: post.preferredMediaLayout) == .carousel && data.count > 1
     }
 
     private func registerMediaSelection() {

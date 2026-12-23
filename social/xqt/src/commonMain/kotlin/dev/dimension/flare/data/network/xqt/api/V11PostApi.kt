@@ -112,7 +112,33 @@ internal interface V11PostApi {
         @Field("allow_dms_from") allowDmsFrom: kotlin.String? = null,
         @Field("dm_quality_filter") dmQualityFilter: kotlin.String? = null,
         @Field("dm_receipt_setting") dmReceiptSetting: kotlin.String? = null,
+        @Field("protected") isProtected: kotlin.Boolean? = null,
     ): Response<UpdateAccountSettingsResponse>
+
+    @FormUrlEncoded
+    @POST("1.1/account/update_profile.json")
+    public suspend fun postUpdateProfile(
+        @Field("name") name: kotlin.String? = null,
+        @Field("description") description: kotlin.String? = null,
+        @Field("location") location: kotlin.String? = null,
+        @Field("url") url: kotlin.String? = null,
+        @Field("skip_status") skipStatus: kotlin.Boolean = true,
+    ): Response<Unit>
+
+    @FormUrlEncoded
+    @POST("1.1/account/update_profile_image.json")
+    public suspend fun postUpdateProfileImage(
+        @Field("image") image: kotlin.String,
+    ): Response<Unit>
+
+    @FormUrlEncoded
+    @POST("1.1/account/update_profile_banner.json")
+    public suspend fun postUpdateProfileBanner(
+        @Field("banner") banner: kotlin.String,
+    ): Response<Unit>
+
+    @POST("1.1/account/remove_profile_banner.json")
+    public suspend fun postRemoveProfileBanner(): Response<Unit>
 
     @FormUrlEncoded
     @POST("1.1/blocks/destroy.json")

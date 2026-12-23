@@ -61,6 +61,25 @@ public fun PostContextPageRequestV2.requireValid() {
     page.requireValid()
 }
 
+public fun SearchPageRequestV1.requireValid() {
+    require(query.length <= 4_096) { "Search query is too long" }
+    require(tabId.isWireName()) { "Invalid search tab ID" }
+    require(filterId == null || filterId.isWireName()) { "Invalid search filter option ID" }
+    page.requireValid()
+}
+
+public fun SearchSuggestRequestV1.requireValid() {
+    require(query.length <= 4_096) { "Search query is too long" }
+    require(limit in 1..20) { "Invalid search suggest limit" }
+}
+
+public fun SearchSuggestionsV1.requireValid() {
+    require(users.size <= WireLimitsV1.MAX_PAGE_ITEMS) { "Too many suggested users" }
+    require(hashtags.size <= WireLimitsV1.MAX_PAGE_ITEMS) { "Too many suggested hashtags" }
+    users.forEach(ProfileV1::requireValid)
+    hashtags.forEach(HashtagV1::requireValid)
+}
+
 public fun PageRequestV1.requireValid() {
     require(limit in 1..WireLimitsV1.MAX_PAGE_SIZE) { "Invalid page size" }
     require(cursor == null || cursor.length <= WireLimitsV1.MAX_CURSOR_LENGTH) { "Cursor is too large" }

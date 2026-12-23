@@ -120,6 +120,7 @@ internal fun ProfileWithUserNameAndHostDeeplinkRoute(
     onRawMediaClick: (media: UiMedia.Image) -> Unit,
     onProfileInsightClick: (userKey: MicroBlogKey) -> Unit,
     onProfileShareClick: (userKey: MicroBlogKey) -> Unit = {},
+    onEditAccountClick: (accountKey: MicroBlogKey) -> Unit = {},
     onBack: () -> Unit = {},
 ) {
     val state by producePresenter(key = "acct_${accountType}_$userName@$host") {
@@ -139,6 +140,7 @@ internal fun ProfileWithUserNameAndHostDeeplinkRoute(
                 onRawMediaClick = onRawMediaClick,
                 onProfileInsightClick = onProfileInsightClick,
                 onProfileShareClick = onProfileShareClick,
+                onEditAccountClick = onEditAccountClick,
                 userKey = it.key,
             )
         }.onLoading {
@@ -221,6 +223,7 @@ internal fun ProfileScreen(
     onRawMediaClick: (media: UiMedia.Image) -> Unit = {},
     onProfileInsightClick: (userKey: MicroBlogKey) -> Unit = {},
     onProfileShareClick: (userKey: MicroBlogKey) -> Unit = {},
+    onEditAccountClick: (accountKey: MicroBlogKey) -> Unit = {},
     profileState: @Composable () -> ProfileState = {
         remember(accountType, userKey) { ProfilePresenter(accountType, userKey) }.invoke()
     },
@@ -426,6 +429,14 @@ internal fun ProfileScreen(
                                     useCard = false,
                                     onFollowListClick = onFollowListClick,
                                     onFansListClick = onFansListClick,
+                                    onEditAccountClick = {
+                                        val targetAccountKey =
+                                            state.state.myAccountKey.takeSuccess()
+                                                ?: (accountType as? AccountType.Specific)?.accountKey
+                                        if (targetAccountKey != null) {
+                                            onEditAccountClick(targetAccountKey)
+                                        }
+                                    },
                                 )
                                 if (shouldGateBlockedProfile) {
                                     BlockedProfileGate(
@@ -514,6 +525,14 @@ internal fun ProfileScreen(
                                 isBigScreen = true,
                                 onFollowListClick = onFollowListClick,
                                 onFansListClick = onFansListClick,
+                                onEditAccountClick = {
+                                    val targetAccountKey =
+                                        state.state.myAccountKey.takeSuccess()
+                                            ?: (accountType as? AccountType.Specific)?.accountKey
+                                    if (targetAccountKey != null) {
+                                        onEditAccountClick(targetAccountKey)
+                                    }
+                                },
                             )
                         }
                     }

@@ -2,6 +2,7 @@ import KotlinSharedUI
 import UIKit
 import FlareAppleUI
 
+@MainActor
 struct StatusUIKitAppearance: Equatable {
     let preferredContentSizeCategory: UIContentSizeCategory
     let preferredContentSizeCategoryID: String
@@ -98,6 +99,7 @@ struct StatusUIKitAppearance: Equatable {
     }
 }
 
+@MainActor
 struct TimelineUIKitAppearance: Equatable {
     var status: StatusUIKitAppearance
     let timelineDisplayMode: TimelineDisplayMode
@@ -151,6 +153,7 @@ struct TimelineUIKitAppearance: Equatable {
     }
 }
 
+@MainActor
 struct GalleryUIKitAppearance: Equatable {
     let preferredContentSizeCategory: UIContentSizeCategory
     let preferredContentSizeCategoryID: String

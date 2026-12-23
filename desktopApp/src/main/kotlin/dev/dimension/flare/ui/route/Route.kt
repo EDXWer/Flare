@@ -311,6 +311,10 @@ internal sealed interface Route : NavKey {
         val accountKey: MicroBlogKey,
     ) : ScreenRoute
 
+    data class AccountEdit(
+        val accountKey: MicroBlogKey,
+    ) : ScreenRoute
+
     data class Following(
         val accountType: AccountType,
         val userKey: MicroBlogKey,

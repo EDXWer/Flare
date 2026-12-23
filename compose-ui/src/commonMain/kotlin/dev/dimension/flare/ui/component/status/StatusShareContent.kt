@@ -26,6 +26,7 @@ import dev.dimension.flare.compose.ui.share_replies_empty
 import dev.dimension.flare.compose.ui.share_replies_failed
 import dev.dimension.flare.compose.ui.share_replies_more
 import dev.dimension.flare.compose.ui.share_replies_retry
+import dev.dimension.flare.data.model.TimelineMediaLayout
 import dev.dimension.flare.data.model.VideoAutoplay
 import dev.dimension.flare.model.MicroBlogKey
 import dev.dimension.flare.ui.component.HorizontalDivider
@@ -53,6 +54,7 @@ public fun StatusShareContent(
             expandContentWarning = true,
             showTranslateButton = false,
             videoAutoplay = VideoAutoplay.NEVER,
+            mediaLayout = TimelineMediaLayout.Grid,
             aiConfig = appearance.aiConfig.copy(agent = false),
         )
     CompositionLocalProvider(
@@ -86,6 +88,7 @@ public fun StatusShareReplyList(
         PlatformTextStyle provides PlatformTheme.typography.body,
         LocalTimelineAppearance provides
             appearance.copy(
+                mediaLayout = TimelineMediaLayout.Grid,
                 aiConfig = appearance.aiConfig.copy(agent = false),
             ),
     ) {

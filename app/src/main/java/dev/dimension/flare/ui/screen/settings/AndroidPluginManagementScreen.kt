@@ -1,5 +1,6 @@
 package dev.dimension.flare.ui.screen.settings
 
+import android.content.res.Configuration
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -57,10 +58,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalUriHandler
@@ -83,6 +87,9 @@ import compose.icons.fontawesomeicons.solid.Store
 import compose.icons.fontawesomeicons.solid.Trash
 import compose.icons.fontawesomeicons.solid.Xmark
 import dev.dimension.flare.R
+import dev.dimension.flare.common.Locale
+import dev.dimension.flare.common.PagingState
+import dev.dimension.flare.common.isSuccess
 import dev.dimension.flare.data.model.PluginPermission
 import dev.dimension.flare.data.repository.PluginAuthoringPhase
 import dev.dimension.flare.di.koinGet
@@ -94,6 +101,9 @@ import dev.dimension.flare.feature.plugin.management.PluginInstallReviewV1
 import dev.dimension.flare.feature.plugin.management.PluginManagementItemV1
 import dev.dimension.flare.feature.plugin.management.PluginManagementPresenterV1
 import dev.dimension.flare.feature.plugin.management.PluginManagementStateV1
+import dev.dimension.flare.feature.plugin.management.PluginMarketplacePresenter
+import dev.dimension.flare.feature.plugin.marketplace.PluginMarketplaceEntryV1
+import dev.dimension.flare.ui.common.itemsIndexed
 import dev.dimension.flare.ui.component.BackArrow
 import dev.dimension.flare.ui.component.BackButton
 import dev.dimension.flare.ui.component.FAIcon
@@ -104,11 +114,13 @@ import dev.dimension.flare.ui.component.LocalTimelineAppearance
 import dev.dimension.flare.ui.component.RefreshContainer
 import dev.dimension.flare.ui.component.resolveText
 import dev.dimension.flare.ui.component.status.ListEmptyView
+import dev.dimension.flare.ui.presenter.invoke
 import dev.dimension.flare.ui.theme.screenHorizontalPadding
 import dev.dimension.flare.ui.theme.segmentedShapes2
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import moe.tlaster.precompose.molecule.producePresenter
 import okio.buffer
 import okio.source
 
@@ -120,7 +132,6 @@ internal fun AndroidPluginManagementScreen(
     onCreateWithAI: () -> Unit = {},
     onExtensions: (String) -> Unit = {},
     onOpenMarketplace: () -> Unit = {},
-    marketplace: Boolean = false,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -150,8 +161,8 @@ internal fun AndroidPluginManagementScreen(
             }
         }
     }
-    LaunchedEffect(marketplace, presenter) {
-        if (marketplace) presenter.loadMarketplace() else checkUpdates(forceRefresh = false)
+    LaunchedEffect(presenter) {
+        checkUpdates(forceRefresh = false)
     }
     var pendingUninstallId by remember { mutableStateOf<String?>(null) }
     val pendingUninstall = state.plugins.firstOrNull { it.pluginId == pendingUninstallId }
@@ -242,40 +253,67 @@ internal fun AndroidPluginManagementScreen(
         )
     }
 
-    if (marketplace) {
-        Box(Modifier.fillMaxSize()) {
-            PluginMarketplaceScreen(
-                state = state,
-                onBack = onBack,
-                onInstall = { id -> scope.launchPresenterAction { presenter.inspectMarketplace(id) } },
-                onManage = onBack,
-                onRefresh = { presenter.loadMarketplace(forceRefresh = true) },
-                onIcon = presenter::marketplaceIcon,
-            )
-            if (state.busy) {
-                CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
-            }
-        }
-    } else {
-        InstalledPluginsScreen(
-            state = state,
-            checkingUpdates = checkingUpdates,
-            onBack = onBack,
-            onOpenMarketplace = onOpenMarketplace,
-            onGitHubInstall = presenter::openGitHubInstall,
-            onCreateWithAI = onCreateWithAI,
-            onFileInstall = { picker.launch(arrayOf("application/zip", "application/octet-stream")) },
-            onCheckUpdates = { checkUpdates() },
-            onRebuildIndex = { scope.launchPresenterAction { presenter.rebuildIndex() } },
-            onCleanup = { scope.launchPresenterAction { presenter.cleanup() } },
-            onSettings = onSettings,
-            onExtensions = onExtensions,
-            onCancelPluginUpdate = { id -> scope.launchPresenterAction { presenter.cancelPluginUpdate(id) } },
-            onUninstall = { pendingUninstallId = it },
-            onUpdate = { id -> scope.launchPresenterAction { presenter.inspectGitHubUpdate(id) } },
-            onRetryRuntime = { id -> scope.launchPresenterAction { presenter.retryRuntime(id) } },
-            onToggleTimelineProcessor = presenter::setTimelineProcessorEnabled,
+    InstalledPluginsScreen(
+        state = state,
+        checkingUpdates = checkingUpdates,
+        onBack = onBack,
+        onOpenMarketplace = onOpenMarketplace,
+        onGitHubInstall = presenter::openGitHubInstall,
+        onCreateWithAI = onCreateWithAI,
+        onFileInstall = { picker.launch(arrayOf("application/zip", "application/octet-stream")) },
+        onCheckUpdates = { checkUpdates() },
+        onRebuildIndex = { scope.launchPresenterAction { presenter.rebuildIndex() } },
+        onCleanup = { scope.launchPresenterAction { presenter.cleanup() } },
+        onSettings = onSettings,
+        onExtensions = onExtensions,
+        onCancelPluginUpdate = { id -> scope.launchPresenterAction { presenter.cancelPluginUpdate(id) } },
+        onUninstall = { pendingUninstallId = it },
+        onUpdate = { id -> scope.launchPresenterAction { presenter.inspectGitHubUpdate(id) } },
+        onRetryRuntime = { id -> scope.launchPresenterAction { presenter.retryRuntime(id) } },
+        onToggleTimelineProcessor = presenter::setTimelineProcessorEnabled,
+    )
+}
+
+@Composable
+internal fun AndroidPluginMarketplaceScreen(onBack: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val state by producePresenter("plugin_marketplace") { remember { PluginMarketplacePresenter() }.invoke() }
+
+    if (state.needsRepositoryDownloadConfirmation) {
+        AlertDialog(
+            onDismissRequest = { scope.launchPresenterAction { state.cancelRepositoryDownload() } },
+            title = { Text(stringResource(R.string.plugin_large_repository_title)) },
+            text = { Text(stringResource(R.string.plugin_large_repository_message)) },
+            confirmButton = {
+                TextButton(onClick = { scope.launchPresenterAction { state.confirmRepositoryDownload() } }) {
+                    Text(stringResource(R.string.plugin_continue_download))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { scope.launchPresenterAction { state.cancelRepositoryDownload() } }) {
+                    Text(stringResource(android.R.string.cancel))
+                }
+            },
         )
+    }
+    state.pendingInstall?.let { review ->
+        PluginInstallReviewDialog(
+            review = review,
+            busy = state.busy,
+            onConfirm = { addDefaultTabs -> scope.launchPresenterAction { state.confirmInstall(addDefaultTabs) } },
+            onCancel = { scope.launchPresenterAction { state.cancelInstall() } },
+        )
+    }
+
+    Box(Modifier.fillMaxSize()) {
+        PluginMarketplaceScreen(
+            state = state,
+            onBack = onBack,
+            onManage = onBack,
+        )
+        if (state.busy) {
+            CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
+        }
     }
 }
 
@@ -357,31 +395,29 @@ internal fun InstalledPluginsScreen(
 
 @Composable
 internal fun PluginMarketplaceScreen(
-    state: PluginManagementStateV1,
+    state: PluginMarketplacePresenter.State,
     onBack: () -> Unit,
-    onInstall: (String) -> Unit,
     onManage: () -> Unit,
-    onRefresh: () -> Unit,
-    onIcon: suspend (String) -> String?,
 ) {
     val query = rememberTextFieldState()
     val searchBarState = rememberSearchBarState()
     val scope = rememberCoroutineScope()
     val keyboard = LocalSoftwareKeyboardController.current
+    val currentState by rememberUpdatedState(state)
+    LaunchedEffect(query) {
+        snapshotFlow { query.text.toString() }.collect { currentState.setQuery(it) }
+    }
     val results = @Composable {
         PluginMarketplaceList(
             state = state,
-            query = query.text.toString(),
-            onInstall = { id ->
+            onInstall = { entry ->
                 keyboard?.hide()
                 scope.launch {
                     searchBarState.animateToCollapsed()
-                    onInstall(id)
+                    scope.launchPresenterAction { currentState.inspectMarketplace(entry) }
                 }
             },
             onManage = onManage,
-            onRefresh = onRefresh,
-            onIcon = onIcon,
             modifier = Modifier.fillMaxSize().imePadding().padding(horizontal = screenHorizontalPadding),
         )
     }
@@ -432,22 +468,21 @@ internal fun PluginMarketplaceScreen(
     }
 }
 
+internal fun configurationLocaleTag(configuration: Configuration): String =
+    if (configuration.locales.isEmpty) Locale.language else configuration.locales[0].toLanguageTag()
+
 @Composable
 internal fun PluginMarketplaceList(
-    state: PluginManagementStateV1,
-    onInstall: (String) -> Unit,
+    state: PluginMarketplacePresenter.State,
+    onInstall: (PluginMarketplaceEntryV1) -> Unit,
     onManage: () -> Unit,
-    onRefresh: () -> Unit,
-    onIcon: suspend (String) -> String?,
     modifier: Modifier = Modifier,
-    query: String = "",
 ) {
     val uriHandler = LocalUriHandler.current
-    val marketplace = state.marketplace
-    val plugins = marketplace.search(query)
+    val localeTag = configurationLocaleTag(LocalConfiguration.current)
     RefreshContainer(
-        isRefreshing = marketplace.loading,
-        onRefresh = onRefresh,
+        isRefreshing = state.isRefreshing,
+        onRefresh = state::refresh,
         modifier = modifier,
         content = {
             LazyColumn(
@@ -457,7 +492,7 @@ internal fun PluginMarketplaceList(
                     androidx.compose.foundation.layout
                         .PaddingValues(vertical = 16.dp),
             ) {
-                if (query.isBlank() && plugins.isNotEmpty()) {
+                if (state.query.isBlank() && state.items.isSuccess()) {
                     item(key = "marketplace-community-notice") {
                         Card(
                             modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
@@ -474,15 +509,6 @@ internal fun PluginMarketplaceList(
                         }
                     }
                 }
-                if (marketplace.error != null) {
-                    item(key = "marketplace-error") {
-                        Column {
-                            Text(stringResource(R.string.plugin_marketplace_failed), color = MaterialTheme.colorScheme.error)
-                            if (marketplace.loaded) Text(stringResource(R.string.plugin_marketplace_cached))
-                            TextButton(onClick = onRefresh, enabled = !marketplace.loading) { Text(stringResource(R.string.plugin_retry)) }
-                        }
-                    }
-                }
                 state.error?.let { error ->
                     item(key = "marketplace-install-error") {
                         Text(
@@ -491,31 +517,53 @@ internal fun PluginMarketplaceList(
                         )
                     }
                 }
-                if (marketplace.loaded && plugins.isEmpty() && !marketplace.loading) {
-                    item(key = "marketplace-empty") {
+                itemsIndexed(
+                    state = state.items,
+                    key = { it.id },
+                    loadingCount = 1,
+                    loadingContent = { _, _ ->
+                        Box(Modifier.fillParentMaxSize(), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator()
+                        }
+                    },
+                    errorContent = {
+                        Column {
+                            Text(stringResource(R.string.plugin_marketplace_failed), color = MaterialTheme.colorScheme.error)
+                            TextButton(onClick = { (state.items as? PagingState.Error)?.onRetry?.invoke() }) {
+                                Text(stringResource(R.string.plugin_retry))
+                            }
+                        }
+                    },
+                    emptyContent = {
                         ListEmptyView(
                             text =
                                 stringResource(
-                                    if (query.isBlank()) R.string.plugin_marketplace_empty else R.string.empty_search_results,
+                                    if (state.query.isBlank()) R.string.plugin_marketplace_empty else R.string.empty_search_results,
                                 ),
-                            icon = if (query.isBlank()) FontAwesomeIcons.Solid.PuzzlePiece else FontAwesomeIcons.Solid.MagnifyingGlass,
+                            icon =
+                                if (state.query.isBlank()) {
+                                    FontAwesomeIcons.Solid.PuzzlePiece
+                                } else {
+                                    FontAwesomeIcons.Solid.MagnifyingGlass
+                                },
                             modifier = Modifier.fillParentMaxSize(),
                         )
-                    }
-                }
-                itemsIndexed(plugins, key = { _, entry -> entry.id }) { index, entry ->
-                    val iconPath by produceState<String?>(null, entry.icon) { value = onIcon(entry.id) }
+                    },
+                ) { index, itemCount, entry ->
+                    val iconPath by produceState<String?>(null, entry.icon) { value = state.icon(entry) }
                     val managed = state.isManaged(entry.id)
                     val repositoryUrl = entry.repositoryWebUrl.takeIf(String::isNotEmpty)
+                    val localizedName = entry.localizedName(localeTag)
+                    val localizedDescription = entry.localizedDescription(localeTag)
                     PluginListRow(
-                        name = entry.name,
+                        name = localizedName,
                         iconPath = iconPath,
                         source = entry.repositoryFullName,
                         sourceUrl = repositoryUrl,
                         version = entry.version,
                         updatedAt = entry.updatedAt,
-                        description = entry.description,
-                        shapes = ListItemDefaults.segmentedShapes2(index, plugins.size),
+                        description = localizedDescription,
+                        shapes = ListItemDefaults.segmentedShapes2(index, itemCount),
                         actions = {
                             if (managed) {
                                 FilledTonalButton(
@@ -527,9 +575,9 @@ internal fun PluginMarketplaceList(
                                 }
                             } else {
                                 Button(
-                                    onClick = { onInstall(entry.id) },
+                                    onClick = { onInstall(entry) },
                                     modifier = Modifier.weight(1f, fill = false),
-                                    enabled = state.canInstallFromMarketplace,
+                                    enabled = state.canInstall,
                                     contentPadding = ButtonDefaults.ExtraSmallContentPadding,
                                 ) {
                                     Text(stringResource(R.string.plugin_marketplace_install))
@@ -541,7 +589,7 @@ internal fun PluginMarketplaceList(
                                     IconButton(onClick = { showsMenu = true }) {
                                         FAIcon(
                                             FontAwesomeIcons.Solid.EllipsisVertical,
-                                            contentDescription = "${stringResource(R.string.more)}: ${entry.name}",
+                                            contentDescription = "${stringResource(R.string.more)}: $localizedName",
                                         )
                                     }
                                     FlareDropdownMenu(expanded = showsMenu, onDismissRequest = { showsMenu = false }) {

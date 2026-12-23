@@ -9,10 +9,11 @@ JavaScript methods live under
 | --- | --- | --- | --- | --- |
 | `timeline-page` | `timelinePage` | `load` | None | API v2 temporary native lists; no home timeline or tabCatalog required |
 | `account-http` | `accountHttp` | `authenticate` | None | API v2 account-only authentication for platform extensions; explicit authOrigins; no displayable entry |
+| `account-edit` | `accountEdit` | `load`, `update` | None | API v2 account-only profile editing; requires `profile/v1`; no displayable entry; non-auto-granted on upgrade (pair with `account-capabilities/v1`) |
 | `session-challenge` | `sessionChallenge` | `complete` | None | API v2 account-only interactive WebView challenge recovery; requires `challengeProbes`; no displayable entry; non-auto-granted on upgrade (pair with `account-capabilities/v1`) |
 | `account-capabilities` | `accountCapabilities` | `negotiate` | None | Optional read-only account renegotiation after upgrade; runtime APIs 1 and 2; no displayable entry |
 | `timeline` | `timeline` | `page` | None | Static timelines, including at least one default |
-| `search` | `search` | At least one search operation | `posts`, `profiles`, `discoverPosts`, `discoverProfiles`, `discoverHashtags` | Each supported operation enables its own section |
+| `search` | `search` | At least one search operation | `posts`, `profiles`, `discoverPosts`, `discoverProfiles`, `discoverHashtags`, `searchPage` (API v2, paired with `platform.searchTabs`), `suggest` (API v2) | Each supported operation enables its own section; `searchTabs` + `searchPage` bridges legacy post/profile search when `posts`/`profiles` are omitted |
 | `profile` | `profile` | `byId`, `byHandle` | `timeline`, `following`, `followers` | Profile lookup; tabs additionally require `timeline` and profileTabs |
 | `post` | `post` | `detail` (or `mutate` alone in API v2) | `context`, `delete`, `mutate`, `contextTabs` and `contextPage` (API v2 pair) | Internal post detail (`detail` required), thread context, tabbed detail, and supported semantic actions (`mutate` alone is not a displayable login capability) |
 | `relation` | `relation` | `state`, `mutate` | None | Follow/block/mute controls; nonempty static relationActions |
@@ -99,6 +100,28 @@ lookup methods. Use this for a minimal read-only feed such as the template.
 
 See [recipes](recipes.md) for every service's inputs, result shape, and adaptation
 points, and [the type declarations](../flare-plugin.d.ts) for full signatures.
+
+## API v2 search tabs and suggestions
+
+Declare `platform.searchTabs` and `flare.datasource.search/v1` operation `searchPage`
+together on Host API v2. `searchTabs` defines up to 16 tabs with `kind` in
+`timeline`, `gallery`, `users`, or `hashtags`, optional single `filter`, and
+optional `parameters` copied into `request.page.parameters`. `searchPage` receives
+`{ query, tabId, filterId?, page }` and returns `PageV1<TimelineItemV1>` for
+`timeline`/`gallery`, `PageV1<ProfileV1>` for `users`, or `PageV1<HashtagV1>` for
+`hashtags`.
+
+When a v2 plugin declares `searchTabs` and `searchPage` without legacy `posts` or
+`profiles`, Flare bridges `searchStatus` to the first `timeline`/`gallery` tab and
+`searchUser` to the first `users` tab using that tab's `defaultOptionId`. Legacy
+v1 plugins declaring `posts` and `profiles` continue to expose default `posts` and
+`users` tabs.
+
+Optional API v2 operation `suggest` receives `{ query, limit }` (Host sends
+`limit: 5`) and returns `{ users?, hashtags? }`. Flare caps results to 5 users and
+5 hashtags. For blank queries or errors when `suggest` is declared, Flare returns
+empty suggestions and suppresses the legacy search fallback; when `suggest` is not
+declared, Flare runs its default suggestion fallback.
 
 ## API v2 post detail tabs
 
@@ -193,3 +216,30 @@ existing accounts do not receive this capability automatically on upgrade — st
 pair it with `flare.datasource.account-capabilities/v1` so saved accounts can
 adopt it via `negotiate` without re-login. See
 [session challenge recovery](authentication.md#session-challenge-recovery-api-v2).
+
+## API v2 account profile editing
+
+Declare `flare.datasource.account-edit/v1` with both `load` and `update` alongside
+`flare.datasource.profile/v1` (`byId` and `byHandle`). Implement
+`capabilities.accountEdit.load(request, context)` and
+`capabilities.accountEdit.update(request, context)`.
+
+- Reading availability and static settings entries (including a plugin's offline
+  `manifest.settings` page where supported by the Host platform) never starts a
+  JavaScript runtime.
+- `load` returns `AccountEditDraftV1`: optional `banner`/`avatar` image slots,
+  optional `displayName`/`bio` text slots, up to 16 `sections` (max 64 total
+  fields across sections), up to 16 HTTPS external `links` (fragments allowed,
+  no credentials, icon defaults to `Settings`), and an optional `revision`.
+  Remote `currentUrl` values and `supportsUrlInput: true` require
+  `permissions.mediaNetwork: true`.
+- `update` receives `AccountEditUpdateRequestV1` with the full submitted snapshot
+  for declared `displayName`/`bio` slots and all declared fields (`values` tagged
+  with `"type": "text" | "toggle" | "keyValueList" | "singleSelect"`). Image
+  uploads are validated strictly against `supportedMimeTypes` and `maxBytes`
+  without re-encoding and forwarded as raw asset handles `"avatar"` / `"banner"`.
+- Return `{ profile }` matching the account key to update the local cache
+  immediately, or `{}` to trigger a `profile.byId` refresh.
+- Existing accounts do not inherit `account-edit/v1` automatically on upgrade;
+  pair it with `flare.datasource.account-capabilities/v1` so saved accounts can
+  adopt it via `negotiate` without re-login.

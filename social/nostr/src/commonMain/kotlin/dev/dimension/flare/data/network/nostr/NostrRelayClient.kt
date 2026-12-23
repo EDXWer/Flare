@@ -3,6 +3,7 @@ package dev.dimension.flare.data.network.nostr
 import com.vitorpamplona.quartz.nip01Core.crypto.verify
 import com.vitorpamplona.quartz.nip01Core.relay.client.INostrClient
 import com.vitorpamplona.quartz.nip01Core.relay.client.NostrClient
+import com.vitorpamplona.quartz.nip01Core.relay.client.accessories.FetchAllResult
 import com.vitorpamplona.quartz.nip01Core.relay.client.accessories.fetchAllWithHooks
 import com.vitorpamplona.quartz.nip01Core.relay.client.accessories.publishAndCollectResults
 import com.vitorpamplona.quartz.nip01Core.relay.client.auth.AuthOutcome
@@ -89,12 +90,37 @@ internal fun INostrClient.authenticateNostrRelays(
 internal fun normalizedNostrRelays(relays: List<String>): Set<NormalizedRelayUrl> =
     relays.map { NormalizedRelayUrl(requireNotNull(RelayUrlNormalizer.normalizeOrNull(it)) { "Invalid Nostr relay URL: $it" }) }.toSet()
 
+internal data class NostrFetchResult(
+    val events: List<QuartzEvent>,
+    val anyRelayServed: Boolean,
+    val detail: String? = null,
+)
+
 internal suspend fun INostrClient.fetchNostrEvents(
     relays: Set<NormalizedRelayUrl>,
     filters: List<Filter>,
     timeout: Duration = 10.seconds,
-): List<QuartzEvent> {
-    if (relays.isEmpty() || filters.isEmpty()) return emptyList()
+): List<QuartzEvent> = fetchNostrEventsResult(relays, filters, timeout).events
+
+internal suspend fun INostrClient.fetchNostrEventsResult(
+    relays: Set<NormalizedRelayUrl>,
+    filters: List<Filter>,
+    timeout: Duration = 10.seconds,
+): NostrFetchResult {
+    if (relays.isEmpty()) {
+        return NostrFetchResult(
+            events = emptyList(),
+            anyRelayServed = false,
+            detail = "No relays configured",
+        )
+    }
+    if (filters.isEmpty()) {
+        return NostrFetchResult(
+            events = emptyList(),
+            anyRelayServed = false,
+            detail = "No filters specified",
+        )
+    }
     val queries = filters.map { it.toQuartz() }
     val events = linkedMapOf<String, QuartzEvent>()
     // Replaceable lists can feed account updates, so collect their newer versions until completion.
@@ -103,24 +129,26 @@ internal suspend fun INostrClient.fetchNostrEvents(
             val hasReplaceableKind = filter.kinds.any { it == 0 || it == 3 || it in 10_000..19_999 || it in 30_000..39_999 }
             filter.ids.isNotEmpty() || (filter.kinds.isNotEmpty() && !hasReplaceableKind)
         }
+    var fetchResult: FetchAllResult? = null
     coroutineScope {
         val firstEvent = CompletableDeferred<Unit>()
         val fetch =
             launch {
-                withTimeoutOrNull(timeout) {
-                    fetchAllWithHooks(
-                        filters = relays.associateWith { queries },
-                        idleTimeoutMs = minOf(timeout.inWholeMilliseconds, 3_000),
-                    ) { _, event ->
-                        if (event.id !in events && queries.any { it.match(event) } && event.verify()) {
-                            events[event.id] = event
-                            if (settleAfterFirstEvent) firstEvent.complete(Unit)
-                            true
-                        } else {
-                            false
+                fetchResult =
+                    withTimeoutOrNull(timeout) {
+                        fetchAllWithHooks(
+                            filters = relays.associateWith { queries },
+                            idleTimeoutMs = minOf(timeout.inWholeMilliseconds, 3_000),
+                        ) { _, event ->
+                            if (event.id !in events && queries.any { it.match(event) } && event.verify()) {
+                                events[event.id] = event
+                                if (settleAfterFirstEvent) firstEvent.complete(Unit)
+                                true
+                            } else {
+                                false
+                            }
                         }
                     }
-                }
             }
         try {
             select<Unit> {
@@ -132,7 +160,31 @@ internal suspend fun INostrClient.fetchNostrEvents(
             fetch.cancelAndJoin()
         }
     }
-    return events.values.sortedWith(compareByDescending<QuartzEvent> { it.createdAt }.thenBy { it.id })
+    val result = fetchResult
+    val anyRelayServed = result?.anyRelayServed == true
+    val detail =
+        if (anyRelayServed) {
+            null
+        } else if (result == null) {
+            "Timed out waiting for relays to respond"
+        } else {
+            buildString {
+                append("No relay completed the request")
+                if (result.doneReasons.isNotEmpty()) {
+                    append(": ")
+                    append(result.doneReasons.entries.joinToString { (relay, reason) -> "${relay.url}: $reason" })
+                } else if (result.stalled.isNotEmpty()) {
+                    append(" (stalled: ")
+                    append(result.stalled.joinToString { it.url })
+                    append(")")
+                }
+            }
+        }
+    return NostrFetchResult(
+        events = events.values.sortedWith(compareByDescending<QuartzEvent> { it.createdAt }.thenBy { it.id }),
+        anyRelayServed = anyRelayServed,
+        detail = detail,
+    )
 }
 
 internal suspend fun INostrClient.publishNostrEvent(

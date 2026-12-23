@@ -120,7 +120,8 @@ internal interface StatusDao {
             "UNION SELECT DISTINCT accountType FROM DbList " +
             "UNION SELECT DISTINCT accountType FROM DbListPaging " +
             "UNION SELECT DISTINCT accountType FROM DbMangaState " +
-            "UNION SELECT DISTINCT accountType FROM DbMangaChapterProgress",
+            "UNION SELECT DISTINCT accountType FROM DbMangaChapterProgress " +
+            "UNION SELECT DISTINCT accountType FROM DbSearchProfileHistory",
     )
     suspend fun getDistinctAccountTypesAcrossCache(): List<DbAccountType>
 

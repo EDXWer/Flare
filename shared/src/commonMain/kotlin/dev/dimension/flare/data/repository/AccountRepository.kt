@@ -29,7 +29,6 @@ import dev.dimension.flare.data.model.IconType
 import dev.dimension.flare.data.plugin.timelineProcessorServiceOrNull
 import dev.dimension.flare.model.AccountType
 import dev.dimension.flare.model.MicroBlogKey
-import dev.dimension.flare.model.PlatformCapability
 import dev.dimension.flare.model.PlatformDataSourceContext
 import dev.dimension.flare.model.PlatformRegistry
 import dev.dimension.flare.model.PlatformSpec
@@ -518,9 +517,13 @@ internal class AccountRepository internal constructor(
         cacheDatabase.userDao().deleteHistoryByAccountType(
             AccountType.Specific(accountKey),
         )
+        cacheDatabase.searchProfileHistoryDao().deleteByAccountType(
+            AccountType.Specific(accountKey),
+        )
         cacheDatabase.emojiDao().clearHistoryByAccountType(
             AccountType.Specific(accountKey),
         )
+        cacheDatabase.emojiHistoryCache.clear(AccountType.Specific(accountKey))
         cacheDatabase.messageDao().clearMessageTimeline(
             AccountType.Specific(accountKey),
         )
@@ -751,7 +754,6 @@ private fun DbAccount.toUi(platformRegistry: PlatformRegistry): UiAccount {
         platformIcon = icon,
         platformDisplayNameText = displayNameText,
         platformAvailable = platformRegistry.isRegistered(platformId),
-        supportsRelayManagement = platformRegistry.supports(platformId, PlatformCapability.RelayManagement),
     )
 }
 

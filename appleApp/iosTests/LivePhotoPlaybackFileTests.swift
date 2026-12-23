@@ -1,4 +1,5 @@
 @testable import FlareAppleCore
+@testable import FlareAppleUI
 import AVFoundation
 import Foundation
 import KotlinSharedUI

@@ -568,6 +568,12 @@
   "statusDetailLikedBy": "Свиђа се",
   "statusDetailReactions": "Реакције",
   "statusDetailAllReactions": "Све реакције",
+  "searchTabUsers": "Корисници",
+  "searchTabHashtags": "Хештегови",
+  "searchFilterTop": "Најбоље",
+  "searchFilterLatest": "Најновије",
+  "searchTabCreators": "Креатори",
+  "searchFilterRealtime": "Уживо",
   "statusDetailFilterEmpty": "Нема резултата за овај филтер",
   "statusDetailTabs": "Картице са детаљима објаве",
   "statusDetailFilter": "Сортирај и филтрирај",
@@ -602,5 +608,11 @@
   "settingsAiUseSharedDescription": "Искључите да бисте конфигурисали посебан сервер, модел и подешавања размишљања за Агента.",
   "settingsAiAgentEnabled": "Укључи Агента вештачке интелигенције",
   "settingsAiAgentDescription": "Приказујте улазне тачке Агента вештачке интелигенције када је конфигурисан компатибилни модел.",
-  "settingsAiModelLoadError": "Учитавање модела није успело"
+  "settingsAiModelLoadError": "Учитавање модела није успело",
+  "searchRecentAccounts": "Recent accounts",
+  "searchRecentKeywords": "Recent searches",
+  "searchClearAll": "Clear",
+  "searchTabsAriaLabel": "Search result tabs",
+  "searchFilterAriaLabel": "Filter",
+  "searchSuggestionsLoading": "Loading suggestions"
 }

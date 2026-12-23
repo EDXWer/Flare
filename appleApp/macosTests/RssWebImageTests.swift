@@ -9,14 +9,9 @@ import XCTest
 
 @MainActor
 final class RssWebImageTests: XCTestCase {
-    private static let servicesReady: Void = {
-        AppleSharedHelper.shared.initialize(
-            inAppNotification: SilentRssNotification(),
-            swiftFormatter: Formatter.shared,
-            swiftPlatformTextRenderer: PlatformTextRenderer.shared,
-            swiftOnDeviceAI: FoundationModelOnDeviceAI.shared
-        )
-    }()
+    private static var servicesReady: Void {
+        MacStatusActionAnimationTests.servicesReady
+    }
 
     private var servers: [RssTestImageServer] = []
     private var handlers: [RssWebImageSchemeHandler] = []

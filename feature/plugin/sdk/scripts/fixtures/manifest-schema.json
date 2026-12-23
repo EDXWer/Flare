@@ -3088,6 +3088,116 @@
       },
       "schemaValid": false,
       "hostValid": false
+    },
+    {
+      "name": "API v2 accepts platform mediaLayout carousel",
+      "patch": {
+        "apiVersion": 2,
+        "platform": {
+          "mediaLayout": "carousel"
+        }
+      },
+      "schemaValid": true,
+      "hostValid": true
+    },
+    {
+      "name": "API v2 accepts platform mediaLayout grid",
+      "patch": {
+        "apiVersion": 2,
+        "platform": {
+          "mediaLayout": "grid"
+        }
+      },
+      "schemaValid": true,
+      "hostValid": true
+    },
+    {
+      "name": "API v2 rejects invalid platform mediaLayout auto",
+      "patch": {
+        "apiVersion": 2,
+        "platform": {
+          "mediaLayout": "auto"
+        }
+      },
+      "schemaValid": false,
+      "hostValid": false
+    },
+    {
+      "name": "API v1 rejects platform mediaLayout carousel",
+      "patch": {
+        "apiVersion": 1,
+        "platform": {
+          "mediaLayout": "carousel"
+        }
+      },
+      "schemaValid": false,
+      "hostValid": false
+    },
+    {
+      "name": "API v2 account-edit capability with profile capability",
+      "patch": {
+        "apiVersion": 2,
+        "platform": {
+          "capabilities": {
+            "flare.datasource.profile/v1": {
+              "operations": {
+                "byId": {},
+                "byHandle": {}
+              }
+            },
+            "flare.datasource.account-edit/v1": {
+              "operations": {
+                "load": {},
+                "update": {}
+              }
+            }
+          }
+        }
+      },
+      "schemaValid": true,
+      "hostValid": true
+    },
+    {
+      "name": "API v1 rejects account-edit capability",
+      "patch": {
+        "apiVersion": 1,
+        "platform": {
+          "capabilities": {
+            "flare.datasource.profile/v1": {
+              "operations": {
+                "byId": {},
+                "byHandle": {}
+              }
+            },
+            "flare.datasource.account-edit/v1": {
+              "operations": {
+                "load": {},
+                "update": {}
+              }
+            }
+          }
+        }
+      },
+      "schemaValid": false,
+      "hostValid": false
+    },
+    {
+      "name": "API v2 account-edit requires profile capability",
+      "patch": {
+        "apiVersion": 2,
+        "platform": {
+          "capabilities": {
+            "flare.datasource.account-edit/v1": {
+              "operations": {
+                "load": {},
+                "update": {}
+              }
+            }
+          }
+        }
+      },
+      "schemaValid": false,
+      "hostValid": false
     }
   ]
 }

@@ -4,6 +4,7 @@ import androidx.compose.runtime.Immutable
 import dev.dimension.flare.common.SerializableImmutableList
 import dev.dimension.flare.data.datasource.microblog.ActionMenu
 import dev.dimension.flare.data.model.IconType
+import dev.dimension.flare.data.model.PostMediaLayout
 import dev.dimension.flare.data.model.ProxyRef
 import dev.dimension.flare.model.AccountType
 import dev.dimension.flare.model.MicroBlogKey
@@ -212,17 +213,40 @@ public sealed class UiTimelineV2 {
         public val translatedDescription: String? = null,
     ) : UiTimelineV2() {
         public fun visibleTitle(showOriginal: Boolean): String? =
-            when {
-                translationDisplayState != TranslationDisplayState.Translated || translatedTitle == null -> title
-                showOriginal && !title.isNullOrBlank() && title != translatedTitle -> "$title\n$translatedTitle"
-                else -> translatedTitle
-            }
+            visibleParts(original = title, translated = translatedTitle, showOriginal = showOriginal)
+                .takeIf { it.isNotEmpty() }
+                ?.joinToString("\n")
+                ?: title
+
+        public fun visibleTitleParts(showOriginal: Boolean): List<String> =
+            visibleParts(original = title, translated = translatedTitle, showOriginal = showOriginal)
 
         public fun visibleDescription(showOriginal: Boolean): String? =
+            visibleParts(original = description, translated = translatedDescription, showOriginal = showOriginal)
+                .takeIf { it.isNotEmpty() }
+                ?.joinToString("\n")
+                ?: description
+
+        public fun visibleDescriptionParts(showOriginal: Boolean): List<String> =
+            visibleParts(original = description, translated = translatedDescription, showOriginal = showOriginal)
+
+        private fun visibleParts(
+            original: String?,
+            translated: String?,
+            showOriginal: Boolean,
+        ): List<String> =
             when {
-                translationDisplayState != TranslationDisplayState.Translated || translatedDescription == null -> description
-                showOriginal && !description.isNullOrBlank() && description != translatedDescription -> "$description\n$translatedDescription"
-                else -> translatedDescription
+                translationDisplayState != TranslationDisplayState.Translated || translated.isNullOrBlank() -> {
+                    listOfNotNull(original?.takeIf { it.isNotEmpty() })
+                }
+
+                showOriginal && !original.isNullOrBlank() && original != translated -> {
+                    listOf(original, translated)
+                }
+
+                else -> {
+                    listOf(translated)
+                }
             }
 
         val actualCreatedAt: UiDateTime? by lazy {
@@ -400,6 +424,7 @@ public sealed class UiTimelineV2 {
         val pluginId: String? = null,
         internal val authorSubtitleInternal: String? = null,
         @WebExport val communityNote: UiCommunityNote? = null,
+        val preferredMediaLayout: PostMediaLayout = PostMediaLayout.Grid,
         @Transient
         public val pluginWidgets: SerializableImmutableList<UiPluginWidgetCard> = persistentListOf(),
         @Transient
@@ -465,6 +490,7 @@ public sealed class UiTimelineV2 {
             pluginId = pluginId,
             authorSubtitleInternal = authorSubtitleInternal,
             communityNote = communityNote,
+            preferredMediaLayout = PostMediaLayout.Grid,
             pluginWidgets = persistentListOf(),
             translationBar = null,
             detectedSourceLanguage = null,
@@ -520,6 +546,7 @@ public sealed class UiTimelineV2 {
                 .add(content.original.renderSummaryHash())
                 .add(content.translation?.renderSummaryHash())
                 .add(communityNote)
+                .add(preferredMediaLayout)
                 .add(pluginWidgets.renderSummaryHash { it.renderSummaryHash() })
                 .add(actions.renderSummaryHash { it.renderSummaryHash() })
                 .add(poll?.renderSummaryHash())
@@ -724,6 +751,7 @@ private fun UiTimelineV2.Post.renderSummaryHash(): Int =
         .add(content.original.renderSummaryHash())
         .add(content.translation?.renderSummaryHash())
         .add(communityNote)
+        .add(preferredMediaLayout)
         .add(pluginWidgets.renderSummaryHash { it.renderSummaryHash() })
         .add(images.renderSummaryHash { it.renderSummaryHash() })
         .add(sensitive)

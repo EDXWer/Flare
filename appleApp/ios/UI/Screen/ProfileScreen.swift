@@ -19,6 +19,7 @@ struct ProfileScreen: View {
     let onFansClick: (MicroBlogKey) -> Void
     let onProfileInsight: (MicroBlogKey) -> Void
     let onProfileShare: (MicroBlogKey) -> Void
+    let onEditAccount: (MicroBlogKey) -> Void
     @State private var presenter: KotlinPresenter<ProfileState>
     @State private var tabSelection = ProfileTabSelection()
     @State private var showToolbarTabPicker = false
@@ -146,6 +147,8 @@ struct ProfileScreen: View {
                     followButtonState: presenter.state.followButtonState,
                     isMe: presenter.state.isMe,
                     bannerTopInset: layout.usesCard ? 0 : proxy.safeAreaInsets.top,
+                    accountSettingsAvailability: presenter.state.accountSettingsAvailability,
+                    onEditAccountClick: editAccountAction,
                     onFollowClick: { user, followButtonState in
                         handleFollowAction(user: user, followButtonState: followButtonState)
                     },
@@ -194,6 +197,8 @@ struct ProfileScreen: View {
                     followButtonState: presenter.state.followButtonState,
                     isMe: presenter.state.isMe,
                     bannerTopInset: proxy.safeAreaInsets.top,
+                    accountSettingsAvailability: presenter.state.accountSettingsAvailability,
+                    onEditAccountClick: editAccountAction,
                     onFollowClick: { user, followButtonState in
                         handleFollowAction(user: user, followButtonState: followButtonState)
                     },
@@ -279,6 +284,8 @@ struct ProfileScreen: View {
                     relation: presenter.state.relationState,
                     followButtonState: presenter.state.followButtonState,
                     isMe: presenter.state.isMe,
+                    accountSettingsAvailability: presenter.state.accountSettingsAvailability,
+                    onEditAccountClick: editAccountAction,
                     onFollowClick: { user, followButtonState in
                         handleFollowAction(user: user, followButtonState: followButtonState)
                     },
@@ -319,6 +326,8 @@ struct ProfileScreen: View {
                             relation: presenter.state.relationState,
                             followButtonState: presenter.state.followButtonState,
                             isMe: presenter.state.isMe,
+                            accountSettingsAvailability: presenter.state.accountSettingsAvailability,
+                            onEditAccountClick: editAccountAction,
                             onFollowClick: { user, followButtonState in
                                 handleFollowAction(user: user, followButtonState: followButtonState)
                             },
@@ -356,6 +365,7 @@ struct ProfileScreen: View {
                 },
                 onFollowingClick: onFollowingClick,
                 onFansClick: onFansClick,
+                onEditAccount: onEditAccount,
                 onHeaderVisibilityChanged: { visible in
                     guard showsProfileAccessories else { return }
                     DispatchQueue.main.async {
@@ -400,6 +410,16 @@ struct ProfileScreen: View {
             presenter.state.unfollow(userKey: user.key)
         case .follow, .requestFollow:
             presenter.state.follow(userKey: user.key)
+        }
+    }
+
+    private var editAccountAction: (() -> Void)? {
+        guard case .success(let myAccountKeyState) = onEnum(of: presenter.state.myAccountKey) else {
+            return nil
+        }
+        let myAccountKey = myAccountKeyState.data
+        return {
+            onEditAccount(myAccountKey)
         }
     }
 
@@ -612,6 +632,7 @@ private struct ProfileTimelineCollectionView: UIViewControllerRepresentable {
     let onFollowClick: (UiProfile, FollowButtonState) -> Void
     let onFollowingClick: (MicroBlogKey) -> Void
     let onFansClick: (MicroBlogKey) -> Void
+    let onEditAccount: (MicroBlogKey) -> Void
     let onHeaderVisibilityChanged: (Bool) -> Void
     let onPickerVisibilityChanged: (Bool) -> Void
 
@@ -660,7 +681,8 @@ private struct ProfileTimelineCollectionView: UIViewControllerRepresentable {
             horizontalSizeClass: horizontalSizeClass,
             onFollowClick: onFollowClick,
             onFollowingClick: onFollowingClick,
-            onFansClick: onFansClick
+            onFansClick: onFansClick,
+            onEditAccount: onEditAccount
         )
         controller.onHeaderVisibilityChanged = onHeaderVisibilityChanged
         controller.onPickerVisibilityChanged = onPickerVisibilityChanged
@@ -763,7 +785,8 @@ private struct ProfileTimelineCollectionView: UIViewControllerRepresentable {
             horizontalSizeClass: UserInterfaceSizeClass?,
             onFollowClick: @escaping (UiProfile, FollowButtonState) -> Void,
             onFollowingClick: @escaping (MicroBlogKey) -> Void,
-            onFansClick: @escaping (MicroBlogKey) -> Void
+            onFansClick: @escaping (MicroBlogKey) -> Void,
+            onEditAccount: @escaping (MicroBlogKey) -> Void
         ) -> (header: UIView?, picker: UIView?) {
             guard showsProfileAccessories else {
                 headerSignature = nil
@@ -787,11 +810,22 @@ private struct ProfileTimelineCollectionView: UIViewControllerRepresentable {
                 headerView.update(
                     AnyView(
                         VStack(spacing: 0) {
+                            let editAction: (() -> Void)? = {
+                                guard case .success(let keyState) = onEnum(of: profileState.myAccountKey) else {
+                                    return nil
+                                }
+                                let key = keyState.data
+                                return {
+                                    onEditAccount(key)
+                                }
+                            }()
                             ProfileHeader(
                                 user: profileState.userState,
                                 relation: profileState.relationState,
                                 followButtonState: profileState.followButtonState,
                                 isMe: profileState.isMe,
+                                accountSettingsAvailability: profileState.accountSettingsAvailability,
+                                onEditAccountClick: editAction,
                                 onFollowClick: onFollowClick,
                                 onFollowingClick: onFollowingClick,
                                 onFansClick: onFansClick
@@ -1664,101 +1698,6 @@ final class ProfileTimelinePagerViewController: UIViewController,
     }
 }
 
-private struct ProfileHeaderAccessorySignature: Equatable {
-    let userState: String
-    let relationState: String
-    let followButtonState: String
-    let isMeState: String
-    let appearance: TimelineUIKitAppearance
-    let dynamicTypeSize: DynamicTypeSize
-    let horizontalSizeClass: UserInterfaceSizeClass?
-    let showsTimelineDivider: Bool
-
-    init(
-        profileState: ProfileState,
-        timelineAppearance: TimelineAppearance,
-        dynamicTypeSize: DynamicTypeSize,
-        horizontalSizeClass: UserInterfaceSizeClass?,
-        showsTimelineDivider: Bool
-    ) {
-        userState = Self.userStateSignature(profileState.userState)
-        relationState = Self.relationStateSignature(profileState.relationState)
-        followButtonState = Self.followButtonStateSignature(profileState.followButtonState)
-        isMeState = Self.isMeStateSignature(profileState.isMe)
-        appearance = TimelineUIKitAppearance(
-            timeline: timelineAppearance,
-            preferredContentSizeCategory: FlareDynamicType.contentSizeCategory(for: dynamicTypeSize)
-        )
-        self.dynamicTypeSize = dynamicTypeSize
-        self.horizontalSizeClass = horizontalSizeClass
-        self.showsTimelineDivider = showsTimelineDivider
-    }
-
-    private static func userStateSignature(_ state: UiState<UiProfile>) -> String {
-        switch onEnum(of: state) {
-        case .error:
-            "error"
-        case .loading:
-            "loading"
-        case .success(let success):
-            [
-                "success",
-                String(describing: success.data.key),
-                success.data.name.raw,
-                success.data.handle.display,
-                success.data.avatar?.url ?? "",
-                success.data.banner?.url ?? "",
-                success.data.description_?.raw ?? "",
-                String(describing: success.data.matrices.fansCount),
-                String(describing: success.data.matrices.followsCount),
-                String(describing: success.data.matrices.statusesCount),
-            ].joined(separator: "|")
-        }
-    }
-
-    private static func relationStateSignature(_ state: UiState<UiRelation>) -> String {
-        switch onEnum(of: state) {
-        case .error:
-            "error"
-        case .loading:
-            "loading"
-        case .success(let success):
-            [
-                "success",
-                String(success.data.following),
-                String(success.data.isFans),
-                String(success.data.blocking),
-                String(success.data.blockedBy),
-                String(success.data.muted),
-                String(success.data.hasPendingFollowRequestFromYou),
-                String(success.data.hasPendingFollowRequestToYou),
-            ].joined(separator: "|")
-        }
-    }
-
-    private static func followButtonStateSignature(_ state: UiState<FollowButtonState>) -> String {
-        switch onEnum(of: state) {
-        case .error:
-            "error"
-        case .loading:
-            "loading"
-        case .success(let success):
-            "success|\(success.data.id)"
-        }
-    }
-
-    private static func isMeStateSignature(_ state: UiState<KotlinBoolean>) -> String {
-        switch onEnum(of: state) {
-        case .error:
-            "error"
-        case .loading:
-            "loading"
-        case .success(let success):
-            "success|\(success.data.boolValue)"
-        }
-    }
-}
-
 private struct ProfilePickerAccessorySignature: Equatable {
     let tabs: [String]
     let appearance: TimelineUIKitAppearance
@@ -1899,7 +1838,8 @@ extension ProfileScreen {
         onFollowingClick: @escaping (MicroBlogKey) -> Void,
         onFansClick: @escaping (MicroBlogKey) -> Void,
         onProfileInsight: @escaping (MicroBlogKey) -> Void = { _ in },
-        onProfileShare: @escaping (MicroBlogKey) -> Void = { _ in }
+        onProfileShare: @escaping (MicroBlogKey) -> Void = { _ in },
+        onEditAccount: @escaping (MicroBlogKey) -> Void = { _ in }
     ) {
         self.init(
             accountType: accountType,
@@ -1908,6 +1848,7 @@ extension ProfileScreen {
             onFansClick: onFansClick,
             onProfileInsight: onProfileInsight,
             onProfileShare: onProfileShare,
+            onEditAccount: onEditAccount,
             presenter: .init(presenter: ProfilePresenter(accountType: accountType, userKey: userKey))
         )
     }
@@ -1920,6 +1861,7 @@ struct ProfileWithUserNameAndHostScreen: View {
     let onFansClick: (MicroBlogKey) -> Void
     let onProfileInsight: (MicroBlogKey) -> Void
     let onProfileShare: (MicroBlogKey) -> Void
+    let onEditAccount: (MicroBlogKey) -> Void
     
     init(
         userName: String,
@@ -1928,13 +1870,15 @@ struct ProfileWithUserNameAndHostScreen: View {
         onFollowingClick: @escaping (MicroBlogKey) -> Void,
         onFansClick: @escaping (MicroBlogKey) -> Void,
         onProfileInsight: @escaping (MicroBlogKey) -> Void = { _ in },
-        onProfileShare: @escaping (MicroBlogKey) -> Void = { _ in }
+        onProfileShare: @escaping (MicroBlogKey) -> Void = { _ in },
+        onEditAccount: @escaping (MicroBlogKey) -> Void = { _ in }
     ) {
         self.accountType = accountType
         self.onFollowingClick = onFollowingClick
         self.onFansClick = onFansClick
         self.onProfileInsight = onProfileInsight
         self.onProfileShare = onProfileShare
+        self.onEditAccount = onEditAccount
         self._presenter = .init(wrappedValue: .init(presenter: ProfileWithUserNameAndHostPresenter(userName: userName, host: host, accountType: accountType)))
     }
     var body: some View {
@@ -1945,7 +1889,8 @@ struct ProfileWithUserNameAndHostScreen: View {
                 onFollowingClick: onFollowingClick,
                 onFansClick: onFansClick,
                 onProfileInsight: onProfileInsight,
-                onProfileShare: onProfileShare
+                onProfileShare: onProfileShare,
+                onEditAccount: onEditAccount
             )
         } loadingContent: {
             ProgressView()

@@ -555,6 +555,8 @@ public struct AppearanceMediaSettingsSection: View {
                 }, set: { newValue in
                     presenter.state.updateMediaLayout(value: newValue)
                 })) {
+                    Text("appearance_media_layout_auto", bundle: FlareAppleUILocalization.bundle)
+                        .tag(TimelineMediaLayout.auto)
                     Text("appearance_media_layout_grid", bundle: FlareAppleUILocalization.bundle)
                         .tag(TimelineMediaLayout.grid)
                     Text("appearance_media_layout_carousel", bundle: FlareAppleUILocalization.bundle)
@@ -563,7 +565,7 @@ public struct AppearanceMediaSettingsSection: View {
                     Text("appearance_media_layout", bundle: FlareAppleUILocalization.bundle)
                     Text("appearance_media_layout_description", bundle: FlareAppleUILocalization.bundle)
                 }
-                if appearance.mediaLayout == .grid {
+                if appearance.mediaLayout.allowsGrid {
                     Toggle(isOn: Binding(get: {
                         appearance.limitMediaGridToNine
                     }, set: { newValue in

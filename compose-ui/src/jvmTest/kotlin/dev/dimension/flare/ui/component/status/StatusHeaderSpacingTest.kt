@@ -50,6 +50,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import compose.icons.FontAwesomeIcons
 import compose.icons.fontawesomeicons.Solid
 import compose.icons.fontawesomeicons.solid.Retweet
@@ -89,6 +90,7 @@ import dev.dimension.flare.ui.route.toUri
 import dev.dimension.flare.ui.theme.PlatformContentColor
 import dev.dimension.flare.ui.theme.PlatformTheme
 import io.github.composefluent.FluentTheme
+import io.github.composefluent.Typography
 import io.github.composefluent.darkColors
 import io.github.composefluent.lightColors
 import kotlinx.collections.immutable.persistentListOf
@@ -394,6 +396,126 @@ class StatusHeaderSpacingTest {
         text("Hidden reply").assertIsDisplayed()
         text("Show less").performTouchInput { click() }
         text("Hidden reply").assertDoesNotExist()
+    }
+
+    @Test
+    fun replyPreviewMatchesMainPostTypographyHierarchy() {
+        val rootUser =
+            createSampleUser().copy(
+                key = MicroBlogKey("root-author", "weibo.com"),
+                handle = UiHandle("root-author", "weibo.com", displayOverride = "@root-author"),
+                nameInternal = "Main Author".toUiPlainText(),
+                avatar = null,
+            )
+        val rootPost =
+            createSampleStatus(rootUser).copy(
+                statusKey = MicroBlogKey("root-post", "weibo.com"),
+                content = UiTranslatableText("Main post body text".toUiPlainText()),
+                createdAt = (replyPreviewFixtureTime - 5.minutes).toUi(),
+            )
+        val replyUser =
+            createSampleUser().copy(
+                key = MicroBlogKey("reply-author", "weibo.com"),
+                handle = UiHandle("reply-author", "weibo.com", displayOverride = "@reply-author"),
+                nameInternal = "Reply Author".toUiPlainText(),
+                avatar = null,
+            )
+        val reply =
+            createSampleStatus(replyUser).copy(
+                statusKey = MicroBlogKey("reply-1", "weibo.com"),
+                authorSubtitleInternal = "Reply Subtitle",
+                content = UiTranslatableText("Reply body text".toUiPlainText()),
+                createdAt = (replyPreviewFixtureTime - 2.minutes).toUi(),
+            )
+        val cwUser =
+            createSampleUser().copy(
+                key = MicroBlogKey("cw-author", "weibo.com"),
+                handle = UiHandle("cw-author", "weibo.com", displayOverride = "@cw-author"),
+                nameInternal = "CW Author".toUiPlainText(),
+                avatar = null,
+            )
+        val cwReply =
+            createSampleStatus(cwUser).copy(
+                statusKey = MicroBlogKey("reply-2", "weibo.com"),
+                authorSubtitleInternal = "",
+                contentWarning = UiTranslatableText("Reply warning text".toUiPlainText()),
+                content = UiTranslatableText("Hidden reply body".toUiPlainText()),
+                createdAt = (replyPreviewFixtureTime - 1.minutes).toUi(),
+            )
+        val item =
+            UiTimelineV2.TimelinePostItem(
+                post = rootPost,
+                presentation =
+                    UiTimelineV2.PostPresentation(
+                        replyPreview =
+                            UiTimelineV2.ReplyPreview(
+                                items = persistentListOf(reply, cwReply),
+                                target = ClickEvent.Deeplink("https://weibo.example/replies"),
+                                totalCount = 6,
+                            ),
+                    ),
+            )
+        lateinit var postBodyStyle: TextStyle
+        compose.setContent {
+            val base = FluentTheme.typography
+            val customTypography =
+                Typography(
+                    caption = base.caption.copy(fontSize = 10.sp),
+                    body = base.body.copy(fontSize = 18.sp),
+                    bodyStrong = base.bodyStrong,
+                    bodyLarge = base.bodyLarge,
+                    subtitle = base.subtitle,
+                    title = base.title,
+                    titleLarge = base.titleLarge,
+                    display = base.display,
+                )
+            FluentTheme(colors = lightColors(), typography = customTypography) {
+                postBodyStyle = PlatformTheme.typography.postBody
+                CompositionLocalProvider(
+                    LocalTimelineAppearance provides
+                        TimelineAppearance(
+                            showPlatformLogo = false,
+                            expandContentWarning = false,
+                        ),
+                ) {
+                    Box(Modifier.width(360.dp)) {
+                        StatusItem(item)
+                    }
+                }
+            }
+        }
+
+        fun layoutOf(text: String): TextLayoutResult {
+            val layouts = mutableListOf<TextLayoutResult>()
+            compose
+                .onNodeWithText(text, useUnmergedTree = true)
+                .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            return layouts.single()
+        }
+
+        fun fontSizeOf(text: String): Float =
+            layoutOf(text)
+                .layoutInput.style.fontSize.value
+
+        val expectedBodySize = postBodyStyle.fontSize.value
+        val expectedSecondarySize = (expectedBodySize - 2f).coerceAtLeast(1f)
+        assertEquals(18f, expectedBodySize, 0.01f)
+        assertEquals(expectedBodySize, fontSizeOf("Main post body text"), 0.01f)
+        val replyAuthorLayout = layoutOf("Reply Author")
+        assertEquals(expectedBodySize, replyAuthorLayout.layoutInput.style.fontSize.value, 0.01f)
+        assertEquals(
+            FontWeight.SemiBold,
+            replyAuthorLayout.layoutInput.text.spanStyles
+                .first()
+                .item.fontWeight,
+        )
+        assertEquals(expectedBodySize, fontSizeOf("Reply body text"), 0.01f)
+        assertEquals(expectedBodySize, fontSizeOf("Reply warning text"), 0.01f)
+        assertEquals(expectedBodySize, fontSizeOf("Show more"), 0.01f)
+        assertEquals(expectedSecondarySize, fontSizeOf("@root-author"), 0.01f)
+        assertEquals(expectedSecondarySize, fontSizeOf("Reply Subtitle"), 0.01f)
+        assertEquals(expectedSecondarySize, fontSizeOf("2m"), 0.01f)
+        assertEquals(expectedSecondarySize, fontSizeOf("View all replies (6)"), 0.01f)
     }
 
     @Test

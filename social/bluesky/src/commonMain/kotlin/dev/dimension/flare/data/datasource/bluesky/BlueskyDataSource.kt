@@ -1,6 +1,7 @@
 package dev.dimension.flare.data.datasource.bluesky
 
 import androidx.paging.ExperimentalPagingApi
+import androidx.paging.LoadState
 import androidx.paging.Pager
 import androidx.paging.PagingData
 import androidx.paging.PagingState
@@ -16,6 +17,7 @@ import app.bsky.feed.GetQuotesSort
 import app.bsky.feed.Post
 import app.bsky.feed.PostEmbedUnion
 import app.bsky.feed.PostReplyRef
+import app.bsky.feed.SearchPostsSort
 import app.bsky.richtext.FacetFeatureUnion
 import app.bsky.unspecced.GetPopularFeedGeneratorsQueryParams
 import app.bsky.unspecced.GetPostThreadV2Sort
@@ -45,6 +47,9 @@ import dev.dimension.flare.data.datasource.microblog.PostDetailTabs
 import dev.dimension.flare.data.datasource.microblog.PostEvent
 import dev.dimension.flare.data.datasource.microblog.ProfileTab
 import dev.dimension.flare.data.datasource.microblog.SearchOperation
+import dev.dimension.flare.data.datasource.microblog.SearchTab
+import dev.dimension.flare.data.datasource.microblog.account.AccountSettingsCapability
+import dev.dimension.flare.data.datasource.microblog.account.AccountSettingsDataSource
 import dev.dimension.flare.data.datasource.microblog.datasource.ListDataSource
 import dev.dimension.flare.data.datasource.microblog.datasource.NotificationDataSource
 import dev.dimension.flare.data.datasource.microblog.datasource.PinnableTimelineTabDataSource
@@ -108,6 +113,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -148,6 +154,7 @@ internal class BlueskyDataSource(
     TimelineTabConfigurationDataSource,
     RelationDataSource,
     DirectMessageDataSource,
+    AccountSettingsDataSource,
     PostEventHandler.Handler {
     private val coroutineScope: CoroutineScope by koinInject()
     private val imageCompressor: ImageCompressor by koinInject()
@@ -205,6 +212,28 @@ internal class BlueskyDataSource(
             proxy = ProxyRef.forAccount(accountKey),
             host = accountKey.host,
             loader = loader,
+        )
+    }
+
+    override val accountSettingsCapability: AccountSettingsCapability by lazy {
+        BlueskyAccountSettingsCapability(
+            profileEditorFactory = {
+                BlueskyAccountProfileEditor(
+                    accountKey = accountKey,
+                    getService = this::pdsService,
+                    imageCompressor = imageCompressor,
+                    onProfileUpdated = {
+                        val state =
+                            userHandler
+                                .userById(accountKey.id)
+                                .refreshState
+                                .first { it !is LoadState.Loading }
+                        if (state is LoadState.Error && state.error is CancellationException) {
+                            throw state.error
+                        }
+                    },
+                )
+            },
         )
     }
 
@@ -752,6 +781,36 @@ internal class BlueskyDataSource(
 
     override val searchOperations: Set<SearchOperation> =
         SearchOperation.entries.toSet() - setOf(SearchOperation.DiscoverPosts, SearchOperation.DiscoverHashtags)
+
+    override fun searchTabs(query: String): ImmutableList<SearchTab> =
+        persistentListOf(
+            SearchTab.timeline(
+                id = "top",
+                title = UiStrings.Top.asText(),
+            ) {
+                SearchStatusRemoteMediator(
+                    getService = this::pdsService,
+                    accountKey = accountKey,
+                    query = query,
+                    sort = SearchPostsSort.Top,
+                )
+            },
+            SearchTab.timeline(
+                id = "latest",
+                title = UiStrings.Latest.asText(),
+            ) {
+                SearchStatusRemoteMediator(
+                    getService = this::pdsService,
+                    accountKey = accountKey,
+                    query = query,
+                    sort = SearchPostsSort.Latest,
+                )
+            },
+            SearchTab.users(
+                id = "users",
+                title = UiStrings.Users.asText(),
+            ) { searchUser(query) },
+        )
 
     override fun searchStatus(query: String) =
         SearchStatusRemoteMediator(

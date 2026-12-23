@@ -33,6 +33,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -71,6 +72,9 @@ import dev.dimension.flare.LocalWindowPadding
 import dev.dimension.flare.Res
 import dev.dimension.flare.cancel
 import dev.dimension.flare.common.DesktopSaveDialog
+import dev.dimension.flare.common.PagingState
+import dev.dimension.flare.common.isLoading
+import dev.dimension.flare.common.isSuccess
 import dev.dimension.flare.data.model.PluginPermission
 import dev.dimension.flare.data.repository.PluginAuthoringPhase
 import dev.dimension.flare.feature.plugin.PluginSubsystemV1
@@ -81,6 +85,8 @@ import dev.dimension.flare.feature.plugin.management.PluginInstallReviewV1
 import dev.dimension.flare.feature.plugin.management.PluginManagementItemV1
 import dev.dimension.flare.feature.plugin.management.PluginManagementPresenterV1
 import dev.dimension.flare.feature.plugin.management.PluginManagementStateV1
+import dev.dimension.flare.feature.plugin.management.PluginMarketplacePresenter
+import dev.dimension.flare.feature.plugin.marketplace.PluginMarketplaceEntryV1
 import dev.dimension.flare.more
 import dev.dimension.flare.navigate_back
 import dev.dimension.flare.plugin_add
@@ -111,7 +117,6 @@ import dev.dimension.flare.plugin_large_repository_message
 import dev.dimension.flare.plugin_large_repository_title
 import dev.dimension.flare.plugin_local_import
 import dev.dimension.flare.plugin_marketplace
-import dev.dimension.flare.plugin_marketplace_cached
 import dev.dimension.flare.plugin_marketplace_community_notice
 import dev.dimension.flare.plugin_marketplace_empty
 import dev.dimension.flare.plugin_marketplace_failed
@@ -152,12 +157,14 @@ import dev.dimension.flare.plugin_warning_tag_moved
 import dev.dimension.flare.search_empty
 import dev.dimension.flare.settings_plugins_subtitle
 import dev.dimension.flare.settings_plugins_title
+import dev.dimension.flare.ui.common.items
 import dev.dimension.flare.ui.component.CardExpanderItem
 import dev.dimension.flare.ui.component.FAIcon
 import dev.dimension.flare.ui.component.FlareScrollBar
 import dev.dimension.flare.ui.component.LocalTimelineAppearance
 import dev.dimension.flare.ui.component.resolveText
 import dev.dimension.flare.ui.component.status.ListEmptyView
+import dev.dimension.flare.ui.presenter.invoke
 import dev.dimension.flare.ui.theme.LocalComposeWindow
 import dev.dimension.flare.ui.theme.screenHorizontalPadding
 import io.github.composefluent.FluentTheme
@@ -186,6 +193,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
+import moe.tlaster.precompose.molecule.producePresenter
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
 import java.awt.FileDialog
@@ -200,7 +208,6 @@ internal fun DesktopPluginManagementScreen(
     onBack: () -> Unit,
     onCreateWithAI: () -> Unit = {},
     onOpenMarketplace: () -> Unit = {},
-    marketplace: Boolean = false,
 ) {
     val subsystem = koinInject<PluginSubsystemV1>()
     val scope = rememberCoroutineScope()
@@ -216,12 +223,8 @@ internal fun DesktopPluginManagementScreen(
         onDispose { presenter.close() }
     }
     val state by presenter.state.collectAsState()
-    LaunchedEffect(marketplace, presenter) {
-        if (marketplace) {
-            presenter.loadMarketplace()
-        } else {
-            scope.launchPresenterAction { presenter.checkUpdates(forceRefresh = false) }
-        }
+    LaunchedEffect(presenter) {
+        scope.launchPresenterAction { presenter.checkUpdates(forceRefresh = false) }
     }
     DesktopPluginManagementContent(
         state = state,
@@ -230,8 +233,117 @@ internal fun DesktopPluginManagementScreen(
         onBack = onBack,
         onCreateWithAI = onCreateWithAI,
         onOpenMarketplace = onOpenMarketplace,
-        marketplace = marketplace,
     )
+}
+
+@Composable
+internal fun DesktopPluginMarketplaceScreen(
+    onBack: () -> Unit,
+    presenterFactory: () -> PluginMarketplacePresenter = { PluginMarketplacePresenter() },
+) {
+    val state by producePresenter("plugin_marketplace") { remember { presenterFactory() }.invoke() }
+    DesktopPluginMarketplaceContent(
+        state = state,
+        onBack = onBack,
+    )
+}
+
+@Composable
+internal fun DesktopPluginMarketplaceContent(
+    state: PluginMarketplacePresenter.State,
+    onBack: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    val marketplaceSearch = rememberTextFieldState()
+    val currentState by rememberUpdatedState(state)
+    LaunchedEffect(marketplaceSearch) {
+        snapshotFlow { marketplaceSearch.text.toString() }.collect { currentState.setQuery(it) }
+    }
+
+    ContentDialog(
+        title = stringResource(Res.string.plugin_large_repository_title),
+        visible = state.needsRepositoryDownloadConfirmation,
+        content = { Text(stringResource(Res.string.plugin_large_repository_message)) },
+        primaryButtonText = stringResource(Res.string.plugin_continue_download),
+        closeButtonText = stringResource(Res.string.cancel),
+        onButtonClick = { button ->
+            scope.launchPresenterAction {
+                if (button == ContentDialogButton.Primary) state.confirmRepositoryDownload() else state.cancelRepositoryDownload()
+            }
+        },
+    )
+    state.pendingInstall?.let { review ->
+        PluginInstallReviewDialog(
+            review = review,
+            busy = state.busy,
+            onConfirm = { addDefaultTabs -> scope.launchPresenterAction { state.confirmInstall(addDefaultTabs) } },
+            onCancel = { scope.launchPresenterAction { state.cancelInstall() } },
+        )
+    }
+
+    Box(Modifier.fillMaxSize()) {
+        Column(
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .padding(LocalWindowPadding.current),
+        ) {
+            Row(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = screenHorizontalPadding, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                SubtleButton(onClick = onBack, iconOnly = true) {
+                    FAIcon(
+                        imageVector = FontAwesomeIcons.Solid.ArrowLeft,
+                        contentDescription = stringResource(Res.string.navigate_back),
+                    )
+                }
+                Text(
+                    text = stringResource(Res.string.plugin_marketplace),
+                    style = FluentTheme.typography.title,
+                )
+                Box(Modifier.weight(1f))
+                SubtleButton(
+                    onClick = state::refresh,
+                    disabled = state.isRefreshing || state.items.isLoading,
+                    iconOnly = true,
+                ) {
+                    FAIcon(
+                        FontAwesomeIcons.Solid.RotateRight,
+                        contentDescription = stringResource(Res.string.plugin_marketplace_refresh),
+                    )
+                }
+            }
+            Box(Modifier.fillMaxWidth().padding(horizontal = screenHorizontalPadding, vertical = 8.dp)) {
+                TextField(
+                    state = marketplaceSearch,
+                    lineLimits = TextFieldLineLimits.SingleLine,
+                    placeholder = { Text(stringResource(Res.string.plugin_marketplace_search)) },
+                    trailing = {
+                        FAIcon(
+                            FontAwesomeIcons.Solid.MagnifyingGlass,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    },
+                    modifier = Modifier.align(Alignment.CenterEnd).widthIn(min = 200.dp),
+                )
+            }
+            PluginMarketplaceList(
+                state = state,
+                onInstall = { entry -> scope.launchPresenterAction { state.inspectMarketplace(entry) } },
+                onManage = onBack,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        if (state.busy) {
+            ProgressRing(modifier = Modifier.align(Alignment.Center))
+        }
+    }
 }
 
 @Composable
@@ -242,11 +354,9 @@ internal fun DesktopPluginManagementContent(
     onBack: () -> Unit,
     onCreateWithAI: () -> Unit,
     onOpenMarketplace: () -> Unit,
-    marketplace: Boolean,
 ) {
     val window = LocalComposeWindow.current
     val scope = rememberCoroutineScope()
-    val marketplaceSearch = rememberTextFieldState()
     val installLabel = stringResource(Res.string.plugin_install)
     var showsMaintenanceMenu by remember { mutableStateOf(false) }
     var showsDevelopment by remember { mutableStateOf(false) }
@@ -331,155 +441,110 @@ internal fun DesktopPluginManagementContent(
                     )
                 }
                 Text(
-                    text = stringResource(if (marketplace) Res.string.plugin_marketplace else Res.string.settings_plugins_title),
+                    text = stringResource(Res.string.settings_plugins_title),
                     style = FluentTheme.typography.title,
                 )
                 Box(Modifier.weight(1f))
-                if (marketplace) {
+                PluginAddMenu(
+                    busy = state.busy,
+                    agentEnabled = LocalTimelineAppearance.current.aiConfig.agent,
+                    onGitHubInstall = presenter::openGitHubInstall,
+                    onCreateWithAI = onCreateWithAI,
+                    onFileInstall = {
+                        FileDialog(window, installLabel, FileDialog.LOAD).apply {
+                            file = "*.fpp"
+                            isVisible = true
+                            if (directory != null && file != null) {
+                                val path = File(directory, file).absolutePath
+                                scope.launchPresenterAction { presenter.inspect(path) }
+                            }
+                        }
+                    },
+                )
+                SubtleButton(onClick = onOpenMarketplace, disabled = state.busy, iconOnly = true) {
+                    FAIcon(FontAwesomeIcons.Solid.Store, contentDescription = stringResource(Res.string.plugin_marketplace))
+                }
+                Box {
                     SubtleButton(
-                        onClick = { presenter.loadMarketplace(forceRefresh = true) },
-                        disabled = state.marketplace.loading,
+                        onClick = { showsMaintenanceMenu = true },
+                        disabled = state.busy,
                         iconOnly = true,
                     ) {
                         FAIcon(
-                            FontAwesomeIcons.Solid.RotateRight,
-                            contentDescription = stringResource(Res.string.plugin_marketplace_refresh),
+                            imageVector = FontAwesomeIcons.Solid.EllipsisVertical,
+                            contentDescription = stringResource(Res.string.more),
+                        )
+                    }
+                    MenuFlyout(
+                        visible = showsMaintenanceMenu,
+                        onDismissRequest = { showsMaintenanceMenu = false },
+                        placement = FlyoutPlacement.BottomAlignedEnd,
+                    ) {
+                        MenuFlyoutItem(
+                            text = { Text(stringResource(Res.string.plugin_development)) },
+                            onClick = {
+                                showsMaintenanceMenu = false
+                                subsystem.development
+                                showsDevelopment = true
+                            },
+                        )
+                        MenuFlyoutItem(
+                            text = { Text(stringResource(Res.string.plugin_check_updates)) },
+                            enabled = state.plugins.any { it.sourceUrl != null },
+                            onClick = {
+                                showsMaintenanceMenu = false
+                                scope.launchPresenterAction { presenter.checkUpdates() }
+                            },
+                        )
+                        if (state.canRebuildIndex) {
+                            MenuFlyoutItem(
+                                text = { Text(stringResource(Res.string.plugin_rebuild_index)) },
+                                onClick = {
+                                    showsMaintenanceMenu = false
+                                    scope.launchPresenterAction { presenter.rebuildIndex() }
+                                },
+                            )
+                        }
+                        MenuFlyoutItem(
+                            text = { Text(stringResource(Res.string.plugin_cleanup)) },
+                            enabled = !state.canRebuildIndex,
+                            onClick = {
+                                showsMaintenanceMenu = false
+                                scope.launchPresenterAction { presenter.cleanup() }
+                            },
                         )
                     }
                 }
-                if (!marketplace) {
-                    PluginAddMenu(
-                        busy = state.busy,
-                        agentEnabled = LocalTimelineAppearance.current.aiConfig.agent,
-                        onGitHubInstall = presenter::openGitHubInstall,
-                        onCreateWithAI = onCreateWithAI,
-                        onFileInstall = {
-                            FileDialog(window, installLabel, FileDialog.LOAD).apply {
-                                file = "*.fpp"
-                                isVisible = true
-                                if (directory != null && file != null) {
-                                    val path = File(directory, file).absolutePath
-                                    scope.launchPresenterAction { presenter.inspect(path) }
-                                }
-                            }
-                        },
-                    )
-                }
-                if (!marketplace) {
-                    SubtleButton(onClick = onOpenMarketplace, disabled = state.busy, iconOnly = true) {
-                        FAIcon(FontAwesomeIcons.Solid.Store, contentDescription = stringResource(Res.string.plugin_marketplace))
-                    }
-                }
-                if (!marketplace) {
-                    Box {
-                        SubtleButton(
-                            onClick = { showsMaintenanceMenu = true },
-                            disabled = state.busy,
-                            iconOnly = true,
-                        ) {
-                            FAIcon(
-                                imageVector = FontAwesomeIcons.Solid.EllipsisVertical,
-                                contentDescription = stringResource(Res.string.more),
-                            )
-                        }
-                        MenuFlyout(
-                            visible = showsMaintenanceMenu,
-                            onDismissRequest = { showsMaintenanceMenu = false },
-                            placement = FlyoutPlacement.BottomAlignedEnd,
-                        ) {
-                            MenuFlyoutItem(
-                                text = { Text(stringResource(Res.string.plugin_development)) },
-                                onClick = {
-                                    showsMaintenanceMenu = false
-                                    subsystem.development
-                                    showsDevelopment = true
-                                },
-                            )
-                            MenuFlyoutItem(
-                                text = { Text(stringResource(Res.string.plugin_check_updates)) },
-                                enabled = state.plugins.any { it.sourceUrl != null },
-                                onClick = {
-                                    showsMaintenanceMenu = false
-                                    scope.launchPresenterAction { presenter.checkUpdates() }
-                                },
-                            )
-                            if (state.canRebuildIndex) {
-                                MenuFlyoutItem(
-                                    text = { Text(stringResource(Res.string.plugin_rebuild_index)) },
-                                    onClick = {
-                                        showsMaintenanceMenu = false
-                                        scope.launchPresenterAction { presenter.rebuildIndex() }
-                                    },
-                                )
-                            }
-                            MenuFlyoutItem(
-                                text = { Text(stringResource(Res.string.plugin_cleanup)) },
-                                enabled = !state.canRebuildIndex,
-                                onClick = {
-                                    showsMaintenanceMenu = false
-                                    scope.launchPresenterAction { presenter.cleanup() }
-                                },
-                            )
-                        }
-                    }
-                }
             }
-            if (marketplace) {
-                Box(Modifier.fillMaxWidth().padding(horizontal = screenHorizontalPadding, vertical = 8.dp)) {
-                    TextField(
-                        state = marketplaceSearch,
-                        lineLimits = TextFieldLineLimits.SingleLine,
-                        placeholder = { Text(stringResource(Res.string.plugin_marketplace_search)) },
-                        trailing = {
-                            FAIcon(
-                                FontAwesomeIcons.Solid.MagnifyingGlass,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp),
+            PluginManagementList(
+                state = state,
+                onCancelPluginUpdate = { id -> scope.launchPresenterAction { presenter.cancelPluginUpdate(id) } },
+                development =
+                    if (showsDevelopment || state.development.directory != null) {
+                        {
+                            PluginDevelopmentPanel(
+                                state = state.development,
+                                onOpen = {
+                                    DesktopSaveDialog.chooseDirectory(window, state.development.recentDirectory)?.let { directory ->
+                                        scope.launchPresenterAction { subsystem.development.open(directory.absolutePath) }
+                                    }
+                                },
+                                onReload = { confirmed -> scope.launchPresenterAction { subsystem.development.reload(confirmed) } },
+                                onCancel = { subsystem.development.cancelReview() },
+                                onStop = { scope.launchPresenterAction { subsystem.development.stop() } },
                             )
-                        },
-                        modifier = Modifier.align(Alignment.CenterEnd).widthIn(min = 200.dp),
-                    )
-                }
-                PluginMarketplaceList(
-                    state = state,
-                    onInstall = { id -> scope.launchPresenterAction { presenter.inspectMarketplace(id) } },
-                    onManage = onBack,
-                    onRefresh = { presenter.loadMarketplace(forceRefresh = true) },
-                    onIcon = presenter::marketplaceIcon,
-                    query = marketplaceSearch.text.toString(),
-                    modifier = Modifier.weight(1f),
-                )
-            } else {
-                PluginManagementList(
-                    state = state,
-                    onCancelPluginUpdate = { id -> scope.launchPresenterAction { presenter.cancelPluginUpdate(id) } },
-                    development =
-                        if (showsDevelopment || state.development.directory != null) {
-                            {
-                                PluginDevelopmentPanel(
-                                    state = state.development,
-                                    onOpen = {
-                                        DesktopSaveDialog.chooseDirectory(window, state.development.recentDirectory)?.let { directory ->
-                                            scope.launchPresenterAction { subsystem.development.open(directory.absolutePath) }
-                                        }
-                                    },
-                                    onReload = { confirmed -> scope.launchPresenterAction { subsystem.development.reload(confirmed) } },
-                                    onCancel = { subsystem.development.cancelReview() },
-                                    onStop = { scope.launchPresenterAction { subsystem.development.stop() } },
-                                )
-                            }
-                        } else {
-                            null
-                        },
-                    onUninstall = { pendingUninstallId = it },
-                    onUpdate = { pluginId -> scope.launchPresenterAction { presenter.inspectGitHubUpdate(pluginId) } },
-                    onRetryRuntime = { pluginId ->
-                        scope.launchPresenterAction { presenter.retryRuntime(pluginId) }
+                        }
+                    } else {
+                        null
                     },
-                    onToggleTimelineProcessor = presenter::setTimelineProcessorEnabled,
-                    modifier = Modifier.weight(1f),
-                )
-            }
+                onUninstall = { pendingUninstallId = it },
+                onUpdate = { pluginId -> scope.launchPresenterAction { presenter.inspectGitHubUpdate(pluginId) } },
+                onRetryRuntime = { pluginId ->
+                    scope.launchPresenterAction { presenter.retryRuntime(pluginId) }
+                },
+                onToggleTimelineProcessor = presenter::setTimelineProcessorEnabled,
+                modifier = Modifier.weight(1f),
+            )
         }
         if (state.busy) {
             ProgressRing(modifier = Modifier.align(Alignment.Center))
@@ -489,17 +554,13 @@ internal fun DesktopPluginManagementContent(
 
 @Composable
 internal fun PluginMarketplaceList(
-    state: PluginManagementStateV1,
-    onInstall: (String) -> Unit,
+    state: PluginMarketplacePresenter.State,
+    onInstall: (PluginMarketplaceEntryV1) -> Unit,
     onManage: () -> Unit,
-    onRefresh: () -> Unit,
-    onIcon: suspend (String) -> String?,
     modifier: Modifier = Modifier,
-    query: String = "",
 ) {
     val uriHandler = LocalUriHandler.current
-    val marketplace = state.marketplace
-    val plugins = marketplace.search(query)
+    val localeTag = Locale.getDefault().toLanguageTag()
     val listState = rememberLazyListState()
     Box(modifier) {
         FlareScrollBar(state = listState) {
@@ -509,7 +570,7 @@ internal fun PluginMarketplaceList(
                 contentPadding = PaddingValues(horizontal = screenHorizontalPadding, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                if (query.isBlank() && plugins.isNotEmpty()) {
+                if (state.query.isBlank() && state.items.isSuccess()) {
                     item(key = "marketplace-community-notice") {
                         InfoBar(
                             title = {},
@@ -518,41 +579,51 @@ internal fun PluginMarketplaceList(
                         )
                     }
                 }
-                if (marketplace.error != null) {
-                    item(key = "marketplace-error") {
-                        InfoBar(
-                            title = { Text(stringResource(Res.string.plugin_marketplace_failed)) },
-                            message = { if (marketplace.loaded) Text(stringResource(Res.string.plugin_marketplace_cached)) },
-                            severity = InfoBarSeverity.Warning,
-                            action = {
-                                Button(
-                                    onClick = onRefresh,
-                                    disabled = marketplace.loading,
-                                ) { Text(stringResource(Res.string.plugin_retry)) }
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                }
                 state.error?.let { error ->
                     item(key = "marketplace-install-error") {
                         ErrorInfoBar("${stringResource(Res.string.plugin_operation_failed)}: ${error.take(512)}")
                     }
                 }
-                if (marketplace.loaded && plugins.isEmpty() && !marketplace.loading) {
-                    item(key = "marketplace-empty") {
+                items(
+                    state = state.items,
+                    key = { it.id },
+                    loadingCount = 1,
+                    loadingContent = {
+                        Box(Modifier.fillParentMaxSize(), contentAlignment = Alignment.Center) {
+                            ProgressRing()
+                        }
+                    },
+                    errorContent = {
+                        InfoBar(
+                            title = { Text(stringResource(Res.string.plugin_marketplace_failed)) },
+                            message = {},
+                            severity = InfoBarSeverity.Warning,
+                            action = {
+                                Button(
+                                    onClick = { (state.items as? PagingState.Error)?.onRetry?.invoke() },
+                                ) { Text(stringResource(Res.string.plugin_retry)) }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    },
+                    emptyContent = {
                         ListEmptyView(
-                            text = stringResource(if (query.isBlank()) Res.string.plugin_marketplace_empty else Res.string.search_empty),
-                            icon = if (query.isBlank()) FontAwesomeIcons.Solid.PuzzlePiece else FontAwesomeIcons.Solid.MagnifyingGlass,
+                            text =
+                                stringResource(
+                                    if (state.query.isBlank()) Res.string.plugin_marketplace_empty else Res.string.search_empty,
+                                ),
+                            icon =
+                                if (state.query.isBlank()) FontAwesomeIcons.Solid.PuzzlePiece else FontAwesomeIcons.Solid.MagnifyingGlass,
                             modifier = Modifier.fillParentMaxSize(),
                         )
-                    }
-                }
-                items(plugins, key = { it.id }) { entry ->
-                    val iconPath by produceState<String?>(null, entry.icon) { value = onIcon(entry.id) }
+                    },
+                ) { entry ->
+                    val iconPath by produceState<String?>(null, entry.icon) { value = state.icon(entry) }
                     val managed = state.isManaged(entry.id)
+                    val localizedName = entry.localizedName(localeTag)
+                    val localizedDescription = entry.localizedDescription(localeTag)
                     PluginListCard(
-                        name = entry.name,
+                        name = localizedName,
                         iconPath = iconPath,
                         actions = {
                             if (managed) {
@@ -561,8 +632,8 @@ internal fun PluginMarketplaceList(
                                 }
                             } else {
                                 AccentButton(
-                                    onClick = { onInstall(entry.id) },
-                                    disabled = !state.canInstallFromMarketplace,
+                                    onClick = { onInstall(entry) },
+                                    disabled = !state.canInstall,
                                     modifier = Modifier.weight(1f, fill = false),
                                 ) { Text(stringResource(Res.string.plugin_marketplace_install)) }
                             }
@@ -581,15 +652,15 @@ internal fun PluginMarketplaceList(
                                 SubtleButton(onClick = { isFlyoutVisible = !isFlyoutVisible }, iconOnly = true) {
                                     FAIcon(
                                         FontAwesomeIcons.Solid.EllipsisVertical,
-                                        contentDescription = "${stringResource(Res.string.more)}: ${entry.name}",
+                                        contentDescription = "${stringResource(Res.string.more)}: $localizedName",
                                     )
                                 }
                             }
                         },
                     ) {
                         PluginRepositoryLink(entry.repositoryFullName, entry.repositoryWebUrl)
-                        if (entry.description.isNotBlank()) {
-                            Text(entry.description, style = FluentTheme.typography.body, color = FluentTheme.colors.text.text.secondary)
+                        if (localizedDescription.isNotBlank()) {
+                            Text(localizedDescription, style = FluentTheme.typography.body, color = FluentTheme.colors.text.text.secondary)
                         }
                         PluginReleaseInfo(entry.version, entry.updatedAt)
                         if (managed && !state.isInstalled(entry.id)) {
@@ -603,7 +674,7 @@ internal fun PluginMarketplaceList(
                 }
             }
         }
-        if (marketplace.loading) {
+        if (state.isRefreshing) {
             ProgressBar(modifier = Modifier.fillMaxWidth().align(Alignment.TopCenter))
         }
     }

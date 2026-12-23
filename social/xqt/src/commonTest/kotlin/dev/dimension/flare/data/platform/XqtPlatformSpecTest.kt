@@ -1,5 +1,6 @@
 package dev.dimension.flare.data.platform
 
+import dev.dimension.flare.data.model.PostMediaLayout
 import dev.dimension.flare.model.AccountType
 import dev.dimension.flare.model.MicroBlogKey
 import dev.dimension.flare.model.PlatformDeepLink
@@ -15,6 +16,11 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
 class XqtPlatformSpecTest {
+    @Test
+    fun defaultMediaLayoutIsCarousel() {
+        assertEquals(PostMediaLayout.Carousel, XqtPlatformSpec.defaultMediaLayout)
+    }
+
     @Test
     fun twitterPostDeepLinksUseStatusRoute() {
         val deepLinks = XqtPlatformSpec.deepLinks(MicroBlogKey(id = "1", host = xqtHost))

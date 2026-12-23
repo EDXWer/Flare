@@ -453,7 +453,7 @@ final class StatusMediaUIView: UIView, TimelineHeightProviding, UICollectionView
         }
     }
     private var limitMediaGridToNine: Bool = true
-    private var mediaLayout: TimelineMediaLayout = .grid
+    private var mediaLayout: PostMediaLayout = .grid
     private var carouselLeadingPadding: CGFloat = 0
     private var carouselTrailingPadding: CGFloat = 0
     private var aspectConstraint: NSLayoutConstraint?
@@ -478,7 +478,7 @@ final class StatusMediaUIView: UIView, TimelineHeightProviding, UICollectionView
             cornerRadius: CGFloat,
             singleFollowsImageAspect: Bool,
             limitMediaGridToNine: Bool,
-            mediaLayout: TimelineMediaLayout,
+            mediaLayout: PostMediaLayout,
             carouselLeadingPadding: CGFloat,
             carouselTrailingPadding: CGFloat
         ) {
@@ -626,7 +626,7 @@ final class StatusMediaUIView: UIView, TimelineHeightProviding, UICollectionView
         cornerRadius: CGFloat,
         singleFollowsImageAspect: Bool,
         limitMediaGridToNine: Bool,
-        mediaLayout: TimelineMediaLayout,
+        mediaLayout: PostMediaLayout,
         carouselLeadingPadding: CGFloat,
         carouselTrailingPadding: CGFloat
     ) {
@@ -1490,7 +1490,7 @@ final class StatusMediaContentUIView: UIView, TimelineHeightProviding {
     private var appearanceShowSensitive: Bool = false
     private var appearanceExpandMediaSize: Bool = true
     private var appearanceLimitMediaGridToNine: Bool = true
-    private var appearanceMediaLayout: TimelineMediaLayout = .grid
+    private var appearanceMediaLayout: PostMediaLayout = .grid
     private var carouselLeadingPadding: CGFloat = 0
     private var carouselTrailingPadding: CGFloat = 0
     private var showButtonConstraints: [NSLayoutConstraint] = []
@@ -1520,7 +1520,7 @@ final class StatusMediaContentUIView: UIView, TimelineHeightProviding {
             appearanceShowSensitive: Bool,
             appearanceExpandMediaSize: Bool,
             appearanceLimitMediaGridToNine: Bool,
-            appearanceMediaLayout: TimelineMediaLayout,
+            appearanceMediaLayout: PostMediaLayout,
             carouselLeadingPadding: CGFloat,
             carouselTrailingPadding: CGFloat
         ) {
@@ -1615,7 +1615,7 @@ final class StatusMediaContentUIView: UIView, TimelineHeightProviding {
         appearanceShowSensitive: Bool,
         appearanceExpandMediaSize: Bool,
         appearanceLimitMediaGridToNine: Bool,
-        appearanceMediaLayout: TimelineMediaLayout,
+        appearanceMediaLayout: PostMediaLayout,
         carouselLeadingPadding: CGFloat,
         carouselTrailingPadding: CGFloat
     ) {

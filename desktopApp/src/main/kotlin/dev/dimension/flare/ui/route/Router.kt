@@ -20,6 +20,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import androidx.navigation3.runtime.NavEntryDecorator
@@ -104,10 +105,12 @@ import dev.dimension.flare.ui.screen.rss.RssListScreen
 import dev.dimension.flare.ui.screen.serviceselect.ReloginScreen
 import dev.dimension.flare.ui.screen.serviceselect.ServiceSelectScreen
 import dev.dimension.flare.ui.screen.serviceselect.WebViewLoginScreen
+import dev.dimension.flare.ui.screen.settings.AccountEditScreen
 import dev.dimension.flare.ui.screen.settings.AgentChatScreen
 import dev.dimension.flare.ui.screen.settings.AgentHistoryScreen
 import dev.dimension.flare.ui.screen.settings.AppLoggingScreen
 import dev.dimension.flare.ui.screen.settings.DesktopPluginManagementScreen
+import dev.dimension.flare.ui.screen.settings.DesktopPluginMarketplaceScreen
 import dev.dimension.flare.ui.screen.settings.LocalCacheScreen
 import dev.dimension.flare.ui.screen.settings.LocalHistoryAgentScreen
 import dev.dimension.flare.ui.screen.settings.NostrRelaysScreen
@@ -695,6 +698,9 @@ internal fun Router(
                                 ),
                             )
                         },
+                        onEditAccountClick = {
+                            effectiveNavigate(Route.AccountEdit(it))
+                        },
                     )
                 }
 
@@ -757,6 +763,9 @@ internal fun Router(
                                 ),
                             )
                         },
+                        onEditAccountClick = {
+                            effectiveNavigate(Route.AccountEdit(it))
+                        },
                     )
                 }
 
@@ -815,8 +824,8 @@ internal fun Router(
                         toRSSManagement = {
                             effectiveNavigate(Route.RssList)
                         },
-                        toNostrRelays = {
-                            effectiveNavigate(Route.NostrRelays(it))
+                        toAccountEdit = {
+                            effectiveNavigate(Route.AccountEdit(it))
                         },
                         toPostActionLayout = {
                             effectiveNavigate(Route.PostActionLayout)
@@ -832,7 +841,7 @@ internal fun Router(
                     )
                 }
                 entry<Route.PluginMarketplace> {
-                    DesktopPluginManagementScreen(onBack = onBack, marketplace = true)
+                    DesktopPluginMarketplaceScreen(onBack = onBack)
                 }
 
                 entry<Route.PostActionLayout> {
@@ -1008,6 +1017,9 @@ internal fun Router(
                                     userKey = it,
                                 ),
                             )
+                        },
+                        onEditAccountClick = {
+                            effectiveNavigate(Route.AccountEdit(it))
                         },
                     )
                 }
@@ -1215,6 +1227,18 @@ internal fun Router(
                 entry<Route.NostrRelays> { args ->
                     NostrRelaysScreen(
                         accountKey = args.accountKey,
+                    )
+                }
+
+                entry<Route.AccountEdit> { args ->
+                    val uriHandler = LocalUriHandler.current
+                    AccountEditScreen(
+                        accountKey = args.accountKey,
+                        onBack = onBack,
+                        onNavigate = effectiveNavigate,
+                        onOpenExternalUrl = { url ->
+                            runCatching { uriHandler.openUri(DeeplinkRoute.OpenLinkDirectly(url).toUri()) }
+                        },
                     )
                 }
 

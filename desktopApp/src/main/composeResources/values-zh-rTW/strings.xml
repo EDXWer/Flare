@@ -253,6 +253,7 @@
     <string name="settings_appearance_limit_single_media_height_description">展開媒體時，等比縮小過高的單附件，減少螢幕佔用。</string>
     <string name="settings_appearance_media_layout">媒體佈局</string>
     <string name="settings_appearance_media_layout_description">選擇時間軸貼文中多個媒體項目的排列方式</string>
+    <string name="settings_appearance_media_layout_auto">自動</string>
     <string name="settings_appearance_media_layout_grid">網格</string>
     <string name="settings_appearance_media_layout_carousel">平鋪</string>
     <string name="settings_appearance_video_autoplay">影片自動播放</string>
@@ -337,6 +338,10 @@
     <string name="statues">貼文</string>
     <string name="search_unavailable">此帳號暫不支援搜尋</string>
     <string name="search_empty">沒有搜尋結果</string>
+    <string name="search_recent_accounts">最近搜尋的帳號</string>
+    <string name="search_recent_keywords">最近搜尋</string>
+    <string name="search_clear_all">清除全部</string>
+    <string name="search_for_query">搜尋「%1$s」</string>
     <string name="compose_title">發布</string>
     <string name="compose_hint">在想些什麼？</string>
     <string name="compose_poll_option_hint">選項 %1$s</string>

@@ -1,5 +1,6 @@
 package dev.dimension.flare.feature.plugin.wire
 
+import dev.dimension.flare.data.model.PostMediaLayout
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -128,6 +129,21 @@ public enum class MediaClickPolicyV1 {
     OpenTarget,
 }
 
+@Serializable
+public enum class MediaLayoutV1 {
+    @SerialName("grid")
+    Grid,
+
+    @SerialName("carousel")
+    Carousel,
+}
+
+internal fun MediaLayoutV1.toHost(): PostMediaLayout =
+    when (this) {
+        MediaLayoutV1.Grid -> PostMediaLayout.Grid
+        MediaLayoutV1.Carousel -> PostMediaLayout.Carousel
+    }
+
 @Serializable(with = PostDetailTypeV1Serializer::class)
 public enum class PostDetailTypeV1 {
     @SerialName("post")
@@ -179,6 +195,7 @@ public data class PostV1(
     val authorSubtitle: String? = null,
     val mediaClickPolicy: MediaClickPolicyV1? = null,
     val extendedVisibility: VisibilityV1? = null,
+    val preferredMediaLayout: MediaLayoutV1? = null,
 )
 
 @Serializable
@@ -271,6 +288,7 @@ public enum class HostIconV1 {
     Block,
     Mute,
     Info,
+    Settings,
 }
 
 @Serializable

@@ -149,8 +149,8 @@
 		padding-block: 0.125rem;
 		padding-inline-start: 0.75rem;
 		color: var(--post-text-readable);
-		font-size: 0.86rem;
-		line-height: 1.42;
+		font-size: 0.96rem;
+		line-height: 1.5;
 	}
 
 	.reply-preview.has-replies {
@@ -205,7 +205,7 @@
 	.reply-subtitle,
 	.reply-time {
 		color: var(--post-text-muted);
-		font-size: 0.75rem;
+		font-size: 0.82rem;
 	}
 
 	.reply-time {
@@ -231,12 +231,12 @@
 		justify-self: start;
 		min-height: 2rem;
 		color: var(--post-primary);
+		font-size: 0.84rem;
 		font-weight: 600;
 		cursor: pointer;
 	}
 
 	.reply-preview > button {
-		font-size: 0.78rem;
 		font-weight: 500;
 	}
 

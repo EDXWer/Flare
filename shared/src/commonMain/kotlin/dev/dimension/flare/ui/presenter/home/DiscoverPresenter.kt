@@ -141,6 +141,7 @@ public class DiscoverPresenter : PresenterBase<DiscoverState>() {
                 override val users = users
                 override val status = status
                 override val hashtags = hashtags
+                override val canSearch = search?.canSearch == true
                 override val canSearchPosts = search?.supports(SearchOperation.Posts) == true
                 override val hasNoRecommendations =
                     (discoverPosts || discoverProfiles || discoverHashtags) && users.isEmpty && status.isEmpty && hashtags.isEmpty
@@ -178,6 +179,7 @@ public interface DiscoverState {
     public val users: PagingState<UiProfile>
     public val status: PagingState<UiTimelineV2>
     public val hashtags: PagingState<UiHashtag>
+    public val canSearch: Boolean
     public val canSearchPosts: Boolean
     public val hasNoRecommendations: Boolean
     public val accounts: UiState<ImmutableList<UiProfile>>

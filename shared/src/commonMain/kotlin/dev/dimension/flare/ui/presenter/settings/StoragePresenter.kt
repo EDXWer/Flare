@@ -45,6 +45,7 @@ public class StoragePresenter : PresenterBase<StorageState>() {
     @Throws(Exception::class)
     public suspend fun clearCacheSuspend(): Boolean {
         cacheDatabase.clearAllTables()
+        cacheDatabase.emojiHistoryCache.clearAll()
         timelineProcessorServiceOrNull()?.clearAll()
         cacheDatabase.timelineResets.value += 1
         appDataStore.homeTimelinePreferences.updateData {
