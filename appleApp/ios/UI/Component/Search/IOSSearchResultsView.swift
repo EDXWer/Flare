@@ -9,45 +9,9 @@ struct IOSSearchResultsView: View {
     let onSelectUser: (UiProfile) -> Void
     let onRefresh: () async -> Void
 
-    @State private var tabBarHeight: CGFloat = 56
-
-    private var showsTabBar: Bool {
-        SearchTabBarLayout.shouldShowBar(
-            tabCount: state.tabs.count,
-            filterCount: state.selectedTabFilters.count
-        )
-    }
-
-    private var effectiveTopInset: CGFloat {
-        showsTabBar ? tabBarHeight : 0
-    }
-
     var body: some View {
         contentArea
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .safeAreaInset(edge: .top, spacing: 0) {
-                if showsTabBar {
-                    IOSSearchTabBar(
-                        tabs: state.tabs,
-                        selectedTabId: state.selectedTabId,
-                        filters: state.selectedTabFilters,
-                        selectedFilterId: state.selectedFilterId,
-                        onSelectTab: state.selectTab,
-                        onSelectFilter: state.selectFilter
-                    )
-                    .background {
-                        GeometryReader { proxy in
-                            Color.clear
-                                .onAppear {
-                                    tabBarHeight = proxy.size.height
-                                }
-                                .onChange(of: proxy.size.height) { _, height in
-                                    tabBarHeight = height
-                                }
-                        }
-                    }
-                }
-            }
     }
 
     @ViewBuilder
@@ -77,7 +41,6 @@ struct IOSSearchResultsView: View {
                     UITimelineCollectionView(
                         data: state.selectedTimeline,
                         detailStatusKey: nil,
-                        topContentInset: effectiveTopInset,
                         columnCount: columnCount
                     )
                     .id("timeline:\(viewId)")
@@ -89,8 +52,7 @@ struct IOSSearchResultsView: View {
                 }
             case .gallery:
                 UIGalleryTimelinePagingView(
-                    data: state.selectedTimeline,
-                    topContentInset: effectiveTopInset
+                    data: state.selectedTimeline
                 )
                 .id("gallery:\(viewId)")
                 .ignoresSafeArea(edges: .vertical)
@@ -104,7 +66,6 @@ struct IOSSearchResultsView: View {
                     UITimelineCollectionView(
                         detailStatusKey: nil,
                         userData: state.selectedUsers,
-                        topContentInset: effectiveTopInset,
                         columnCount: columnCount,
                         onUserSelected: onSelectUser
                     )

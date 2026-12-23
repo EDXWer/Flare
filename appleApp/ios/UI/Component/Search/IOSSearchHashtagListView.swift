@@ -9,55 +9,58 @@ struct IOSSearchHashtagListView: View {
     let data: PagingState<UiHashtag>
     let onSelect: (String) -> Void
 
-    private var isPlainMode: Bool {
-        timelineDisplayMode == .plain
-    }
-
     var body: some View {
-        ScrollView {
-            switch onEnum(of: data) {
-            case .empty:
-                ListEmptyView("search_empty_title", icon: .magnifyingGlass)
-                    .frame(maxWidth: .infinity, minHeight: 280)
-                    .padding(.horizontal, 16)
-            case .loading:
-                loadingList
-            case .error(let error):
-                ListErrorView(error: error.error) {
-                    _ = error.onRetry()
-                }
-                .frame(maxWidth: .infinity, minHeight: 240)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 24)
-            case .success(let success):
-                VStack(spacing: isPlainMode ? 0 : 12) {
-                    hashtagRows(success: success)
+        GeometryReader { proxy in
+            let isMultipleColumn = TimelineColumnPolicy.adaptive.columnCount(for: proxy.size.width) > 1
+            let isPlainMode = !isMultipleColumn && timelineDisplayMode == .plain
 
-                    switch onEnum(of: success.appendState) {
+            ScrollView {
+                Group {
+                    switch onEnum(of: data) {
+                    case .empty:
+                        ListEmptyView("search_empty_title", icon: .magnifyingGlass)
+                            .frame(maxWidth: .infinity, minHeight: 280)
+                            .padding(.horizontal, 16)
                     case .loading:
-                        ProgressView()
-                            .padding(.vertical, 12)
+                        loadingList(isPlainMode: isPlainMode)
                     case .error(let error):
                         ListErrorView(error: error.error) {
-                            success.retry()
+                            _ = error.onRetry()
                         }
-                        .padding(.vertical, 12)
-                    case .notLoading:
-                        EmptyView()
+                        .frame(maxWidth: .infinity, minHeight: 240)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 24)
+                    case .success(let success):
+                        VStack(spacing: isPlainMode ? 0 : 12) {
+                            hashtagRows(success: success, isPlainMode: isPlainMode)
+
+                            switch onEnum(of: success.appendState) {
+                            case .loading:
+                                ProgressView()
+                                    .padding(.vertical, 12)
+                            case .error(let error):
+                                ListErrorView(error: error.error) {
+                                    success.retry()
+                                }
+                                .padding(.vertical, 12)
+                            case .notLoading:
+                                EmptyView()
+                            }
+                        }
+                        .padding(isPlainMode ? 0 : 16)
                     }
                 }
-                .padding(isPlainMode ? 0 : 16)
+                .frame(maxWidth: isMultipleColumn ? 680 : .infinity)
+                .frame(maxWidth: .infinity)
             }
+            .scrollDismissesKeyboard(.interactively)
+            .environment(\.searchUsesPlainStyle, isPlainMode)
         }
-        .scrollDismissesKeyboard(.interactively)
-        .background(
-            (isPlainMode ? Color.flareSystemBackground : Color.flareSystemGroupedBackground)
-                .ignoresSafeArea()
-        )
+        .modifier(TimelineListBackground(columnPolicy: .adaptive))
     }
 
     @ViewBuilder
-    private var loadingList: some View {
+    private func loadingList(isPlainMode: Bool) -> some View {
         let rows = VStack(spacing: 0) {
             ForEach(0..<6, id: \.self) { index in
                 if index > 0 {
@@ -77,7 +80,7 @@ struct IOSSearchHashtagListView: View {
     }
 
     @ViewBuilder
-    private func hashtagRows(success: PagingStateSuccess<UiHashtag>) -> some View {
+    private func hashtagRows(success: PagingStateSuccess<UiHashtag>, isPlainMode: Bool) -> some View {
         let list = LazyVStack(spacing: 0) {
             ForEach(0..<Int(success.itemCount), id: \.self) { index in
                 if index > 0 {
@@ -148,7 +151,7 @@ private struct SearchHashtagLoadingRow: View {
             VStack(alignment: .leading, spacing: 4) {
                 RoundedRectangle(cornerRadius: 4, style: .continuous)
                     .fill(.quaternary)
-                    .frame(width: 140, height: 15)
+                    .frame(width: 140, height: 14)
                 RoundedRectangle(cornerRadius: 4, style: .continuous)
                     .fill(.quaternary)
                     .frame(width: 90, height: 11)

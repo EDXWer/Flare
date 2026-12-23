@@ -5,6 +5,7 @@ import SwiftUI
 
 struct SearchScreen: View {
     @Environment(\.openURL) private var openURL
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.timelineAppearance.aiConfig.agent) private var agentEnabled
 
     private let onAskAi: (String?) -> Void
@@ -12,10 +13,8 @@ struct SearchScreen: View {
     @State private var searchSuggestionsPresenter: KotlinPresenter<SearchSuggestionsState>
     @State private var phaseMachine: DiscoverSearchPhaseMachine
     @State private var searchBarText: String
-    @State private var isSearchPresented = false
-    @State private var pendingCommittedTextRestore: String?
+    @State private var isSearchPresented: Bool
     @State private var didRecordInitialQuery = false
-    @State private var didApplyInitialFocus = false
 
     init(
         accountType: AccountType,
@@ -29,6 +28,7 @@ struct SearchScreen: View {
         self.onAskAi = onAskAi
         self._phaseMachine = .init(initialValue: machine)
         self._searchBarText = .init(initialValue: machine.searchText)
+        self._isSearchPresented = .init(initialValue: true)
         self._searchPresenter = .init(
             wrappedValue: .init(
                 presenter: SearchPresenter(
@@ -50,77 +50,97 @@ struct SearchScreen: View {
         searchAccountIdentity(searchPresenter.state.selectedAccountType)
     }
 
+    private var searchBarPlacement: SearchFieldPlacement {
+        horizontalSizeClass == .regular
+            ? .automatic
+            : .navigationBarDrawer(displayMode: .always)
+    }
+
+    private var selectedSearchScopeBinding: Binding<String> {
+        Binding(
+            get: {
+                searchPresenter.state.selectedTabId
+                    ?? searchPresenter.state.tabs.first?.id
+                    ?? ""
+            },
+            set: { newTabId in
+                guard !newTabId.isEmpty else { return }
+                if newTabId != searchPresenter.state.selectedTabId {
+                    searchPresenter.state.selectTab(tabId: newTabId)
+                }
+                if phaseMachine.phase == .suggestions,
+                   !searchBarText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    commitSearch(searchBarText)
+                }
+            }
+        )
+    }
+
     var body: some View {
         phaseContent
-            .background(
-                SearchBarTextSyncBridge(
-                    committedText: phaseMachine.isShowingResults ? phaseMachine.committedQuery : nil,
-                    isSearchPresented: isSearchPresented
-                )
-            )
             .navigationTitle(Text("search", bundle: FlareAppleUILocalization.bundle))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                searchFilterToolbarItem
                 accountToolbarItem
             }
             .searchable(
                 text: $searchBarText,
                 isPresented: $isSearchPresented,
-                placement: .navigationBarDrawer(displayMode: .always)
+                placement: searchBarPlacement
             )
+            .modifier(AvoidHidingToolbarDuringSearchModifier())
+            .searchSuggestions {
+                if phaseMachine.phase == .suggestions {
+                    IOSSearchSuggestionContent(
+                        state: searchSuggestionsPresenter.state,
+                        agentEnabled: agentEnabled,
+                        onSubmitQuery: commitSearch,
+                        onSelectProfile: openSuggestedProfile,
+                        onAskAi: askAi
+                    )
+                }
+            }
+            .searchScopes(selectedSearchScopeBinding, activation: .onTextEntry) {
+                if SearchTabBarLayout.shouldShowTabStrip(tabCount: searchPresenter.state.tabs.count) {
+                    ForEach(searchPresenter.state.tabs, id: \.id) { tab in
+                        Text(tab.title.text)
+                            .tag(tab.id)
+                    }
+                }
+            }
             .onSubmit(of: .search) {
                 commitSearch(searchBarText)
             }
             .onChange(of: searchBarText) { _, newValue in
-                if isSearchPresented || phaseMachine.phase == .suggestions {
-                    phaseMachine.updateDraftText(newValue)
-                    searchSuggestionsPresenter.state.updateDraftQuery(query: newValue)
-                } else if newValue.isEmpty && phaseMachine.isShowingResults {
-                    if let restored = pendingCommittedTextRestore {
-                        pendingCommittedTextRestore = nil
-                        Task { @MainActor in
-                            if phaseMachine.isShowingResults && searchBarText.isEmpty {
-                                searchBarText = restored
-                            }
-                        }
-                    } else {
-                        phaseMachine.clearSearch()
-                        searchSuggestionsPresenter.state.updateDraftQuery(query: "")
-                        searchPresenter.state.search(query: "")
-                    }
-                } else {
-                    phaseMachine.updateDraftText(newValue)
-                    searchSuggestionsPresenter.state.updateDraftQuery(query: newValue)
+                guard isSearchPresented else { return }
+                if newValue.isEmpty && phaseMachine.isShowingResults {
+                    phaseMachine.clearSearch()
+                    phaseMachine.beginEditing()
+                    searchPresenter.state.search(query: "")
+                    searchSuggestionsPresenter.state.updateDraftQuery(query: "")
+                    return
                 }
+                if phaseMachine.isShowingResults && newValue != phaseMachine.committedQuery {
+                    phaseMachine.beginEditing()
+                }
+                phaseMachine.updateDraftText(newValue)
+                searchSuggestionsPresenter.state.updateDraftQuery(query: newValue)
             }
             .onChange(of: isSearchPresented) { _, presented in
                 if presented {
-                    pendingCommittedTextRestore = nil
-                    phaseMachine.beginEditing()
-                    if searchBarText != phaseMachine.searchText {
-                        searchBarText = phaseMachine.searchText
+                    if !phaseMachine.isShowingResults {
+                        phaseMachine.beginEditing()
                     }
+                    searchSuggestionsPresenter.state.updateDraftQuery(query: searchBarText)
                 } else {
-                    let wasEditingSuggestions = phaseMachine.phase == .suggestions
-                    phaseMachine.endEditingWithoutCommit()
-                    if phaseMachine.isShowingResults {
-                        let committed = phaseMachine.committedQuery
-                        if wasEditingSuggestions {
-                            pendingCommittedTextRestore = committed
-                        }
-                        if searchBarText != committed {
-                            Task { @MainActor in
-                                if phaseMachine.isShowingResults && !isSearchPresented {
-                                    searchBarText = committed
-                                    pendingCommittedTextRestore = nil
-                                }
-                            }
-                        }
-                    } else if !searchBarText.isEmpty {
+                    phaseMachine.clearSearch()
+                    if !searchBarText.isEmpty {
                         searchBarText = ""
                     }
+                    searchSuggestionsPresenter.state.updateDraftQuery(query: "")
+                    searchPresenter.state.search(query: "")
                 }
-                searchSuggestionsPresenter.state.updateDraftQuery(query: phaseMachine.searchText)
             }
             .onChange(of: searchAccountId) { _, _ in
                 searchSuggestionsPresenter.state.updateAccountType(
@@ -137,12 +157,7 @@ struct SearchScreen: View {
                     didRecordInitialQuery = true
                     if !phaseMachine.committedQuery.isEmpty {
                         searchSuggestionsPresenter.state.recordKeyword(keyword: phaseMachine.committedQuery)
-                    }
-                }
-                if !didApplyInitialFocus {
-                    didApplyInitialFocus = true
-                    if phaseMachine.phase == .suggestions {
-                        isSearchPresented = true
+                        dismissSearchKeyboard()
                     }
                 }
             }
@@ -150,16 +165,7 @@ struct SearchScreen: View {
 
     @ViewBuilder
     private var phaseContent: some View {
-        switch phaseMachine.phase {
-        case .discover, .suggestions:
-            IOSSearchSuggestionsView(
-                state: searchSuggestionsPresenter.state,
-                agentEnabled: agentEnabled,
-                onSubmitQuery: commitSearch,
-                onSelectProfile: openSuggestedProfile,
-                onAskAi: askAi
-            )
-        case .results:
+        if phaseMachine.isShowingResults {
             IOSSearchResultsView(
                 state: searchPresenter.state,
                 onSelectHashtag: commitSearch,
@@ -169,6 +175,27 @@ struct SearchScreen: View {
                 }
             )
             .id("results:\(searchAccountId)")
+        } else {
+            ListEmptyView("search", icon: .magnifyingGlass)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .modifier(TimelineListBackground(columnPolicy: .adaptive))
+        }
+    }
+
+    @ToolbarContentBuilder
+    private var searchFilterToolbarItem: some ToolbarContent {
+        if phaseMachine.isShowingResults,
+           SearchTabBarLayout.shouldShowFilterPicker(filterCount: searchPresenter.state.selectedTabFilters.count),
+           let selectedFilter = searchPresenter.state.selectedTabFilters.first(where: {
+               $0.id == searchPresenter.state.selectedFilterId
+           }) ?? searchPresenter.state.selectedTabFilters.first {
+            ToolbarItem(placement: .primaryAction) {
+                SearchFilterToolbarMenu(
+                    filters: searchPresenter.state.selectedTabFilters,
+                    selectedFilter: selectedFilter,
+                    onSelectFilter: searchPresenter.state.selectFilter
+                )
+            }
         }
     }
 
@@ -226,14 +253,16 @@ struct SearchScreen: View {
         searchSuggestionsPresenter.state.recordKeyword(keyword: query)
         searchSuggestionsPresenter.state.updateDraftQuery(query: query)
         searchPresenter.state.search(query: query)
-        pendingCommittedTextRestore = isSearchPresented ? query : nil
         searchBarText = query
-        isSearchPresented = false
+        if !isSearchPresented {
+            isSearchPresented = true
+        }
+        dismissSearchKeyboard()
     }
 
     private func openSuggestedProfile(_ profile: UiProfile) {
         searchSuggestionsPresenter.state.recordSearchedProfile(profile: profile)
-        isSearchPresented = false
+        dismissSearchKeyboard()
         profile.onClicked(ClickContext(launcher: AppleUriLauncher(openUrl: openURL)))
     }
 
@@ -243,7 +272,7 @@ struct SearchScreen: View {
 
     private func askAi(_ query: String?) {
         let trimmed = query?.trimmingCharacters(in: .whitespacesAndNewlines)
-        isSearchPresented = false
+        dismissSearchKeyboard()
         onAskAi(trimmed?.isEmpty == false ? trimmed : nil)
     }
 }

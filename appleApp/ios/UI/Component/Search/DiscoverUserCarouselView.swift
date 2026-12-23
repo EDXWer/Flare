@@ -159,19 +159,28 @@ private struct DiscoverUserCardPlaceholder: View {
     }
 }
 
+extension EnvironmentValues {
+    @Entry var searchUsesPlainStyle: Bool? = nil
+}
+
 struct SearchCardSurface: ViewModifier {
     @Environment(\.timelineAppearance.timelineDisplayMode) private var timelineDisplayMode
+    @Environment(\.searchUsesPlainStyle) private var searchUsesPlainStyleOverride
     let cornerRadius: CGFloat
+
+    private var isPlainStyle: Bool {
+        searchUsesPlainStyleOverride ?? (timelineDisplayMode == .plain)
+    }
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        let fillColor: Color = timelineDisplayMode == .plain
+        let fillColor: Color = isPlainStyle
             ? Color(.secondarySystemBackground)
             : Color.flareSecondarySystemGroupedBackground
         content
             .background(fillColor, in: shape)
             .overlay {
-                if timelineDisplayMode == .plain {
+                if isPlainStyle {
                     shape.strokeBorder(Color.flareSeparator.opacity(0.35), lineWidth: 0.5)
                 }
             }
