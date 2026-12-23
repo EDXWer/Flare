@@ -91,7 +91,78 @@ internal suspend fun CacheDatabase.upsertUsers(users: List<DbUser>) {
     }
     connect {
         val dao = userDao()
-        dedupedChanges.forEach { user ->
+        val reconciledChanges =
+            if (dedupedChanges.isEmpty()) {
+                emptyList()
+            } else {
+                val latestVersions =
+                    dedupedChanges
+                        .map { it.userKey }
+                        .chunked(USER_QUERY_BATCH_SIZE)
+                        .flatMap { dao.getVersionsByKeys(it) }
+                        .associateBy { it.userKey }
+                val needsMergeKeys =
+                    dedupedChanges
+                        .filter { user ->
+                            val latest = latestVersions[user.userKey] ?: return@filter false
+                            val isNew = user.userKey in newKeySet
+                            val changedSinceRead =
+                                existingVersions[user.userKey]?.let { prior ->
+                                    prior.contentFingerprint != latest.contentFingerprint ||
+                                        prior.name != latest.name ||
+                                        prior.canonicalHandle != latest.canonicalHandle ||
+                                        prior.host != latest.host
+                                } ?: false
+                            isNew || changedSinceRead
+                        }.map { it.userKey }
+                val latestRows =
+                    if (needsMergeKeys.isEmpty()) {
+                        emptyMap()
+                    } else {
+                        needsMergeKeys
+                            .chunked(USER_QUERY_BATCH_SIZE)
+                            .flatMap { dao.getByKeys(it) }
+                            .associateBy { it.userKey }
+                    }
+                val mergedChanges =
+                    dedupedChanges.mapNotNull { user ->
+                        val latestVersion = latestVersions[user.userKey]
+                        if (latestVersion == null) {
+                            user
+                        } else if (
+                            latestVersion.contentFingerprint == user.contentFingerprint &&
+                            latestVersion.name == user.name &&
+                            latestVersion.canonicalHandle == user.canonicalHandle &&
+                            latestVersion.host == user.host
+                        ) {
+                            null
+                        } else {
+                            val latestRow = latestRows[user.userKey]
+                            if (latestRow == null) {
+                                user
+                            } else {
+                                val merged = user.mergeWith(latestRow)
+                                if (merged == latestRow) null else merged
+                            }
+                        }
+                    }
+                val finalChanges =
+                    mergedChanges
+                        .asReversed()
+                        .distinctBy { it.canonicalHandle to it.host }
+                        .asReversed()
+                finalToInsert.clear()
+                finalToUpdate.clear()
+                finalChanges.forEach { user ->
+                    if (user.userKey in latestVersions) {
+                        finalToUpdate[user.userKey] = user
+                    } else {
+                        finalToInsert[user.userKey] = user
+                    }
+                }
+                finalChanges
+            }
+        reconciledChanges.forEach { user ->
             val conflictKey =
                 dao.getKeyByCanonicalHandleAndHost(
                     canonicalHandle = user.canonicalHandle,

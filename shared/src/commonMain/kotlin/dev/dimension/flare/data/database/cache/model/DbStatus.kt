@@ -84,10 +84,16 @@ internal fun UiTimelineV2.authorUserKey(): MicroBlogKey? =
     when (this) {
         is UiTimelineV2.Post -> user?.key
         is UiTimelineV2.User -> value.key
+        is UiTimelineV2.Message -> user?.key
         else -> null
     }
 
-internal fun UiTimelineV2.hasMultiUser(): Boolean = this is UiTimelineV2.UserList
+internal fun UiTimelineV2.hasMultiUser(): Boolean =
+    when (this) {
+        is UiTimelineV2.UserList -> true
+        is UiTimelineV2.User -> message?.user?.key != null && message.user.key != value.key
+        else -> false
+    }
 
 internal class DbStatusContent private constructor(
     val value: UiTimelineV2,

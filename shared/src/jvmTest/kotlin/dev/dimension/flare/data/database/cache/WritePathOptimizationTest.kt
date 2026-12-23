@@ -375,6 +375,65 @@ class WritePathOptimizationTest {
         }
 
     @Test
+    fun concurrentUserUpsertForSameNewKeyReconcilesWithoutPrimaryKeyCrash(): Unit =
+        runBlocking {
+            withTempDatabase { db, driver ->
+                val userKey = MicroBlogKey("race-user", "race.social")
+                val userA = profile(userKey, "Race A", "race-a").toDbUser()
+                val userB = profile(userKey, "Race B", "race-b").toDbUser()
+                val firstReadDone = CompletableDeferred<Unit>()
+                val secondReadDone = CompletableDeferred<Unit>()
+                val readCount = AtomicInteger(0)
+                driver.onAfterStep { sql ->
+                    if (
+                        sql.startsWith("SELECT", ignoreCase = true) &&
+                        sql.contains("FROM DbUser", ignoreCase = true) &&
+                        sql.contains("contentFingerprint", ignoreCase = true)
+                    ) {
+                        when (readCount.incrementAndGet()) {
+                            1 -> firstReadDone.complete(Unit)
+                            2 -> secondReadDone.complete(Unit)
+                        }
+                    }
+                }
+                val writerHeld = CompletableDeferred<Unit>()
+                val releaseWriter = CompletableDeferred<Unit>()
+                val holder =
+                    launch(Dispatchers.IO) {
+                        db.connect {
+                            writerHeld.complete(Unit)
+                            releaseWriter.await()
+                        }
+                    }
+                withTimeout(3_000) { writerHeld.await() }
+
+                val upsert1 = launch(Dispatchers.IO) { db.upsertUser(userA) }
+                val upsert2 = launch(Dispatchers.IO) { db.upsertUser(userB) }
+                // Let both callers finish their unlocked getVersionsByKeys read while the writer lock is held.
+                withTimeout(3_000) {
+                    firstReadDone.await()
+                    secondReadDone.await()
+                }
+                releaseWriter.complete(Unit)
+                holder.join()
+                upsert1.join()
+                upsert2.join()
+
+                val persisted = assertNotNull(db.userDao().getByKey(userKey))
+                assertTrue(persisted.name == "Race A" || persisted.name == "Race B")
+
+                // Also verify two concurrent brand-new keys claiming the same (canonicalHandle, host).
+                val sharedA = profile(MicroBlogKey("race-handle-a", "race.social"), "Shared A", "same-handle").toDbUser()
+                val sharedB = profile(MicroBlogKey("race-handle-b", "race.social"), "Shared B", "same-handle").toDbUser()
+                val jobA = launch(Dispatchers.IO) { db.upsertUser(sharedA) }
+                val jobB = launch(Dispatchers.IO) { db.upsertUser(sharedB) }
+                jobA.join()
+                jobB.join()
+                assertNotNull(db.userDao().getByCanonicalHandleAndHost(sharedA.canonicalHandle, sharedA.host))
+            }
+        }
+
+    @Test
     fun relationBlockDeletesAllSixMatchPathsAndPresentationRefsWithoutFullHydration(): Unit =
         runBlocking {
             val accountKey = MicroBlogKey("viewer", "test.social")
@@ -475,6 +534,33 @@ class WritePathOptimizationTest {
                                 post = null,
                                 accountType = accountType,
                             )
+                        val directMessageItem =
+                            UiTimelineV2.Message(
+                                user = blockedUser,
+                                statusKey = MicroBlogKey("direct-msg-1", "test.social"),
+                                icon = UiIcon.Notification,
+                                type = UiTimelineV2.Message.Type.Localized(UiTimelineV2.Message.Type.Localized.MessageId.Follow),
+                                createdAt = Instant.fromEpochMilliseconds(7_000L).toUi(),
+                                clickEvent = ClickEvent.Noop,
+                                accountType = accountType,
+                            )
+                        val userWithBlockedMessage =
+                            UiTimelineV2.User(
+                                message =
+                                    UiTimelineV2.Message(
+                                        user = blockedUser,
+                                        statusKey = MicroBlogKey("user-msg-1", "test.social"),
+                                        icon = UiIcon.Notification,
+                                        type = UiTimelineV2.Message.Type.Localized(UiTimelineV2.Message.Type.Localized.MessageId.Follow),
+                                        createdAt = Instant.fromEpochMilliseconds(8_000L).toUi(),
+                                        clickEvent = ClickEvent.Noop,
+                                        accountType = accountType,
+                                    ),
+                                value = otherUser,
+                                createdAt = Instant.fromEpochMilliseconds(8_000L).toUi(),
+                                statusKey = MicroBlogKey("user-item-with-blocked-msg", "test.social"),
+                                accountType = accountType,
+                            )
 
                         val matchedDbItems =
                             listOf(
@@ -484,6 +570,8 @@ class WritePathOptimizationTest {
                                 inlineParentWrapper,
                                 messageWrapper,
                                 userListItem,
+                                directMessageItem,
+                                userWithBlockedMessage,
                             ).mapIndexed { index, item ->
                                 TimelinePagingMapper.toDb(item, pagingKey = "home", sortId = 1_000L + index)
                             }
@@ -651,15 +739,26 @@ class WritePathOptimizationTest {
                 assertTrue(appendReturned)
                 assertEquals(listOf(brandNew.statusKey), appended.data.map { it.statusKey })
 
+                val executedQueries = driver.queries()
                 val fullScanQueries =
-                    driver.queries().filter {
+                    executedQueries.filter {
                         it.contains("SELECT statusId FROM DbPagingTimeline WHERE pagingKey", ignoreCase = true) &&
                             !it.contains("statusId IN", ignoreCase = true)
+                    }
+                val batchedPresenceQueries =
+                    executedQueries.filter {
+                        it.contains("SELECT statusId FROM DbPagingTimeline", ignoreCase = true) &&
+                            it.contains("statusId IN (?,?,?)", ignoreCase = true)
                     }
                 assertEquals(
                     0,
                     fullScanQueries.size,
                     "MixedRemoteMediator Append must not call getStatusIdsWithInlineParents: $fullScanQueries",
+                )
+                assertEquals(
+                    1,
+                    batchedPresenceQueries.size,
+                    "MixedRemoteMediator Append must batch all 3 candidate statusIds into 1 presence query, executed: $executedQueries",
                 )
             }
         }

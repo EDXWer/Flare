@@ -121,7 +121,11 @@ internal object TimelinePagingMapper {
                     isGap = data is UiTimelineV2.Gap,
                     message = presentation?.message,
                     messageRenderHash = presentation?.message?.renderHash,
-                    messageUserKey = presentation?.message?.user?.key,
+                    messageUserKey =
+                        presentation?.message?.user?.key
+                            ?: (root as? UiTimelineV2.User)?.message?.user?.key
+                            ?: (root as? UiTimelineV2.UserList)?.message?.user?.key
+                            ?: (root as? UiTimelineV2.Message)?.user?.key,
                     notificationKey = presentation?.notificationKey,
                     replyPreview = replyPreview,
                     _id = timelineId,

@@ -32,6 +32,28 @@ internal class MixedRemoteMediator(
         request: PagingRequest,
     ): PagingResult<UiTimelineV2> {
         val seenByStatusId = if (request is PagingRequest.Append) mutableMapOf<String, Boolean>() else null
+        val prefetchExclude: suspend (List<UiTimelineV2>) -> Unit =
+            if (seenByStatusId == null) {
+                {}
+            } else {
+                { items ->
+                    val uncachedIds =
+                        items
+                            .map { DbStatus.createId(it.accountType as DbAccountType, it.statusKey) }
+                            .distinct()
+                            .filter { it !in seenByStatusId }
+                    if (uncachedIds.isNotEmpty()) {
+                        val existing =
+                            database
+                                .pagingTimelineDao()
+                                .getExistingStatusOrInlineParentIds(pagingKey, uncachedIds)
+                                .toHashSet()
+                        uncachedIds.forEach { statusId ->
+                            seenByStatusId[statusId] = statusId in existing
+                        }
+                    }
+                }
+            }
         return MixedTimelinePageLoader(
             mediators.map { if (it is MixedRemoteMediator) it.pageLoader() else it },
             mergePolicy,
@@ -48,6 +70,7 @@ internal class MixedRemoteMediator(
                     }
                 }
             },
+            prefetchExclude = prefetchExclude,
         ).load(pageSize, request)
     }
 
