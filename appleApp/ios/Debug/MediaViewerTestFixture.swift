@@ -6,6 +6,7 @@ import Kingfisher
 import KotlinSharedUI
 import LazyPager
 import SwiftUI
+import UIKit
 
 /// Offline fixtures exercise the real viewer and translation settings.
 struct MediaViewerTestFixture: View {
@@ -13,6 +14,7 @@ struct MediaViewerTestFixture: View {
     @State private var dismissed = false
     @State private var medias: [any UiMedia] = []
     @State private var pastedErrorDetails = ""
+    @State private var orientationTransitions: [String] = []
     private let video = ProcessInfo.processInfo.arguments.contains("--video")
     private let indicator = ProcessInfo.processInfo.arguments.contains("--indicator")
     private let withoutPost = ProcessInfo.processInfo.arguments.contains("--without-post")
@@ -23,8 +25,11 @@ struct MediaViewerTestFixture: View {
     var body: some View {
         VStack {
             if !medias.isEmpty {
-                Button("Open media") { presented = true }
-                    .accessibilityIdentifier("media-fixture-open")
+                Button("Open media") {
+                    orientationTransitions = []
+                    presented = true
+                }
+                .accessibilityIdentifier("media-fixture-open")
             }
             if dismissed { Text("Media dismissed") }
             if ProcessInfo.processInfo.arguments.contains("--image-translation-error-fixture") {
@@ -57,6 +62,19 @@ struct MediaViewerTestFixture: View {
                 }
             }
             .background(ClearFullScreenBackground())
+            .background(
+                MediaViewerOrientationTransitionObserver { orientation in
+                    orientationTransitions.append(orientation)
+                }
+            )
+            .overlay(alignment: .topLeading) {
+                Color.clear
+                    .frame(width: 1, height: 1)
+                    .allowsHitTesting(false)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityIdentifier("media-fixture-orientation-transitions")
+                    .accessibilityValue(orientationTransitions.joined(separator: ","))
+            }
             .colorScheme(.dark)
         }
     }
@@ -220,6 +238,51 @@ extension View {
                 .frame(maxHeight: .infinity, alignment: .top)
         } else {
             self
+        }
+    }
+}
+
+private struct MediaViewerOrientationTransitionObserver: UIViewControllerRepresentable {
+    let onTransition: (String) -> Void
+
+    func makeUIViewController(context: Context) -> ObserverViewController {
+        ObserverViewController(onTransition: onTransition)
+    }
+
+    func updateUIViewController(_ uiViewController: ObserverViewController, context: Context) {
+        uiViewController.onTransition = onTransition
+    }
+
+    final class ObserverViewController: UIViewController {
+        var onTransition: (String) -> Void
+
+        init(onTransition: @escaping (String) -> Void) {
+            self.onTransition = onTransition
+            super.init(nibName: nil, bundle: nil)
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) {
+            fatalError("init(coder:) has not been implemented")
+        }
+
+        override func loadView() {
+            let view = UIView()
+            view.backgroundColor = .clear
+            view.isUserInteractionEnabled = false
+            self.view = view
+        }
+
+        override func viewWillTransition(
+            to size: CGSize,
+            with coordinator: any UIViewControllerTransitionCoordinator
+        ) {
+            super.viewWillTransition(to: size, with: coordinator)
+            guard coordinator.targetTransform != .identity else { return }
+            let label = size.width > size.height ? "landscape" : "portrait"
+            DispatchQueue.main.async { [onTransition] in
+                onTransition(label)
+            }
         }
     }
 }
