@@ -2,6 +2,7 @@ package dev.dimension.flare.ui.component
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -29,6 +30,7 @@ import dev.dimension.flare.data.model.appearance.GlobalAppearance
 import dev.dimension.flare.data.model.appearance.TimelineAppearance
 import dev.dimension.flare.model.AccountType
 import dev.dimension.flare.ui.model.UiEmoji
+import dev.dimension.flare.ui.model.UiState
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.ImmutableMap
 import kotlinx.collections.immutable.persistentListOf
@@ -310,6 +312,79 @@ class EmojiPickerTest {
         // Done dismisses picker cleanly
         compose.onNodeWithText(label(R.string.share_replies_done)).performClick()
         compose.runOnIdle { assertTrue(!showPicker) }
+    }
+
+    @Test
+    fun asyncRecentLoadingDisplaysRecentAtTopWithoutScrollingOnCompactAndExpanded() {
+        val largeCatalog =
+            persistentMapOf(
+                "Cats" to (1..36).map { i -> emoji("cat_$i", "Cats") }.toImmutableList(),
+                "Memes" to (1..24).map { i -> emoji("meme_$i", "Memes") }.toImmutableList(),
+            )
+        val recentEmoji = emoji("recent_star", "Cats")
+        var historyState by mutableStateOf<UiState<ImmutableList<UiEmoji>>>(UiState.Loading())
+        var isExpanded by mutableStateOf(false)
+
+        compose.setContent {
+            TestTheme {
+                Box(modifier = Modifier.height(320.dp)) {
+                    EmojiPickerContent(
+                        data = largeCatalog,
+                        historyState = historyState,
+                        onEmojiPick = {},
+                        isExpandedLayout = isExpanded,
+                    )
+                }
+            }
+        }
+
+        // Wait for initial Loading frame to settle before DB history arrives.
+        compose.waitForIdle()
+        compose.runOnIdle {
+            historyState = UiState.Success(persistentListOf(recentEmoji))
+        }
+
+        // Compact: Recent section and emoji must be immediately visible at the top without scrolling.
+        val recentBoundsCompact = compose.onNodeWithContentDescription("recent_star").assertIsDisplayed().getUnclippedBoundsInRoot()
+        val firstCatBoundsCompact = compose.onNodeWithContentDescription("cat_1").getUnclippedBoundsInRoot()
+        assertTrue(
+            "Expected Recent emoji (${recentBoundsCompact.top}) above first category emoji (${firstCatBoundsCompact.top})",
+            recentBoundsCompact.top < firstCatBoundsCompact.top,
+        )
+
+        // Expanded: repeat Loading -> Success transition and verify Recent is visible at top.
+        compose.runOnIdle {
+            historyState = UiState.Loading()
+            isExpanded = true
+        }
+        compose.waitForIdle()
+        compose.runOnIdle {
+            historyState = UiState.Success(persistentListOf(recentEmoji))
+        }
+
+        val recentBoundsExpanded = compose.onNodeWithContentDescription("recent_star").assertIsDisplayed().getUnclippedBoundsInRoot()
+        val firstCatBoundsExpanded = compose.onNodeWithContentDescription("cat_1").getUnclippedBoundsInRoot()
+        assertTrue(
+            "Expected Recent emoji (${recentBoundsExpanded.top}) above first category emoji (${firstCatBoundsExpanded.top}) on Expanded",
+            recentBoundsExpanded.top < firstCatBoundsExpanded.top,
+        )
+    }
+
+    @Test
+    fun searchWorksImmediatelyEvenWhileHistoryIsLoading() {
+        compose.setContent {
+            TestTheme {
+                EmojiPickerContent(
+                    data = sampleCatalog(),
+                    historyState = UiState.Loading(),
+                    onEmojiPick = {},
+                    isExpandedLayout = false,
+                )
+            }
+        }
+
+        compose.onNode(hasSetTextAction()).performTextReplacement("meow")
+        compose.onNodeWithContentDescription("blobcat").assertIsDisplayed()
     }
 
     @Composable

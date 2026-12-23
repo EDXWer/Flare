@@ -11,8 +11,10 @@ import dev.dimension.flare.di.koinInject
 import dev.dimension.flare.ui.model.UiEmoji
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.ImmutableMap
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.transform
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -107,6 +109,7 @@ public class EmojiHandler(
                             )
                         emit(decoded.data)
                     }.distinctUntilChanged()
+                    .flowOn(Dispatchers.Default)
             },
             initialValue = { memoryCache.value?.data },
         )

@@ -55,6 +55,7 @@ internal const val CACHE_DATABASE_VERSION = 59
 @ConstructedBy(CacheDatabaseConstructor::class)
 internal abstract class CacheDatabase : RoomDatabase() {
     val timelineResets = kotlinx.coroutines.flow.MutableStateFlow(0)
+    val emojiHistoryCache = EmojiHistoryMemoryCache()
 
     abstract fun emojiDao(): dev.dimension.flare.data.database.cache.dao.EmojiDao
 

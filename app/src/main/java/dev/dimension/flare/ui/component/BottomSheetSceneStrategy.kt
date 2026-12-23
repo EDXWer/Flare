@@ -62,8 +62,7 @@ private class BottomSheetScene<T : Any>(
             val scope = rememberCoroutineScope()
             val sheetState =
                 rememberBottomSheetState(
-                    initialValue =
-                        if (properties.expandFully) SheetValue.Expanded else SheetValue.PartiallyExpanded,
+                    initialValue = SheetValue.Hidden,
                     enabledValues =
                         if (properties.expandFully) {
                             setOf(SheetValue.Hidden, SheetValue.Expanded)
