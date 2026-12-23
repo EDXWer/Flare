@@ -6,6 +6,7 @@ import androidx.room3.useReaderConnection
 import androidx.room3.useWriterConnection
 import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.SQLiteDriver
+import androidx.sqlite.SQLiteException
 import androidx.sqlite.SQLiteStatement
 import androidx.sqlite.async.step
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
@@ -99,12 +100,26 @@ class CacheDatabaseTuningAndMaintenanceTest {
                         return object : SQLiteConnection by connection {
                             override fun prepare(sql: String): SQLiteStatement {
                                 val normalized = sql.trim()
-                                if (normalized.equals("PRAGMA analysis_limit = 400", ignoreCase = true)) {
-                                    analysisLimitCalls.incrementAndGet()
-                                } else if (normalized.startsWith("PRAGMA optimize", ignoreCase = true)) {
-                                    optimizeCalls.incrementAndGet()
+                                val statement = connection.prepare(sql)
+                                return when {
+                                    normalized.equals("PRAGMA analysis_limit = 400", ignoreCase = true) -> {
+                                        object : SQLiteStatement by statement {
+                                            override fun step(): Boolean {
+                                                analysisLimitCalls.incrementAndGet()
+                                                return statement.step()
+                                            }
+                                        }
+                                    }
+                                    normalized.equals("PRAGMA optimize = 0x10002", ignoreCase = true) -> {
+                                        object : SQLiteStatement by statement {
+                                            override fun step(): Boolean {
+                                                optimizeCalls.incrementAndGet()
+                                                return statement.step()
+                                            }
+                                        }
+                                    }
+                                    else -> statement
                                 }
-                                return connection.prepare(sql)
                             }
                         }
                     }
@@ -117,10 +132,9 @@ class CacheDatabaseTuningAndMaintenanceTest {
                     .build()
             val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
             try {
-                // Seed rows and run a lookup so SQLite has observed query activity on DbPagingKey.
+                // Seed rows without running a writer-side SELECT so optimize = 0x10002 must populate sqlite_stat1.
                 cache.pagingTimelineDao().insertPagingKey(DbPagingKey("seed-1", sourceHeads = "a".repeat(256)))
                 cache.pagingTimelineDao().insertPagingKey(DbPagingKey("seed-2", sourceHeads = "b".repeat(256)))
-                cache.pagingTimelineDao().getPagingKey("seed-1")
 
                 val maintenance =
                     RoomCacheDatabaseMaintenance(
@@ -197,10 +211,17 @@ class CacheDatabaseTuningAndMaintenanceTest {
                         val connection = baseDriver.open(fileName)
                         return object : SQLiteConnection by connection {
                             override fun prepare(sql: String): SQLiteStatement {
-                                if (sql.trim().equals("PRAGMA shrink_memory", ignoreCase = true)) {
-                                    shrinkCalls.incrementAndGet()
+                                val statement = connection.prepare(sql)
+                                return if (sql.trim().equals("PRAGMA shrink_memory", ignoreCase = true)) {
+                                    object : SQLiteStatement by statement {
+                                        override fun step(): Boolean {
+                                            shrinkCalls.incrementAndGet()
+                                            return statement.step()
+                                        }
+                                    }
+                                } else {
+                                    statement
                                 }
-                                return connection.prepare(sql)
                             }
                         }
                     }
@@ -284,6 +305,179 @@ class CacheDatabaseTuningAndMaintenanceTest {
                     clearedSize < peakSize / 4,
                     "Expected cleared cache.db ($clearedSize bytes) to be < 25% of peak ($peakSize bytes)",
                 )
+            } finally {
+                stopKoin()
+                cache.close()
+                app.close()
+                tempDir.toFile().deleteRecursively()
+            }
+        }
+
+    @Test
+    fun clearCacheSuspendSkipsVacuumWhenCacheReaderHoldsLock() =
+        runBlocking {
+            val tempDir = Files.createTempDirectory("flare-cache-clear-locked")
+            val appDbPath = tempDir.resolve("app.db")
+            val cacheDbPath = tempDir.resolve("cache.db")
+            val vacuumCallsAfterTruncate = AtomicInteger(0)
+            val truncateCalls = AtomicInteger(0)
+            val baseDriver = createCacheDatabaseDriver()
+            val trackingDriver =
+                object : SQLiteDriver by baseDriver {
+                    override fun open(fileName: String): SQLiteConnection {
+                        val connection = baseDriver.open(fileName)
+                        return object : SQLiteConnection by connection {
+                            override fun prepare(sql: String): SQLiteStatement {
+                                val normalized = sql.trim()
+                                val statement = connection.prepare(sql)
+                                // Intercept step() rather than prepare() because Room 3 caches prepared statements.
+                                // Room 3 clearAllTables() runs its own VACUUM before StoragePresenter calls truncateWal();
+                                // only count VACUUM steps issued after StoragePresenter's initial wal_checkpoint(TRUNCATE).
+                                return when {
+                                    normalized.equals("VACUUM", ignoreCase = true) -> {
+                                        object : SQLiteStatement by statement {
+                                            override fun step(): Boolean {
+                                                if (truncateCalls.get() > 0) {
+                                                    vacuumCallsAfterTruncate.incrementAndGet()
+                                                }
+                                                return statement.step()
+                                            }
+                                        }
+                                    }
+                                    normalized.equals("PRAGMA wal_checkpoint(TRUNCATE)", ignoreCase = true) -> {
+                                        object : SQLiteStatement by statement {
+                                            override fun step(): Boolean {
+                                                truncateCalls.incrementAndGet()
+                                                return statement.step()
+                                            }
+                                        }
+                                    }
+                                    else -> statement
+                                }
+                            }
+                        }
+                    }
+                }
+            val app =
+                Room
+                    .databaseBuilder<AppDatabase>(name = appDbPath.toAbsolutePath().toString())
+                    .setDriver(createDatabaseDriver())
+                    .setQueryCoroutineContext(Dispatchers.IO)
+                    .build()
+            val cache =
+                Room
+                    .databaseBuilder<CacheDatabase>(name = cacheDbPath.toAbsolutePath().toString())
+                    .setDriver(trackingDriver)
+                    .setQueryCoroutineContext(Dispatchers.IO)
+                    .build()
+            val fs = createTestFileSystem()
+            try {
+                startKoin {
+                    modules(
+                        module {
+                            testSingle { app }
+                            testSingle { cache }
+                            testSingle { AppDataStore(OkioFileStorage(fs, tempDir.toAbsolutePath().toString().toPath())) }
+                        },
+                    )
+                }
+
+                cache.pagingTimelineDao().insertPagingKey(DbPagingKey("locked-row"))
+                val presenter = StoragePresenter()
+                BundledSQLiteDriver().open(cacheDbPath.toAbsolutePath().toString()).use { reader ->
+                    reader.execSQL("BEGIN")
+                    reader.prepare("SELECT COUNT(*) FROM DbPagingKey").use { statement ->
+                        assertTrue(statement.step())
+                    }
+                    assertFalse(presenter.clearCacheSuspend())
+                }
+                assertNull(cache.pagingTimelineDao().getPagingKey("locked-row"))
+                assertEquals(1, truncateCalls.get())
+                assertEquals(0, vacuumCallsAfterTruncate.get())
+            } finally {
+                stopKoin()
+                cache.close()
+                app.close()
+                tempDir.toFile().deleteRecursively()
+            }
+        }
+
+    @Test
+    fun clearCacheSuspendIgnoresVacuumSqliteFullAndSkipsFollowUpTruncate() =
+        runBlocking {
+            val tempDir = Files.createTempDirectory("flare-cache-clear-full")
+            val appDbPath = tempDir.resolve("app.db")
+            val cacheDbPath = tempDir.resolve("cache.db")
+            val vacuumCallsAfterTruncate = AtomicInteger(0)
+            val truncateCalls = AtomicInteger(0)
+            val baseDriver = createCacheDatabaseDriver()
+            val failingVacuumDriver =
+                object : SQLiteDriver by baseDriver {
+                    override fun open(fileName: String): SQLiteConnection {
+                        val connection = baseDriver.open(fileName)
+                        return object : SQLiteConnection by connection {
+                            override fun prepare(sql: String): SQLiteStatement {
+                                val normalized = sql.trim()
+                                val statement = connection.prepare(sql)
+                                // Intercept step() rather than prepare() because Room 3 caches prepared statements.
+                                // Room 3 clearAllTables() runs its own VACUUM before StoragePresenter calls truncateWal();
+                                // fail only StoragePresenter's follow-up vacuumQuietly() execution.
+                                return when {
+                                    normalized.equals("VACUUM", ignoreCase = true) -> {
+                                        object : SQLiteStatement by statement {
+                                            override fun step(): Boolean {
+                                                if (truncateCalls.get() > 0) {
+                                                    vacuumCallsAfterTruncate.incrementAndGet()
+                                                    throw SQLiteException("database or disk is full")
+                                                }
+                                                return statement.step()
+                                            }
+                                        }
+                                    }
+                                    normalized.equals("PRAGMA wal_checkpoint(TRUNCATE)", ignoreCase = true) -> {
+                                        object : SQLiteStatement by statement {
+                                            override fun step(): Boolean {
+                                                truncateCalls.incrementAndGet()
+                                                return statement.step()
+                                            }
+                                        }
+                                    }
+                                    else -> statement
+                                }
+                            }
+                        }
+                    }
+                }
+            val app =
+                Room
+                    .databaseBuilder<AppDatabase>(name = appDbPath.toAbsolutePath().toString())
+                    .setDriver(createDatabaseDriver())
+                    .setQueryCoroutineContext(Dispatchers.IO)
+                    .build()
+            val cache =
+                Room
+                    .databaseBuilder<CacheDatabase>(name = cacheDbPath.toAbsolutePath().toString())
+                    .setDriver(failingVacuumDriver)
+                    .setQueryCoroutineContext(Dispatchers.IO)
+                    .build()
+            val fs = createTestFileSystem()
+            try {
+                startKoin {
+                    modules(
+                        module {
+                            testSingle { app }
+                            testSingle { cache }
+                            testSingle { AppDataStore(OkioFileStorage(fs, tempDir.toAbsolutePath().toString().toPath())) }
+                        },
+                    )
+                }
+
+                cache.pagingTimelineDao().insertPagingKey(DbPagingKey("row-before-full"))
+                val presenter = StoragePresenter()
+                assertTrue(presenter.clearCacheSuspend())
+                assertNull(cache.pagingTimelineDao().getPagingKey("row-before-full"))
+                assertEquals(1, vacuumCallsAfterTruncate.get())
+                assertEquals(1, truncateCalls.get())
             } finally {
                 stopKoin()
                 cache.close()

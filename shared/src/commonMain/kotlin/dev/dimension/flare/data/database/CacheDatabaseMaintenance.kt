@@ -57,7 +57,8 @@ internal class RoomCacheDatabaseMaintenance(
                 writer.usePrepared("PRAGMA analysis_limit = 400") { statement ->
                     statement.step()
                 }
-                writer.usePrepared("PRAGMA optimize") { statement ->
+                // 0x10002 analyzes tables lacking sqlite_stat1 entries even when reads ran on reader connections.
+                writer.usePrepared("PRAGMA optimize = 0x10002") { statement ->
                     statement.step()
                 }
             }

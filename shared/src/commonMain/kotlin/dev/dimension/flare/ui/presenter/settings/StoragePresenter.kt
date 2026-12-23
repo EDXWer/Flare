@@ -54,9 +54,10 @@ public class StoragePresenter : PresenterBase<StorageState>() {
             dev.dimension.flare.data.datastore.model
                 .HomeTimelinePreferences()
         }
-        cacheDatabase.truncateWal()
-        cacheDatabase.vacuumQuietly()
-        val cacheWalCleared = cacheDatabase.truncateWal()
+        var cacheWalCleared = cacheDatabase.truncateWal()
+        if (cacheWalCleared && cacheDatabase.vacuumQuietly()) {
+            cacheWalCleared = cacheDatabase.truncateWal()
+        }
         val appWalCleared = appDatabase.truncateWal()
         return cacheWalCleared && appWalCleared
     }
@@ -104,18 +105,10 @@ private suspend fun RoomDatabase.vacuumQuietly(): Boolean =
         true
     } catch (error: CancellationException) {
         throw error
-    } catch (error: SQLiteException) {
-        if (error.isBusyOrLocked()) {
-            false
-        } else {
-            throw error
-        }
+    } catch (_: SQLiteException) {
+        // Ignore transient busy/locked or disk-full failures after tables were already cleared.
+        false
     }
-
-private fun SQLiteException.isBusyOrLocked(): Boolean {
-    val text = message?.lowercase().orEmpty()
-    return "busy" in text || "locked" in text
-}
 
 @Immutable
 public interface StorageState {
