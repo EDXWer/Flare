@@ -98,7 +98,17 @@ public class SearchCapability(
     public fun supports(operation: SearchOperation): Boolean = operation in delegate.searchOperations
 
     public val canSearch: Boolean
-        get() = supports(SearchOperation.Posts) || supports(SearchOperation.Profiles)
+        get() =
+            supports(SearchOperation.Posts) ||
+                supports(SearchOperation.Profiles) ||
+                delegate.searchTabs("").isNotEmpty()
+
+    public fun searchTabs(query: String): ImmutableList<SearchTab> = delegate.searchTabs(query)
+
+    public val supportsRemoteSuggestions: Boolean
+        get() = delegate.supportsRemoteSearchSuggestions
+
+    public suspend fun searchSuggestions(query: String): SearchSuggestions? = delegate.searchSuggestions(query)
 
     public fun searchStatus(query: String): RemoteLoader<UiTimelineV2> = delegate.searchStatus(query)
 
@@ -163,7 +173,7 @@ private fun MicroblogDataSource.legacyCapabilitySet(): DataSourceCapabilitySet {
     val pinnableTabs = this as? PinnableTimelineTabDataSource
     return DataSourceCapabilitySet(
         timeline = TimelineCapability(this),
-        search = if (searchOperations.isNotEmpty()) SearchCapability(this) else null,
+        search = if (searchOperations.isNotEmpty() || searchTabs("").isNotEmpty()) SearchCapability(this) else null,
         profile = (this as? UserDataSource)?.let { ProfileCapability(this, it) },
         post = (this as? PostDataSource)?.let { PostCapability(this, it) },
         relation = this as? RelationDataSource,

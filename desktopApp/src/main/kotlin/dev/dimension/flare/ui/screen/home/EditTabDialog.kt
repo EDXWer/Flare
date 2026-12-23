@@ -316,6 +316,8 @@ private val UiStrings.desktopStringResource: StringResource
             UiStrings.Comments, UiStrings.ByPopularity, UiStrings.ByTime, UiStrings.Replies,
             UiStrings.Quotes, UiStrings.Relevance, UiStrings.Recency, UiStrings.Likes, UiStrings.Oldest,
             UiStrings.RepostedBy, UiStrings.LikedBy, UiStrings.Reactions, UiStrings.AllReactions,
+            UiStrings.Users, UiStrings.Hashtags, UiStrings.Top, UiStrings.Latest,
+            UiStrings.Creators, UiStrings.Realtime,
             UiStrings.QrLoginNewCode, UiStrings.QrLoginRetrySave,
             -> Res.string.ok
 

@@ -86,6 +86,18 @@ export function localizedUiString(value: UiStrings): string {
 			return m.statusDetailReactions();
 		case 'AllReactions':
 			return m.statusDetailAllReactions();
+		case 'Users':
+			return m.searchTabUsers();
+		case 'Hashtags':
+			return m.searchTabHashtags();
+		case 'Top':
+			return m.searchFilterTop();
+		case 'Latest':
+			return m.searchFilterLatest();
+		case 'Creators':
+			return m.searchTabCreators();
+		case 'Realtime':
+			return m.searchFilterRealtime();
 		case 'Reposts':
 			return m.tabSettingsFilterRepost();
 		case 'Articles':
