@@ -1066,7 +1066,9 @@ final class UITimelineCollectionViewController: UIViewController, UICollectionVi
             user: user,
             contentSizeCategory: appearance.status.preferredContentSizeCategory,
             onClicked: { [weak self] in
-                self?.onUserSelected?(user)
+                if !(user.clickEvent is ClickEventNoop) {
+                    self?.onUserSelected?(user)
+                }
                 user.onClicked(ClickContext(launcher: AppleUriLauncher(openUrl: OpenURLAction { url in
                     self?.openURL?(url)
                     return .handled

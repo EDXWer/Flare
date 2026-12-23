@@ -825,7 +825,6 @@ private fun LazyStaggeredGridScope.searchUsers(
     users.onSuccess {
         items(
             count = itemCount,
-            key = itemKey { "search_user:${it.key}" },
         ) { index ->
             val user = get(index)
             val uriHandler = LocalUriHandler.current

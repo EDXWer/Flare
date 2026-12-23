@@ -390,8 +390,8 @@ private struct RecentAccountBubble: View {
                         .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
-                .padding(.top, 4)
-                .padding(.trailing, 4)
+                .padding(.top, 10)
+                .padding(.horizontal, 10)
 
                 Button(action: onDelete) {
                     Image(fontAwesome: .xmark)
@@ -403,6 +403,8 @@ private struct RecentAccountBubble: View {
                             Circle()
                                 .strokeBorder(Color.flareSeparator.opacity(0.6), lineWidth: 0.5)
                         }
+                        .frame(width: 30, height: 30)
+                        .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(Text("delete", bundle: FlareAppleUILocalization.bundle))

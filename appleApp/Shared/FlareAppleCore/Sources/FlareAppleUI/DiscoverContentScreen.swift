@@ -15,6 +15,7 @@ public struct DiscoverContentScreen<AskAiOverlay: View>: View {
     @State private var committedSearchText = ""
     @State private var isSearchPresented = false
     @State private var isMacAccountPopoverPresented = false
+    @State private var hasInitializedSearchPresenter = false
 
     private let onAskAi: (String?) -> Void
     private let askAiOverlay: (Bool, @escaping () -> Void) -> AskAiOverlay
@@ -257,7 +258,7 @@ public struct DiscoverContentScreen<AskAiOverlay: View>: View {
         if case .success(let tagState) = onEnum(of: presenter.state.hashtags) {
             DiscoverHashtagSection(
                 hashtagsState: tagState,
-                canSearchPosts: presenter.state.canSearchPosts,
+                canSearch: presenter.state.canSearch,
                 onSelect: commitSearch
             )
         } else if case .error(let error) = onEnum(of: presenter.state.hashtags) {
@@ -303,15 +304,18 @@ public struct DiscoverContentScreen<AskAiOverlay: View>: View {
         guard presenter.state.isAccountReady else { return }
         searchSuggestionsPresenter.state.updateAccountType(accountType: presenter.state.selectedAccountType)
         if recreatePresenter {
+            let preservedTabId = hasInitializedSearchPresenter ? searchPresenter.state.selectedTabId : nil
+            hasInitializedSearchPresenter = true
             searchPresenter = KotlinPresenter(
                 presenter: SearchPresenter(
                     accountType: presenter.state.selectedAccountType,
                     initialQuery: query,
-                    initialTabId: nil,
+                    initialTabId: preservedTabId,
                     initialFilterId: nil
                 )
             )
         } else {
+            hasInitializedSearchPresenter = true
             searchPresenter.state.search(query: query)
         }
     }
@@ -443,7 +447,7 @@ private struct DiscoverUserSection: View {
 
 private struct DiscoverHashtagSection: View {
     let hashtagsState: PagingStateSuccess<UiHashtag>
-    let canSearchPosts: Bool
+    let canSearch: Bool
     let onSelect: (String) -> Void
 
     var body: some View {
@@ -476,7 +480,7 @@ private struct DiscoverHashtagSection: View {
                         .padding(.vertical, 8)
                     }
                     .buttonStyle(.plain)
-                    .disabled(!canSearchPosts)
+                    .disabled(!canSearch)
                     .background(
                         Color.flareSecondarySystemGroupedBackground,
                         in: RoundedRectangle(cornerRadius: 8, style: .continuous)

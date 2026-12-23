@@ -19,6 +19,7 @@ import dev.dimension.flare.data.datasource.microblog.SearchOperation
 import dev.dimension.flare.data.datasource.microblog.SearchTab
 import dev.dimension.flare.data.datasource.microblog.SearchTabFilter
 import dev.dimension.flare.data.datasource.microblog.SearchTabFilterOption
+import dev.dimension.flare.data.datasource.microblog.SearchTabKind
 import dev.dimension.flare.data.datasource.microblog.paging.PagingRequest
 import dev.dimension.flare.data.datasource.microblog.paging.PagingResult
 import dev.dimension.flare.data.datasource.microblog.paging.RemoteLoader
@@ -318,6 +319,58 @@ class SearchPresenterTest {
             }
         }
 
+    @Test
+    fun serviceErrorWhileSearchingExposesTimelineErrorAndRecoversOnRetryAndRefresh() =
+        withFixture {
+            val guestKey = MicroBlogKey("guest", "example.social")
+            tabsByAccount[guestKey] = { _ ->
+                persistentListOf(
+                    SearchTab.timeline(id = "posts", title = UiText.Raw("Posts")) { simpleTimelineLoader("recovered") },
+                )
+            }
+            var guestDataSourceCalls = 0
+            guestDataSourceProvider = { host ->
+                guestDataSourceCalls += 1
+                if (guestDataSourceCalls <= 2) {
+                    throw IllegalStateException("service failure #$guestDataSourceCalls")
+                }
+                createFakeSource(MicroBlogKey("guest", host))
+            }
+            val guestHost = AccountType.GuestHost("example.social")
+            val states = MutableStateFlow<SearchState?>(null)
+            val job = launchSearch(states, guestHost, "flare")
+            try {
+                val firstErrorState =
+                    states.filterNotNull().first {
+                        it.selectedTabKind == SearchTabKind.Timeline && it.selectedTimeline is PagingState.Error
+                    }
+                val firstError = assertIs<PagingState.Error<*>>(firstErrorState.selectedTimeline)
+                assertEquals("service failure #1", firstError.error.message)
+                assertEquals(1, guestDataSourceCalls)
+
+                firstError.onRetry()
+                val secondErrorState =
+                    states.filterNotNull().first {
+                        guestDataSourceCalls == 2 &&
+                            it.selectedTabKind == SearchTabKind.Timeline &&
+                            (it.selectedTimeline as? PagingState.Error)?.error?.message == "service failure #2"
+                    }
+                assertIs<PagingState.Error<*>>(secondErrorState.selectedTimeline)
+
+                secondErrorState.refreshSuspend()
+                val recovered =
+                    states.filterNotNull().first {
+                        guestDataSourceCalls == 3 &&
+                            it.selectedTabKind == SearchTabKind.Timeline &&
+                            it.selectedTimeline is PagingState.Success
+                    }
+                assertEquals(3, guestDataSourceCalls)
+                assertTrue(recovered.tabs.isNotEmpty())
+            } finally {
+                job.cancelAndJoin()
+            }
+        }
+
     private fun countingTimelineLoader(
         id: String,
         loads: MutableList<String>,
@@ -391,19 +444,28 @@ class SearchPresenterTest {
         val appData = AppDataStore(storage)
         val profileHistoryRepository = SearchProfileHistoryRepository(cache, scope)
         val tabsByAccount = mutableMapOf<MicroBlogKey, (String) -> ImmutableList<SearchTab>>()
+        var guestDataSourceProvider: ((String) -> MicroblogDataSource)? = null
+        private val delegateGuest = testPlatformRegistry().defaultGuest
         val registry =
             PlatformRegistry(
                 PlatformRuntimeData(
                     platformSpecs =
                         listOf(
-                            object : PlatformSpec by testPlatformRegistry().defaultGuest {
+                            object : PlatformSpec by delegateGuest {
                                 override fun createDataSource(context: PlatformDataSourceContext): MicroblogDataSource =
                                     FakeSource(context.accountKey)
+
+                                override fun guestDataSource(
+                                    host: String,
+                                    locale: String,
+                                ): MicroblogDataSource = guestDataSourceProvider?.invoke(host) ?: delegateGuest.guestDataSource(host, locale)
                             },
                         ),
                     extraTimelineSpecs = emptyList(),
                 ),
             )
+
+        fun createFakeSource(accountKey: MicroBlogKey): MicroblogDataSource = FakeSource(accountKey)
         val repository =
             AccountRepository(
                 app,

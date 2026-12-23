@@ -203,7 +203,6 @@ struct SearchScreen: View {
 
     private func openSearchResultUser(_ profile: UiProfile) {
         searchPresenter.state.recordSelectedUserByKey(userKey: profile.key)
-        profile.onClicked(ClickContext(launcher: AppleUriLauncher(openUrl: openURL)))
     }
 
     private func askAi(_ query: String?) {

@@ -314,12 +314,13 @@ struct DiscoverScreen: View {
         let accountId = searchAccountIdentity(accountType)
         searchSuggestionsPresenter.state.updateAccountType(accountType: accountType)
         guard initializedSearchAccountId != accountId else { return }
+        let preservedTabId = initializedSearchAccountId != nil ? searchPresenter.state.selectedTabId : nil
         initializedSearchAccountId = accountId
         searchPresenter = KotlinPresenter(
             presenter: SearchPresenter(
                 accountType: accountType,
                 initialQuery: phaseMachine.committedQuery,
-                initialTabId: nil,
+                initialTabId: preservedTabId,
                 initialFilterId: nil
             )
         )
@@ -364,7 +365,6 @@ struct DiscoverScreen: View {
 
     private func openSearchResultUser(_ profile: UiProfile) {
         searchPresenter.state.recordSelectedUserByKey(userKey: profile.key)
-        profile.onClicked(ClickContext(launcher: AppleUriLauncher(openUrl: openURL)))
     }
 
     private func askAi(_ query: String?) {

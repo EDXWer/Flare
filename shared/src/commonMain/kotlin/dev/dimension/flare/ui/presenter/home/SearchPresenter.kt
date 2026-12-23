@@ -303,6 +303,7 @@ public class SearchPresenter(
                 }
             val activePage = activePageKey?.let { pages[it] }
             val serviceError = serviceState as? UiState.Error
+            val effectiveTabKind = activeTab?.kind ?: SearchTabKind.Timeline.takeIf { searching && serviceError != null }
             val selectedTimeline: PagingState<UiTimelineV2> =
                 when {
                     activePage is SearchPageState.Timeline -> {
@@ -378,7 +379,7 @@ public class SearchPresenter(
                 override val searching = searching
                 override val tabs = tabDescriptors
                 override val selectedTabId = activeTab?.id
-                override val selectedTabKind = activeTab?.kind
+                override val selectedTabKind = effectiveTabKind
                 override val selectedTabFilters = activeTab?.filter?.options ?: persistentListOf()
                 override val selectedFilterId = activeFilterId
                 override val selectedTimeline = selectedTimeline
@@ -417,6 +418,10 @@ public class SearchPresenter(
                 }
 
                 override suspend fun refreshSuspend() {
+                    if (searching && serviceError != null) {
+                        retryService()
+                        return
+                    }
                     when (activeTab?.kind) {
                         SearchTabKind.Timeline, SearchTabKind.Gallery -> selectedTimeline.refreshSuspend()
                         SearchTabKind.Users -> selectedUsers.refreshSuspend()
