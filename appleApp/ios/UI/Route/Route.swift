@@ -154,11 +154,10 @@ enum Route: Hashable, Identifiable {
                 onNavigate(.agentChat(Self.newGenericChatConversationId(), query))
             }
         case .accountManagement:
-            AccountManagementScreen()
+            AccountManagementScreen(onNavigate: onNavigate)
         case .accountEdit(let accountKey):
             AccountEditRouteScreen(
                 accountKey: accountKey,
-                onNavigate: onNavigate,
                 goBack: goBack
             )
         case .nostrRelays(let accountKey):
@@ -730,10 +729,10 @@ enum Route: Hashable, Identifiable {
 
 private struct AccountEditRouteScreen: View {
     let accountKey: MicroBlogKey
-    let onNavigate: (Route) -> Void
     let goBack: () -> Void
 
     @Environment(\.openURL) private var openURL
+    @State private var nostrRelaysAccountKey: MicroBlogKey?
     @State private var pluginSettingsPluginId: String?
 
     var body: some View {
@@ -742,7 +741,7 @@ private struct AccountEditRouteScreen: View {
             onOpenSettingDestination: { destination in
                 switch onEnum(of: destination) {
                 case .nostrRelays(let target):
-                    onNavigate(.nostrRelays(target.accountKey))
+                    nostrRelaysAccountKey = target.accountKey
                 case .pluginSettingsPage(let target):
                     pluginSettingsPluginId = target.pluginId
                 case .externalUrl(let target):
@@ -753,6 +752,9 @@ private struct AccountEditRouteScreen: View {
             },
             onDismiss: goBack
         )
+        .navigationDestination(item: $nostrRelaysAccountKey) { relaysAccountKey in
+            NostrRelaysScreen(accountKey: relaysAccountKey)
+        }
         .sheet(
             isPresented: Binding(
                 get: { pluginSettingsPluginId != nil },

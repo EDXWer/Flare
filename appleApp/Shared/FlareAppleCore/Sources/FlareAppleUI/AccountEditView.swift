@@ -70,6 +70,8 @@ struct AccountEditContentView: View {
     let onOpenSettingDestination: (AccountSettingDestination) -> Void
     let onDismiss: () -> Void
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     @State private var showDiscardAlert = false
     @State private var activeUrlTarget: AccountEditImageTarget?
     @State private var urlDraft = ""
@@ -100,6 +102,33 @@ struct AccountEditContentView: View {
 
     private var displayedSettingEntries: [AccountSettingEntry] {
         presentation.displayedSettingEntries
+    }
+
+    private var draftStatePhase: AccountEditDraftPhase {
+        guard state.availability.canEditProfile, let draftState = state.profileDraftState else {
+            return .empty
+        }
+        return switch onEnum(of: draftState) {
+        case .loading: .loading
+        case .error: .error
+        case .success: .loaded
+        }
+    }
+
+    private var keyValueRowIdsSignature: [String] {
+        guard let draftState = state.profileDraftState,
+              case .success(let success) = onEnum(of: draftState) else {
+            return []
+        }
+        return success.data.sections.flatMap { section in
+            section.fields.compactMap { field -> String? in
+                guard case .keyValueList(let kvField) = onEnum(of: field) else {
+                    return nil
+                }
+                let ids = kvField.items.map { String($0.id) }.joined(separator: ",")
+                return "\(kvField.id):\(ids)"
+            }
+        }
     }
 
     @ViewBuilder
@@ -160,6 +189,8 @@ struct AccountEditContentView: View {
                 formContent
             }
             .formStyle(.grouped)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.24), value: draftStatePhase)
+            .animation(reduceMotion ? nil : .snappy(duration: 0.28, extraBounce: 0.04), value: keyValueRowIdsSignature)
 
             Divider()
 
@@ -171,15 +202,11 @@ struct AccountEditContentView: View {
                     }
                     .keyboardShortcut(.cancelAction)
 
-                    Button(UiStrings.accountEditSave.text) {
+                    AccountEditSaveButton(isEnabled: presentation.isSaveEnabled) {
                         if state.save() {
                             onDismiss()
                         }
                     }
-                    .buttonStyle(.borderedProminent)
-                    .keyboardShortcut("s", modifiers: .command)
-                    .disabled(!presentation.isSaveEnabled)
-                    .accessibilityIdentifier("account_edit_save_button")
                 } else {
                     Button(FlareAppleUILocalization.string("done", fallback: "Done")) {
                         requestDismiss()
@@ -197,33 +224,31 @@ struct AccountEditContentView: View {
         Form {
             formContent
         }
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.24), value: draftStatePhase)
+        .animation(reduceMotion ? nil : .snappy(duration: 0.28, extraBounce: 0.04), value: keyValueRowIdsSignature)
         .navigationTitle(presentation.title.text)
-        .navigationBarTitleDisplayMode(state.availability.canEditProfile ? .inline : .large)
-        .navigationBarBackButtonHidden(shouldConfirmDiscard)
+        .navigationBarTitleDisplayMode(.inline)
         .interactiveDismissDisabled(shouldConfirmDiscard)
         .toolbar {
-            if shouldConfirmDiscard {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button {
-                        requestDismiss()
-                    } label: {
-                        Image(systemName: "chevron.backward")
+            ToolbarItem(placement: .cancellationAction) {
+                Button(role: .cancel) {
+                    requestDismiss()
+                } label: {
+                    Label {
+                        Text(UiStrings.cancel.text)
+                    } icon: {
+                        Image(systemName: "xmark")
                     }
-                    .accessibilityLabel(Text(UiStrings.cancel.text))
                 }
             }
 
             if presentation.showsSaveButton {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(UiStrings.accountEditSave.text) {
+                    AccountEditSaveButton(isEnabled: presentation.isSaveEnabled) {
                         if state.save() {
                             onDismiss()
                         }
                     }
-                    .buttonStyle(.borderedProminent)
-                    .fontWeight(.semibold)
-                    .disabled(!presentation.isSaveEnabled)
-                    .accessibilityIdentifier("account_edit_save_button")
                 }
             }
         }
@@ -499,6 +524,10 @@ struct AccountEditFormContentView: View {
     let onResetImage: (AccountEditImageTarget) -> Void
     let onOpenSettingDestination: (AccountSettingDestination) -> Void
 
+    #if os(macOS)
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    #endif
+
     private static let singleSelectNoneTag = "__flare_account_edit_none__"
 
     var body: some View {
@@ -521,11 +550,8 @@ struct AccountEditFormContentView: View {
     private func profileEditorSections(draftState: UiState<AccountEditFormState>) -> some View {
         switch onEnum(of: draftState) {
         case .loading:
-            Section {
-                ProgressView()
-                    .frame(maxWidth: .infinity, alignment: .center)
-                    .padding(.vertical, 24)
-            }
+            AccountEditLoadingPlaceholderView()
+                .transition(.opacity)
         case .error(let error):
             Section {
                 VStack(alignment: .leading, spacing: 12) {
@@ -700,6 +726,13 @@ struct AccountEditFormContentView: View {
         }
     }
 
+    private var keyValueRowTransition: AnyTransition {
+        .asymmetric(
+            insertion: .move(edge: .top).combined(with: .opacity),
+            removal: .opacity.combined(with: .scale(scale: 0.96))
+        )
+    }
+
     #if os(iOS)
     @ViewBuilder
     private func coreSlotFooter(slot: EditableTextState) -> some View {
@@ -767,6 +800,7 @@ struct AccountEditFormContentView: View {
                     }
                 }
                 .padding(.vertical, 2)
+                .transition(keyValueRowTransition)
                 .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                     Button(role: .destructive) {
                         state.removeKeyValueItem(fieldId: kvField.id, rowId: entry.id)
@@ -791,6 +825,7 @@ struct AccountEditFormContentView: View {
                             .foregroundStyle(.primary)
                     }
                 }
+                .transition(.opacity)
             }
         } header: {
             Text(kvField.label.text)
@@ -810,7 +845,8 @@ struct AccountEditFormContentView: View {
     }
     #else
     private func macKeyValueListSection(_ kvField: EditableFieldStateKeyValueList) -> some View {
-        Section {
+        let countAnimation: Animation? = reduceMotion ? nil : .snappy(duration: 0.24)
+        return Section {
             ForEach(kvField.items, id: \.id) { entry in
                 HStack(alignment: .center, spacing: 8) {
                     AccountEditControlledTextField(
@@ -851,6 +887,7 @@ struct AccountEditFormContentView: View {
                     .help(FlareAppleUILocalization.string("delete", fallback: "Delete"))
                     .accessibilityLabel(Text(FlareAppleUILocalization.string("delete", fallback: "Delete")))
                 }
+                .transition(keyValueRowTransition)
             }
 
             if kvField.items.count < Int(kvField.maxItems) {
@@ -863,6 +900,7 @@ struct AccountEditFormContentView: View {
                     .controlSize(.small)
                     Spacer()
                 }
+                .transition(.opacity)
             }
         } header: {
             HStack {
@@ -871,6 +909,8 @@ struct AccountEditFormContentView: View {
                 Text("\(kvField.items.count) / \(kvField.maxItems)")
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
+                    .contentTransition(.numericText())
+                    .animation(countAnimation, value: kvField.items.count)
             }
         } footer: {
             if kvField.description_ != nil || kvField.error != nil {
@@ -1247,6 +1287,243 @@ struct AccountEditFormContentView: View {
             UiStrings.accountEditErrorInvalidUrl.text
         case .invalidDate:
             UiStrings.accountEditErrorInvalidDate.text
+        }
+    }
+}
+
+private enum AccountEditDraftPhase: Equatable {
+    case empty
+    case loading
+    case error
+    case loaded
+}
+
+private struct AccountEditSaveButton: View {
+    let isEnabled: Bool
+    let action: () -> Void
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let transitionAnimation: Animation? = reduceMotion ? nil : .snappy(duration: 0.24)
+        Button(UiStrings.accountEditSave.text, action: action)
+            .buttonStyle(.borderedProminent)
+            #if os(iOS)
+            .fontWeight(.semibold)
+            #elseif os(macOS)
+            .keyboardShortcut("s", modifiers: .command)
+            #endif
+            .disabled(!isEnabled)
+            .opacity(isEnabled ? 1.0 : 0.85)
+            .scaleEffect(reduceMotion || isEnabled ? 1.0 : 0.96)
+            .animation(transitionAnimation, value: isEnabled)
+            .accessibilityIdentifier("account_edit_save_button")
+    }
+}
+
+private struct AccountEditShimmerShape<S: Shape>: View {
+    let shape: S
+    let fillStyle: FillStyle
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var phase: CGFloat = 0
+
+    init(_ shape: S, fillStyle: FillStyle = FillStyle()) {
+        self.shape = shape
+        self.fillStyle = fillStyle
+    }
+
+    var body: some View {
+        let baseOpacity = colorScheme == .dark ? 0.14 : 0.085
+        let highlightOpacity = colorScheme == .dark ? 0.16 : 0.55
+
+        shape
+            .fill(Color.primary.opacity(baseOpacity), style: fillStyle)
+            .overlay {
+                if !reduceMotion {
+                    GeometryReader { proxy in
+                        let width = max(proxy.size.width, 1)
+                        let shimmerWidth = max(width * 0.65, 90)
+                        let travel = width + shimmerWidth * 2
+                        LinearGradient(
+                            colors: [
+                                .clear,
+                                Color.white.opacity(highlightOpacity),
+                                .clear,
+                            ],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                        .frame(width: shimmerWidth)
+                        .offset(x: -shimmerWidth + phase * travel)
+                    }
+                    .allowsHitTesting(false)
+                }
+            }
+            .clipShape(shape, style: fillStyle)
+            .task(id: reduceMotion) {
+                phase = 0
+                guard !reduceMotion else { return }
+                await Task.yield()
+                guard !Task.isCancelled else { return }
+                withAnimation(.linear(duration: 1.35).repeatForever(autoreverses: false)) {
+                    phase = 1
+                }
+            }
+            .onDisappear {
+                phase = 0
+            }
+    }
+}
+
+private struct AccountEditSkeletonBone: View {
+    let cornerRadius: CGFloat
+
+    init(cornerRadius: CGFloat = 6) {
+        self.cornerRadius = cornerRadius
+    }
+
+    var body: some View {
+        AccountEditShimmerShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+    }
+}
+
+private struct AccountEditLoadingPlaceholderView: View {
+    #if os(iOS)
+    private let bannerHeight: CGFloat = 144
+    private let avatarSize: CGFloat = 88
+    #else
+    private let bannerHeight: CGFloat = 140
+    private let avatarSize: CGFloat = 84
+    #endif
+
+    #if os(iOS)
+    private var ringColor: Color {
+        Color(uiColor: .systemGroupedBackground)
+    }
+    #endif
+
+    var body: some View {
+        Section {
+            heroSkeleton
+                .listRowInsets(EdgeInsets())
+                #if os(iOS)
+                .listRowBackground(Color.clear)
+                #endif
+        }
+        .accessibilityHidden(true)
+
+        Section {
+            HStack(spacing: 12) {
+                AccountEditSkeletonBone()
+                    .frame(width: 96, height: 14)
+                Spacer()
+                AccountEditSkeletonBone()
+                    #if os(iOS)
+                    .frame(width: 148, height: 15)
+                    #else
+                    .frame(width: 230, height: 22)
+                    #endif
+            }
+            .padding(.vertical, 2)
+        }
+        .accessibilityHidden(true)
+
+        Section {
+            VStack(alignment: .leading, spacing: 10) {
+                AccountEditSkeletonBone()
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 13)
+                AccountEditSkeletonBone()
+                    .frame(width: 240, height: 13)
+                AccountEditSkeletonBone()
+                    .frame(width: 164, height: 13)
+            }
+            .padding(.vertical, 6)
+        } header: {
+            AccountEditSkeletonBone(cornerRadius: 4)
+                .frame(width: 48, height: 11)
+        }
+        .accessibilityHidden(true)
+
+        Section {
+            ForEach(0..<3, id: \.self) { index in
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        AccountEditSkeletonBone()
+                            .frame(width: index == 1 ? 132 : 112, height: 14)
+                        AccountEditSkeletonBone()
+                            .frame(width: index == 1 ? 188 : 164, height: 11)
+                    }
+                    Spacer()
+                    AccountEditSkeletonBone(cornerRadius: 13)
+                        .frame(width: index == 1 ? 84 : 46, height: 26)
+                }
+                .padding(.vertical, 2)
+            }
+        } header: {
+            AccountEditSkeletonBone(cornerRadius: 4)
+                .frame(width: 112, height: 11)
+        }
+        .accessibilityHidden(true)
+    }
+
+    private var heroSkeleton: some View {
+        ZStack(alignment: .topLeading) {
+            VStack(spacing: 0) {
+                #if os(iOS)
+                AccountEditShimmerShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+                    .frame(maxWidth: .infinity)
+                    .frame(height: bannerHeight)
+                Color.clear
+                    .frame(height: avatarSize / 2 + 8)
+                #else
+                AccountEditShimmerShape(
+                    BannerAvatarCutoutShape(
+                        cornerRadius: 10,
+                        cutoutRect: CGRect(
+                            x: 16 - 3.5,
+                            y: bannerHeight - (avatarSize + 7) / 2,
+                            width: avatarSize + 7,
+                            height: avatarSize + 7
+                        )
+                    ),
+                    fillStyle: FillStyle(eoFill: true)
+                )
+                .frame(maxWidth: .infinity)
+                .frame(height: bannerHeight)
+                HStack(spacing: 8) {
+                    Spacer(minLength: 0)
+                    AccountEditSkeletonBone(cornerRadius: 6)
+                        .frame(width: 78, height: 24)
+                    AccountEditSkeletonBone(cornerRadius: 6)
+                        .frame(width: 82, height: 24)
+                }
+                .padding(.leading, avatarSize + 28)
+                .padding(.trailing, 2)
+                .padding(.top, 10)
+                .padding(.bottom, 4)
+                .frame(minHeight: avatarSize / 2 + 8, alignment: .center)
+                #endif
+            }
+
+            #if os(iOS)
+            Circle()
+                .fill(ringColor)
+                .overlay {
+                    AccountEditShimmerShape(Circle())
+                        .padding(3.5)
+                }
+                .frame(width: avatarSize, height: avatarSize)
+                .padding(.leading, 16)
+                .padding(.top, bannerHeight - avatarSize / 2)
+            #else
+            AccountEditShimmerShape(Circle())
+                .frame(width: avatarSize, height: avatarSize)
+                .padding(.leading, 16)
+                .padding(.top, bannerHeight - avatarSize / 2)
+            #endif
         }
     }
 }

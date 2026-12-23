@@ -1,5 +1,17 @@
 package dev.dimension.flare.ui.screen.settings
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -24,7 +36,10 @@ import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -37,6 +52,7 @@ import androidx.compose.ui.awt.ComposeWindow
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -84,6 +100,7 @@ import dev.dimension.flare.ui.component.FlareScrollBar
 import dev.dimension.flare.ui.component.Header
 import dev.dimension.flare.ui.component.NetworkImage
 import dev.dimension.flare.ui.component.resolveText
+import dev.dimension.flare.ui.component.shimmerPlaceholder
 import dev.dimension.flare.ui.component.toImageVector
 import dev.dimension.flare.ui.model.UiState
 import dev.dimension.flare.ui.model.UiStrings
@@ -95,6 +112,7 @@ import dev.dimension.flare.ui.presenter.settings.AccountEditPresenter
 import dev.dimension.flare.ui.presenter.settings.AccountEditState
 import dev.dimension.flare.ui.presenter.settings.EditableFieldState
 import dev.dimension.flare.ui.presenter.settings.EditableImageState
+import dev.dimension.flare.ui.presenter.settings.EditableKeyValueRow
 import dev.dimension.flare.ui.presenter.settings.EditableSectionState
 import dev.dimension.flare.ui.presenter.settings.EditableTextState
 import dev.dimension.flare.ui.route.Route
@@ -114,7 +132,6 @@ import io.github.composefluent.component.InfoBarSeverity
 import io.github.composefluent.component.MenuFlyoutContainer
 import io.github.composefluent.component.MenuFlyoutItem
 import io.github.composefluent.component.MenuFlyoutScope
-import io.github.composefluent.component.ProgressRing
 import io.github.composefluent.component.SubtleButton
 import io.github.composefluent.component.Switcher
 import io.github.composefluent.component.Text
@@ -266,16 +283,14 @@ internal fun AccountEditScreenContent(
                 )
                 Spacer(modifier = Modifier.weight(1f))
                 if (state.availability.canEditProfile) {
-                    AccentButton(
+                    DesktopAccountEditSaveButton(
+                        enabled = state.canSave,
                         onClick = {
                             if (state.save()) {
                                 onBack()
                             }
                         },
-                        disabled = !state.canSave,
-                    ) {
-                        Text(UiText.Localized(UiStrings.AccountEditSave).resolveText())
-                    }
+                    )
                 }
             }
         }
@@ -323,64 +338,80 @@ internal fun AccountEditScreenContent(
                         }
 
                         if (state.availability.canEditProfile) {
-                            when (val draftState = state.profileDraftState) {
-                                is UiState.Loading -> {
-                                    Box(
-                                        modifier =
-                                            Modifier
-                                                .fillMaxWidth()
-                                                .padding(vertical = 32.dp),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        ProgressRing()
+                            AnimatedContent(
+                                targetState = state.profileDraftState,
+                                contentKey = { draftState -> draftState?.let { it::class } },
+                                transitionSpec = {
+                                    fadeIn(tween(220)) togetherWith fadeOut(tween(150))
+                                },
+                                label = "desktopAccountEditDraftState",
+                            ) { draftState ->
+                                Column(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                                ) {
+                                    when (draftState) {
+                                        is UiState.Loading -> {
+                                            DesktopAccountEditLoadingPlaceholder()
+                                        }
+
+                                        is UiState.Error -> {
+                                            DesktopProfileDraftErrorCard(
+                                                error = draftState.throwable,
+                                                onRetry = state::retryLoad,
+                                            )
+                                        }
+
+                                        is UiState.Success -> {
+                                            DesktopAccountEditFormContent(
+                                                form = draftState.data,
+                                                state = state,
+                                                onPickBanner = {
+                                                    when (
+                                                        val result =
+                                                            pickImage(window, draftState.data.banner?.supportedMimeTypes)
+                                                    ) {
+                                                        DesktopPickImageResult.Cancelled -> {}
+
+                                                        is DesktopPickImageResult.Selected -> {
+                                                            imagePickErrorMime = null
+                                                            state.setBannerFile(result.file)
+                                                        }
+
+                                                        is DesktopPickImageResult.Rejected -> {
+                                                            imagePickErrorMime = result.mimeType ?: result.fileName
+                                                        }
+                                                    }
+                                                },
+                                                onPickAvatar = {
+                                                    when (
+                                                        val result =
+                                                            pickImage(window, draftState.data.avatar?.supportedMimeTypes)
+                                                    ) {
+                                                        DesktopPickImageResult.Cancelled -> {}
+
+                                                        is DesktopPickImageResult.Selected -> {
+                                                            imagePickErrorMime = null
+                                                            state.setAvatarFile(result.file)
+                                                        }
+
+                                                        is DesktopPickImageResult.Rejected -> {
+                                                            imagePickErrorMime = result.mimeType ?: result.fileName
+                                                        }
+                                                    }
+                                                },
+                                                onEnterBannerUrl = {
+                                                    activeUrlDialogTarget = DesktopImagePickerTarget.Banner
+                                                },
+                                                onEnterAvatarUrl = {
+                                                    activeUrlDialogTarget = DesktopImagePickerTarget.Avatar
+                                                },
+                                            )
+                                        }
+
+                                        null -> {}
                                     }
                                 }
-
-                                is UiState.Error -> {
-                                    DesktopProfileDraftErrorCard(
-                                        error = draftState.throwable,
-                                        onRetry = state::retryLoad,
-                                    )
-                                }
-
-                                is UiState.Success -> {
-                                    DesktopAccountEditFormContent(
-                                        form = draftState.data,
-                                        state = state,
-                                        onPickBanner = {
-                                            when (val result = pickImage(window, draftState.data.banner?.supportedMimeTypes)) {
-                                                DesktopPickImageResult.Cancelled -> {}
-
-                                                is DesktopPickImageResult.Selected -> {
-                                                    imagePickErrorMime = null
-                                                    state.setBannerFile(result.file)
-                                                }
-
-                                                is DesktopPickImageResult.Rejected -> {
-                                                    imagePickErrorMime = result.mimeType ?: result.fileName
-                                                }
-                                            }
-                                        },
-                                        onPickAvatar = {
-                                            when (val result = pickImage(window, draftState.data.avatar?.supportedMimeTypes)) {
-                                                DesktopPickImageResult.Cancelled -> {}
-
-                                                is DesktopPickImageResult.Selected -> {
-                                                    imagePickErrorMime = null
-                                                    state.setAvatarFile(result.file)
-                                                }
-
-                                                is DesktopPickImageResult.Rejected -> {
-                                                    imagePickErrorMime = result.mimeType ?: result.fileName
-                                                }
-                                            }
-                                        },
-                                        onEnterBannerUrl = { activeUrlDialogTarget = DesktopImagePickerTarget.Banner },
-                                        onEnterAvatarUrl = { activeUrlDialogTarget = DesktopImagePickerTarget.Avatar },
-                                    )
-                                }
-
-                                null -> {}
                             }
                         }
 
@@ -463,6 +494,180 @@ internal fun AccountEditScreenContent(
             )
         } else {
             activeUrlDialogTarget = null
+        }
+    }
+}
+
+@Composable
+private fun DesktopAccountEditSaveButton(
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scale by animateFloatAsState(
+        targetValue = if (enabled) 1f else 0.96f,
+        animationSpec = spring(stiffness = Spring.StiffnessMedium),
+        label = "desktopAccountEditSaveScale",
+    )
+    val alpha by animateFloatAsState(
+        targetValue = if (enabled) 1f else 0.82f,
+        animationSpec = tween(200),
+        label = "desktopAccountEditSaveAlpha",
+    )
+    AccentButton(
+        onClick = onClick,
+        disabled = !enabled,
+        modifier =
+            modifier.graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+                this.alpha = alpha
+            },
+    ) {
+        Text(UiText.Localized(UiStrings.AccountEditSave).resolveText())
+    }
+}
+
+@Composable
+private fun DesktopAccountEditLoadingPlaceholder(modifier: Modifier = Modifier) {
+    val cutoutRingColor = FluentTheme.colors.background.mica.base
+    val boneShape = RoundedCornerShape(4.dp)
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        // Hero banner + overlapping avatar skeleton
+        Box(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Box(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .height(AccountEditBannerHeight)
+                            .shimmerPlaceholder(visible = true, shape = AccountEditDesktopCardShape),
+                )
+                Spacer(modifier = Modifier.height(AccountEditAvatarSize / 2 + 4.dp))
+            }
+            Box(
+                modifier =
+                    Modifier
+                        .padding(start = 16.dp, top = AccountEditBannerHeight - AccountEditAvatarSize / 2)
+                        .size(AccountEditAvatarSize)
+                        .clip(CircleShape)
+                        .background(cutoutRingColor)
+                        .padding(3.dp),
+            ) {
+                Box(
+                    modifier =
+                        Modifier
+                            .fillMaxSize()
+                            .shimmerPlaceholder(visible = true, shape = CircleShape),
+                )
+            }
+        }
+
+        // Core card (Display name & Bio) skeleton
+        Layer(
+            shape = AccountEditDesktopCardShape,
+            color = FluentTheme.colors.background.card.default,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Box(
+                        modifier =
+                            Modifier
+                                .width(88.dp)
+                                .height(12.dp)
+                                .shimmerPlaceholder(visible = true, shape = boneShape),
+                    )
+                    Box(
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .height(32.dp)
+                                .shimmerPlaceholder(visible = true, shape = boneShape),
+                    )
+                }
+                ExpanderItemSeparator()
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Box(
+                        modifier =
+                            Modifier
+                                .width(48.dp)
+                                .height(12.dp)
+                                .shimmerPlaceholder(visible = true, shape = boneShape),
+                    )
+                    Box(
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .height(84.dp)
+                                .shimmerPlaceholder(visible = true, shape = boneShape),
+                    )
+                }
+            }
+        }
+
+        // Options section skeleton
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Box(
+                modifier =
+                    Modifier
+                        .width(120.dp)
+                        .height(16.dp)
+                        .shimmerPlaceholder(visible = true, shape = boneShape),
+            )
+            val rowTitleWidths = listOf(0.36f, 0.44f, 0.32f)
+            val trailingWidths = listOf(44.dp, 96.dp, 44.dp)
+            rowTitleWidths.forEachIndexed { index, widthFraction ->
+                Layer(
+                    shape = AccountEditDesktopCardShape,
+                    color = FluentTheme.colors.background.card.default,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Box(
+                                modifier =
+                                    Modifier
+                                        .fillMaxWidth(widthFraction)
+                                        .height(14.dp)
+                                        .shimmerPlaceholder(visible = true, shape = boneShape),
+                            )
+                            Box(
+                                modifier =
+                                    Modifier
+                                        .fillMaxWidth(widthFraction + 0.18f)
+                                        .height(11.dp)
+                                        .shimmerPlaceholder(visible = true, shape = boneShape),
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(16.dp))
+                        Box(
+                            modifier =
+                                Modifier
+                                    .width(trailingWidths[index])
+                                    .height(26.dp)
+                                    .shimmerPlaceholder(visible = true, shape = RoundedCornerShape(13.dp)),
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -1120,6 +1325,12 @@ private fun DesktopEditableSectionTextField(
     }
 }
 
+private class DesktopAnimatedKeyValueEntry(
+    val id: Long,
+    var lastRow: EditableKeyValueRow,
+    val visibleState: MutableTransitionState<Boolean>,
+)
+
 @Composable
 private fun DesktopEditableKeyValueListField(
     field: EditableFieldState.KeyValueList,
@@ -1135,6 +1346,77 @@ private fun DesktopEditableKeyValueListField(
     val valuePlaceholder =
         field.valuePlaceholder?.resolveText()
             ?: UiText.Localized(UiStrings.AccountEditFieldValuePlaceholder).resolveText()
+    val canAddMore = field.items.size < field.maxItems
+    val incomingById = remember(field.items) { field.items.associateBy { it.id } }
+    val itemIds = remember(field.items) { field.items.map { it.id } }
+
+    val renderedRows =
+        remember(field.id) {
+            mutableStateListOf<DesktopAnimatedKeyValueEntry>().apply {
+                field.items.forEach { row ->
+                    add(
+                        DesktopAnimatedKeyValueEntry(
+                            id = row.id,
+                            lastRow = row,
+                            visibleState = MutableTransitionState(true),
+                        ),
+                    )
+                }
+            }
+        }
+
+    SideEffect {
+        renderedRows.forEach { rendered ->
+            incomingById[rendered.id]?.let { live ->
+                rendered.lastRow = live
+            }
+        }
+    }
+
+    LaunchedEffect(itemIds) {
+        val currentIds = itemIds.toSet()
+        renderedRows.forEach { rendered ->
+            if (rendered.id in currentIds) {
+                if (!rendered.visibleState.targetState) {
+                    rendered.visibleState.targetState = true
+                }
+            } else if (rendered.visibleState.targetState) {
+                rendered.visibleState.targetState = false
+            }
+        }
+        field.items.forEachIndexed { targetIndex, incoming ->
+            if (renderedRows.none { it.id == incoming.id }) {
+                val entry =
+                    DesktopAnimatedKeyValueEntry(
+                        id = incoming.id,
+                        lastRow = incoming,
+                        visibleState = MutableTransitionState(false).apply { targetState = true },
+                    )
+                val prevId = field.items.getOrNull(targetIndex - 1)?.id
+                val insertIndex =
+                    if (prevId != null) {
+                        val prevRenderedIndex = renderedRows.indexOfFirst { it.id == prevId }
+                        if (prevRenderedIndex >= 0) prevRenderedIndex + 1 else renderedRows.size
+                    } else {
+                        0
+                    }
+                renderedRows.add(insertIndex.coerceIn(0, renderedRows.size), entry)
+            }
+        }
+    }
+
+    LaunchedEffect(renderedRows) {
+        snapshotFlow {
+            renderedRows
+                .filter { !it.visibleState.targetState && !it.visibleState.currentState && it.visibleState.isIdle }
+                .map { it.id }
+        }.collect { finishedIds ->
+            if (finishedIds.isNotEmpty()) {
+                val finishedSet = finishedIds.toSet()
+                renderedRows.removeAll { it.id in finishedSet }
+            }
+        }
+    }
 
     Layer(
         shape = AccountEditDesktopCardShape,
@@ -1143,9 +1425,11 @@ private fun DesktopEditableKeyValueListField(
     ) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
                 Text(
                     text = field.label.resolveText(),
                     style = FluentTheme.typography.bodyStrong,
@@ -1158,40 +1442,70 @@ private fun DesktopEditableKeyValueListField(
                     )
                 }
             }
-            field.items.forEach { entry ->
-                androidx.compose.runtime.key(entry.id) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+            renderedRows.forEach { rendered ->
+                key(rendered.id) {
+                    val liveEntry = incomingById[rendered.id]
+                    val entry = liveEntry ?: rendered.lastRow
+                    val rowEnabled = enabled && liveEntry != null && rendered.visibleState.targetState
+
+                    AnimatedVisibility(
+                        visibleState = rendered.visibleState,
+                        enter =
+                            expandVertically(
+                                animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                                expandFrom = Alignment.Top,
+                            ) + fadeIn(tween(200)),
+                        exit =
+                            shrinkVertically(
+                                animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                                shrinkTowards = Alignment.Top,
+                            ) + fadeOut(tween(150)),
                     ) {
-                        FluentControlledTextField(
-                            value = entry.key,
-                            onValueChange = { newKey -> onUpdateKey(entry.id, newKey) },
-                            placeholder = { Text(keyPlaceholder) },
-                            enabled = enabled,
-                            singleLine = true,
-                            modifier = Modifier.weight(1f),
-                        )
-                        FluentControlledTextField(
-                            value = entry.value,
-                            onValueChange = { newValue -> onUpdateValue(entry.id, newValue) },
-                            placeholder = { Text(valuePlaceholder) },
-                            enabled = enabled,
-                            singleLine = true,
-                            modifier = Modifier.weight(2.1f),
-                        )
-                        SubtleButton(
-                            onClick = { onRemoveItem(entry.id) },
-                            disabled = !enabled,
-                            iconOnly = true,
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            FAIcon(
-                                imageVector = FontAwesomeIcons.Solid.Trash,
-                                contentDescription = stringResource(Res.string.delete),
-                                modifier = Modifier.size(14.dp),
-                                tint = FluentTheme.colors.system.critical,
+                            FluentControlledTextField(
+                                value = entry.key,
+                                onValueChange = { newKey ->
+                                    if (rowEnabled) {
+                                        onUpdateKey(entry.id, newKey)
+                                    }
+                                },
+                                placeholder = { Text(keyPlaceholder) },
+                                enabled = rowEnabled,
+                                singleLine = true,
+                                modifier = Modifier.weight(1f),
                             )
+                            FluentControlledTextField(
+                                value = entry.value,
+                                onValueChange = { newValue ->
+                                    if (rowEnabled) {
+                                        onUpdateValue(entry.id, newValue)
+                                    }
+                                },
+                                placeholder = { Text(valuePlaceholder) },
+                                enabled = rowEnabled,
+                                singleLine = true,
+                                modifier = Modifier.weight(2.1f),
+                            )
+                            SubtleButton(
+                                onClick = {
+                                    if (rowEnabled) {
+                                        onRemoveItem(entry.id)
+                                    }
+                                },
+                                disabled = !rowEnabled,
+                                iconOnly = true,
+                            ) {
+                                FAIcon(
+                                    imageVector = FontAwesomeIcons.Solid.Trash,
+                                    contentDescription = stringResource(Res.string.delete),
+                                    modifier = Modifier.size(14.dp),
+                                    tint = FluentTheme.colors.system.critical,
+                                )
+                            }
                         }
                     }
                 }
@@ -1201,9 +1515,22 @@ private fun DesktopEditableKeyValueListField(
                     text = error.toDisplayText(),
                     style = FluentTheme.typography.caption,
                     color = FluentTheme.colors.system.critical,
+                    modifier = Modifier.padding(bottom = if (canAddMore) 10.dp else 0.dp),
                 )
             }
-            if (field.items.size < field.maxItems) {
+            AnimatedVisibility(
+                visible = canAddMore,
+                enter =
+                    expandVertically(
+                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                        expandFrom = Alignment.Top,
+                    ) + fadeIn(tween(200)),
+                exit =
+                    shrinkVertically(
+                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                        shrinkTowards = Alignment.Top,
+                    ) + fadeOut(tween(150)),
+            ) {
                 Button(
                     onClick = onAddItem,
                     disabled = !enabled,

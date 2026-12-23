@@ -4,6 +4,7 @@ import FlareAppleCore
 import FlareAppleUI
 
 struct AccountManagementScreen: View {
+    let onNavigate: (Route) -> Void
     @State private var presenter = KotlinPresenter(presenter: AccountManagementPresenter())
     @State private var tabItems: [AccountsStateAccountItem] = []
     @State private var pendingLogoutAccountKey: MicroBlogKey? = nil
@@ -124,7 +125,9 @@ struct AccountManagementScreen: View {
     @ViewBuilder
     private func accountActionButtons(for item: AccountsStateAccountItem, accountName: String?) -> some View {
         if let action = AccountEditEntryPolicy.accountManagementMenuAction(item: item) {
-            NavigationLink(value: Route.accountEdit(item.account.accountKey)) {
+            Button {
+                onNavigate(.accountEdit(item.account.accountKey))
+            } label: {
                 Label {
                     Text(action.title.text)
                 } icon: {

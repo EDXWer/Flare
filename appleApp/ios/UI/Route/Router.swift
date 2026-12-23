@@ -49,18 +49,12 @@ struct Router<Root: View>: View {
                     )
                 }
             } else {
-                NavigationStack {
-                    route.view(
-                        onNavigate: { route in navigate(route: route) },
-                        goBack: navigation.dismissSheet
-                    )
-                    .navigationDestination(for: Route.self) { destination in
-                        destination.view(
-                            onNavigate: { route in navigate(route: route) },
-                            goBack: {}
-                        )
-                    }
-                }
+                LegacySheetNavigationHost(
+                    route: route,
+                    isSheetRoute: isSheetRoute,
+                    onParentNavigate: { destination in navigate(route: destination) },
+                    onDismiss: navigation.dismissSheet
+                )
             }
         }
         .fullScreenCover(item: $navigation.cover) { route in
@@ -140,6 +134,7 @@ struct Router<Root: View>: View {
                 .statusInsight,
                 .profileInsight,
                 .profileShareSheet,
+                .accountEdit,
                 .statusAddReaction:
             return true
         default:
@@ -160,6 +155,46 @@ struct Router<Root: View>: View {
 final class DeepLinkHandler {
     var onRoute: ((Route) -> Void)?
     var onLink: ((String) -> Void)?
+}
+
+private struct LegacySheetNavigationHost: View {
+    let route: Route
+    let isSheetRoute: (Route) -> Bool
+    let onParentNavigate: (Route) -> Void
+    let onDismiss: () -> Void
+
+    @State private var nestedSheet: Route?
+
+    var body: some View {
+        NavigationStack {
+            route.view(
+                onNavigate: handleNavigate,
+                goBack: onDismiss
+            )
+            .navigationDestination(for: Route.self) { destination in
+                destination.view(
+                    onNavigate: handleNavigate,
+                    goBack: {}
+                )
+            }
+        }
+        .sheet(item: $nestedSheet) { childRoute in
+            NavigationStack {
+                childRoute.view(
+                    onNavigate: onParentNavigate,
+                    goBack: { nestedSheet = nil }
+                )
+            }
+        }
+    }
+
+    private func handleNavigate(_ destination: Route) {
+        if isSheetRoute(destination) {
+            nestedSheet = destination
+        } else {
+            onParentNavigate(destination)
+        }
+    }
 }
 
 private extension URL {

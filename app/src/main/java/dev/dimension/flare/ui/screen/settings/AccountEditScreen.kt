@@ -5,9 +5,20 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,8 +33,10 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
@@ -33,18 +46,15 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.ListItemShapes
-import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -55,13 +65,13 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.ToggleButton
-import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -76,6 +86,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -115,6 +126,7 @@ import dev.dimension.flare.ui.component.NetworkImage
 import dev.dimension.flare.ui.component.ThemeIconData
 import dev.dimension.flare.ui.component.ThemedIcon
 import dev.dimension.flare.ui.component.resolveText
+import dev.dimension.flare.ui.component.shimmerPlaceholder
 import dev.dimension.flare.ui.component.toImageVector
 import dev.dimension.flare.ui.model.UiIcon
 import dev.dimension.flare.ui.model.UiState
@@ -127,6 +139,7 @@ import dev.dimension.flare.ui.presenter.settings.AccountEditPresenter
 import dev.dimension.flare.ui.presenter.settings.AccountEditState
 import dev.dimension.flare.ui.presenter.settings.EditableFieldState
 import dev.dimension.flare.ui.presenter.settings.EditableImageState
+import dev.dimension.flare.ui.presenter.settings.EditableKeyValueRow
 import dev.dimension.flare.ui.presenter.settings.EditableSectionState
 import dev.dimension.flare.ui.presenter.settings.EditableTextState
 import dev.dimension.flare.ui.theme.screenHorizontalPadding
@@ -283,30 +296,21 @@ internal fun AccountEditScreenContent(
                 scrollBehavior = topAppBarScrollBehavior,
                 actions = {
                     if (state.availability.canEditProfile) {
-                        Button(
+                        AccountEditSaveButton(
+                            enabled = state.canSave,
                             onClick = {
                                 if (state.save()) {
                                     onBack()
                                 }
                             },
-                            shapes = ButtonDefaults.shapes(),
-                            enabled = state.canSave,
-                            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 0.dp),
-                            modifier =
-                                Modifier
-                                    .padding(end = 12.dp)
-                                    .height(38.dp),
-                        ) {
-                            Text(
-                                text = UiText.Localized(UiStrings.AccountEditSave).resolveText(),
-                                style = MaterialTheme.typography.labelLargeEmphasized,
-                            )
-                        }
+                            modifier = Modifier.padding(end = 12.dp),
+                        )
                     }
                 },
             )
         },
     ) { contentPadding ->
+        val motionScheme = MaterialTheme.motionScheme
         Column(
             modifier =
                 Modifier
@@ -318,39 +322,48 @@ internal fun AccountEditScreenContent(
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
             if (state.availability.canEditProfile) {
-                when (val draftState = state.profileDraftState) {
-                    is UiState.Loading -> {
-                        Box(
-                            modifier =
-                                Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 36.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            LoadingIndicator()
+                AnimatedContent(
+                    targetState = state.profileDraftState,
+                    contentKey = { draftState -> draftState?.let { it::class } },
+                    transitionSpec = {
+                        fadeIn(motionScheme.defaultEffectsSpec()) togetherWith
+                            fadeOut(motionScheme.fastEffectsSpec())
+                    },
+                    label = "accountEditDraftState",
+                ) { draftState ->
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(20.dp),
+                    ) {
+                        when (draftState) {
+                            is UiState.Loading -> {
+                                AccountEditLoadingPlaceholder(
+                                    modifier = Modifier.padding(horizontal = screenHorizontalPadding),
+                                )
+                            }
+
+                            is UiState.Error -> {
+                                ProfileDraftErrorCard(
+                                    error = draftState.throwable,
+                                    onRetry = state::retryLoad,
+                                    modifier = Modifier.padding(horizontal = screenHorizontalPadding),
+                                )
+                            }
+
+                            is UiState.Success -> {
+                                AccountEditFormContent(
+                                    form = draftState.data,
+                                    state = state,
+                                    bannerLocalUri = bannerLocalUri,
+                                    avatarLocalUri = avatarLocalUri,
+                                    onOpenBannerActions = { activeImageSheetTarget = ImagePickerTarget.Banner },
+                                    onOpenAvatarActions = { activeImageSheetTarget = ImagePickerTarget.Avatar },
+                                )
+                            }
+
+                            null -> {}
                         }
                     }
-
-                    is UiState.Error -> {
-                        ProfileDraftErrorCard(
-                            error = draftState.throwable,
-                            onRetry = state::retryLoad,
-                            modifier = Modifier.padding(horizontal = screenHorizontalPadding),
-                        )
-                    }
-
-                    is UiState.Success -> {
-                        AccountEditFormContent(
-                            form = draftState.data,
-                            state = state,
-                            bannerLocalUri = bannerLocalUri,
-                            avatarLocalUri = avatarLocalUri,
-                            onOpenBannerActions = { activeImageSheetTarget = ImagePickerTarget.Banner },
-                            onOpenAvatarActions = { activeImageSheetTarget = ImagePickerTarget.Avatar },
-                        )
-                    }
-
-                    null -> {}
                 }
             }
 
@@ -503,6 +516,252 @@ internal fun AccountEditScreenContent(
             )
         } else {
             activeUrlDialogTarget = null
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun AccountEditSaveButton(
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val motionScheme = MaterialTheme.motionScheme
+    val containerColor by animateColorAsState(
+        targetValue =
+            if (enabled) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
+            },
+        animationSpec = motionScheme.defaultEffectsSpec(),
+        label = "accountEditSaveContainerColor",
+    )
+    val contentColor by animateColorAsState(
+        targetValue =
+            if (enabled) {
+                MaterialTheme.colorScheme.onPrimary
+            } else {
+                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+            },
+        animationSpec = motionScheme.defaultEffectsSpec(),
+        label = "accountEditSaveContentColor",
+    )
+    val scale by animateFloatAsState(
+        targetValue = if (enabled) 1f else 0.96f,
+        animationSpec = motionScheme.fastSpatialSpec(),
+        label = "accountEditSaveScale",
+    )
+
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        shapes = ButtonDefaults.shapes(),
+        colors =
+            ButtonDefaults.buttonColors(
+                containerColor = containerColor,
+                contentColor = contentColor,
+                disabledContainerColor = containerColor,
+                disabledContentColor = contentColor,
+            ),
+        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 0.dp),
+        modifier =
+            modifier
+                .height(38.dp)
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                },
+    ) {
+        Text(
+            text = UiText.Localized(UiStrings.AccountEditSave).resolveText(),
+            style = MaterialTheme.typography.labelLargeEmphasized,
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun AccountEditLoadingPlaceholder(modifier: Modifier = Modifier) {
+    val boneColor = MaterialTheme.colorScheme.surfaceContainerHigh
+    val cutoutRingColor = MaterialTheme.colorScheme.background
+    val boneShape = RoundedCornerShape(6.dp)
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(20.dp),
+    ) {
+        // Hero banner + overlapping circular avatar skeleton
+        Box(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Box(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .height(AccountEditBannerHeight)
+                            .shimmerPlaceholder(
+                                visible = true,
+                                color = boneColor,
+                                shape = MaterialTheme.shapes.extraLarge,
+                            ),
+                )
+                Spacer(modifier = Modifier.height(AccountEditAvatarSize / 2 + 4.dp))
+            }
+            Box(
+                modifier =
+                    Modifier
+                        .padding(start = 16.dp, top = AccountEditBannerHeight - AccountEditAvatarSize / 2)
+                        .size(AccountEditAvatarSize)
+                        .clip(CircleShape)
+                        .background(cutoutRingColor)
+                        .padding(4.dp),
+            ) {
+                Box(
+                    modifier =
+                        Modifier
+                            .fillMaxSize()
+                            .shimmerPlaceholder(
+                                visible = true,
+                                color = boneColor,
+                                shape = CircleShape,
+                            ),
+                )
+            }
+        }
+
+        // Core text fields (Display name & Bio) skeleton
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
+        ) {
+            Surface(
+                shape = ListItemDefaults.segmentedShapes2(0, 2).shape,
+                color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Box(
+                        modifier =
+                            Modifier
+                                .width(92.dp)
+                                .height(12.dp)
+                                .shimmerPlaceholder(visible = true, color = boneColor, shape = boneShape),
+                    )
+                    Box(
+                        modifier =
+                            Modifier
+                                .fillMaxWidth(0.55f)
+                                .height(18.dp)
+                                .shimmerPlaceholder(visible = true, color = boneColor, shape = boneShape),
+                    )
+                }
+            }
+            Surface(
+                shape = ListItemDefaults.segmentedShapes2(1, 2).shape,
+                color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Box(
+                        modifier =
+                            Modifier
+                                .width(56.dp)
+                                .height(12.dp)
+                                .shimmerPlaceholder(visible = true, color = boneColor, shape = boneShape),
+                    )
+                    Box(
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .height(14.dp)
+                                .shimmerPlaceholder(visible = true, color = boneColor, shape = boneShape),
+                    )
+                    Box(
+                        modifier =
+                            Modifier
+                                .fillMaxWidth(0.88f)
+                                .height(14.dp)
+                                .shimmerPlaceholder(visible = true, color = boneColor, shape = boneShape),
+                    )
+                    Box(
+                        modifier =
+                            Modifier
+                                .fillMaxWidth(0.62f)
+                                .height(14.dp)
+                                .shimmerPlaceholder(visible = true, color = boneColor, shape = boneShape),
+                    )
+                }
+            }
+        }
+
+        // Section skeleton (title + 3 segmented rows)
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(
+                modifier =
+                    Modifier
+                        .padding(start = 12.dp)
+                        .width(124.dp)
+                        .height(14.dp)
+                        .shimmerPlaceholder(visible = true, color = boneColor, shape = boneShape),
+            )
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
+            ) {
+                val titleFractions = listOf(0.42f, 0.52f, 0.38f)
+                val trailingWidths = listOf(52.dp, 88.dp, 52.dp)
+                titleFractions.forEachIndexed { index, widthFraction ->
+                    Surface(
+                        shape = ListItemDefaults.segmentedShapes2(index, titleFractions.size).shape,
+                        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Box(
+                                    modifier =
+                                        Modifier
+                                            .fillMaxWidth(widthFraction)
+                                            .height(15.dp)
+                                            .shimmerPlaceholder(visible = true, color = boneColor, shape = boneShape),
+                                )
+                                Box(
+                                    modifier =
+                                        Modifier
+                                            .fillMaxWidth(widthFraction + 0.22f)
+                                            .height(11.dp)
+                                            .shimmerPlaceholder(visible = true, color = boneColor, shape = boneShape),
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(16.dp))
+                            Box(
+                                modifier =
+                                    Modifier
+                                        .width(trailingWidths[index])
+                                        .height(28.dp)
+                                        .shimmerPlaceholder(visible = true, color = boneColor, shape = CircleShape),
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -710,8 +969,7 @@ private fun ProfileImagesEditor(
                     modifier =
                         Modifier
                             .padding(start = 16.dp, top = avatarTopPadding)
-                            .size(AccountEditAvatarSize)
-                            .clickable(enabled = enabled, onClick = onOpenAvatarActions),
+                            .size(AccountEditAvatarSize),
                 ) {
                     Box(
                         modifier =
@@ -719,31 +977,48 @@ private fun ProfileImagesEditor(
                                 .fillMaxSize()
                                 .clip(CircleShape)
                                 .background(cutoutRingColor)
-                                .border(4.dp, cutoutRingColor, CircleShape),
+                                .padding(4.dp),
                     ) {
-                        EditableImagePreview(
-                            imageState = avatar,
-                            localUri = avatarLocalUri,
-                            contentDescription = avatarLabel,
-                            isAvatar = true,
-                            modifier = Modifier.fillMaxSize(),
-                        )
+                        Box(
+                            modifier =
+                                Modifier
+                                    .fillMaxSize()
+                                    .clip(CircleShape)
+                                    .clickable(enabled = enabled, onClick = onOpenAvatarActions),
+                        ) {
+                            EditableImagePreview(
+                                imageState = avatar,
+                                localUri = avatarLocalUri,
+                                contentDescription = avatarLabel,
+                                isAvatar = true,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
                     }
-                    Surface(
-                        color = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary,
-                        shape = CircleShape,
+                    Box(
                         modifier =
                             Modifier
                                 .align(Alignment.BottomEnd)
-                                .border(2.5.dp, cutoutRingColor, CircleShape),
+                                .clip(CircleShape)
+                                .background(cutoutRingColor)
+                                .padding(2.5.dp),
                     ) {
-                        FAIcon(
-                            imageVector = FontAwesomeIcons.Solid.Camera,
-                            contentDescription = avatarLabel,
-                            modifier = Modifier.padding(7.dp).size(12.dp),
-                            tint = MaterialTheme.colorScheme.onPrimary,
-                        )
+                        Box(
+                            modifier =
+                                Modifier
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.primary)
+                                    .clickable(enabled = enabled, onClick = onOpenAvatarActions)
+                                    .padding(7.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            FAIcon(
+                                imageVector = FontAwesomeIcons.Solid.Camera,
+                                contentDescription = avatarLabel,
+                                modifier = Modifier.size(12.dp),
+                                tint = MaterialTheme.colorScheme.onPrimary,
+                            )
+                        }
                     }
                 }
             }
@@ -1372,6 +1647,13 @@ private fun EditableToggleItem(
     }
 }
 
+private class AnimatedKeyValueEntry(
+    val id: Long,
+    var lastRow: EditableKeyValueRow,
+    var lastShape: Shape,
+    val visibleState: MutableTransitionState<Boolean>,
+)
+
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun EditableKeyValueListField(
@@ -1382,6 +1664,7 @@ private fun EditableKeyValueListField(
     onAddItem: () -> Unit,
     onRemoveItem: (rowId: Long) -> Unit,
 ) {
+    val motionScheme = MaterialTheme.motionScheme
     val keyPlaceholder =
         field.keyPlaceholder?.resolveText()
             ?: UiText.Localized(UiStrings.AccountEditFieldKeyPlaceholder).resolveText()
@@ -1390,6 +1673,88 @@ private fun EditableKeyValueListField(
             ?: UiText.Localized(UiStrings.AccountEditFieldValuePlaceholder).resolveText()
     val canAddMore = field.items.size < field.maxItems
     val totalSegments = field.items.size + if (canAddMore) 1 else 0
+    val defaultRowShape = ListItemDefaults.single().shape
+    val incomingById = remember(field.items) { field.items.associateBy { it.id } }
+    val itemIds = remember(field.items) { field.items.map { it.id } }
+
+    val renderedRows =
+        remember(field.id) {
+            mutableStateListOf<AnimatedKeyValueEntry>().apply {
+                field.items.forEach { row ->
+                    add(
+                        AnimatedKeyValueEntry(
+                            id = row.id,
+                            lastRow = row,
+                            lastShape = defaultRowShape,
+                            visibleState = MutableTransitionState(true),
+                        ),
+                    )
+                }
+            }
+        }
+
+    val activeShapesById =
+        itemIds
+            .mapIndexed { index, id ->
+                id to ListItemDefaults.segmentedShapes2(index, totalSegments.coerceAtLeast(1)).shape
+            }.toMap()
+
+    SideEffect {
+        renderedRows.forEach { rendered ->
+            incomingById[rendered.id]?.let { live ->
+                rendered.lastRow = live
+            }
+            activeShapesById[rendered.id]?.let { shape ->
+                rendered.lastShape = shape
+            }
+        }
+    }
+
+    LaunchedEffect(itemIds) {
+        val currentIds = itemIds.toSet()
+        renderedRows.forEach { rendered ->
+            if (rendered.id in currentIds) {
+                if (!rendered.visibleState.targetState) {
+                    rendered.visibleState.targetState = true
+                }
+            } else if (rendered.visibleState.targetState) {
+                rendered.visibleState.targetState = false
+            }
+        }
+        field.items.forEachIndexed { targetIndex, incoming ->
+            if (renderedRows.none { it.id == incoming.id }) {
+                val entry =
+                    AnimatedKeyValueEntry(
+                        id = incoming.id,
+                        lastRow = incoming,
+                        lastShape = defaultRowShape,
+                        visibleState = MutableTransitionState(false).apply { targetState = true },
+                    )
+                val prevId = field.items.getOrNull(targetIndex - 1)?.id
+                val insertIndex =
+                    if (prevId != null) {
+                        val prevRenderedIndex = renderedRows.indexOfFirst { it.id == prevId }
+                        if (prevRenderedIndex >= 0) prevRenderedIndex + 1 else renderedRows.size
+                    } else {
+                        0
+                    }
+                renderedRows.add(insertIndex.coerceIn(0, renderedRows.size), entry)
+            }
+        }
+    }
+
+    LaunchedEffect(renderedRows) {
+        snapshotFlow {
+            renderedRows
+                .filter { !it.visibleState.targetState && !it.visibleState.currentState && it.visibleState.isIdle }
+                .map { it.id }
+        }.collect { finishedIds ->
+            if (finishedIds.isNotEmpty()) {
+                val finishedSet = finishedIds.toSet()
+                renderedRows.removeAll { it.id in finishedSet }
+            }
+        }
+    }
 
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -1420,109 +1785,182 @@ private fun EditableKeyValueListField(
                     )
                 }
             }
-            Text(
-                text = "${field.items.size} / ${field.maxItems}",
-                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.padding(start = 12.dp),
-            )
+            ) {
+                AnimatedContent(
+                    targetState = field.items.size,
+                    transitionSpec = {
+                        val direction = if (targetState > initialState) 1 else -1
+                        (
+                            slideInVertically(motionScheme.fastSpatialSpec()) { it / 2 * direction } +
+                                fadeIn(motionScheme.fastEffectsSpec())
+                        ) togetherWith (
+                            slideOutVertically(motionScheme.fastSpatialSpec()) { -it / 2 * direction } +
+                                fadeOut(motionScheme.fastEffectsSpec())
+                        )
+                    },
+                    label = "keyValueCount",
+                ) { count ->
+                    Text(
+                        text = "$count",
+                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                    )
+                }
+                Text(
+                    text = " / ${field.maxItems}",
+                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                )
+            }
         }
 
-        if (totalSegments > 0) {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
-            ) {
-                field.items.forEachIndexed { index, entry ->
-                    key(entry.id) {
-                        var isKeyFocused by remember { mutableStateOf(false) }
-                        var isValueFocused by remember { mutableStateOf(false) }
-                        val isRowFocused = isKeyFocused || isValueFocused
-                        Surface(
-                            shape = ListItemDefaults.segmentedShapes2(index, totalSegments).shape,
-                            color = MaterialTheme.colorScheme.surfaceContainerLowest,
-                            border =
-                                if (isRowFocused) {
-                                    BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
-                                } else {
-                                    null
-                                },
-                            modifier = Modifier.fillMaxWidth(),
+        if (renderedRows.isNotEmpty() || canAddMore) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                renderedRows.forEach { rendered ->
+                    key(rendered.id) {
+                        val liveEntry = incomingById[rendered.id]
+                        val entry = liveEntry ?: rendered.lastRow
+                        val rowShape = activeShapesById[rendered.id] ?: rendered.lastShape
+                        val rowEnabled = enabled && liveEntry != null && rendered.visibleState.targetState
+
+                        AnimatedVisibility(
+                            visibleState = rendered.visibleState,
+                            enter =
+                                expandVertically(
+                                    animationSpec = motionScheme.defaultSpatialSpec(),
+                                    expandFrom = Alignment.Top,
+                                ) + fadeIn(motionScheme.defaultEffectsSpec()),
+                            exit =
+                                shrinkVertically(
+                                    animationSpec = motionScheme.defaultSpatialSpec(),
+                                    shrinkTowards = Alignment.Top,
+                                ) + fadeOut(motionScheme.fastEffectsSpec()),
                         ) {
-                            Column(
+                            var isKeyFocused by remember { mutableStateOf(false) }
+                            var isValueFocused by remember { mutableStateOf(false) }
+                            val isRowFocused = rowEnabled && (isKeyFocused || isValueFocused)
+                            Box(
                                 modifier =
                                     Modifier
                                         .fillMaxWidth()
-                                        .padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 14.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                        .padding(bottom = ListItemDefaults.SegmentedGap),
                             ) {
-                                Row(
+                                Surface(
+                                    shape = rowShape,
+                                    color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                                    border =
+                                        if (isRowFocused) {
+                                            BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
+                                        } else {
+                                            null
+                                        },
                                     modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
-                                    ExpressiveBareTextField(
-                                        value = entry.key,
-                                        onValueChange = { newKey -> onUpdateKey(entry.id, newKey) },
-                                        placeholder = keyPlaceholder,
-                                        enabled = enabled,
-                                        singleLine = true,
-                                        minLines = 1,
-                                        maxLines = 1,
-                                        keyboardType = KeyboardType.Text,
-                                        textStyle =
-                                            MaterialTheme.typography.titleSmallEmphasized.copy(
-                                                color = MaterialTheme.colorScheme.onSurface,
-                                            ),
-                                        modifier = Modifier.weight(1f),
-                                        onFocusChanged = { isKeyFocused = it },
-                                    )
-                                    FilledTonalIconButton(
-                                        onClick = { onRemoveItem(entry.id) },
-                                        shapes = IconButtonDefaults.shapes(),
-                                        enabled = enabled,
-                                        colors =
-                                            IconButtonDefaults.filledTonalIconButtonColors(
-                                                containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.65f),
-                                                contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                                            ),
-                                        modifier = Modifier.size(34.dp),
+                                    Column(
+                                        modifier =
+                                            Modifier
+                                                .fillMaxWidth()
+                                                .padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 14.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
-                                        FAIcon(
-                                            imageVector = FontAwesomeIcons.Solid.Trash,
-                                            contentDescription = stringResource(id = R.string.delete),
-                                            modifier = Modifier.size(13.dp),
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            ExpressiveBareTextField(
+                                                value = entry.key,
+                                                onValueChange = { newKey ->
+                                                    if (rowEnabled) {
+                                                        onUpdateKey(entry.id, newKey)
+                                                    }
+                                                },
+                                                placeholder = keyPlaceholder,
+                                                enabled = rowEnabled,
+                                                singleLine = true,
+                                                minLines = 1,
+                                                maxLines = 1,
+                                                keyboardType = KeyboardType.Text,
+                                                textStyle =
+                                                    MaterialTheme.typography.titleSmallEmphasized.copy(
+                                                        color = MaterialTheme.colorScheme.onSurface,
+                                                    ),
+                                                modifier = Modifier.weight(1f),
+                                                onFocusChanged = { isKeyFocused = it },
+                                            )
+                                            FilledTonalIconButton(
+                                                onClick = {
+                                                    if (rowEnabled) {
+                                                        onRemoveItem(entry.id)
+                                                    }
+                                                },
+                                                shapes = IconButtonDefaults.shapes(),
+                                                enabled = rowEnabled,
+                                                colors =
+                                                    IconButtonDefaults.filledTonalIconButtonColors(
+                                                        containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.65f),
+                                                        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                                                    ),
+                                                modifier = Modifier.size(34.dp),
+                                            ) {
+                                                FAIcon(
+                                                    imageVector = FontAwesomeIcons.Solid.Trash,
+                                                    contentDescription = stringResource(id = R.string.delete),
+                                                    modifier = Modifier.size(13.dp),
+                                                )
+                                            }
+                                        }
+                                        HorizontalDivider(
+                                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                                        )
+                                        ExpressiveBareTextField(
+                                            value = entry.value,
+                                            onValueChange = { newValue ->
+                                                if (rowEnabled) {
+                                                    onUpdateValue(entry.id, newValue)
+                                                }
+                                            },
+                                            placeholder = valuePlaceholder,
+                                            enabled = rowEnabled,
+                                            singleLine = true,
+                                            minLines = 1,
+                                            maxLines = 1,
+                                            keyboardType = KeyboardType.Text,
+                                            textStyle =
+                                                MaterialTheme.typography.bodyLarge.copy(
+                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                ),
+                                            onFocusChanged = { isValueFocused = it },
                                         )
                                     }
                                 }
-                                HorizontalDivider(
-                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
-                                )
-                                ExpressiveBareTextField(
-                                    value = entry.value,
-                                    onValueChange = { newValue -> onUpdateValue(entry.id, newValue) },
-                                    placeholder = valuePlaceholder,
-                                    enabled = enabled,
-                                    singleLine = true,
-                                    minLines = 1,
-                                    maxLines = 1,
-                                    keyboardType = KeyboardType.Text,
-                                    textStyle =
-                                        MaterialTheme.typography.bodyLarge.copy(
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                        ),
-                                    onFocusChanged = { isValueFocused = it },
-                                )
                             }
                         }
                     }
                 }
 
-                if (canAddMore) {
+                AnimatedVisibility(
+                    visible = canAddMore,
+                    enter =
+                        expandVertically(
+                            animationSpec = motionScheme.defaultSpatialSpec(),
+                            expandFrom = Alignment.Top,
+                        ) + fadeIn(motionScheme.defaultEffectsSpec()),
+                    exit =
+                        shrinkVertically(
+                            animationSpec = motionScheme.defaultSpatialSpec(),
+                            shrinkTowards = Alignment.Top,
+                        ) + fadeOut(motionScheme.fastEffectsSpec()),
+                ) {
+                    val addRowIndex = field.items.size
+                    val addRowCount = (addRowIndex + 1).coerceAtLeast(1)
                     SegmentedListItem(
                         onClick = onAddItem,
                         enabled = enabled,
-                        shapes = ListItemDefaults.segmentedShapes2(field.items.size, totalSegments),
+                        shapes = ListItemDefaults.segmentedShapes2(addRowIndex, addRowCount),
                         leadingContent = {
                             Box(
                                 modifier =
@@ -1576,6 +2014,7 @@ private fun EditableSingleSelectField(
     enabled: Boolean,
     onSelect: (String?) -> Unit,
 ) {
+    val motionScheme = MaterialTheme.motionScheme
     val noneLabel = UiText.Localized(UiStrings.AccountEditNone).resolveText()
     val choices =
         buildList {
@@ -1586,176 +2025,120 @@ private fun EditableSingleSelectField(
                 add(SelectChoiceItem(id = option.id, label = option.label.resolveText()))
             }
         }
-    val useConnectedButtonGroup =
-        choices.size in 2..3 &&
-            choices.all { it.label.length <= 16 } &&
-            choices.sumOf { it.label.length } <= 36
-
-    if (useConnectedButtonGroup) {
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Surface(
-                shape = shapes.shape,
-                color = MaterialTheme.colorScheme.surfaceContainerLowest,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Column(
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            text = field.label.resolveText(),
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                        field.description?.let { desc ->
+    var expanded by remember { mutableStateOf(false) }
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = motionScheme.fastSpatialSpec(),
+        label = "singleSelectChevronRotation",
+    )
+    val selectedOptionLabel =
+        field.selectedId
+            ?.let { id ->
+                field.options
+                    .firstOrNull { it.id == id }
+                    ?.label
+                    ?.resolveText()
+            }
+            ?: noneLabel
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        SegmentedListItem(
+            checked = expanded,
+            onCheckedChange = {
+                if (enabled) {
+                    expanded = it
+                }
+            },
+            enabled = enabled,
+            shapes = shapes,
+            content = { Text(text = field.label.resolveText()) },
+            supportingContent = field.description?.let { desc -> { Text(text = desc.resolveText()) } },
+            trailingContent = {
+                Box {
+                    FilledTonalButton(
+                        onClick = {
+                            if (enabled) {
+                                expanded = true
+                            }
+                        },
+                        shapes = ButtonDefaults.shapes(),
+                        enabled = enabled,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        modifier = Modifier.height(34.dp),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
                             Text(
-                                text = desc.resolveText(),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                text = selectedOptionLabel,
+                                style = MaterialTheme.typography.labelLargeEmphasized,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            FAIcon(
+                                imageVector = FontAwesomeIcons.Solid.ChevronDown,
+                                contentDescription = null,
+                                modifier =
+                                    Modifier
+                                        .size(11.dp)
+                                        .graphicsLayer { rotationZ = chevronRotation },
                             )
                         }
                     }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+                    FlareDropdownMenu(
+                        expanded = expanded,
+                        onDismissRequest = { expanded = false },
                     ) {
-                        choices.forEachIndexed { index, choice ->
+                        choices.forEach { choice ->
                             val isSelected = field.selectedId == choice.id
-                            val weight =
-                                choice.label.length
-                                    .coerceIn(7, 16)
-                                    .toFloat()
-                            ToggleButton(
-                                checked = isSelected,
-                                onCheckedChange = { checked ->
-                                    if (checked) {
-                                        onSelect(choice.id)
-                                    }
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = choice.label,
+                                        style =
+                                            if (isSelected) {
+                                                MaterialTheme.typography.labelLargeEmphasized
+                                            } else {
+                                                MaterialTheme.typography.bodyLarge
+                                            },
+                                        color =
+                                            if (isSelected) {
+                                                MaterialTheme.colorScheme.primary
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurface
+                                            },
+                                    )
                                 },
-                                enabled = enabled,
-                                shapes =
-                                    when (index) {
-                                        0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
-                                        choices.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
-                                        else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                                trailingIcon =
+                                    if (isSelected) {
+                                        {
+                                            FAIcon(
+                                                imageVector = FontAwesomeIcons.Solid.Check,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(12.dp),
+                                                tint = MaterialTheme.colorScheme.primary,
+                                            )
+                                        }
+                                    } else {
+                                        null
                                     },
-                                colors =
-                                    ToggleButtonDefaults.colors(
-                                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        checkedContainerColor = MaterialTheme.colorScheme.primary,
-                                        checkedContentColor = MaterialTheme.colorScheme.onPrimary,
-                                    ),
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
-                                modifier = Modifier.weight(weight),
-                            ) {
-                                Text(
-                                    text = choice.label,
-                                    style =
-                                        if (isSelected) {
-                                            MaterialTheme.typography.labelLargeEmphasized
-                                        } else {
-                                            MaterialTheme.typography.labelLarge
-                                        },
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
+                                onClick = {
+                                    expanded = false
+                                    onSelect(choice.id)
+                                },
+                            )
                         }
                     }
                 }
-            }
-            field.error?.let { error ->
-                Text(
-                    text = error.toDisplayText(),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.padding(horizontal = 12.dp),
-                )
-            }
-        }
-    } else {
-        var expanded by remember { mutableStateOf(false) }
-        val selectedOptionLabel =
-            field.selectedId
-                ?.let { id ->
-                    field.options
-                        .firstOrNull { it.id == id }
-                        ?.label
-                        ?.resolveText()
-                }
-                ?: noneLabel
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            SegmentedListItem(
-                checked = expanded,
-                onCheckedChange = {
-                    if (enabled) {
-                        expanded = it
-                    }
-                },
-                enabled = enabled,
-                shapes = shapes,
-                content = { Text(text = field.label.resolveText()) },
-                supportingContent = field.description?.let { desc -> { Text(text = desc.resolveText()) } },
-                trailingContent = {
-                    Box {
-                        FilledTonalButton(
-                            onClick = {
-                                if (enabled) {
-                                    expanded = true
-                                }
-                            },
-                            shapes = ButtonDefaults.shapes(),
-                            enabled = enabled,
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                            modifier = Modifier.height(34.dp),
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Text(
-                                    text = selectedOptionLabel,
-                                    style = MaterialTheme.typography.labelLargeEmphasized,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                FAIcon(
-                                    imageVector = FontAwesomeIcons.Solid.ChevronDown,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(11.dp),
-                                )
-                            }
-                        }
-                        FlareDropdownMenu(
-                            expanded = expanded,
-                            onDismissRequest = { expanded = false },
-                        ) {
-                            choices.forEach { choice ->
-                                DropdownMenuItem(
-                                    text = { Text(text = choice.label) },
-                                    onClick = {
-                                        expanded = false
-                                        onSelect(choice.id)
-                                    },
-                                )
-                            }
-                        }
-                    }
-                },
+            },
+        )
+        field.error?.let { error ->
+            Text(
+                text = error.toDisplayText(),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.padding(horizontal = 12.dp),
             )
-            field.error?.let { error ->
-                Text(
-                    text = error.toDisplayText(),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.padding(horizontal = 12.dp),
-                )
-            }
         }
     }
 }
