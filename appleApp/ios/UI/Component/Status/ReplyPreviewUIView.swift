@@ -21,6 +21,14 @@ final class ReplyPreviewUIView: UIView, TimelineHeightProviding {
         var preferredContentSizeCategory: UIContentSizeCategory
     }
 
+    fileprivate static func typography(for category: UIContentSizeCategory) -> (body: UIFont, secondary: UIFont) {
+        let normalized = FlareDynamicType.normalized(category)
+        let traits = UITraitCollection(preferredContentSizeCategory: normalized)
+        let body = UIFont.preferredFont(forTextStyle: .body, compatibleWith: traits)
+        let secondary = body.withSize(max(body.pointSize - 2, 1))
+        return (body, secondary)
+    }
+
     private static let leadingPadding: CGFloat = 12
     private static let verticalPadding: CGFloat = 2
     private static let rowSpacing: CGFloat = 6
@@ -118,13 +126,10 @@ final class ReplyPreviewUIView: UIView, TimelineHeightProviding {
 
         if target != nil || preview.canExpandInline {
             actionButton.isHidden = false
-            let category = FlareDynamicType.normalized(configuration.preferredContentSizeCategory)
-            let font = UIFont.preferredFont(forTextStyle: .footnote, compatibleWith: UITraitCollection(
-                preferredContentSizeCategory: category
-            ))
+            let (_, secondaryFont) = Self.typography(for: configuration.preferredContentSizeCategory)
             let title = actionTitle(preview: preview, hasTarget: target != nil)
             actionButton.setAttributedTitle(NSAttributedString(string: title, attributes: [
-                .font: UIFont.systemFont(ofSize: font.pointSize, weight: .medium),
+                .font: UIFont.systemFont(ofSize: secondaryFont.pointSize, weight: .medium),
                 .foregroundColor: UIColor.tintColor,
             ]), for: .normal)
             actionButton.accessibilityLabel = title
@@ -300,9 +305,7 @@ private final class ReplyPreviewRowView: UIView, UIGestureRecognizerDelegate {
         self.onToggleWarning = onToggleWarning
         let category = FlareDynamicType.normalized(configuration.preferredContentSizeCategory)
         avatarSize = AvatarScaleRole.inline.scaledSize(for: category)
-        let traits = UITraitCollection(preferredContentSizeCategory: category)
-        let subheadline = UIFont.preferredFont(forTextStyle: .subheadline, compatibleWith: traits)
-        let caption = UIFont.preferredFont(forTextStyle: .caption1, compatibleWith: traits)
+        let (bodyFont, secondaryFont) = ReplyPreviewUIView.typography(for: category)
 
         // Header
         if let user = reply.user {
@@ -316,13 +319,13 @@ private final class ReplyPreviewRowView: UIView, UIGestureRecognizerDelegate {
                 lineLimit: 1,
                 isTextSelectionEnabled: false,
                 onOpenURL: nil,
-                baseTextStyle: .subheadline,
+                baseTextStyle: .body,
                 baseTextWeight: .semibold,
                 baseTextColor: .flarePostLabel,
                 preferredContentSizeCategory: category
             )
             let subtitle = reply.authorSubtitle.trimmingCharacters(in: .whitespacesAndNewlines)
-            subtitleLabel.font = caption
+            subtitleLabel.font = secondaryFont
             subtitleLabel.text = subtitle.isEmpty ? nil : reply.authorSubtitle
             subtitleLabel.isHidden = subtitle.isEmpty
         } else {
@@ -374,7 +377,7 @@ private final class ReplyPreviewRowView: UIView, UIGestureRecognizerDelegate {
                 showOriginalWithTranslation: configuration.showOriginalWithTranslation
             ).filter { !$0.text.isEmpty }
             : warnings
-        let lineSpacing = configuration.postLineSpacing.richTextLineSpacing(fontSize: subheadline.pointSize)
+        let lineSpacing = configuration.postLineSpacing.richTextLineSpacing(fontSize: bodyFont.pointSize)
         let isBilingual = contents.count > 1
         bilingualDivider.isHidden = !isBilingual
         while bodyViews.count < contents.count {
@@ -394,7 +397,7 @@ private final class ReplyPreviewRowView: UIView, UIGestureRecognizerDelegate {
                 lineLimit: limitText ? 3 : nil,
                 isTextSelectionEnabled: false,
                 onOpenURL: onOpenURL,
-                baseTextStyle: .subheadline,
+                baseTextStyle: .body,
                 fontSizeAdjustment: isOriginalInBilingual ? -1 : 0,
                 lineSpacing: lineSpacing,
                 baseTextColor: isOriginalInBilingual ? .flarePostSecondaryLabel : .flarePostLabel,
@@ -410,14 +413,14 @@ private final class ReplyPreviewRowView: UIView, UIGestureRecognizerDelegate {
                 ? String(localized: "mastodon_item_show_less")
                 : String(localized: "mastodon_item_show_more")
             warningToggle.setAttributedTitle(NSAttributedString(string: title, attributes: [
-                .font: UIFont.systemFont(ofSize: subheadline.pointSize, weight: .semibold),
+                .font: UIFont.systemFont(ofSize: bodyFont.pointSize, weight: .semibold),
                 .foregroundColor: UIColor.tintColor,
             ]), for: .normal)
         }
 
         // Timestamp; abridged replies without a real date hide it, like `DateTimeText`.
         dateLabel.absoluteTimestamp = configuration.absoluteTimestamp
-        dateLabel.font = caption
+        dateLabel.font = secondaryFont
         dateLabel.set(data: reply.createdAt)
         showsDate = !(dateLabel.text?.isEmpty ?? true)
         dateLabel.isHidden = !showsDate
@@ -467,7 +470,7 @@ private final class ReplyPreviewRowView: UIView, UIGestureRecognizerDelegate {
         if hasUser {
             advance()
             let nameSize = nameView.singleLineContentSize()
-            let subtitleFont = subtitleLabel.font ?? .preferredFont(forTextStyle: .caption1)
+            let subtitleFont = subtitleLabel.font ?? .preferredFont(forTextStyle: .body)
             let subtitleHeight = subtitleLabel.isHidden ? 0 : ceil(subtitleFont.lineHeight)
             let rowHeight = ceil(max(avatarSize, nameSize.height, subtitleHeight))
             if assignFrames {

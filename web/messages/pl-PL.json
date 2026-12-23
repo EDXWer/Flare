@@ -568,6 +568,12 @@
   "statusDetailLikedBy": "Polubili",
   "statusDetailReactions": "Reakcje",
   "statusDetailAllReactions": "Wszystkie reakcje",
+  "searchTabUsers": "Użytkownicy",
+  "searchTabHashtags": "Hasztagi",
+  "searchFilterTop": "Popularne",
+  "searchFilterLatest": "Najnowsze",
+  "searchTabCreators": "Twórcy",
+  "searchFilterRealtime": "Na żywo",
   "statusDetailFilterEmpty": "Brak wyników dla tego filtra",
   "statusDetailTabs": "Karty szczegółów wpisu",
   "statusDetailFilter": "Sortuj i filtruj",
@@ -602,5 +608,11 @@
   "settingsAiUseSharedDescription": "Wyłącz, aby skonfigurować oddzielny serwer, model i ustawienia rozumowania dla Agenta.",
   "settingsAiAgentEnabled": "Włącz Agenta AI",
   "settingsAiAgentDescription": "Pokaż punkty wejścia Agenta AI, gdy skonfigurowany jest kompatybilny model.",
-  "settingsAiModelLoadError": "Nie udało się załadować modeli"
+  "settingsAiModelLoadError": "Nie udało się załadować modeli",
+  "searchRecentAccounts": "Recent accounts",
+  "searchRecentKeywords": "Recent searches",
+  "searchClearAll": "Clear",
+  "searchTabsAriaLabel": "Search result tabs",
+  "searchFilterAriaLabel": "Filter",
+  "searchSuggestionsLoading": "Loading suggestions"
 }

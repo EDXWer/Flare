@@ -13,6 +13,7 @@ import dev.dimension.flare.data.datasource.microblog.NotificationTimelineDataSou
 import dev.dimension.flare.data.datasource.microblog.PostEvent
 import dev.dimension.flare.data.datasource.microblog.ProfileTab
 import dev.dimension.flare.data.datasource.microblog.SearchOperation
+import dev.dimension.flare.data.datasource.microblog.SearchTab
 import dev.dimension.flare.data.datasource.microblog.datasource.PostDataSource
 import dev.dimension.flare.data.datasource.microblog.datasource.RelationDataSource
 import dev.dimension.flare.data.datasource.microblog.datasource.TimelineTabConfigurationDataSource
@@ -46,6 +47,7 @@ import dev.dimension.flare.ui.model.UiProfile
 import dev.dimension.flare.ui.model.UiStrings
 import dev.dimension.flare.ui.model.UiText
 import dev.dimension.flare.ui.model.UiTimelineV2
+import dev.dimension.flare.ui.model.asText
 import dev.dimension.flare.ui.model.asTimelinePostItem
 import dev.dimension.flare.ui.model.mapper.nostrLike
 import dev.dimension.flare.ui.model.mapper.nostrRepost
@@ -285,6 +287,20 @@ internal class NostrDataSource(
         )
 
     override val searchOperations: Set<SearchOperation> = setOf(SearchOperation.Posts, SearchOperation.Profiles)
+
+    override val supportsRemoteSearchSuggestions: Boolean = false
+
+    override fun searchTabs(query: String): ImmutableList<SearchTab> =
+        persistentListOf(
+            SearchTab.timeline(
+                id = "posts",
+                title = UiStrings.Posts.asText(),
+            ) { searchStatus(query) },
+            SearchTab.users(
+                id = "users",
+                title = UiStrings.Users.asText(),
+            ) { searchUser(query) },
+        )
 
     override fun searchStatus(query: String): RemoteLoader<UiTimelineV2> =
         object : CacheableRemoteLoader<UiTimelineV2> {

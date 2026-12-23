@@ -59,35 +59,6 @@ public extension EnvironmentValues {
     @Entry var timelineListRenderer: TimelineListRenderer? = nil
 }
 
-struct TimelineListUserStrip: View {
-    let users: PagingStateSuccess<UiProfile>
-    @ScaledMetric(relativeTo: .body) private var rowHeight: CGFloat = 76
-
-    var body: some View {
-        ScrollView(.horizontal) {
-            LazyHStack(spacing: 8) {
-                ForEach(0..<Int(users.itemCount), id: \.self) { index in
-                    ListCardView {
-                        Group {
-                            if let user = users.peek(index: Int32(index)) {
-                                SearchResultProfileView(user: user)
-                            } else {
-                                UserLoadingView()
-                            }
-                        }
-                        .padding(16)
-                    }
-                    .frame(width: 280)
-                    .onAppear { _ = users.get(index: Int32(index)) }
-                }
-            }
-            .padding(.horizontal, 16)
-        }
-        .frame(height: max(rowHeight, 76))
-        .scrollIndicators(.hidden)
-    }
-}
-
 struct SearchResultProfileView: View {
     let user: UiProfile
     @Environment(\.openURL) private var openURL

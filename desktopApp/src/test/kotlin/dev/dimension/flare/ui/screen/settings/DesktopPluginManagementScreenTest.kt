@@ -63,6 +63,7 @@ import dev.dimension.flare.feature.plugin.management.PluginManagementStateV1
 import dev.dimension.flare.feature.plugin.marketplace.PluginMarketplace
 import dev.dimension.flare.feature.plugin.marketplace.PluginMarketplaceCatalogV1
 import dev.dimension.flare.feature.plugin.marketplace.PluginMarketplaceEntryV1
+import dev.dimension.flare.feature.plugin.marketplace.PluginMarketplaceLocalizationV1
 import dev.dimension.flare.feature.plugin.marketplace.PluginMarketplaceStateV1
 import dev.dimension.flare.ui.component.LocalExternalTextResolver
 import dev.dimension.flare.ui.component.LocalTimelineAppearance
@@ -154,97 +155,103 @@ class DesktopPluginManagementScreenTest {
 
     @Test
     fun marketplaceLoadsTheSavedCatalogAndKeepsRepositoryLinksExternal() {
-        val catalog = File("../docs/plugins/index.json").readText()
-        val seed = PluginMarketplace(koinGet<AppFileStore>(), MockEngine { respond(catalog) })
+        val oldLocale = Locale.getDefault()
         try {
-            runBlocking { seed.load() }
-        } finally {
-            seed.close()
-        }
-        var openedUrl: String? = null
-        var marketplace by mutableStateOf(false)
-        compose.setContent {
-            if (visible) {
-                CompositionLocalProvider(
-                    LocalUriHandler provides
-                        object : UriHandler {
-                            override fun openUri(uri: String) {
-                                openedUrl = uri
-                            }
-                        },
-                    LocalComposeWindow provides null,
-                    LocalTimelineAppearance provides TimelineAppearance(),
-                ) {
-                    FlareTheme(isDarkTheme = false) {
-                        Box(Modifier.width(620.dp).height(660.dp)) {
-                            key(marketplace) {
-                                DesktopPluginManagementScreen(
-                                    onBack = { marketplace = false },
-                                    onOpenMarketplace = { marketplace = true },
-                                    marketplace = marketplace,
-                                )
+            Locale.setDefault(Locale.US)
+            val catalog = File("../docs/plugins/index.json").readText()
+            val seed = PluginMarketplace(koinGet<AppFileStore>(), MockEngine { respond(catalog) })
+            try {
+                runBlocking { seed.load() }
+            } finally {
+                seed.close()
+            }
+            var openedUrl: String? = null
+            var marketplace by mutableStateOf(false)
+            compose.setContent {
+                if (visible) {
+                    CompositionLocalProvider(
+                        LocalUriHandler provides
+                            object : UriHandler {
+                                override fun openUri(uri: String) {
+                                    openedUrl = uri
+                                }
+                            },
+                        LocalComposeWindow provides null,
+                        LocalTimelineAppearance provides TimelineAppearance(),
+                    ) {
+                        FlareTheme(isDarkTheme = false) {
+                            Box(Modifier.width(620.dp).height(660.dp)) {
+                                key(marketplace) {
+                                    DesktopPluginManagementScreen(
+                                        onBack = { marketplace = false },
+                                        onOpenMarketplace = { marketplace = true },
+                                        marketplace = marketplace,
+                                    )
+                                }
                             }
                         }
                     }
                 }
             }
+            compose.onNodeWithText("No plugins installed").assertIsDisplayed()
+            compose.onNodeWithText("Installed").assertDoesNotExist()
+            screenshot("management")
+            compose.onNodeWithContentDescription("Marketplace").assertIsDisplayed().performClick()
+            compose.waitUntil(timeoutMillis = 5_000) {
+                compose.onAllNodes(hasText("Zhihu")).fetchSemanticsNodes().isNotEmpty()
+            }
+            val menu =
+                compose
+                    .onNodeWithContentDescription("More: Zhihu")
+                    .assertIsDisplayed()
+                    .fetchSemanticsNode()
+                    .boundsInRoot
+            val installNodes = compose.onAllNodes(hasText("Install")).fetchSemanticsNodes()
+            assertTrue(installNodes.isNotEmpty())
+            val installIndex =
+                installNodes
+                    .withIndex()
+                    .minBy { (_, node) -> abs(node.boundsInRoot.center.y - menu.center.y) }
+                    .index
+            val install =
+                compose
+                    .onAllNodes(hasText("Install"))[installIndex]
+                    .assertIsDisplayed()
+                    .fetchSemanticsNode()
+                    .boundsInRoot
+            assertTrue(install.right <= menu.left)
+            assertEquals(install.center.y, menu.center.y, 1f)
+            compose.onNodeWithText("anamaxlec/flare-zhihu-plugin").assertIsDisplayed().performFirstLinkClick()
+            compose.runOnIdle {
+                assertEquals("https://github.com/anamaxlec/flare-zhihu-plugin", openedUrl)
+                openedUrl = null
+            }
+            compose.onNodeWithText("View repository").assertDoesNotExist()
+            compose.onNodeWithContentDescription("More: Zhihu").performClick()
+            compose.onNodeWithText("View repository").performClick()
+            compose.runOnIdle { assertEquals("https://github.com/anamaxlec/flare-zhihu-plugin", openedUrl) }
+            compose.onNodeWithContentDescription("Refresh").assertIsDisplayed()
+            compose.onNodeWithContentDescription("More").assertDoesNotExist()
+            screenshot("store")
+            val search = compose.onNode(hasSetTextAction())
+            search.performTextInput("知")
+            compose.onNodeWithText("Zhihu").assertIsDisplayed()
+            search.performTextReplacement("not-a-plugin")
+            compose.onNodeWithText("No search results").assertIsDisplayed()
+            compose.onNodeWithText("Zhihu").assertDoesNotExist()
+            search.performTextReplacement("推荐")
+            compose.onNodeWithText("Zhihu").assertIsDisplayed()
+            screenshot("store-search")
+            search.performTextClearance()
+            compose.onNodeWithText("Zhihu").assertIsDisplayed()
+            compose.onNodeWithText("Plugins (Beta)").assertDoesNotExist()
+            compose.onNodeWithText("Marketplace").assertIsDisplayed()
+            compose.onNodeWithContentDescription("Go back").performClick()
+            compose.onNodeWithText("No plugins installed").assertIsDisplayed()
+            compose.onNodeWithContentDescription("Marketplace").assertIsDisplayed()
+        } finally {
+            Locale.setDefault(oldLocale)
         }
-        compose.onNodeWithText("No plugins installed").assertIsDisplayed()
-        compose.onNodeWithText("Installed").assertDoesNotExist()
-        screenshot("management")
-        compose.onNodeWithContentDescription("Marketplace").assertIsDisplayed().performClick()
-        compose.waitUntil(timeoutMillis = 5_000) {
-            compose.onAllNodes(hasText("知乎")).fetchSemanticsNodes().isNotEmpty()
-        }
-        val menu =
-            compose
-                .onNodeWithContentDescription("More: 知乎")
-                .assertIsDisplayed()
-                .fetchSemanticsNode()
-                .boundsInRoot
-        val installNodes = compose.onAllNodes(hasText("Install")).fetchSemanticsNodes()
-        assertTrue(installNodes.isNotEmpty())
-        val installIndex =
-            installNodes
-                .withIndex()
-                .minBy { (_, node) -> abs(node.boundsInRoot.center.y - menu.center.y) }
-                .index
-        val install =
-            compose
-                .onAllNodes(hasText("Install"))[installIndex]
-                .assertIsDisplayed()
-                .fetchSemanticsNode()
-                .boundsInRoot
-        assertTrue(install.right <= menu.left)
-        assertEquals(install.center.y, menu.center.y, 1f)
-        compose.onNodeWithText("anamaxlec/flare-zhihu-plugin").assertIsDisplayed().performFirstLinkClick()
-        compose.runOnIdle {
-            assertEquals("https://github.com/anamaxlec/flare-zhihu-plugin", openedUrl)
-            openedUrl = null
-        }
-        compose.onNodeWithText("View repository").assertDoesNotExist()
-        compose.onNodeWithContentDescription("More: 知乎").performClick()
-        compose.onNodeWithText("View repository").performClick()
-        compose.runOnIdle { assertEquals("https://github.com/anamaxlec/flare-zhihu-plugin", openedUrl) }
-        compose.onNodeWithContentDescription("Refresh").assertIsDisplayed()
-        compose.onNodeWithContentDescription("More").assertDoesNotExist()
-        screenshot("store")
-        val search = compose.onNode(hasSetTextAction())
-        search.performTextInput("知")
-        compose.onNodeWithText("知乎").assertIsDisplayed()
-        search.performTextReplacement("not-a-plugin")
-        compose.onNodeWithText("No search results").assertIsDisplayed()
-        compose.onNodeWithText("知乎").assertDoesNotExist()
-        search.performTextReplacement("推荐")
-        compose.onNodeWithText("知乎").assertIsDisplayed()
-        screenshot("store-search")
-        search.performTextClearance()
-        compose.onNodeWithText("知乎").assertIsDisplayed()
-        compose.onNodeWithText("Plugins (Beta)").assertDoesNotExist()
-        compose.onNodeWithText("Marketplace").assertIsDisplayed()
-        compose.onNodeWithContentDescription("Go back").performClick()
-        compose.onNodeWithText("No plugins installed").assertIsDisplayed()
-        compose.onNodeWithContentDescription("Marketplace").assertIsDisplayed()
     }
 
     @Test
@@ -437,6 +444,67 @@ class DesktopPluginManagementScreenTest {
         }
         compose.onNodeWithText(notice).assertDoesNotExist()
         compose.onNodeWithText("No plugins available yet").assertIsDisplayed()
+    }
+
+    @Test
+    fun marketplaceRendersLocalizedNameDescriptionAndAccessibilityLabelForCurrentLocale() {
+        val entry =
+            PluginMarketplaceEntryV1(
+                id = "dev.maxlec.zhihu",
+                name = "知乎",
+                description = "中文简介",
+                repository = "https://github.com/anamaxlec/flare-zhihu-plugin",
+                icon = "",
+                defaultLocale = "zh-Hans",
+                localizations =
+                    mapOf(
+                        "en" to PluginMarketplaceLocalizationV1("Zhihu", "English desc"),
+                        "zh-Hans" to PluginMarketplaceLocalizationV1("知乎", "中文简介"),
+                    ),
+            )
+        val state =
+            PluginManagementStateV1(
+                marketplace =
+                    PluginMarketplaceStateV1(
+                        plugins = listOf(entry),
+                        loaded = true,
+                    ),
+            )
+        val oldLocale = Locale.getDefault()
+        var currentLocale by mutableStateOf(Locale.US)
+        try {
+            Locale.setDefault(Locale.US)
+            compose.setContent {
+                if (visible) {
+                    key(currentLocale) {
+                        FlareTheme(isDarkTheme = false) {
+                            Box(Modifier.width(448.dp).height(700.dp)) {
+                                PluginMarketplaceList(
+                                    state = state,
+                                    onInstall = {},
+                                    onManage = {},
+                                    onRefresh = {},
+                                    onIcon = { null },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            compose.onNodeWithText("Zhihu").assertIsDisplayed()
+            compose.onNodeWithText("English desc").assertIsDisplayed()
+            compose.onNodeWithContentDescription("More: Zhihu").assertIsDisplayed()
+
+            compose.runOnIdle {
+                Locale.setDefault(Locale.SIMPLIFIED_CHINESE)
+                currentLocale = Locale.SIMPLIFIED_CHINESE
+            }
+            compose.onNodeWithText("知乎").assertIsDisplayed()
+            compose.onNodeWithText("中文简介").assertIsDisplayed()
+            compose.onNodeWithContentDescription("更多: 知乎").assertIsDisplayed()
+        } finally {
+            Locale.setDefault(oldLocale)
+        }
     }
 
     @Test

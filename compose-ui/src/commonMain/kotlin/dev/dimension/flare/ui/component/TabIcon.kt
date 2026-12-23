@@ -84,6 +84,12 @@ import dev.dimension.flare.compose.ui.posts_with_replies_title
 import dev.dimension.flare.compose.ui.profile_tab_articles
 import dev.dimension.flare.compose.ui.profile_tab_highlights
 import dev.dimension.flare.compose.ui.rss_title
+import dev.dimension.flare.compose.ui.search_filter_latest
+import dev.dimension.flare.compose.ui.search_filter_realtime
+import dev.dimension.flare.compose.ui.search_filter_top
+import dev.dimension.flare.compose.ui.search_tab_creators
+import dev.dimension.flare.compose.ui.search_tab_hashtags
+import dev.dimension.flare.compose.ui.search_tab_users
 import dev.dimension.flare.compose.ui.service_select_next_button
 import dev.dimension.flare.compose.ui.settings_title
 import dev.dimension.flare.compose.ui.social_title
@@ -482,6 +488,18 @@ internal val UiStrings.res: StringResource
             UiStrings.Reactions -> Res.string.status_detail_reactions
 
             UiStrings.AllReactions -> Res.string.status_detail_all_reactions
+
+            UiStrings.Users -> Res.string.search_tab_users
+
+            UiStrings.Hashtags -> Res.string.search_tab_hashtags
+
+            UiStrings.Top -> Res.string.search_filter_top
+
+            UiStrings.Latest -> Res.string.search_filter_latest
+
+            UiStrings.Creators -> Res.string.search_tab_creators
+
+            UiStrings.Realtime -> Res.string.search_filter_realtime
 
             UiStrings.Articles -> Res.string.profile_tab_articles
 

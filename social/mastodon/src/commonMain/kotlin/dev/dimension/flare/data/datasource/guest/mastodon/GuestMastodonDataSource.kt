@@ -2,8 +2,10 @@ package dev.dimension.flare.data.datasource.guest.mastodon
 
 import dev.dimension.flare.data.datasource.mastodon.MastodonFansPagingSource
 import dev.dimension.flare.data.datasource.mastodon.MastodonFollowingPagingSource
+import dev.dimension.flare.data.datasource.mastodon.SearchHashtagPagingSource
 import dev.dimension.flare.data.datasource.mastodon.SearchUserPagingSource
 import dev.dimension.flare.data.datasource.mastodon.TrendHashtagPagingSource
+import dev.dimension.flare.data.datasource.mastodon.loadMastodonSearchSuggestions
 import dev.dimension.flare.data.datasource.mastodon.mastodonPostDetailTabs
 import dev.dimension.flare.data.datasource.microblog.DatabaseUpdater
 import dev.dimension.flare.data.datasource.microblog.MicroblogDataSource
@@ -11,6 +13,8 @@ import dev.dimension.flare.data.datasource.microblog.PostDetailTabs
 import dev.dimension.flare.data.datasource.microblog.PostEvent
 import dev.dimension.flare.data.datasource.microblog.ProfileTab
 import dev.dimension.flare.data.datasource.microblog.SearchOperation
+import dev.dimension.flare.data.datasource.microblog.SearchSuggestions
+import dev.dimension.flare.data.datasource.microblog.SearchTab
 import dev.dimension.flare.data.datasource.microblog.datasource.PostDataSource
 import dev.dimension.flare.data.datasource.microblog.datasource.RelationDataSource
 import dev.dimension.flare.data.datasource.microblog.datasource.UserDataSource
@@ -23,18 +27,21 @@ import dev.dimension.flare.data.datasource.microblog.paging.RemoteLoader
 import dev.dimension.flare.data.datasource.microblog.paging.notSupported
 import dev.dimension.flare.data.model.ProxyRef
 import dev.dimension.flare.data.network.mastodon.GuestMastodonService
+import dev.dimension.flare.data.network.mastodon.api.SearchResources
 import dev.dimension.flare.model.AccountType
 import dev.dimension.flare.model.MicroBlogKey
 import dev.dimension.flare.ui.model.UiHashtag
 import dev.dimension.flare.ui.model.UiProfile
 import dev.dimension.flare.ui.model.UiStrings
 import dev.dimension.flare.ui.model.UiTimelineV2
+import dev.dimension.flare.ui.model.asText
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 
 internal class GuestMastodonDataSource(
     private val host: String,
     private val locale: String,
+    searchResources: SearchResources? = null,
 ) : MicroblogDataSource,
     UserDataSource,
     RelationDataSource,
@@ -43,6 +50,7 @@ internal class GuestMastodonDataSource(
     private val service by lazy {
         GuestMastodonService("https://$host/", locale)
     }
+    private val searchResources: SearchResources by lazy { searchResources ?: service }
 
     private val loader by lazy {
         GuestMastodonLoader(
@@ -119,6 +127,35 @@ internal class GuestMastodonDataSource(
         )
 
     override val searchOperations: Set<SearchOperation> = SearchOperation.entries.toSet() - SearchOperation.DiscoverProfiles
+
+    override fun searchTabs(query: String): ImmutableList<SearchTab> =
+        persistentListOf(
+            SearchTab.timeline(
+                id = "posts",
+                title = UiStrings.Posts.asText(),
+            ) { searchStatus(query) },
+            SearchTab.users(
+                id = "users",
+                title = UiStrings.Users.asText(),
+            ) { searchUser(query) },
+            SearchTab.hashtags(
+                id = "hashtags",
+                title = UiStrings.Hashtags.asText(),
+            ) {
+                SearchHashtagPagingSource(
+                    service = searchResources,
+                    query = query,
+                )
+            },
+        )
+
+    override suspend fun searchSuggestions(query: String): SearchSuggestions =
+        loadMastodonSearchSuggestions(
+            service = searchResources,
+            query = query,
+            host = host,
+            accountKey = null,
+        )
 
     override fun searchStatus(query: String): RemoteLoader<UiTimelineV2> =
         GuestSearchStatusPagingSource(

@@ -330,6 +330,22 @@ final class MediaViewerDismissGesturePolicyTests: XCTestCase {
         XCTAssertFalse(MediaViewerDismissGesturePolicy.touchesPager(UIButton()))
     }
 
+    @MainActor
+    func testTouchesInteractiveControlDetectsControlsAndTheirSubviews() {
+        let control = UIControl()
+        let child = UIView()
+        control.addSubview(child)
+        let scrollView = UIScrollView()
+        let mediaView = UIView()
+        scrollView.addSubview(mediaView)
+
+        XCTAssertTrue(MediaViewerDismissGesturePolicy.touchesInteractiveControl(control))
+        XCTAssertTrue(MediaViewerDismissGesturePolicy.touchesInteractiveControl(child))
+        XCTAssertTrue(MediaViewerDismissGesturePolicy.touchesInteractiveControl(UIButton()))
+        XCTAssertFalse(MediaViewerDismissGesturePolicy.touchesInteractiveControl(mediaView))
+        XCTAssertFalse(MediaViewerDismissGesturePolicy.touchesInteractiveControl(scrollView))
+    }
+
     func testDismissGestureBeginsOnlyForUnzoomedVerticalPans() {
         XCTAssertTrue(
             MediaViewerDismissGesturePolicy.shouldBegin(

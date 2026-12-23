@@ -63,6 +63,11 @@ internal data class PixivTrendingTagsResponse(
 )
 
 @Serializable
+internal data class PixivTagAutoCompleteResponse(
+    val tags: List<PixivTag> = emptyList(),
+)
+
+@Serializable
 internal data class PixivBookmarkDetailResponse(
     @SerialName("bookmark_detail")
     val bookmarkDetail: PixivBookmarkDetail,

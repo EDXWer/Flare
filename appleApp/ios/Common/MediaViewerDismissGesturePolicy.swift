@@ -111,6 +111,16 @@ enum MediaViewerDismissGesturePolicy {
         return false
     }
 
+    @MainActor
+    static func touchesInteractiveControl(_ view: UIView) -> Bool {
+        var candidate: UIView? = view
+        while let current = candidate {
+            if current is UIControl { return true }
+            candidate = current.superview
+        }
+        return false
+    }
+
     static func shouldDiscardAnimatedContentInset(
         viewClassName: String,
         inheritedAnimationDuration: TimeInterval,

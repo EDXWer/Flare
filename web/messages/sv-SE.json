@@ -568,6 +568,12 @@
   "statusDetailLikedBy": "Gillat av",
   "statusDetailReactions": "Reaktioner",
   "statusDetailAllReactions": "Alla reaktioner",
+  "searchTabUsers": "Användare",
+  "searchTabHashtags": "Hashtaggar",
+  "searchFilterTop": "Topp",
+  "searchFilterLatest": "Senaste",
+  "searchTabCreators": "Skapare",
+  "searchFilterRealtime": "Realtid",
   "statusDetailFilterEmpty": "Inga resultat för det här filtret",
   "statusDetailTabs": "Flikar med inläggsdetaljer",
   "statusDetailFilter": "Sortera och filtrera",
@@ -602,5 +608,11 @@
   "settingsAiUseSharedDescription": "Stäng av för att konfigurera en separat server-, modell- och resonemangsinställning för agenten.",
   "settingsAiAgentEnabled": "Aktivera AI-agent",
   "settingsAiAgentDescription": "Visa AI-agentens ingångspunkter när en kompatibel modell är konfigurerad.",
-  "settingsAiModelLoadError": "Misslyckades med att ladda modeller"
+  "settingsAiModelLoadError": "Misslyckades med att ladda modeller",
+  "searchRecentAccounts": "Recent accounts",
+  "searchRecentKeywords": "Recent searches",
+  "searchClearAll": "Clear",
+  "searchTabsAriaLabel": "Search result tabs",
+  "searchFilterAriaLabel": "Filter",
+  "searchSuggestionsLoading": "Loading suggestions"
 }

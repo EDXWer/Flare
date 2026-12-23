@@ -250,7 +250,9 @@ targets:
       - path: ios/UI/Component/IPadCompactTabBarModifier.swift
       - path: ios/UI/Component/TabBarTapModifier.swift
       - path: ios/UI/Component/MediaViewerDismissEffect.swift
+      - path: ios/Common/DiscoverSearchPhase.swift
       - path: ios/Common/MediaViewerDismissGesturePolicy.swift
+      - path: ios/Common/MediaViewerLandscapeTransitionState.swift
       - path: ios/Common/MediaViewerPostSummaryState.swift
       - path: ios/Common/MediaViewerImageLayoutPolicy.swift
       - path: ios/Common/StatusTextContent.swift
@@ -267,6 +269,7 @@ targets:
       - path: Shared/FlareAppleCore/Sources/FlareAppleUI/SharedVideoPlayer.swift
       - path: Shared/FlareAppleCore/Sources/FlareAppleUI/AudioSessionManager.swift
       - path: Shared/FlareAppleCore/Sources/FlareAppleUI/MediaPlaybackMemory.swift
+      - path: Shared/FlareAppleCore/Sources/FlareAppleUI/TimelineItem/VideoScrubberEngine.swift
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES

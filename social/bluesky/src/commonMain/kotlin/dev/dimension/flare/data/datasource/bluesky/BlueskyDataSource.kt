@@ -16,6 +16,7 @@ import app.bsky.feed.GetQuotesSort
 import app.bsky.feed.Post
 import app.bsky.feed.PostEmbedUnion
 import app.bsky.feed.PostReplyRef
+import app.bsky.feed.SearchPostsSort
 import app.bsky.richtext.FacetFeatureUnion
 import app.bsky.unspecced.GetPopularFeedGeneratorsQueryParams
 import app.bsky.unspecced.GetPostThreadV2Sort
@@ -45,6 +46,7 @@ import dev.dimension.flare.data.datasource.microblog.PostDetailTabs
 import dev.dimension.flare.data.datasource.microblog.PostEvent
 import dev.dimension.flare.data.datasource.microblog.ProfileTab
 import dev.dimension.flare.data.datasource.microblog.SearchOperation
+import dev.dimension.flare.data.datasource.microblog.SearchTab
 import dev.dimension.flare.data.datasource.microblog.datasource.ListDataSource
 import dev.dimension.flare.data.datasource.microblog.datasource.NotificationDataSource
 import dev.dimension.flare.data.datasource.microblog.datasource.PinnableTimelineTabDataSource
@@ -752,6 +754,36 @@ internal class BlueskyDataSource(
 
     override val searchOperations: Set<SearchOperation> =
         SearchOperation.entries.toSet() - setOf(SearchOperation.DiscoverPosts, SearchOperation.DiscoverHashtags)
+
+    override fun searchTabs(query: String): ImmutableList<SearchTab> =
+        persistentListOf(
+            SearchTab.timeline(
+                id = "top",
+                title = UiStrings.Top.asText(),
+            ) {
+                SearchStatusRemoteMediator(
+                    getService = this::pdsService,
+                    accountKey = accountKey,
+                    query = query,
+                    sort = SearchPostsSort.Top,
+                )
+            },
+            SearchTab.timeline(
+                id = "latest",
+                title = UiStrings.Latest.asText(),
+            ) {
+                SearchStatusRemoteMediator(
+                    getService = this::pdsService,
+                    accountKey = accountKey,
+                    query = query,
+                    sort = SearchPostsSort.Latest,
+                )
+            },
+            SearchTab.users(
+                id = "users",
+                title = UiStrings.Users.asText(),
+            ) { searchUser(query) },
+        )
 
     override fun searchStatus(query: String) =
         SearchStatusRemoteMediator(

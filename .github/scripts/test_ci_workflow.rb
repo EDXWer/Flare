@@ -65,6 +65,11 @@ end
 other_triggers = other_workflows.transform_values { |config| config['on'] || config[true] }
 check(other_triggers.dig('static', 'push', 'branches') == ['master'], 'static must automatically run on master')
 check(other_workflows.dig('static', 'permissions', 'contents') == 'read', 'static must keep read-only repository contents permission')
+static_refresh = other_workflows.fetch('static').fetch('jobs').fetch('build').fetch('steps').find { |step| step['run'].to_s.include?('update_plugin_catalog.py') && step['run'].to_s.include?('docs/plugins/index.json') }
+check(
+  static_refresh && static_refresh['run'].to_s.include?('--overrides .github/plugin-catalog-overrides.json'),
+  'static must pass --overrides .github/plugin-catalog-overrides.json when refreshing the plugin catalog'
+)
 check(other_triggers.dig('plugin-sdk', 'pull_request', 'paths') == ['feature/plugin/sdk/**', 'README.md', 'LICENSE', '.github/workflows/plugin-sdk.yml'], 'SDK changes must automatically validate on pull requests')
 check(other_triggers.dig('plugin-sdk', 'push', 'tags') == ['plugin-sdk-v*'], 'SDK releases must retain their own tag trigger')
 check(other_workflows.dig('plugin-sdk', 'jobs', 'publish', 'if') == "github.event_name == 'push' && startsWith(github.ref, 'refs/tags/plugin-sdk-v')", 'SDK PRs and manual validations must not publish to npm')
@@ -95,10 +100,12 @@ catalog_refresh = catalog_steps.find { |step| step['run'].to_s.include?('update_
 catalog_pr_sync = catalog_steps.find { |step| step['run'].to_s.include?('sync_plugin_catalog_pr.py --catalog docs/plugins/index.json --base master --branch chore/update-plugin-catalog') }
 check(catalog_tests && catalog_refresh && catalog_pr_sync, 'update-plugin-catalog must test, refresh, and sync the plugin catalog')
 check(
-  catalog_refresh['run'].to_s.include?('--no-published-fallback') &&
+  catalog_refresh['run'].to_s.include?('--overrides .github/plugin-catalog-overrides.json') &&
+    catalog_refresh['run'].to_s.include?('--no-published-fallback') &&
     catalog_refresh['run'].to_s.include?('--report "${{ runner.temp }}/plugin-catalog-refresh.json"') &&
+    catalog_pr_sync['run'].to_s.include?('--overrides .github/plugin-catalog-overrides.json') &&
     catalog_pr_sync['run'].to_s.include?('--refresh-report "${{ runner.temp }}/plugin-catalog-refresh.json"'),
-  'update-plugin-catalog must disable published fallback and pass the refresh failure report to PR sync'
+  'update-plugin-catalog must disable published fallback, pass overrides, and pass the refresh failure report to PR sync'
 )
 check(catalog_steps.index(catalog_tests) < catalog_steps.index(catalog_refresh), 'update-plugin-catalog must run unit tests before refreshing the catalog')
 check(catalog_steps.index(catalog_refresh) < catalog_steps.index(catalog_pr_sync), 'update-plugin-catalog must refresh the catalog before syncing the PR')

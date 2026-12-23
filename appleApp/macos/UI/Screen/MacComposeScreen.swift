@@ -346,8 +346,11 @@ struct MacComposeScreen: View {
     private var bottomBar: some View {
         ComposeActionBarContent(
             isPollEnabled: viewModel.pollViewModel.enabled,
-            hasMedia: !mediaItems.isEmpty,
-            canAddPoll: presenter.state.pollMaxOptions != nil,
+            isContentWarningEnabled: viewModel.enableContentWarning,
+            showMediaControl: presenter.state.mediaEnabled,
+            isMediaEnabled: canAcceptMediaInput,
+            showPollControl: viewModel.pollViewModel.enabled || presenter.state.pollMaxOptions != nil,
+            isPollActionEnabled: viewModel.pollViewModel.enabled || (presenter.state.pollMaxOptions != nil && mediaItems.isEmpty),
             canUseContentWarning: presenter.state.contentWarningEnabled,
             visibility: composeVisibility,
             allVisibilities: composeVisibilities,
@@ -372,7 +375,6 @@ struct MacComposeScreen: View {
             onSelectReplyRestriction: { presenter.state.setReplyRestriction(value: $0) },
             onSelectEmoji: { emoji in
                 viewModel.text += emoji.insertText
-                showEmojiPopover = false
             }
         ) {
             Button {
@@ -381,7 +383,10 @@ struct MacComposeScreen: View {
                 Label {
                     Text("macos_compose_add_media")
                 } icon: {
-                    Image(fontAwesome: .image)
+                    Image(systemName: "photo")
+                        .foregroundStyle(canAcceptMediaInput ? Color.primary : Color.primary.opacity(0.35))
+                        .frame(width: 30, height: 30)
+                        .contentShape(Circle())
                 }
             }
             .disabled(!canAcceptMediaInput)

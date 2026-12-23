@@ -23,10 +23,13 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import dev.dimension.flare.compose.ui.Res
 import dev.dimension.flare.compose.ui.mastodon_item_show_less
 import dev.dimension.flare.compose.ui.mastodon_item_show_more
@@ -94,7 +97,7 @@ internal fun ReplyPreviewComponent(
                 }
             PlatformText(
                 text = label,
-                style = PlatformTheme.typography.caption,
+                style = replyPreviewSecondaryTextStyle(),
                 color = PlatformTheme.colorScheme.primary,
                 fontWeight = FontWeight.Medium,
                 modifier =
@@ -162,14 +165,13 @@ private fun ReplyPreviewRow(
                                     layout(name.width, name.height) { name.placeRelative(0, 0) }
                                 },
                             maxLines = 1,
-                            fontWeight = FontWeight.SemiBold,
-                            textStyle = PlatformTheme.typography.body,
+                            textStyle = PlatformTheme.typography.postBody.copy(fontWeight = FontWeight.SemiBold),
                         )
                         if (showSubtitle) {
                             PlatformText(
                                 text = subtitle,
                                 modifier = Modifier.alignByBaseline(),
-                                style = PlatformTheme.typography.caption,
+                                style = replyPreviewSecondaryTextStyle(),
                                 color = StatusComponentDefaults.secondaryColor,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -194,9 +196,9 @@ private fun ReplyPreviewRow(
                     color = if (isOriginalInBilingual) StatusComponentDefaults.secondaryColor else PlatformContentColor.current,
                     textStyle =
                         if (isOriginalInBilingual) {
-                            PlatformTheme.typography.body.asBilingualOriginal()
+                            PlatformTheme.typography.postBody.asBilingualOriginal()
                         } else {
-                            PlatformTheme.typography.body
+                            PlatformTheme.typography.postBody
                         },
                     postLineSpacing = LocalPostLineSpacing.current,
                 )
@@ -207,7 +209,7 @@ private fun ReplyPreviewRow(
             if (canRevealWarning) {
                 PlatformText(
                     text = stringResource(if (warningRevealed) Res.string.mastodon_item_show_less else Res.string.mastodon_item_show_more),
-                    style = PlatformTheme.typography.body,
+                    style = PlatformTheme.typography.postBody,
                     color = PlatformTheme.colorScheme.primary,
                     fontWeight = FontWeight.SemiBold,
                     modifier =
@@ -218,7 +220,7 @@ private fun ReplyPreviewRow(
             }
             DateTimeText(
                 data = reply.createdAt,
-                style = PlatformTheme.typography.caption,
+                style = replyPreviewSecondaryTextStyle(),
                 color = PlatformTheme.colorScheme.caption,
             )
         }
@@ -230,4 +232,13 @@ private fun ReplyPreviewRow(
             )
         }
     }
+}
+
+@Composable
+private fun replyPreviewSecondaryTextStyle(): TextStyle {
+    val postBody = PlatformTheme.typography.postBody
+    return postBody.copy(
+        fontSize = (postBody.fontSize.value - 2).coerceAtLeast(1f).sp,
+        lineHeight = TextUnit.Unspecified,
+    )
 }

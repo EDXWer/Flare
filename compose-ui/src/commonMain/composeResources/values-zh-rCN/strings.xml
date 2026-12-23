@@ -514,6 +514,12 @@
     <string name="status_detail_liked_by">点赞者</string>
     <string name="status_detail_reactions">表情回应</string>
     <string name="status_detail_all_reactions">全部表情</string>
+    <string name="search_tab_users">用户</string>
+    <string name="search_tab_hashtags">话题</string>
+    <string name="search_filter_top">热门</string>
+    <string name="search_filter_latest">最新</string>
+    <string name="search_tab_creators">创作者</string>
+    <string name="search_filter_realtime">实时</string>
     <string name="status_detail_filter_empty">当前筛选无结果</string>
     <string name="compose_x_reply_restriction">谁能在 X 上回复</string>
     <string name="compose_x_reply_everyone">所有人</string>

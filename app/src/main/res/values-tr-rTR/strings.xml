@@ -680,6 +680,8 @@
     <string name="clear_search">Aramayı temizle</string>
     <string name="collapsed">Daraltıldı</string>
     <string name="compose_add_media">Görsel veya video ekle</string>
+    <string name="compose_media_picker_photos_and_videos">Fotoğraflar ve videolar</string>
+    <string name="compose_media_picker_files">Dosyalar</string>
     <string name="compose_add_poll_option">Anket seçeneği ekle</string>
     <string name="compose_change_visibility">Gönderi görünürlüğünü değiştir. Mevcut: %1$s</string>
     <string name="compose_disable_content_warning">İçerik uyarısını kaldır</string>
