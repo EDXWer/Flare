@@ -31,6 +31,10 @@ public class SearchHistoryPresenter : PresenterBase<SearchHistoryState>() {
             override fun deleteSearchHistory(keyword: String) {
                 repository.deleteSearchHistory(keyword)
             }
+
+            override fun clearSearchHistory() {
+                repository.deleteAllSearchHistory()
+            }
         }
     }
 }
@@ -42,4 +46,6 @@ public interface SearchHistoryState {
     public fun addSearchHistory(keyword: String)
 
     public fun deleteSearchHistory(keyword: String)
+
+    public fun clearSearchHistory()
 }
