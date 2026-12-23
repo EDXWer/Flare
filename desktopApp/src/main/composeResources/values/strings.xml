@@ -475,6 +475,10 @@
     <string name="statues">Posts</string>
     <string name="search_unavailable">Search is unavailable for this account</string>
     <string name="search_empty">No search results</string>
+    <string name="search_recent_accounts">Recent accounts</string>
+    <string name="search_recent_keywords">Recent searches</string>
+    <string name="search_clear_all">Clear</string>
+    <string name="search_for_query">Search “%1$s”</string>
 
 
     <string name="compose_title">Compose</string>

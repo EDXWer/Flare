@@ -568,6 +568,12 @@
   "statusDetailLikedBy": "Synes godt om",
   "statusDetailReactions": "Reaktioner",
   "statusDetailAllReactions": "Alle reaktioner",
+  "searchTabUsers": "Brugere",
+  "searchTabHashtags": "Hashtags",
+  "searchFilterTop": "Top",
+  "searchFilterLatest": "Nyeste",
+  "searchTabCreators": "Skabere",
+  "searchFilterRealtime": "Realtid",
   "statusDetailFilterEmpty": "Ingen resultater for dette filter",
   "statusDetailTabs": "Faner med opslagsdetaljer",
   "statusDetailFilter": "Sortér og filtrér",
@@ -602,5 +608,11 @@
   "settingsAiUseSharedDescription": "Slå fra for at konfigurere en separat server, model og resonnementsindstillinger for Agenten.",
   "settingsAiAgentEnabled": "Aktiver AI Agent",
   "settingsAiAgentDescription": "Vis AI Agent indgangspunkter, når en kompatibel model er konfigureret.",
-  "settingsAiModelLoadError": "Kunne ikke indlæse modeller"
+  "settingsAiModelLoadError": "Kunne ikke indlæse modeller",
+  "searchRecentAccounts": "Recent accounts",
+  "searchRecentKeywords": "Recent searches",
+  "searchClearAll": "Clear",
+  "searchTabsAriaLabel": "Search result tabs",
+  "searchFilterAriaLabel": "Filter",
+  "searchSuggestionsLoading": "Loading suggestions"
 }

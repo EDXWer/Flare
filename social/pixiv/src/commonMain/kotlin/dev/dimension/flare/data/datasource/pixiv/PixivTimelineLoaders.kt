@@ -106,18 +106,49 @@ internal class PixivFollowingTimelineLoader(
         )
 }
 
+internal const val PIXIV_SEARCH_SORT_DATE_DESC = "date_desc"
+internal const val PIXIV_SEARCH_SORT_POPULAR = "popular"
+internal const val PIXIV_SEARCH_SORT_DATE_ASC = "date_asc"
+
 internal class PixivSearchTimelineLoader(
     service: PixivService,
     accountKey: MicroBlogKey,
     private val query: String,
+    private val sortOptionId: String = PIXIV_SEARCH_SORT_DATE_DESC,
+    private val credentialFlow: Flow<PixivCredential>,
 ) : PixivTimelineLoader(service, accountKey) {
-    override val pagingKey: String = "pixiv_search_${query}_$accountKey"
+    override val pagingKey: String = "pixiv_search_${sortOptionId}_${query}_$accountKey"
 
     override suspend fun loadFirstPage(pageSize: Int): PixivIllustListResponse =
-        service.searchIllusts(
-            word = query,
-            sort = PixivSearchSort.DateDesc,
-        )
+        when (sortOptionId) {
+            PIXIV_SEARCH_SORT_POPULAR -> {
+                val isPremium = credentialFlow.first().userIsPremium
+                if (isPremium) {
+                    service.searchIllusts(
+                        word = query,
+                        sort = PixivSearchSort.PopularDesc,
+                    )
+                } else {
+                    service.popularPreviewIllusts(
+                        word = query,
+                    )
+                }
+            }
+
+            PIXIV_SEARCH_SORT_DATE_ASC -> {
+                service.searchIllusts(
+                    word = query,
+                    sort = PixivSearchSort.DateAsc,
+                )
+            }
+
+            else -> {
+                service.searchIllusts(
+                    word = query,
+                    sort = PixivSearchSort.DateDesc,
+                )
+            }
+        }
 }
 
 internal class PixivUserTimelineLoader(

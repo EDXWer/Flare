@@ -42,6 +42,7 @@ import dev.dimension.flare.data.repository.AccountRepository
 import dev.dimension.flare.data.repository.LocalFilterRepository
 import dev.dimension.flare.data.repository.MxgaRepository
 import dev.dimension.flare.data.repository.ProxyRepository
+import dev.dimension.flare.data.repository.SearchProfileHistoryRepository
 import dev.dimension.flare.data.repository.SettingsRepository
 import dev.dimension.flare.data.translation.NoopPreTranslationService
 import dev.dimension.flare.data.translation.PreTranslationService
@@ -223,9 +224,10 @@ class DiscoverAccountRestorationTest {
                         moleculeFlow(RecompositionMode.Immediate) { presenter.body() }.collect {}
                     }
                 try {
-                    val searches = List(2) { requests.receive() }
-                    assertEquals(setOf("searchUsers", "searchStatuses"), searches.map { it.second }.toSet())
+                    val searches = listOf(requests.receive())
+                    assertEquals(listOf("searchStatuses"), searches.map { it.second })
                     assertEquals(listOf(AccountType.Specific(savedAccount)), searches.map { it.first }.distinct())
+                    assertTrue(requests.tryReceive().isFailure)
                 } finally {
                     search.cancelAndJoin()
                 }
@@ -308,10 +310,12 @@ class DiscoverAccountRestorationTest {
                 val initial = models.filterNotNull().first { it.discover.isAccountReady }
                 assertEquals(firstAccount, initial.discover.selectedAccountKey)
                 initial.search.search("cats")
-                repeat(2) { assertEquals(AccountType.Specific(firstAccount) to "cats", searchRequests.receive()) }
+                assertEquals(AccountType.Specific(firstAccount) to "cats", searchRequests.receive())
+                assertTrue(searchRequests.tryReceive().isFailure)
 
                 initial.discover.setAccountKey(savedAccount)
-                repeat(2) { assertEquals(AccountType.Specific(savedAccount) to "cats", searchRequests.receive()) }
+                assertEquals(AccountType.Specific(savedAccount) to "cats", searchRequests.receive())
+                assertTrue(searchRequests.tryReceive().isFailure)
                 val switched = models.filterNotNull().first { it.discover.selectedAccountKey == savedAccount }
                 switched.search.search("")
                 models.filterNotNull().first { !it.search.searching }
@@ -339,10 +343,11 @@ class DiscoverAccountRestorationTest {
             val page = launchSearchPage(models)
             try {
                 val first = models.filterNotNull().first { it.discover.canSearchPosts }
+                assertTrue(first.discover.canSearch)
                 assertFalse(first.discover.hasNoRecommendations)
                 first.search.search("猫")
                 assertEquals(AccountType.Specific(firstAccount) to "searchStatuses", requests.receive())
-                val searched = models.filterNotNull().first { it.search.hasNoResults }
+                val searched = models.filterNotNull().first { it.search.isSelectedTabEmpty }
                 assertTrue(requests.tryReceive().isFailure)
 
                 searched.discover.setAccountKey(savedAccount)
@@ -352,9 +357,10 @@ class DiscoverAccountRestorationTest {
                             it.search.isSearchUnavailable &&
                             it.search.selectedAccount?.key == savedAccount
                     }
+                assertFalse(discoverOnly.discover.canSearch)
                 assertFalse(discoverOnly.discover.canSearchPosts)
                 assertFalse(discoverOnly.discover.hasNoRecommendations)
-                assertFalse(discoverOnly.search.hasNoResults)
+                assertFalse(discoverOnly.search.isSelectedTabEmpty)
                 assertEquals(
                     listOf(firstAccount, savedAccount),
                     discoverOnly.search.accounts
@@ -405,7 +411,7 @@ class DiscoverAccountRestorationTest {
                 first.setAccountKey(savedAccount)
                 cancelled.await()
                 assertEquals(AccountType.Specific(savedAccount) to "searchStatuses", requests.receive())
-                val switched = states.filterNotNull().first { it.selectedAccount?.key == savedAccount && it.hasNoResults }
+                val switched = states.filterNotNull().first { it.selectedAccount?.key == savedAccount && it.isSelectedTabEmpty }
                 assertEquals(AccountType.Specific(firstAccount) to "猫", searchRequests.receive())
                 assertEquals(AccountType.Specific(savedAccount) to "猫", searchRequests.receive())
                 switched.search("狗")
@@ -460,7 +466,7 @@ class DiscoverAccountRestorationTest {
             try {
                 val first = states.filterNotNull().first { it.accounts.takeSuccess()?.size == 2 }
                 first.setAccountKey(savedAccount)
-                states.filterNotNull().first { it.selectedAccount?.key == savedAccount && it.hasNoResults }
+                states.filterNotNull().first { it.selectedAccount?.key == savedAccount && it.isSelectedTabEmpty }
 
                 searchOperationsByAccount = searchOperationsByAccount + (savedAccount to setOf(SearchOperation.DiscoverHashtags))
                 repository.addAccount(requireNotNull(repository.find(savedAccount)), JsonObject(emptyMap()))
@@ -476,7 +482,7 @@ class DiscoverAccountRestorationTest {
                         ?.toSet(),
                 )
                 changed.setAccountKey(firstAccount)
-                states.filterNotNull().first { it.selectedAccount?.key == firstAccount && it.hasNoResults }
+                states.filterNotNull().first { it.selectedAccount?.key == firstAccount && it.isSelectedTabEmpty }
             } finally {
                 page.cancelAndJoin()
             }
@@ -524,10 +530,11 @@ class DiscoverAccountRestorationTest {
                 release.complete(Unit)
                 save.join()
 
-                repeat(2) { assertEquals(AccountType.Specific(savedAccount) to "cats", searchRequests.receive()) }
+                assertEquals(AccountType.Specific(savedAccount) to "cats", searchRequests.receive())
+                assertTrue(searchRequests.tryReceive().isFailure)
                 val restored = models.filterNotNull().first { it.discover.isAccountReady }
                 assertTrue(restored.search.searching)
-                assertEquals(setOf("searchUsers", "searchStatuses"), List(2) { requests.receive().second }.toSet())
+                assertEquals(listOf("searchStatuses"), listOf(requests.receive().second))
                 assertTrue(requests.tryReceive().isFailure)
             } finally {
                 release.complete(Unit)
@@ -641,10 +648,11 @@ class DiscoverAccountRestorationTest {
                 assertEquals(guestAccountType to "statuses", requests.receive())
 
                 switched.search.search("one piece")
-                val searchOps = List(2) { requests.receive() }
-                assertEquals(setOf("searchUsers", "searchStatuses"), searchOps.map { it.second }.toSet())
-                assertEquals(listOf(guestAccountType), searchOps.map { it.first }.distinct())
-                repeat(2) { assertEquals(guestAccountType to "one piece", searchRequests.receive()) }
+                val searchOp = requests.receive()
+                assertEquals(guestAccountType to "searchStatuses", searchOp)
+                assertEquals(guestAccountType to "one piece", searchRequests.receive())
+                assertTrue(requests.tryReceive().isFailure)
+                assertTrue(searchRequests.tryReceive().isFailure)
 
                 // Persisted guest selection restores on reopen and clears when the plugin is uninstalled.
                 assertEquals(
@@ -765,6 +773,7 @@ class DiscoverAccountRestorationTest {
                         testSingle { repository }
                         testSingle { settings }
                         testSingle { registry }
+                        testSingle { SearchProfileHistoryRepository(cache, scope) }
                         testSingle<CoroutineScope> { scope }
                         testSingle<PreTranslationService> { NoopPreTranslationService }
                         testSingle { LocalFilterRepository(app, scope) }

@@ -568,6 +568,12 @@
   "statusDetailLikedBy": "Gelaaik deur",
   "statusDetailReactions": "Reaksies",
   "statusDetailAllReactions": "Alle reaksies",
+  "searchTabUsers": "Gebruikers",
+  "searchTabHashtags": "Hashtags",
+  "searchFilterTop": "Top",
+  "searchFilterLatest": "Nuutste",
+  "searchTabCreators": "Skeppers",
+  "searchFilterRealtime": "Intyds",
   "statusDetailFilterEmpty": "Geen resultate vir hierdie filter nie",
   "statusDetailTabs": "Oortjies vir posbesonderhede",
   "statusDetailFilter": "Sorteer en filter",
@@ -602,5 +608,11 @@
   "settingsAiUseSharedDescription": "Skakel af om 'n aparte bediener, model en redeneringsinstellings vir die Agent te konfigureer.",
   "settingsAiAgentEnabled": "KI-agent inskakel",
   "settingsAiAgentDescription": "Toon KI-agent invoeringspunte wanneer 'n bietlike model gekonfigureer is.",
-  "settingsAiModelLoadError": "Kon nie modelle laai nie"
+  "settingsAiModelLoadError": "Kon nie modelle laai nie",
+  "searchRecentAccounts": "Recent accounts",
+  "searchRecentKeywords": "Recent searches",
+  "searchClearAll": "Clear",
+  "searchTabsAriaLabel": "Search result tabs",
+  "searchFilterAriaLabel": "Filter",
+  "searchSuggestionsLoading": "Loading suggestions"
 }

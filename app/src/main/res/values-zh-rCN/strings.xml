@@ -260,6 +260,12 @@
     <string name="discover_hashtags">热门话题</string>
     <string name="search_users">用户</string>
     <string name="search_status">动态</string>
+    <string name="search_hashtags">话题</string>
+    <string name="search_recent_accounts">最近搜索的账号</string>
+    <string name="search_recent_keywords">最近搜索</string>
+    <string name="search_clear_all">清空</string>
+    <string name="search_for_query">搜索“%1$s”</string>
+    <string name="search_filter">筛选</string>
     <string name="quick_menu_add_account">添加账户</string>
     <string name="settings_appearance_generic">通用</string>
     <string name="settings_appearance_show_actions">显示操作按钮</string>

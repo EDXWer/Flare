@@ -86,6 +86,12 @@ public enum class UiStrings {
     LikedBy,
     Reactions,
     AllReactions,
+    Users,
+    Hashtags,
+    Top,
+    Latest,
+    Creators,
+    Realtime,
 }
 
 public fun UiStrings.asText(): UiText = UiText.Localized(this)

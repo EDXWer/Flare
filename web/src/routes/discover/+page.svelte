@@ -1,9 +1,12 @@
 <script lang="ts">
 	import { accountSegment } from '$lib/deeplink/accountRoute';
+	import { buildSearchUrl } from '$lib/deeplink/searchRoute';
 	import { goto } from '$app/navigation';
 	import AppTopBar from '$lib/components/AppTopBar.svelte';
 	import DiscoverSection from '$lib/components/discover/DiscoverSection.svelte';
 	import FaIcon from '$lib/components/FaIcon.svelte';
+	import SearchSuggestionsPanel from '$lib/components/search/SearchSuggestionsPanel.svelte';
+	import { distinctHashtagDescription } from '$lib/components/search/hashtagDescription';
 	import TimelineList from '$lib/components/UiTimeline/TimelineList.svelte';
 	import UserDisplay from '$lib/components/user/UserDisplay.svelte';
 	import { m } from '$lib/paraglide/messages.js';
@@ -11,7 +14,6 @@
 	import {
 		createDiscoverPresenterController,
 		type PagingState as DiscoverPagingState,
-		type UiHashtag,
 		type UiProfile as DiscoverUiProfile,
 	} from '@flare/web-presenters/discover.svelte';
 	import type {
@@ -23,15 +25,17 @@
 	const discover = useRetainedPresenter(
 		'discover',
 		() => createDiscoverPresenterController(),
-		{ ttlMs: Infinity }
+		{ ttlMs: Infinity },
 	);
 
 	let query = $state('');
 	let pendingQuery = $state('');
 	let showAccountMenu = $state(false);
+	let suggestionsOpen = $state(false);
+	let searchShellEl = $state<HTMLFormElement | null>(null);
+	let suggestionsPanel = $state<SearchSuggestionsPanel | null>(null);
 	const accounts = $derived(discover.accounts.type === 'Success' ? discover.accounts.data : []);
 	const canSwitchAccount = $derived(discover.canSwitchAccount);
-
 
 	$effect(() => {
 		if (!pendingQuery || !discover.isAccountReady) return;
@@ -41,7 +45,11 @@
 	});
 
 	function submitSearch(): void {
-		pendingQuery = query.trim();
+		const next = query.trim();
+		if (!next) return;
+		suggestionsPanel?.recordKeyword(next);
+		suggestionsOpen = false;
+		pendingQuery = next;
 	}
 
 	function clearSearch(): void {
@@ -54,18 +62,36 @@
 		showAccountMenu = false;
 	}
 
-	function searchHashtag(hashtag: UiHashtag): void {
-		if (!discover.isAccountReady || !discover.canSearchPosts) return;
+	function searchHashtag(hashtag: { hashtag: string; searchContent: string }): void {
+		if (!discover.isAccountReady || !discover.canSearch) return;
 		query = hashtag.searchContent;
 		submitSearch();
 	}
 
+	function selectSuggestedKeyword(keyword: string): void {
+		if (!discover.canSearch) return;
+		query = keyword;
+		suggestionsOpen = false;
+		pendingQuery = keyword.trim();
+	}
+
 	function searchUrl(nextQuery: string): string {
-		const params = new URLSearchParams({
+		return buildSearchUrl({
 			account: accountSegment(discover.selectedAccountType),
 			q: nextQuery,
 		});
-		return `/search?${params.toString()}`;
+	}
+
+	function handleWindowPointerDown(event: PointerEvent): void {
+		if (!suggestionsOpen || !searchShellEl) return;
+		if (event.target instanceof Node && searchShellEl.contains(event.target)) return;
+		suggestionsOpen = false;
+	}
+
+	function handleSearchKeydown(event: KeyboardEvent): void {
+		if (suggestionsOpen && event.key === 'Escape') {
+			suggestionsOpen = false;
+		}
 	}
 
 	function indexes<T>(state: DiscoverPagingState<T>, limit: number): number[] {
@@ -110,10 +136,20 @@
 	}
 </script>
 
+<svelte:window onpointerdown={handleWindowPointerDown} onkeydown={handleSearchKeydown} />
+
 <div class="discover-page">
-	<AppTopBar>
+	<AppTopBar zIndex="z-30">
 		{#snippet start()}
-			<form class="search-shell" role="search" onsubmit={(event) => { event.preventDefault(); submitSearch(); }}>
+			<form
+				bind:this={searchShellEl}
+				class="search-shell"
+				role="search"
+				onsubmit={(event) => {
+					event.preventDefault();
+					submitSearch();
+				}}
+			>
 				<label class="input input-bordered input-sm search-input rounded-box">
 					<FaIcon name="Search" size={14} />
 					<input
@@ -121,13 +157,37 @@
 						type="search"
 						placeholder={m.discoverSearchPlaceholder()}
 						aria-label={m.discoverSearchPlaceholder()}
+						onfocus={() => {
+							suggestionsOpen = true;
+						}}
+						oninput={() => {
+							suggestionsOpen = true;
+						}}
 					/>
 				</label>
 				{#if query}
-					<button class="btn btn-ghost btn-square btn-sm rounded-box" type="button" aria-label={m.discoverClearSearch()} title={m.discoverClearSearch()} onclick={clearSearch}>
+					<button
+						class="btn btn-ghost btn-square btn-sm rounded-box"
+						type="button"
+						aria-label={m.discoverClearSearch()}
+						title={m.discoverClearSearch()}
+						onclick={clearSearch}
+					>
 						<FaIcon name="Close" size={14} />
 					</button>
 				{/if}
+				<SearchSuggestionsPanel
+					bind:this={suggestionsPanel}
+					accountType={discover.selectedAccountType}
+					{query}
+					open={suggestionsOpen}
+					canSearch={discover.canSearch}
+					onSelectKeyword={selectSuggestedKeyword}
+					onSelectHashtag={searchHashtag}
+					onClose={() => {
+						suggestionsOpen = false;
+					}}
+				/>
 			</form>
 		{/snippet}
 
@@ -165,7 +225,7 @@
 		{/snippet}
 
 		{#snippet bottom()}
-			{#if discover.users.type === 'Success' && discover.users.isRefreshing || discover.hashtags.type === 'Success' && discover.hashtags.isRefreshing || discover.status.type === 'Success' && discover.status.isRefreshing}
+			{#if (discover.users.type === 'Success' && discover.users.isRefreshing) || (discover.hashtags.type === 'Success' && discover.hashtags.isRefreshing) || (discover.status.type === 'Success' && discover.status.isRefreshing)}
 				<progress class="progress progress-primary block h-0.5 w-full"></progress>
 			{/if}
 		{/snippet}
@@ -216,14 +276,19 @@
 			<div class="hashtag-cloud">
 				{#each indexes(discover.hashtags, 28) as index (index)}
 					{@const hashtag = discover.hashtags.type === 'Success' ? discover.hashtags.peek(index) : null}
+					{@const desc = hashtag ? distinctHashtagDescription(hashtag) : null}
 					<button
 						class="btn btn-outline btn-sm rounded-box hashtag-chip"
+						class:has-subtitle={Boolean(desc)}
 						type="button"
-						disabled={!hashtag || !discover.canSearchPosts}
+						disabled={!hashtag || !discover.canSearch}
 						use:loadWhenVisible={{ state: discover.hashtags, index }}
 						onclick={() => hashtag && searchHashtag(hashtag)}
 					>
-						{hashtag?.hashtag ?? '#'}
+						<span class="hashtag-title">{hashtag?.hashtag ?? '#'}</span>
+						{#if desc}
+							<span class="hashtag-subtitle">{desc}</span>
+						{/if}
 					</button>
 				{/each}
 				{#if discover.hashtags.type === 'Loading'}
@@ -260,6 +325,7 @@
 	}
 
 	.search-shell {
+		position: relative;
 		display: flex;
 		width: 100%;
 		min-width: 0;
@@ -361,8 +427,36 @@
 	}
 
 	.hashtag-chip {
+		height: auto;
+		min-height: 2rem;
 		max-width: 100%;
 		text-transform: none;
+		padding-block: 0.35rem;
+	}
+
+	.hashtag-chip.has-subtitle {
+		flex-direction: column;
+		align-items: flex-start;
+		gap: 0.08rem;
+		line-height: 1.15;
+		text-align: left;
+	}
+
+	.hashtag-title {
+		max-width: 100%;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.hashtag-subtitle {
+		max-width: 100%;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		font-size: 0.68rem;
+		font-weight: 400;
+		opacity: 0.72;
 	}
 
 	:global(.discover-page .timeline-list.card-mode),

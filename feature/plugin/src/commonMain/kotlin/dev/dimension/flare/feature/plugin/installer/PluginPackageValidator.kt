@@ -183,6 +183,10 @@ private fun PluginManifestV1.localizedKeys(): Set<String> =
             }
             platform.timelines.forEach { addText(it.title) }
             platform.profileTabs.forEach { addText(it.title) }
+            platform.searchTabs.forEach { tab ->
+                addText(tab.title)
+                tab.filter?.options?.forEach { addText(it.title) }
+            }
             platform.loginMethods.forEach { method ->
                 addText(method.title)
                 addText(method.description)

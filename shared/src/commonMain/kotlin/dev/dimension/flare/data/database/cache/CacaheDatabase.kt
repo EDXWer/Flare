@@ -12,7 +12,7 @@ import androidx.sqlite.async.executeSQL
 import dev.dimension.flare.model.AccountType
 
 // Version 58 was used by an incompatible cache schema.
-internal const val CACHE_DATABASE_VERSION = 59
+internal const val CACHE_DATABASE_VERSION = 60
 
 @Database(
     entities = [
@@ -38,6 +38,7 @@ internal const val CACHE_DATABASE_VERSION = 59
         dev.dimension.flare.data.database.cache.model.DbPluginPostWidget::class,
         dev.dimension.flare.data.database.cache.model.DbMangaState::class,
         dev.dimension.flare.data.database.cache.model.DbMangaChapterProgress::class,
+        dev.dimension.flare.data.database.cache.model.DbSearchProfileHistory::class,
     ],
     version = CACHE_DATABASE_VERSION,
     exportSchema = false,
@@ -77,11 +78,37 @@ internal abstract class CacheDatabase : RoomDatabase() {
 
     abstract fun mangaProgressDao(): dev.dimension.flare.data.database.cache.dao.MangaProgressDao
 
+    abstract fun searchProfileHistoryDao(): dev.dimension.flare.data.database.cache.dao.SearchProfileHistoryDao
+
     companion object {
         val MIGRATION_57_59 =
             object : Migration(57, 59) {
                 override suspend fun migrate(connection: SQLiteConnection) {
                     connection.executeSQL("ALTER TABLE DbPagingTimeline ADD COLUMN replyPreview BLOB")
+                }
+            }
+
+        val MIGRATION_59_60 =
+            object : Migration(59, 60) {
+                override suspend fun migrate(connection: SQLiteConnection) {
+                    connection.executeSQL(
+                        "CREATE TABLE IF NOT EXISTS `DbSearchProfileHistory` (" +
+                            "`accountType` TEXT NOT NULL, " +
+                            "`userKey` TEXT NOT NULL, " +
+                            "`profile` BLOB NOT NULL, " +
+                            "`searchedAt` INTEGER NOT NULL, " +
+                            "`_id` TEXT NOT NULL, " +
+                            "PRIMARY KEY(`_id`)" +
+                            ")",
+                    )
+                    connection.executeSQL(
+                        "CREATE UNIQUE INDEX IF NOT EXISTS `index_DbSearchProfileHistory_accountType_userKey` " +
+                            "ON `DbSearchProfileHistory` (`accountType`, `userKey`)",
+                    )
+                    connection.executeSQL(
+                        "CREATE INDEX IF NOT EXISTS `index_DbSearchProfileHistory_accountType_searchedAt` " +
+                            "ON `DbSearchProfileHistory` (`accountType`, `searchedAt`)",
+                    )
                 }
             }
     }
@@ -176,6 +203,7 @@ private suspend fun CacheDatabase.purgeGuestPluginTimelineAndStatusesInTx(
     statusDao().deleteByAccountType(guestType)
     userDao().deleteProfileTabsByAccountType(guestType)
     userDao().deleteHistoryByAccountType(guestType)
+    searchProfileHistoryDao().deleteByAccountType(guestType)
     emojiDao().clearHistoryByAccountType(guestType)
     messageDao().clearMessageTimeline(guestType)
 }

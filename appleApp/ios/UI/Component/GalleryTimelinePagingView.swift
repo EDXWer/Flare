@@ -9,6 +9,7 @@ import FlareAppleCore
 
 struct UIGalleryTimelinePagingView: UIViewControllerRepresentable {
     let data: PagingState<UiTimelineV2>?
+    var topContentInset: CGFloat = 0
     var suppressInitialRefreshIndicator = false
     var onIsAtTopChanged: (Bool) -> Void = { _ in }
     @Environment(\.timelineAppearance) private var timelineAppearance
@@ -40,6 +41,7 @@ struct UIGalleryTimelinePagingView: UIViewControllerRepresentable {
         controller.onSessionChallenge = launchSessionChallenge
         controller.onIsAtTopChanged = onIsAtTopChanged
         controller.reading = reading
+        controller.topContentInset = topContentInset
         controller.suppressInitialRefreshIndicator = suppressInitialRefreshIndicator
         // Apply data before appearance so the appearance setter's reconfigure
         // sees a coherent itemIndexMap / currentSuccess pair.
@@ -71,6 +73,7 @@ struct UIGalleryTimelinePagingView: UIViewControllerRepresentable {
         controller.onSessionChallenge = launchSessionChallenge
         controller.onIsAtTopChanged = onIsAtTopChanged
         controller.reading = reading
+        controller.topContentInset = topContentInset
         controller.suppressInitialRefreshIndicator = suppressInitialRefreshIndicator
     }
 }
@@ -246,6 +249,13 @@ final class UIGalleryTimelineController: UIViewController, UICollectionViewDeleg
         var itemOrder: [String] = []
     }
 
+    var topContentInset: CGFloat = 0 {
+        didSet {
+            guard oldValue != topContentInset, isViewLoaded else { return }
+            updateContentInsets()
+        }
+    }
+
     override func viewDidLoad() {
         super.viewDidLoad()
         traitOverrides.preferredContentSizeCategory = appearance.preferredContentSizeCategory
@@ -256,8 +266,26 @@ final class UIGalleryTimelineController: UIViewController, UICollectionViewDeleg
         setupCollectionView()
         setupDataSource()
         setupRefreshControl()
+        updateContentInsets()
         if let data = currentData {
             applySnapshot(data: data)
+        }
+    }
+
+    private func updateContentInsets() {
+        guard collectionView != nil else { return }
+        let oldAdjustedTopInset = collectionView.restingAdjustedTopInset
+        let wasPinnedToTop = abs(collectionView.contentOffset.y + oldAdjustedTopInset) < 1
+        collectionView.setTopContentInset(topContentInset)
+        collectionView.verticalScrollIndicatorInsets.top = topContentInset
+        if wasPinnedToTop, !collectionView.isPresentingRefresh, !refreshControl.isRefreshing {
+            let topOffset = -collectionView.restingAdjustedTopInset
+            if abs(collectionView.contentOffset.y - topOffset) > 0.5 {
+                collectionView.setContentOffset(
+                    CGPoint(x: collectionView.contentOffset.x, y: topOffset),
+                    animated: false
+                )
+            }
         }
     }
 

@@ -623,6 +623,12 @@
     <string name="status_detail_liked_by">Liked by</string>
     <string name="status_detail_reactions">Reactions</string>
     <string name="status_detail_all_reactions">All reactions</string>
+    <string name="search_tab_users">Users</string>
+    <string name="search_tab_hashtags">Hashtags</string>
+    <string name="search_filter_top">Top</string>
+    <string name="search_filter_latest">Latest</string>
+    <string name="search_tab_creators">Creators</string>
+    <string name="search_filter_realtime">Realtime</string>
     <string name="status_detail_filter_empty">No results for this filter</string>
     <string name="compose_x_reply_restriction">Who can reply on X</string>
     <string name="compose_x_reply_everyone">Everyone</string>

@@ -1069,4 +1069,10 @@
     <string name="session_challenge_expired">目前驗證工作階段已過期或失效，請關閉後重試。</string>
     <string name="session_challenge_relogin_title">需要重新登入</string>
     <string name="session_challenge_relogin_message">目前登入狀態已失效，請重新登入以繼續使用。</string>
+    <string name="search_hashtags">標籤</string>
+    <string name="search_recent_accounts">最近搜尋的帳號</string>
+    <string name="search_recent_keywords">最近搜尋</string>
+    <string name="search_clear_all">清除全部</string>
+    <string name="search_for_query">搜尋「%1$s」</string>
+    <string name="search_filter">篩選</string>
 </resources>

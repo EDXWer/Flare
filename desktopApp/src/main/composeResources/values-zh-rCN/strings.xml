@@ -403,6 +403,10 @@
     <string name="statues">动态</string>
     <string name="search_unavailable">此账号暂不支持搜索</string>
     <string name="search_empty">没有搜索结果</string>
+    <string name="search_recent_accounts">最近搜索的账号</string>
+    <string name="search_recent_keywords">最近搜索</string>
+    <string name="search_clear_all">清空</string>
+    <string name="search_for_query">搜索“%1$s”</string>
     <string name="compose_title">发布</string>
     <string name="compose_hint">在想些什么？</string>
     <string name="compose_poll_option_hint">选项 %1$s</string>

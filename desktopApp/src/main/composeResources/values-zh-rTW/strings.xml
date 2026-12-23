@@ -337,6 +337,10 @@
     <string name="statues">貼文</string>
     <string name="search_unavailable">此帳號暫不支援搜尋</string>
     <string name="search_empty">沒有搜尋結果</string>
+    <string name="search_recent_accounts">最近搜尋的帳號</string>
+    <string name="search_recent_keywords">最近搜尋</string>
+    <string name="search_clear_all">清除全部</string>
+    <string name="search_for_query">搜尋「%1$s」</string>
     <string name="compose_title">發布</string>
     <string name="compose_hint">在想些什麼？</string>
     <string name="compose_poll_option_hint">選項 %1$s</string>
