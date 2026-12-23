@@ -148,9 +148,9 @@ internal fun ProfileWithUserNameAndHostDeeplinkRoute(
     onFansListClick: (userKey: MicroBlogKey) -> Unit,
     onProfileInsightClick: (userKey: MicroBlogKey) -> Unit,
     onProfileShareClick: (userKey: MicroBlogKey) -> Unit,
+    onMediaClick: (statusKey: MicroBlogKey, index: Int, preview: String?) -> Unit,
     onBack: () -> Unit = {},
     showBackButton: Boolean = true,
-    onMediaClick: (statusKey: MicroBlogKey, index: Int, preview: String?) -> Unit,
     onEditAccountClick: (MicroBlogKey) -> Unit = {},
 ) {
     val state by producePresenter(key = "acct_${accountType}_$userName@$host") {
@@ -282,10 +282,10 @@ internal fun ProfileScreen(
     onFansListClick: (userKey: MicroBlogKey) -> Unit,
     onProfileInsightClick: (userKey: MicroBlogKey) -> Unit,
     onProfileShareClick: (userKey: MicroBlogKey) -> Unit,
+    onMediaClick: (statusKey: MicroBlogKey, index: Int, preview: String?) -> Unit,
     userKey: MicroBlogKey? = null,
     onBack: () -> Unit = {},
     showBackButton: Boolean = true,
-    onMediaClick: (statusKey: MicroBlogKey, index: Int, preview: String?) -> Unit,
     onEditAccountClick: (MicroBlogKey) -> Unit = {},
 ) {
     val state by producePresenter(key = "${accountType}_$userKey") {
