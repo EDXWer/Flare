@@ -60,6 +60,20 @@ class CacheDatabaseDestructiveMigrationTest {
             try {
                 withCache(path) { it.pagingTimelineDao().insertNew(listOf(row)) }
                 BundledSQLiteDriver().open(path).use { connection ->
+                    val triggerNames =
+                        connection
+                            .prepare("SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'DbPagingTimeline'")
+                            .use { statement ->
+                                buildList {
+                                    while (statement.step()) {
+                                        add(statement.getText(0))
+                                    }
+                                }
+                            }
+                    triggerNames.forEach { triggerName ->
+                        val escaped = triggerName.replace("\"", "\"\"")
+                        connection.execSQL("DROP TRIGGER IF EXISTS \"$escaped\"")
+                    }
                     connection.execSQL("ALTER TABLE DbPagingTimeline DROP COLUMN replyPreview")
                     connection.execSQL("PRAGMA user_version = 57")
                 }
