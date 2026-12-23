@@ -31,5 +31,5 @@ internal data class SearchTypeaheadUser(
 
 @Serializable
 internal data class SearchTypeaheadTopic(
-    val topic: String,
+    val topic: String? = null,
 )

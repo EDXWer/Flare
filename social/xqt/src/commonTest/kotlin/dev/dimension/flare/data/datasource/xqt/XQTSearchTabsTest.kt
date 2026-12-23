@@ -202,6 +202,57 @@ class XQTSearchTabsTest {
         }
 
     @Test
+    fun typeaheadSkipsNullOrMissingTopicAndUsesDefaultAvatarWhenMissing() =
+        runTest {
+            val engine =
+                MockEngine {
+                    respond(
+                        """
+                        {
+                          "users": [
+                            {"id": 42, "id_str": "42", "name": "No Avatar", "screen_name": "no_avatar"}
+                          ],
+                          "topics": [
+                            {},
+                            {"topic": null},
+                            {"topic": "   "},
+                            {"topic": "valid topic"}
+                          ]
+                        }
+                        """.trimIndent(),
+                        HttpStatusCode.OK,
+                        headersOf(HttpHeaders.ContentType, "application/json"),
+                    )
+                }
+            HttpClient(engine) { install(ContentNegotiation) { nullableFallbackJson(XQT_JSON) } }.use { client ->
+                val api =
+                    ktorfit {
+                        baseUrl("https://example.com/")
+                        httpClient(client)
+                        converterFactories(ResponseConverterFactory())
+                    }.createV11GetApi()
+                val source =
+                    XQTDataSource(
+                        accountKey = accountKey,
+                        sourceCredentialFlow = flowOf(XQTCredential(chocolate = "")),
+                        typeaheadApi = api,
+                    )
+
+                val suggestions = assertNotNull(source.searchSuggestions("no_avatar"))
+                val user = suggestions.users.single()
+                assertEquals("no_avatar", user.handle.raw)
+                assertEquals(
+                    "https://abs.twimg.com/sticky/default_profile_images/default_profile_normal.png",
+                    user.avatar?.url,
+                )
+                assertEquals(
+                    listOf(UiHashtag(hashtag = "valid topic", description = null, searchContent = "valid topic")),
+                    suggestions.hashtags,
+                )
+            }
+        }
+
+    @Test
     fun typeaheadFailureOrEmptyReturnsEmptyNonNullSuggestions() =
         runTest {
             val failures =

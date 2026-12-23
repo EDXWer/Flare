@@ -1026,13 +1026,13 @@ private fun SearchTypeaheadResponse.toSearchSuggestions(accountKey: MicroBlogKey
         hashtags =
             topics
                 .asSequence()
-                .filter { it.topic.isNotBlank() }
+                .mapNotNull { it.topic?.takeIf(String::isNotBlank) }
                 .take(MAX_SEARCH_SUGGESTIONS)
                 .map { topic ->
                     UiHashtag(
-                        hashtag = topic.topic,
+                        hashtag = topic,
                         description = null,
-                        searchContent = topic.topic,
+                        searchContent = topic,
                     )
                 }.toImmutableList(),
     )
@@ -1058,7 +1058,7 @@ private fun SearchTypeaheadUser.toUiProfileOrNull(accountKey: MicroBlogKey): dev
                 verified = verified,
                 statusesCount = 0,
                 isTranslator = false,
-                profileImageUrlHttps = profileImageUrlHttps ?: profileImageUrl.orEmpty(),
+                profileImageUrlHttps = profileImageUrlHttps ?: profileImageUrl,
                 profileBannerUrl = null,
                 translatorType = "",
             ),
