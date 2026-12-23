@@ -13,6 +13,7 @@ public object PluginAbiV1 {
 
     internal val capabilityIdPattern = Regex("[a-z0-9.-]+/[a-z0-9.-]+")
     internal val postContextTabOperations = setOf("contextTabs", "contextPage")
+    internal val searchV2Operations = setOf("searchPage", "suggest")
 
     public object Capabilities {
         public const val ACCOUNT_CAPABILITIES: String = "flare.datasource.account-capabilities/v1"
@@ -51,7 +52,7 @@ public object PluginAbiV1 {
                     "discoverPosts",
                     "discoverProfiles",
                     "discoverHashtags",
-                ),
+                ) + searchV2Operations,
             Capabilities.PROFILE to setOf("byId", "byHandle", "timeline", "following", "followers"),
             Capabilities.POST to setOf("detail", "context", "delete", "mutate") + postContextTabOperations,
             Capabilities.RELATION to setOf("state", "mutate"),
