@@ -27,6 +27,59 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import coil3.request.NullRequestData
 import dev.dimension.flare.compose.ui.Res
+import dev.dimension.flare.compose.ui.account_edit_add_field
+import dev.dimension.flare.compose.ui.account_edit_avatar
+import dev.dimension.flare.compose.ui.account_edit_banner
+import dev.dimension.flare.compose.ui.account_edit_bio
+import dev.dimension.flare.compose.ui.account_edit_choose_image
+import dev.dimension.flare.compose.ui.account_edit_discard_confirm
+import dev.dimension.flare.compose.ui.account_edit_discard_message
+import dev.dimension.flare.compose.ui.account_edit_discard_title
+import dev.dimension.flare.compose.ui.account_edit_display_name
+import dev.dimension.flare.compose.ui.account_edit_enter_image_url
+import dev.dimension.flare.compose.ui.account_edit_error_blank
+import dev.dimension.flare.compose.ui.account_edit_error_invalid_date
+import dev.dimension.flare.compose.ui.account_edit_error_invalid_url
+import dev.dimension.flare.compose.ui.account_edit_error_too_long
+import dev.dimension.flare.compose.ui.account_edit_none
+import dev.dimension.flare.compose.ui.account_edit_reset
+import dev.dimension.flare.compose.ui.account_edit_retry
+import dev.dimension.flare.compose.ui.account_edit_save_failed
+import dev.dimension.flare.compose.ui.account_edit_field_always_mark_nsfw
+import dev.dimension.flare.compose.ui.account_edit_field_birthday
+import dev.dimension.flare.compose.ui.account_edit_field_bot
+import dev.dimension.flare.compose.ui.account_edit_field_cat
+import dev.dimension.flare.compose.ui.account_edit_field_custom_fields
+import dev.dimension.flare.compose.ui.account_edit_field_default_privacy
+import dev.dimension.flare.compose.ui.account_edit_field_default_sensitive
+import dev.dimension.flare.compose.ui.account_edit_field_discoverable
+import dev.dimension.flare.compose.ui.account_edit_field_explorable
+import dev.dimension.flare.compose.ui.account_edit_field_hide_online_status
+import dev.dimension.flare.compose.ui.account_edit_field_key_placeholder
+import dev.dimension.flare.compose.ui.account_edit_field_location
+import dev.dimension.flare.compose.ui.account_edit_field_locked
+import dev.dimension.flare.compose.ui.account_edit_field_lud16
+import dev.dimension.flare.compose.ui.account_edit_field_name
+import dev.dimension.flare.compose.ui.account_edit_field_nip05
+import dev.dimension.flare.compose.ui.account_edit_field_pronouns
+import dev.dimension.flare.compose.ui.account_edit_field_protected
+import dev.dimension.flare.compose.ui.account_edit_field_value_placeholder
+import dev.dimension.flare.compose.ui.account_edit_field_website
+import dev.dimension.flare.compose.ui.account_edit_privacy_private
+import dev.dimension.flare.compose.ui.account_edit_privacy_public
+import dev.dimension.flare.compose.ui.account_edit_privacy_unlisted
+import dev.dimension.flare.compose.ui.account_edit_profile
+import dev.dimension.flare.compose.ui.account_edit_remove_image
+import dev.dimension.flare.compose.ui.account_edit_save
+import dev.dimension.flare.compose.ui.account_edit_section_account_options
+import dev.dimension.flare.compose.ui.account_edit_section_account_settings
+import dev.dimension.flare.compose.ui.account_edit_section_identity_links
+import dev.dimension.flare.compose.ui.account_edit_section_posting_defaults
+import dev.dimension.flare.compose.ui.account_edit_section_privacy
+import dev.dimension.flare.compose.ui.account_edit_section_profile_fields
+import dev.dimension.flare.compose.ui.account_edit_section_profile_info
+import dev.dimension.flare.compose.ui.account_edit_title
+import dev.dimension.flare.compose.ui.account_settings_title
 import dev.dimension.flare.compose.ui.all_rss_feeds_title
 import dev.dimension.flare.compose.ui.antenna_title
 import dev.dimension.flare.compose.ui.bluesky_login_auth_factor_token_hint
@@ -64,6 +117,7 @@ import dev.dimension.flare.compose.ui.nostr_login_account_hint
 import dev.dimension.flare.compose.ui.nostr_login_amber_button
 import dev.dimension.flare.compose.ui.nostr_login_qr_button
 import dev.dimension.flare.compose.ui.nostr_login_title
+import dev.dimension.flare.compose.ui.nostr_manage_relays
 import dev.dimension.flare.compose.ui.pixiv_private_favourites_title
 import dev.dimension.flare.compose.ui.pixiv_private_following_title
 import dev.dimension.flare.compose.ui.pixiv_ranking_day_ai_title
@@ -580,4 +634,112 @@ internal val UiStrings.res: StringResource
             -> Res.string.pixiv_private_favourites_title
 
             UiStrings.BlueskyFixDelegationScopes -> Res.string.bluesky_login_fix_delegation_scopes_button
+
+            UiStrings.AccountEditTitle -> Res.string.account_edit_title
+
+            UiStrings.AccountSettingsTitle -> Res.string.account_settings_title
+
+            UiStrings.AccountEditProfile -> Res.string.account_edit_profile
+
+            UiStrings.AccountEditSave -> Res.string.account_edit_save
+
+            UiStrings.AccountEditDiscardTitle -> Res.string.account_edit_discard_title
+
+            UiStrings.AccountEditDiscardMessage -> Res.string.account_edit_discard_message
+
+            UiStrings.AccountEditDiscardConfirm -> Res.string.account_edit_discard_confirm
+
+            UiStrings.AccountEditDisplayName -> Res.string.account_edit_display_name
+
+            UiStrings.AccountEditBio -> Res.string.account_edit_bio
+
+            UiStrings.AccountEditAvatar -> Res.string.account_edit_avatar
+
+            UiStrings.AccountEditBanner -> Res.string.account_edit_banner
+
+            UiStrings.AccountEditChooseImage -> Res.string.account_edit_choose_image
+
+            UiStrings.AccountEditEnterImageUrl -> Res.string.account_edit_enter_image_url
+
+            UiStrings.AccountEditRemoveImage -> Res.string.account_edit_remove_image
+
+            UiStrings.AccountEditSectionProfileInfo -> Res.string.account_edit_section_profile_info
+
+            UiStrings.AccountEditSectionProfileFields -> Res.string.account_edit_section_profile_fields
+
+            UiStrings.AccountEditSectionIdentityLinks -> Res.string.account_edit_section_identity_links
+
+            UiStrings.AccountEditSectionAccountOptions -> Res.string.account_edit_section_account_options
+
+            UiStrings.AccountEditSectionPostingDefaults -> Res.string.account_edit_section_posting_defaults
+
+            UiStrings.AccountEditSectionPrivacy -> Res.string.account_edit_section_privacy
+
+            UiStrings.AccountEditSectionAccountSettings -> Res.string.account_edit_section_account_settings
+
+            UiStrings.AccountEditFieldLocation -> Res.string.account_edit_field_location
+
+            UiStrings.AccountEditFieldWebsite -> Res.string.account_edit_field_website
+
+            UiStrings.AccountEditFieldBirthday -> Res.string.account_edit_field_birthday
+
+            UiStrings.AccountEditFieldName -> Res.string.account_edit_field_name
+
+            UiStrings.AccountEditFieldNip05 -> Res.string.account_edit_field_nip05
+
+            UiStrings.AccountEditFieldLud16 -> Res.string.account_edit_field_lud16
+
+            UiStrings.AccountEditFieldPronouns -> Res.string.account_edit_field_pronouns
+
+            UiStrings.AccountEditFieldLocked -> Res.string.account_edit_field_locked
+
+            UiStrings.AccountEditFieldBot -> Res.string.account_edit_field_bot
+
+            UiStrings.AccountEditFieldCat -> Res.string.account_edit_field_cat
+
+            UiStrings.AccountEditFieldDiscoverable -> Res.string.account_edit_field_discoverable
+
+            UiStrings.AccountEditFieldExplorable -> Res.string.account_edit_field_explorable
+
+            UiStrings.AccountEditFieldHideOnlineStatus -> Res.string.account_edit_field_hide_online_status
+
+            UiStrings.AccountEditFieldAlwaysMarkNsfw -> Res.string.account_edit_field_always_mark_nsfw
+
+            UiStrings.AccountEditFieldDefaultPrivacy -> Res.string.account_edit_field_default_privacy
+
+            UiStrings.AccountEditFieldDefaultSensitive -> Res.string.account_edit_field_default_sensitive
+
+            UiStrings.AccountEditFieldProtected -> Res.string.account_edit_field_protected
+
+            UiStrings.AccountEditFieldCustomFields -> Res.string.account_edit_field_custom_fields
+
+            UiStrings.AccountEditFieldKeyPlaceholder -> Res.string.account_edit_field_key_placeholder
+
+            UiStrings.AccountEditFieldValuePlaceholder -> Res.string.account_edit_field_value_placeholder
+
+            UiStrings.AccountEditAddField -> Res.string.account_edit_add_field
+
+            UiStrings.AccountEditPrivacyPublic -> Res.string.account_edit_privacy_public
+
+            UiStrings.AccountEditPrivacyUnlisted -> Res.string.account_edit_privacy_unlisted
+
+            UiStrings.AccountEditPrivacyPrivate -> Res.string.account_edit_privacy_private
+
+            UiStrings.NostrManageRelays -> Res.string.nostr_manage_relays
+
+            UiStrings.AccountEditErrorTooLong -> Res.string.account_edit_error_too_long
+
+            UiStrings.AccountEditErrorBlank -> Res.string.account_edit_error_blank
+
+            UiStrings.AccountEditErrorInvalidUrl -> Res.string.account_edit_error_invalid_url
+
+            UiStrings.AccountEditErrorInvalidDate -> Res.string.account_edit_error_invalid_date
+
+            UiStrings.AccountEditReset -> Res.string.account_edit_reset
+
+            UiStrings.AccountEditNone -> Res.string.account_edit_none
+
+            UiStrings.AccountEditRetry -> Res.string.account_edit_retry
+
+            UiStrings.AccountEditSaveFailed -> Res.string.account_edit_save_failed
         }

@@ -521,6 +521,8 @@
     <string name="compose_notification_progress">Sending post</string>
     <string name="compose_notification_success">Post sent</string>
     <string name="compose_notification_error">Failed to send post</string>
+    <string name="account_edit_notification_success">Profile updated</string>
+    <string name="account_edit_notification_error">Failed to update profile</string>
 
     <string name="misskey_visibility_public">Public</string>
     <string name="misskey_visibility_home">Home</string>
@@ -1009,4 +1011,5 @@
     <string name="session_challenge_expired">This verification session has expired or is no longer valid. Close this window and retry.</string>
     <string name="session_challenge_relogin_title">Login required</string>
     <string name="session_challenge_relogin_message">Your session is no longer valid. Please log in again to continue.</string>
+    <string name="account_edit_unsupported_image_type">Unsupported image format (%1$s)</string>
 </resources>

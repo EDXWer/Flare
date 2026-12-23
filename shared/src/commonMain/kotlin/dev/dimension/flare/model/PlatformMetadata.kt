@@ -15,7 +15,6 @@ public data class PlatformMetadata(
 )
 
 public enum class PlatformCapability {
-    RelayManagement,
     MxgaFiltering,
     FirstEmbeddedQuoteTarget,
 }

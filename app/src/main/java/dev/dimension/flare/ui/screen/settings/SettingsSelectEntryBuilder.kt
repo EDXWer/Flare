@@ -88,8 +88,8 @@ internal fun EntryProviderScope<NavKey>.settingsSelectEntryBuilder(
             toRelogin = {
                 navigate(Route.ServiceSelect.Relogin(it))
             },
-            toNostrRelays = {
-                navigate(Route.Settings.NostrRelays(it))
+            toAccountEdit = {
+                navigate(Route.Settings.AccountEdit(it))
             },
             toPlugins = {
                 navigate(Route.Settings.Plugins)
@@ -336,6 +336,24 @@ internal fun EntryProviderScope<NavKey>.settingsSelectEntryBuilder(
     ) {
         AppLoggingScreen(
             onBack = onBack,
+        )
+    }
+
+    entry<Route.Settings.AccountEdit>(
+        metadata =
+            ListDetailSceneStrategy.detailPane(
+                sceneKey = "Settings",
+            ),
+    ) { args ->
+        AccountEditScreen(
+            accountKey = args.accountKey,
+            onBack = onBack,
+            onOpenNostrRelays = {
+                navigate(Route.Settings.NostrRelays(it))
+            },
+            onOpenPluginSettings = { pluginId ->
+                navigate(Route.Settings.PluginSettings(pluginId))
+            },
         )
     }
 

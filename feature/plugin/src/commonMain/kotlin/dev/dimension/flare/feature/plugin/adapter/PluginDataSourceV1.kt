@@ -139,6 +139,7 @@ internal class PluginDataSourceV1 private constructor(
     private val coroutineScope: CoroutineScope?,
     private val cachedComposeConfig: ComposeConfigV2?,
     private val loginProfile: ProfileV1?,
+    private val supportsPluginSettingsPage: Boolean = dev.dimension.flare.feature.plugin.host.supportsPluginSettingsPage,
 ) : MicroblogDataSource,
     DataSourceCapabilityProvider,
     PluginNamedTimelineDataSourceV1 {
@@ -209,6 +210,36 @@ internal class PluginDataSourceV1 private constructor(
                 } else {
                     null
                 },
+            accountSettings =
+                accountKey?.let { key ->
+                    val canEditProfile =
+                        plugin.installed.manifest.apiVersion >= 2 &&
+                            capabilities.canExpose(PluginAbiV1.Capabilities.ACCOUNT_EDIT) &&
+                            capabilities.canExpose(PluginAbiV1.Capabilities.PROFILE)
+                    val hasPluginSettings = plugin.installed.manifest.settings != null && supportsPluginSettingsPage
+                    if (canEditProfile || hasPluginSettings) {
+                        PluginAccountSettingsV1(
+                            plugin = plugin,
+                            accountKey = key,
+                            originHost = originHost,
+                            capabilities = capabilities,
+                            invoker = invoker,
+                            mapper = mapper,
+                            mediaNetwork = plugin.installed.manifest.permissions.mediaNetwork,
+                            updateUser = { profile -> userDataSource.userHandler.updateUser(profile) },
+                            refreshUserById = {
+                                val refreshed = userLoader.userById(key.id)
+                                require(refreshed.key.id == key.id && refreshed.key.host.equals(originHost, ignoreCase = true)) {
+                                    "Refreshed profile identity mismatch"
+                                }
+                                userDataSource.userHandler.updateUser(refreshed)
+                            },
+                            supportsPluginSettingsPage = supportsPluginSettingsPage,
+                        )
+                    } else {
+                        null
+                    }
+                },
             timelinePage =
                 if (plugin.installed.manifest.apiVersion >= 2 &&
                     capabilities.canExpose(PluginAbiV1.Capabilities.TIMELINE_PAGE)
@@ -260,40 +291,43 @@ internal class PluginDataSourceV1 private constructor(
         )
     }
 
+    private val userLoader: UserLoader by lazy {
+        object : UserLoader {
+            override suspend fun userByHandleAndHost(uiHandle: UiHandle): UiProfile {
+                capabilities.requireOperation(PluginAbiV1.Capabilities.PROFILE, "byHandle")
+                return invoker
+                    .invoke(
+                        capabilityId = PluginAbiV1.Capabilities.PROFILE,
+                        operation = "byHandle",
+                        request = HandleRequestV1(uiHandle.raw, uiHandle.normalizedHost),
+                        requestSerializer = HandleRequestV1.serializer(),
+                        responseSerializer = ProfileV1.serializer(),
+                        validate = ProfileV1::requireValid,
+                    ).let(mapper::profile)
+            }
+
+            override suspend fun userById(id: String): UiProfile {
+                capabilities.requireOperation(PluginAbiV1.Capabilities.PROFILE, "byId")
+                return invoker
+                    .invoke(
+                        capabilityId = PluginAbiV1.Capabilities.PROFILE,
+                        operation = "byId",
+                        request = EntityRequestV1(EntityKeyV1(id, originHost)),
+                        requestSerializer = EntityRequestV1.serializer(),
+                        responseSerializer = ProfileV1.serializer(),
+                        validate = ProfileV1::requireValid,
+                    ).let(mapper::profile)
+            }
+        }
+    }
+
     private val userDataSource: UserDataSource by lazy {
         object : UserDataSource {
             override val userHandler: UserHandler =
                 UserHandler(
                     host = originHost,
                     proxy = ProxyRef.forAccount(accountKey),
-                    loader =
-                        object : UserLoader {
-                            override suspend fun userByHandleAndHost(uiHandle: UiHandle): UiProfile {
-                                capabilities.requireOperation(PluginAbiV1.Capabilities.PROFILE, "byHandle")
-                                return invoker
-                                    .invoke(
-                                        capabilityId = PluginAbiV1.Capabilities.PROFILE,
-                                        operation = "byHandle",
-                                        request = HandleRequestV1(uiHandle.raw, uiHandle.normalizedHost),
-                                        requestSerializer = HandleRequestV1.serializer(),
-                                        responseSerializer = ProfileV1.serializer(),
-                                        validate = ProfileV1::requireValid,
-                                    ).let(mapper::profile)
-                            }
-
-                            override suspend fun userById(id: String): UiProfile {
-                                capabilities.requireOperation(PluginAbiV1.Capabilities.PROFILE, "byId")
-                                return invoker
-                                    .invoke(
-                                        capabilityId = PluginAbiV1.Capabilities.PROFILE,
-                                        operation = "byId",
-                                        request = EntityRequestV1(EntityKeyV1(id, originHost)),
-                                        requestSerializer = EntityRequestV1.serializer(),
-                                        responseSerializer = ProfileV1.serializer(),
-                                        validate = ProfileV1::requireValid,
-                                    ).let(mapper::profile)
-                            }
-                        },
+                    loader = userLoader,
                 )
         }
     }
@@ -1377,7 +1411,7 @@ private fun dev.dimension.flare.data.datasource.microblog.SemanticPostAction.toW
         dev.dimension.flare.data.datasource.microblog.SemanticPostAction.Unbookmark -> SemanticActionV1.Unbookmark
     }
 
-private suspend fun FileItem.toPluginAsset(): PluginAsset {
+internal suspend fun FileItem.toPluginAsset(): PluginAsset {
     val item = uploadMedia()
     return object : PluginAsset {
         override val size: Long = item.size
@@ -1572,7 +1606,7 @@ private fun validateComposeData(
     }
 }
 
-private fun String.matchesMimeType(actual: String): Boolean = (this == actual) || (endsWith("/*") && actual.startsWith(removeSuffix("*")))
+internal fun String.matchesMimeType(actual: String): Boolean = (this == actual) || (endsWith("/*") && actual.startsWith(removeSuffix("*")))
 
 internal fun dev.dimension.flare.feature.plugin.wire.HostIconV1.toUiIcon(): dev.dimension.flare.ui.model.UiIcon =
     when (this) {
@@ -1596,6 +1630,7 @@ internal fun dev.dimension.flare.feature.plugin.wire.HostIconV1.toUiIcon(): dev.
         dev.dimension.flare.feature.plugin.wire.HostIconV1.Block -> dev.dimension.flare.ui.model.UiIcon.Block
         dev.dimension.flare.feature.plugin.wire.HostIconV1.Mute -> dev.dimension.flare.ui.model.UiIcon.Mute
         dev.dimension.flare.feature.plugin.wire.HostIconV1.Info -> dev.dimension.flare.ui.model.UiIcon.Info
+        dev.dimension.flare.feature.plugin.wire.HostIconV1.Settings -> dev.dimension.flare.ui.model.UiIcon.Settings
     }
 
 private const val SEARCH_SUGGEST_LIMIT = 5

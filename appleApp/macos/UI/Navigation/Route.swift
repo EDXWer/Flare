@@ -39,6 +39,7 @@ enum Route: Hashable, Identifiable {
     case discover
     case serviceSelect
     case relogin(MicroBlogKey, String)
+    case accountEdit(MicroBlogKey)
     case localHistory
     case agentHistory
     case directMessages
@@ -111,6 +112,8 @@ enum Route: Hashable, Identifiable {
             return lhsAccountKey.id == rhsAccountKey.id &&
                 lhsAccountKey.host == rhsAccountKey.host &&
                 lhsPlatformId == rhsPlatformId
+        case (.accountEdit(let lhs), .accountEdit(let rhs)):
+            return lhs.id == rhs.id && lhs.host == rhs.host
         case (.composeCrossPost(let lhs), .composeCrossPost(let rhs)):
             return lhs == rhs
         case (.mangaDetail(let lAccount, let lKey), .mangaDetail(let rAccount, let rKey)):
@@ -145,6 +148,10 @@ enum Route: Hashable, Identifiable {
             hasher.combine(accountKey.id)
             hasher.combine(accountKey.host)
             hasher.combine(platformId)
+        case .accountEdit(let accountKey):
+            hasher.combine("accountEdit")
+            hasher.combine(accountKey.id)
+            hasher.combine(accountKey.host)
         case .composeCrossPost(let prefill):
             hasher.combine("composeCrossPost")
             hasher.combine(prefill)
@@ -197,6 +204,8 @@ enum Route: Hashable, Identifiable {
                 target: ReloginTarget(accountKey: accountKey, platformId: platformId),
                 toHome: goBack
             )
+        case .accountEdit(let accountKey):
+            MacAccountEditSheetView(accountKey: accountKey, onDismiss: goBack)
         case .localHistory:
             LocalHistoryContentScreen(
                 onAskAi: { query, target in
@@ -281,6 +290,7 @@ enum Route: Hashable, Identifiable {
                 onProfileInsight: { key in onNavigate(.profileInsight(accountType, key)) },
                 onProfileShareScreenshot: { key in onNavigate(.profileShareSheet(accountType, key)) },
                 onProfileCrossPost: { key in onNavigate(.profileCrossPost(accountType, key)) },
+                onEditAccount: { key in onNavigate(.accountEdit(key)) },
                 goBack: goBack
             )
         case .profileUserNameWithHost(let accountType, let userName, let host):
@@ -293,6 +303,7 @@ enum Route: Hashable, Identifiable {
                 onProfileInsight: { key in onNavigate(.profileInsight(accountType, key)) },
                 onProfileShareScreenshot: { key in onNavigate(.profileShareSheet(accountType, key)) },
                 onProfileCrossPost: { key in onNavigate(.profileCrossPost(accountType, key)) },
+                onEditAccount: { key in onNavigate(.accountEdit(key)) },
                 goBack: goBack
             )
         case .profileInsight(let accountType, let userKey):
@@ -513,6 +524,45 @@ private struct MacArticleScreen: View {
 private struct MacArticleDownloadAlert: Identifiable {
     let id = UUID()
     let message: String
+}
+
+struct MacAccountEditSheetView: View {
+    let accountKey: MicroBlogKey
+    let onDismiss: () -> Void
+
+    @Environment(\.openURL) private var openURL
+    @State private var pluginSettingsPluginId: String?
+
+    var body: some View {
+        AccountEditView(
+            accountKey: accountKey,
+            onOpenSettingDestination: { destination in
+                switch onEnum(of: destination) {
+                case .pluginSettingsPage(let target):
+                    pluginSettingsPluginId = target.pluginId
+                case .externalUrl(let target):
+                    if let url = URL(string: target.url) {
+                        openURL(url)
+                    }
+                case .nostrRelays:
+                    // social:nostr does not target macOS.
+                    break
+                }
+            },
+            onDismiss: onDismiss
+        )
+        .frame(minWidth: 520, idealWidth: 580, minHeight: 340, idealHeight: 700)
+        .sheet(
+            isPresented: Binding(
+                get: { pluginSettingsPluginId != nil },
+                set: { if !$0 { pluginSettingsPluginId = nil } }
+            )
+        ) {
+            if let pluginSettingsPluginId {
+                PluginSettingsView(pluginId: pluginSettingsPluginId)
+            }
+        }
+    }
 }
 #endif
 

@@ -1,6 +1,7 @@
 package dev.dimension.flare.data.datasource.xqt
 
 import androidx.paging.ExperimentalPagingApi
+import androidx.paging.LoadState
 import androidx.paging.map
 import dev.dimension.flare.common.decodeJson
 import dev.dimension.flare.common.encodeJson
@@ -23,6 +24,8 @@ import dev.dimension.flare.data.datasource.microblog.ProfileTab
 import dev.dimension.flare.data.datasource.microblog.SearchOperation
 import dev.dimension.flare.data.datasource.microblog.SearchSuggestions
 import dev.dimension.flare.data.datasource.microblog.SearchTab
+import dev.dimension.flare.data.datasource.microblog.account.AccountSettingsCapability
+import dev.dimension.flare.data.datasource.microblog.account.AccountSettingsDataSource
 import dev.dimension.flare.data.datasource.microblog.datasource.ArticleDataSource
 import dev.dimension.flare.data.datasource.microblog.datasource.ListDataSource
 import dev.dimension.flare.data.datasource.microblog.datasource.NotificationDataSource
@@ -109,6 +112,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 private const val MAX_SEARCH_SUGGESTIONS = 5
@@ -140,6 +144,7 @@ internal class XQTDataSource(
     TimelineTabConfigurationDataSource,
     DirectMessageDataSource,
     RelationDataSource,
+    AccountSettingsDataSource,
     PostEventHandler.Handler {
     private val coroutineScope: CoroutineScope by koinInject()
     private val imageCompressor: ImageCompressor by koinInject()
@@ -228,6 +233,29 @@ internal class XQTDataSource(
             proxy = ProxyRef.forAccount(accountKey),
             host = accountKey.host,
             loader = loader,
+        )
+    }
+
+    override val accountSettingsCapability: AccountSettingsCapability by lazy {
+        XQTAccountSettingsCapability(
+            profileEditorFactory = {
+                XQTAccountProfileEditor(
+                    accountKey = accountKey,
+                    userApi = service,
+                    v11PostApi = service,
+                    imageCompressor = imageCompressor,
+                    onProfileUpdated = {
+                        val state =
+                            userHandler
+                                .userById(accountKey.id)
+                                .refreshState
+                                .first { it !is LoadState.Loading }
+                        if (state is LoadState.Error && state.error is CancellationException) {
+                            throw state.error
+                        }
+                    },
+                )
+            },
         )
     }
 

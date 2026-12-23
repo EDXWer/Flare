@@ -4,13 +4,17 @@ import Foundation
 import SwiftUI
 @preconcurrency import WebKit
 
-struct PluginSettingsView: View {
+public struct PluginSettingsView: View {
     let pluginId: String
     @Environment(\.dismiss) private var dismiss
     @State private var session: PluginSettingsFacadeV1?
     @State private var failed = false
 
-    var body: some View {
+    public init(pluginId: String) {
+        self.pluginId = pluginId
+    }
+
+    public var body: some View {
         Group {
             #if os(macOS)
             VStack(spacing: 0) {

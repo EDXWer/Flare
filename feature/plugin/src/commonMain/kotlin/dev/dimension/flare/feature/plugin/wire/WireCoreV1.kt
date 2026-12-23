@@ -288,6 +288,7 @@ public enum class HostIconV1 {
     Block,
     Mute,
     Info,
+    Settings,
 }
 
 @Serializable

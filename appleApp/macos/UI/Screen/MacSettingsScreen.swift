@@ -336,6 +336,7 @@ private struct MacAccountManagementSettingsPane: View {
     @State private var accounts: [AccountsStateAccountItem] = []
     @State private var isLoginSheetPresented = false
     @State private var reloginTarget: ReloginTarget?
+    @State private var editingAccountKey: MicroBlogKey?
     @State private var pendingLogoutAccountKey: MicroBlogKey?
     @State private var pendingLogoutAccountName: String?
 
@@ -403,6 +404,20 @@ private struct MacAccountManagementSettingsPane: View {
             }
             .frame(width: 420, height: 540)
         }
+        .sheet(
+            isPresented: Binding(
+                get: { editingAccountKey != nil },
+                set: { if !$0 { editingAccountKey = nil } }
+            )
+        ) {
+            if let editingAccountKey {
+                NavigationStack {
+                    MacAccountEditSheetView(accountKey: editingAccountKey) {
+                        self.editingAccountKey = nil
+                    }
+                }
+            }
+        }
         .alert("logout_title", isPresented: Binding(get: {
             pendingLogoutAccountKey != nil
         }, set: { value in
@@ -438,6 +453,8 @@ private struct MacAccountManagementSettingsPane: View {
                         moveUp: { move(item: item, by: -1) },
                         moveDown: { move(item: item, by: 1) }
                     )
+
+                    accountActionMenuButton(item: item, accountName: user.handle.display)
                 }
             }
             .contentShape(Rectangle())
@@ -450,16 +467,20 @@ private struct MacAccountManagementSettingsPane: View {
         } errorContent: { error in
             Group {
                 if item.account.platformAvailable {
-                    if let target = loginTarget(for: error) {
-                        Button {
-                            reloginTarget = target
-                            isLoginSheetPresented = true
-                        } label: {
+                    HStack(spacing: 8) {
+                        if let target = loginTarget(for: error) {
+                            Button {
+                                reloginTarget = target
+                                isLoginSheetPresented = true
+                            } label: {
+                                UserErrorView(error: error)
+                            }
+                            .buttonStyle(.plain)
+                        } else {
                             UserErrorView(error: error)
                         }
-                        .buttonStyle(.plain)
-                    } else {
-                        UserErrorView(error: error)
+                        Spacer(minLength: 0)
+                        accountActionMenuButton(item: item, accountName: item.account.accountKey.id)
                     }
                 } else {
                     unavailableAccountRow(item.account)
@@ -471,6 +492,19 @@ private struct MacAccountManagementSettingsPane: View {
         } loadingContent: {
             UserLoadingView()
         }
+    }
+
+    private func accountActionMenuButton(item: AccountsStateAccountItem, accountName: String?) -> some View {
+        Menu {
+            accountMenu(item: item, accountName: accountName)
+        } label: {
+            Image(systemName: "ellipsis.circle")
+                .foregroundStyle(.secondary)
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help(AccountEditEntryPolicy.accountManagementMenuAction(item: item)?.title.text ?? "Account actions")
     }
 
     private func unavailableAccountRow(_ account: UiAccount) -> some View {
@@ -503,6 +537,17 @@ private struct MacAccountManagementSettingsPane: View {
 
     @ViewBuilder
     private func accountMenu(item: AccountsStateAccountItem, accountName: String?) -> some View {
+        if let action = AccountEditEntryPolicy.accountManagementMenuAction(item: item) {
+            Button {
+                editingAccountKey = item.account.accountKey
+            } label: {
+                Label {
+                    Text(action.title.text)
+                } icon: {
+                    action.icon.image
+                }
+            }
+        }
         Button(role: .destructive) {
             requestLogoutConfirmation(
                 accountKey: item.account.accountKey,

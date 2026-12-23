@@ -15,14 +15,9 @@ import XCTest
 
 @MainActor
 final class MangaScreenTests: XCTestCase {
-    private static let servicesReady: Void = {
-        AppleSharedHelper.shared.initialize(
-            inAppNotification: SilentMacNotification(),
-            swiftFormatter: Formatter.shared,
-            swiftPlatformTextRenderer: PlatformTextRenderer.shared,
-            swiftOnDeviceAI: FoundationModelOnDeviceAI.shared
-        )
-    }()
+    private static var servicesReady: Void {
+        MacStatusActionAnimationTests.servicesReady
+    }
 
     override func setUp() async throws {
         try await super.setUp()

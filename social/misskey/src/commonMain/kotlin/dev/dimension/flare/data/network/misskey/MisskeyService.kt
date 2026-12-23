@@ -32,6 +32,7 @@ import dev.dimension.flare.data.network.misskey.api.model.MisskeyException
 import dev.dimension.flare.data.platform.MISSKEY_PLATFORM_ID
 import dev.dimension.flare.data.repository.RequireReLoginException
 import dev.dimension.flare.model.MicroBlogKey
+import io.ktor.client.HttpClientConfig
 import io.ktor.client.plugins.DefaultRequest
 import io.ktor.client.plugins.HttpResponseValidator
 import io.ktor.client.request.forms.MultiPartFormDataContent
@@ -53,38 +54,74 @@ private fun config(
     baseUrl = baseUrl,
     proxy = ProxyRef.forAccount(accountKey),
     config = {
-        if (accessTokenFlow != null) {
-            install(MisskeyAuthorizationPlugin) {
-                this.accessTokenFlow = accessTokenFlow
-            }
-        }
-        install(DefaultRequest) {
-            if (contentLength() != 0L) {
-                header(HttpHeaders.ContentType, ContentType.Application.Json)
-            }
-        }
-        HttpResponseValidator {
-            validateResponse {
-                runCatching {
-                    it
-                        .bodyAsText()
-                        .decodeJson<MisskeyException>()
-                }.getOrNull()
-                    ?.takeIf { it.error != null }
-                    ?.let {
-                        if (it.error?.code == "PERMISSION_DENIED" && accountKey != null) {
-                            throw RequireReLoginException(
-                                accountKey = accountKey,
-                                platformId = MISSKEY_PLATFORM_ID,
-                            )
-                        } else {
-                            throw it
-                        }
-                    }
-            }
-        }
+        installMisskeyPlugins(
+            accountKey = accountKey,
+            accessTokenFlow = accessTokenFlow,
+        )
     },
 )
+
+internal fun HttpClientConfig<*>.installMisskeyPlugins(
+    accountKey: MicroBlogKey?,
+    accessTokenFlow: Flow<String>?,
+) {
+    if (accessTokenFlow != null) {
+        install(MisskeyAuthorizationPlugin) {
+            this.accessTokenFlow = accessTokenFlow
+        }
+    }
+    install(DefaultRequest) {
+        if (contentLength() != 0L) {
+            header(HttpHeaders.ContentType, ContentType.Application.Json)
+        }
+    }
+    HttpResponseValidator {
+        validateResponse {
+            runCatching {
+                it
+                    .bodyAsText()
+                    .decodeJson<MisskeyException>()
+            }.getOrNull()
+                ?.takeIf { it.error != null }
+                ?.let {
+                    if (it.error?.code == "PERMISSION_DENIED" && accountKey != null) {
+                        throw RequireReLoginException(
+                            accountKey = accountKey,
+                            platformId = MISSKEY_PLATFORM_ID,
+                        )
+                    } else {
+                        throw it
+                    }
+                }
+        }
+    }
+}
+
+internal suspend fun DriveApi.uploadDriveFile(
+    data: UploadMedia,
+    accessTokenFlow: Flow<String>?,
+    sensitive: Boolean = false,
+    comment: String? = null,
+): DriveFile? =
+    coroutineScope {
+        val token = accessTokenFlow?.firstOrNull()
+        val multipart =
+            MultiPartFormDataContent(
+                formData {
+                    appendMedia("file", data, this@coroutineScope)
+                    append("isSensitive", sensitive)
+                    if (token != null) {
+                        append("i", token)
+                    }
+                    if (comment != null) {
+                        append("comment", comment)
+                    }
+                },
+            )
+        driveFilesCreate(
+            multipart,
+        )
+    }
 
 internal class MisskeyService(
     baseUrl: String,
@@ -106,23 +143,10 @@ internal class MisskeyService(
         sensitive: Boolean = false,
         comment: String? = null,
     ): DriveFile? =
-        coroutineScope {
-            val token = accessTokenFlow?.firstOrNull()
-            val multipart =
-                MultiPartFormDataContent(
-                    formData {
-                        appendMedia("file", data, this@coroutineScope)
-                        append("isSensitive", sensitive)
-                        if (token != null) {
-                            append("i", token)
-                        }
-                        if (comment != null) {
-                            append("comment", comment)
-                        }
-                    },
-                )
-            driveFilesCreate(
-                multipart,
-            )
-        }
+        uploadDriveFile(
+            data = data,
+            accessTokenFlow = accessTokenFlow,
+            sensitive = sensitive,
+            comment = comment,
+        )
 }

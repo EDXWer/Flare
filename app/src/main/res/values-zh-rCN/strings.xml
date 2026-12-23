@@ -38,6 +38,8 @@
     <string name="compose_notification_progress">正在发送动态</string>
     <string name="compose_notification_success">动态已发送</string>
     <string name="compose_notification_error">发送动态失败</string>
+    <string name="account_edit_notification_success">资料已更新</string>
+    <string name="account_edit_notification_error">资料更新失败</string>
     <string name="compose_close_confirm_title">保存草稿？</string>
     <string name="compose_close_confirm_message">您有未保存的更改。在关闭前将其保存为草稿吗？</string>
     <string name="compose_save_draft">保存</string>

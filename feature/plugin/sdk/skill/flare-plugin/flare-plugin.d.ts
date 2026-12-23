@@ -189,6 +189,8 @@ interface SocialPluginDefinitionV1 {
   capabilities?: {
     /** Optional read-only renegotiation using saved credentials, without invoking login. */
     accountCapabilities?: { negotiate(request: AccountCapabilitiesRequestV1, context: PluginInvocationContextV1): MaybePromise<AccountCapabilitiesV1> };
+    /** API v2: account-only profile editing. Requires flare.datasource.profile/v1; non-auto-granted on upgrade (pair with accountCapabilities). */
+    accountEdit?: AccountEditServiceV1;
     accountHttp?: { authenticate(request: AccountHttpAuthenticationRequestV1, context: PluginInvocationContextV1): MaybePromise<Record<string, string>> };
     /** API v2: account-only interactive WebView challenge recovery.
      * Strongly recommended to pair with accountCapabilities so existing accounts can adopt it after upgrade without re-login.
@@ -901,10 +903,74 @@ interface MangaPageImageRequestV1 {
   /** Failing HTTPS image URL; provided only when reason is "imageLoadFailed". */
   failedUrl?: string;
 }
+interface AccountEditServiceV1 {
+  load(request: EmptyRequestV1, context: PluginInvocationContextV1): MaybePromise<AccountEditDraftV1>;
+  update(request: AccountEditUpdateRequestV1, context: PluginInvocationContextV1): MaybePromise<AccountEditUpdateResultV1>;
+}
+type TextLengthModeV1 = "codePoints" | "graphemes" | "utf16Chars";
+type TextInputKindV1 = "plain" | "url" | "date";
+interface ProfileImageSlotV1 {
+  /** Remote HTTPS URL; forbidden when permissions.mediaNetwork is false. */
+  currentUrl?: string;
+  supportsUpload?: boolean;
+  /** Forbidden when permissions.mediaNetwork is false. */
+  supportsUrlInput?: boolean;
+  canRemove?: boolean;
+  supportedMimeTypes?: string[];
+  maxBytes?: number;
+}
+interface ProfileTextSlotV1 {
+  value: string;
+  maxLength?: number;
+  lengthMode?: TextLengthModeV1;
+  allowBlank?: boolean;
+  placeholder?: WireTextV1;
+}
+interface AccountEditKeyValueEntryV1 { key: string; value: string }
+interface AccountEditSelectOptionV1 { id: string; label: WireTextV1 }
+type AccountEditFieldV1 =
+  | { type: "text"; id: string; label: WireTextV1; description?: WireTextV1; value?: string; placeholder?: WireTextV1; maxLength?: number; lengthMode?: TextLengthModeV1; singleLine?: boolean; inputKind?: TextInputKindV1 }
+  | { type: "toggle"; id: string; label: WireTextV1; description?: WireTextV1; value?: boolean }
+  | { type: "keyValueList"; id: string; label: WireTextV1; description?: WireTextV1; items?: AccountEditKeyValueEntryV1[]; maxItems: number; maxKeyLength?: number; maxValueLength?: number; keyPlaceholder?: WireTextV1; valuePlaceholder?: WireTextV1 }
+  | { type: "singleSelect"; id: string; label: WireTextV1; description?: WireTextV1; selectedId?: string; options: AccountEditSelectOptionV1[]; allowNone?: boolean };
+interface AccountEditSectionV1 { id: string; title?: WireTextV1; fields?: AccountEditFieldV1[] }
+interface AccountEditLinkV1 { id: string; title: WireTextV1; subtitle?: WireTextV1; /** Defaults to "Settings". */ icon?: HostIconV1; /** Absolute HTTPS URL without credentials; fragments allowed. */ url: string }
+interface AccountEditDraftV1 {
+  banner?: ProfileImageSlotV1;
+  avatar?: ProfileImageSlotV1;
+  displayName?: ProfileTextSlotV1;
+  bio?: ProfileTextSlotV1;
+  /** Up to 16 sections and 64 total fields; section, field, and link IDs are unique ASCII identifiers (1..64 chars). */
+  sections?: AccountEditSectionV1[];
+  /** Up to 16 external settings links. */
+  links?: AccountEditLinkV1[];
+  revision?: string;
+}
+type ProfileImageUpdateV1 =
+  | { type: "unchanged" }
+  | { type: "upload"; asset: ComposeAssetV1 }
+  | { type: "setUrl"; url: string }
+  | { type: "remove" };
+type AccountEditFieldValueV1 =
+  | { type: "text"; value: string }
+  | { type: "toggle"; value: boolean }
+  | { type: "keyValueList"; items: AccountEditKeyValueEntryV1[] }
+  | { type: "singleSelect"; selectedId?: string };
+interface AccountEditUpdateRequestV1 {
+  revision?: string;
+  /** Full snapshot for declared displayName slot; omitted only when not declared in load(). */
+  displayName?: string;
+  /** Full snapshot for declared bio slot; omitted only when not declared in load(). */
+  bio?: string;
+  avatar?: ProfileImageUpdateV1;
+  banner?: ProfileImageUpdateV1;
+  values: Record<string, AccountEditFieldValueV1>;
+}
+interface AccountEditUpdateResultV1 { profile?: ProfileV1 }
 type HostIconV1 =
   | "Home" | "Notification" | "Search" | "Profile" | "Local" | "World" | "Featured"
   | "Bookmark" | "Heart" | "List" | "Messages" | "Channel" | "Like" | "Repost"
-  | "Reply" | "Delete" | "Follow" | "Block" | "Mute" | "Info";
+  | "Reply" | "Delete" | "Follow" | "Block" | "Mute" | "Info" | "Settings";
 interface TimelineDescriptorV1 {
   id: string;
   title: WireTextV1;

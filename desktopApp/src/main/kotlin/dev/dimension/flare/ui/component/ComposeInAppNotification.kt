@@ -18,6 +18,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import dev.dimension.flare.LocalWindowPadding
 import dev.dimension.flare.Res
+import dev.dimension.flare.account_edit_notification_error
+import dev.dimension.flare.account_edit_notification_success
 import dev.dimension.flare.common.Event
 import dev.dimension.flare.common.InAppNotification
 import dev.dimension.flare.common.Message
@@ -133,6 +135,7 @@ private val Message.successTitle
             Message.Compose -> Res.string.compose_notification_success
             Message.LoginExpired -> Res.string.notification_login_expired
             Message.Plugin -> Res.string.plugin_operation_failed
+            Message.AccountEdit -> Res.string.account_edit_notification_success
         }
 
 private val Message.errorTitle
@@ -141,6 +144,7 @@ private val Message.errorTitle
             Message.Compose -> Res.string.compose_notification_error
             Message.LoginExpired -> Res.string.notification_login_expired
             Message.Plugin -> Res.string.plugin_operation_failed
+            Message.AccountEdit -> Res.string.account_edit_notification_error
         }
 
 @Composable

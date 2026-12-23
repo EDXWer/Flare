@@ -386,6 +386,114 @@ public extension UiStrings {
             localizedPresentationString("weibo_private_following_title", fallback: "Private Following")
         case .media:
             localizedPresentationString("appearance_media_group_title", fallback: "Media")
+        case .accountEditTitle:
+            localizedPresentationString("account_edit_title", fallback: "Edit account")
+        case .accountSettingsTitle:
+            localizedPresentationString("account_settings_title", fallback: "Account settings")
+        case .accountEditProfile:
+            localizedPresentationString("account_edit_profile", fallback: "Edit profile")
+        case .accountEditSave:
+            localizedPresentationString("account_edit_save", fallback: "Save")
+        case .accountEditDiscardTitle:
+            localizedPresentationString("account_edit_discard_title", fallback: "Discard changes?")
+        case .accountEditDiscardMessage:
+            localizedPresentationString("account_edit_discard_message", fallback: "You have unsaved changes. Discard them?")
+        case .accountEditDiscardConfirm:
+            localizedPresentationString("account_edit_discard_confirm", fallback: "Discard")
+        case .accountEditDisplayName:
+            localizedPresentationString("account_edit_display_name", fallback: "Display name")
+        case .accountEditBio:
+            localizedPresentationString("account_edit_bio", fallback: "Bio")
+        case .accountEditAvatar:
+            localizedPresentationString("account_edit_avatar", fallback: "Avatar")
+        case .accountEditBanner:
+            localizedPresentationString("account_edit_banner", fallback: "Banner")
+        case .accountEditChooseImage:
+            localizedPresentationString("account_edit_choose_image", fallback: "Choose image")
+        case .accountEditEnterImageUrl:
+            localizedPresentationString("account_edit_enter_image_url", fallback: "Enter image URL")
+        case .accountEditRemoveImage:
+            localizedPresentationString("account_edit_remove_image", fallback: "Remove image")
+        case .accountEditSectionProfileInfo:
+            localizedPresentationString("account_edit_section_profile_info", fallback: "Profile info")
+        case .accountEditSectionProfileFields:
+            localizedPresentationString("account_edit_section_profile_fields", fallback: "Profile fields")
+        case .accountEditSectionIdentityLinks:
+            localizedPresentationString("account_edit_section_identity_links", fallback: "Identity & links")
+        case .accountEditSectionAccountOptions:
+            localizedPresentationString("account_edit_section_account_options", fallback: "Account options")
+        case .accountEditSectionPostingDefaults:
+            localizedPresentationString("account_edit_section_posting_defaults", fallback: "Posting defaults")
+        case .accountEditSectionPrivacy:
+            localizedPresentationString("account_edit_section_privacy", fallback: "Privacy")
+        case .accountEditSectionAccountSettings:
+            localizedPresentationString("account_edit_section_account_settings", fallback: "Account settings")
+        case .accountEditFieldLocation:
+            localizedPresentationString("account_edit_field_location", fallback: "Location")
+        case .accountEditFieldWebsite:
+            localizedPresentationString("account_edit_field_website", fallback: "Website")
+        case .accountEditFieldBirthday:
+            localizedPresentationString("account_edit_field_birthday", fallback: "Birthday")
+        case .accountEditFieldName:
+            localizedPresentationString("account_edit_field_name", fallback: "Name")
+        case .accountEditFieldNip05:
+            localizedPresentationString("account_edit_field_nip05", fallback: "NIP-05 address")
+        case .accountEditFieldLud16:
+            localizedPresentationString("account_edit_field_lud16", fallback: "Lightning address")
+        case .accountEditFieldPronouns:
+            localizedPresentationString("account_edit_field_pronouns", fallback: "Pronouns")
+        case .accountEditFieldLocked:
+            localizedPresentationString("account_edit_field_locked", fallback: "Require follow approval")
+        case .accountEditFieldBot:
+            localizedPresentationString("account_edit_field_bot", fallback: "Bot account")
+        case .accountEditFieldCat:
+            localizedPresentationString("account_edit_field_cat", fallback: "Cat account")
+        case .accountEditFieldDiscoverable:
+            localizedPresentationString("account_edit_field_discoverable", fallback: "Discoverable")
+        case .accountEditFieldExplorable:
+            localizedPresentationString("account_edit_field_explorable", fallback: "Show in explore")
+        case .accountEditFieldHideOnlineStatus:
+            localizedPresentationString("account_edit_field_hide_online_status", fallback: "Hide online status")
+        case .accountEditFieldAlwaysMarkNsfw:
+            localizedPresentationString("account_edit_field_always_mark_nsfw", fallback: "Always mark media as sensitive")
+        case .accountEditFieldDefaultPrivacy:
+            localizedPresentationString("account_edit_field_default_privacy", fallback: "Default post privacy")
+        case .accountEditFieldDefaultSensitive:
+            localizedPresentationString("account_edit_field_default_sensitive", fallback: "Mark media as sensitive by default")
+        case .accountEditFieldProtected:
+            localizedPresentationString("account_edit_field_protected", fallback: "Protect your posts")
+        case .accountEditFieldCustomFields:
+            localizedPresentationString("account_edit_field_custom_fields", fallback: "Custom fields")
+        case .accountEditFieldKeyPlaceholder:
+            localizedPresentationString("account_edit_field_key_placeholder", fallback: "Label")
+        case .accountEditFieldValuePlaceholder:
+            localizedPresentationString("account_edit_field_value_placeholder", fallback: "Value")
+        case .accountEditAddField:
+            localizedPresentationString("account_edit_add_field", fallback: "Add field")
+        case .accountEditPrivacyPublic:
+            localizedPresentationString("account_edit_privacy_public", fallback: "Public")
+        case .accountEditPrivacyUnlisted:
+            localizedPresentationString("account_edit_privacy_unlisted", fallback: "Unlisted")
+        case .accountEditPrivacyPrivate:
+            localizedPresentationString("account_edit_privacy_private", fallback: "Followers only")
+        case .nostrManageRelays:
+            localizedPresentationString("nostr_manage_relays", fallback: "Manage relays")
+        case .accountEditErrorTooLong:
+            localizedPresentationString("account_edit_error_too_long", fallback: "Too long")
+        case .accountEditErrorBlank:
+            localizedPresentationString("account_edit_error_blank", fallback: "Cannot be blank")
+        case .accountEditErrorInvalidUrl:
+            localizedPresentationString("account_edit_error_invalid_url", fallback: "Invalid URL")
+        case .accountEditErrorInvalidDate:
+            localizedPresentationString("account_edit_error_invalid_date", fallback: "Invalid date (YYYY-MM-DD)")
+        case .accountEditReset:
+            localizedPresentationString("account_edit_reset", fallback: "Reset")
+        case .accountEditNone:
+            localizedPresentationString("account_edit_none", fallback: "None")
+        case .accountEditRetry:
+            localizedPresentationString("account_edit_retry", fallback: "Retry")
+        case .accountEditSaveFailed:
+            localizedPresentationString("account_edit_save_failed", fallback: "Failed to save profile")
         }
     }
 }

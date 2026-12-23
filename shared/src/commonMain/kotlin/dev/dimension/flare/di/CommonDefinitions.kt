@@ -1,5 +1,6 @@
 package dev.dimension.flare.di
 
+import dev.dimension.flare.common.InAppNotification
 import dev.dimension.flare.common.PlatformDispatchers
 import dev.dimension.flare.data.database.cache.CacheDatabase
 import dev.dimension.flare.data.datastore.AppDataStore
@@ -11,7 +12,9 @@ import dev.dimension.flare.data.translation.OnlinePreTranslationService
 import dev.dimension.flare.data.translation.PreTranslationService
 import dev.dimension.flare.data.translation.PreTranslationStoreSupport
 import dev.dimension.flare.ui.presenter.compose.SendDraftUseCase
+import dev.dimension.flare.ui.presenter.settings.AccountProfileSaveUseCase
 import kotlinx.coroutines.CoroutineScope
+import org.koin.core.annotation.Provided
 import org.koin.core.annotation.Single
 
 @Single
@@ -42,4 +45,16 @@ internal fun sendDraftUseCase(
         draftRepository = draftRepository,
         accountRepository = accountRepository,
         draftMediaStore = draftMediaStore,
+    )
+
+@Single
+internal fun accountProfileSaveUseCase(
+    coroutineScope: CoroutineScope,
+    cacheDatabase: CacheDatabase,
+    @Provided inAppNotification: InAppNotification,
+): AccountProfileSaveUseCase =
+    AccountProfileSaveUseCase(
+        scope = coroutineScope,
+        inAppNotification = inAppNotification,
+        cacheDatabase = cacheDatabase,
     )

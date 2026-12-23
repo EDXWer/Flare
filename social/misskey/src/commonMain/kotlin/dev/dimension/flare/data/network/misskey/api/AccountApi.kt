@@ -22,6 +22,7 @@ import dev.dimension.flare.data.network.misskey.api.model.IPinRequest
 import dev.dimension.flare.data.network.misskey.api.model.IReadAnnouncementRequest
 import dev.dimension.flare.data.network.misskey.api.model.IUpdateRequest
 import dev.dimension.flare.data.network.misskey.api.model.MeDetailed
+import dev.dimension.flare.data.network.misskey.api.model.MisskeyMeProfile
 import dev.dimension.flare.data.network.misskey.api.model.MuteCreateRequest
 import dev.dimension.flare.data.network.misskey.api.model.Muting
 import dev.dimension.flare.data.network.misskey.api.model.MyAppsRequest
@@ -37,6 +38,7 @@ import dev.dimension.flare.data.network.misskey.api.model.SwUpdateRegistration20
 import dev.dimension.flare.data.network.misskey.api.model.SwUpdateRegistrationRequest
 import dev.dimension.flare.data.network.misskey.api.model.UserDetailedNotMe
 import dev.dimension.flare.data.network.misskey.api.model.UsersUpdateMemoRequest
+import kotlinx.serialization.json.JsonObject
 
 internal interface AccountApi {
     /**
@@ -221,6 +223,11 @@ internal interface AccountApi {
     suspend fun i(
         @Body body: kotlin.Any,
     ): MeDetailed
+
+    @POST("i")
+    suspend fun iMe(
+        @Body body: JsonObject,
+    ): MisskeyMeProfile
 
     /**
      * i/favorites
@@ -438,6 +445,11 @@ internal interface AccountApi {
     suspend fun iUpdate(
         @Body iupdateRequest: IUpdateRequest,
     ): MeDetailed
+
+    @POST("i/update")
+    suspend fun iUpdateRaw(
+        @Body body: JsonObject,
+    ): MisskeyMeProfile
 
     /**
      * mute/create

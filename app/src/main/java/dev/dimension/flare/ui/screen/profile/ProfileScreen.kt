@@ -148,9 +148,10 @@ internal fun ProfileWithUserNameAndHostDeeplinkRoute(
     onFansListClick: (userKey: MicroBlogKey) -> Unit,
     onProfileInsightClick: (userKey: MicroBlogKey) -> Unit,
     onProfileShareClick: (userKey: MicroBlogKey) -> Unit,
+    onMediaClick: (statusKey: MicroBlogKey, index: Int, preview: String?) -> Unit,
     onBack: () -> Unit = {},
     showBackButton: Boolean = true,
-    onMediaClick: (statusKey: MicroBlogKey, index: Int, preview: String?) -> Unit,
+    onEditAccountClick: (MicroBlogKey) -> Unit = {},
 ) {
     val state by producePresenter(key = "acct_${accountType}_$userName@$host") {
         profileWithUserNameAndHostPresenter(
@@ -176,6 +177,7 @@ internal fun ProfileWithUserNameAndHostDeeplinkRoute(
                 onBack = onBack,
                 showBackButton = showBackButton,
                 onMediaClick = onMediaClick,
+                onEditAccountClick = onEditAccountClick,
             )
         }.onLoading {
             ProfileLoadingScreen(
@@ -280,10 +282,11 @@ internal fun ProfileScreen(
     onFansListClick: (userKey: MicroBlogKey) -> Unit,
     onProfileInsightClick: (userKey: MicroBlogKey) -> Unit,
     onProfileShareClick: (userKey: MicroBlogKey) -> Unit,
+    onMediaClick: (statusKey: MicroBlogKey, index: Int, preview: String?) -> Unit,
     userKey: MicroBlogKey? = null,
     onBack: () -> Unit = {},
     showBackButton: Boolean = true,
-    onMediaClick: (statusKey: MicroBlogKey, index: Int, preview: String?) -> Unit,
+    onEditAccountClick: (MicroBlogKey) -> Unit = {},
 ) {
     val state by producePresenter(key = "${accountType}_$userKey") {
         profilePresenter(userKey = userKey, accountType = accountType)
@@ -606,6 +609,9 @@ internal fun ProfileScreen(
                                         cardBelowBanner = cardProfileHeader,
                                         onFollowListClick = onFollowListClick,
                                         onFansListClick = onFansListClick,
+                                        onEditAccountClick = {
+                                            state.state.myAccountKey.onSuccess(onEditAccountClick)
+                                        },
                                     )
                                     if (showsProfileContent) {
                                         state.state.tabs.onSuccess { tabs ->
@@ -669,6 +675,9 @@ internal fun ProfileScreen(
                             isBigScreen = true,
                             onFollowListClick = onFollowListClick,
                             onFansListClick = onFansListClick,
+                            onEditAccountClick = {
+                                state.state.myAccountKey.onSuccess(onEditAccountClick)
+                            },
                         )
                     }
                 }
