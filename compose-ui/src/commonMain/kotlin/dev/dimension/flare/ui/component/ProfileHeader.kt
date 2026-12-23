@@ -62,7 +62,9 @@ import dev.dimension.flare.ui.component.platform.PlatformErrorButton
 import dev.dimension.flare.ui.component.platform.PlatformFilledTonalButton
 import dev.dimension.flare.ui.component.platform.PlatformOutlinedButton
 import dev.dimension.flare.ui.component.platform.PlatformText
+import dev.dimension.flare.ui.component.platform.PlatformTextStyle
 import dev.dimension.flare.ui.component.platform.isBigScreen
+import dev.dimension.flare.ui.component.status.StatusComponentDefaults
 import dev.dimension.flare.ui.model.UiProfile
 import dev.dimension.flare.ui.model.UiRelation
 import dev.dimension.flare.ui.model.UiState
@@ -327,17 +329,44 @@ private fun ProfileHeaderSuccess(
         },
         content = {
             val showOriginal = LocalTimelineAppearance.current.aiConfig.showOriginalWithTranslation
-            val descriptions = user.visibleDescriptions(showOriginal)
-            user.translationBar?.takeIf { showTranslateButton }?.let { bar ->
-                TranslationBar(state = bar)
-            }
-            if (descriptions.isNotEmpty()) {
-                SelectionContainer {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        descriptions.forEach { text ->
-                            RichText(
-                                text = text,
-                            )
+            val descriptions = user.visibleDescriptions(showOriginal).filter { !it.isEmpty }
+            val translationBar = user.translationBar?.takeIf { showTranslateButton }
+            if (translationBar != null || descriptions.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    translationBar?.let { bar ->
+                        TranslationBar(state = bar)
+                    }
+                    if (descriptions.isNotEmpty()) {
+                        val isBilingual = descriptions.size > 1
+                        SelectionContainer {
+                            Column(
+                                verticalArrangement =
+                                    Arrangement.spacedBy(
+                                        if (isBilingual) BilingualTextDefaults.Spacing else 8.dp,
+                                    ),
+                            ) {
+                                descriptions.forEachIndexed { index, text ->
+                                    val isOriginalInBilingual = isBilingual && index == 0
+                                    RichText(
+                                        text = text,
+                                        color =
+                                            if (isOriginalInBilingual) {
+                                                StatusComponentDefaults.secondaryColor
+                                            } else {
+                                                PlatformContentColor.current
+                                            },
+                                        textStyle =
+                                            if (isOriginalInBilingual) {
+                                                PlatformTextStyle.current.asBilingualOriginal()
+                                            } else {
+                                                PlatformTextStyle.current
+                                            },
+                                    )
+                                    if (isOriginalInBilingual) {
+                                        BilingualDivider()
+                                    }
+                                }
+                            }
                         }
                     }
                 }

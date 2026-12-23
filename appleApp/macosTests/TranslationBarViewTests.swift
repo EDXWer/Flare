@@ -32,6 +32,26 @@ final class TranslationBarViewTests: XCTestCase {
             clickEvent: ClickEventNoop.shared
         )
         XCTAssertEqual(TranslationBarFormatting.label(for: translatedNamed), "Translated from Japanese")
+        XCTAssertEqual(
+            TranslationBarFormatting.accessibilityLabel(for: translatedNamed),
+            "Translated from Japanese · Show original"
+        )
+        XCTAssertEqual(
+            TranslationBarFormatting.displayParts(for: translatedNamed),
+            TranslationBarFormatting.DisplayParts(
+                prefix: "Translated from Japanese",
+                actionCue: "Show original",
+                accessibilityLabel: "Translated from Japanese · Show original"
+            )
+        )
+        XCTAssertEqual(
+            TranslationBarFormatting.displayParts(for: idle),
+            TranslationBarFormatting.DisplayParts(
+                prefix: "Show translation",
+                actionCue: nil,
+                accessibilityLabel: "Show translation"
+            )
+        )
 
         let translatedTrimmed = TranslationBarState(
             status: .translated,

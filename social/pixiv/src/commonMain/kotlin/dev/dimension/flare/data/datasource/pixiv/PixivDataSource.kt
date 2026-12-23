@@ -5,6 +5,10 @@ import dev.dimension.flare.data.datasource.microblog.AuthenticatedMicroblogDataS
 import dev.dimension.flare.data.datasource.microblog.DatabaseUpdater
 import dev.dimension.flare.data.datasource.microblog.PostEvent
 import dev.dimension.flare.data.datasource.microblog.ProfileTab
+import dev.dimension.flare.data.datasource.microblog.SearchSuggestions
+import dev.dimension.flare.data.datasource.microblog.SearchTab
+import dev.dimension.flare.data.datasource.microblog.SearchTabFilter
+import dev.dimension.flare.data.datasource.microblog.SearchTabFilterOption
 import dev.dimension.flare.data.datasource.microblog.datasource.GalleryDataSource
 import dev.dimension.flare.data.datasource.microblog.datasource.GalleryDetail
 import dev.dimension.flare.data.datasource.microblog.datasource.PinnableTimelineTabDataSource
@@ -43,16 +47,23 @@ import dev.dimension.flare.ui.model.UiProfile
 import dev.dimension.flare.ui.model.UiStrings
 import dev.dimension.flare.ui.model.UiText
 import dev.dimension.flare.ui.model.UiTimelineV2
+import dev.dimension.flare.ui.model.asText
 import dev.dimension.flare.ui.model.contentPostOrNull
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
+
+private const val MAX_SEARCH_SUGGESTIONS = 5
 
 internal class PixivDataSource(
     override val accountKey: MicroBlogKey,
     private val credentialFlow: Flow<PixivCredential>,
     private val updateCredential: suspend (PixivCredential) -> Unit,
+    service: PixivService?,
 ) : AuthenticatedMicroblogDataSource,
     PinnableTimelineTabDataSource,
     TimelineTabConfigurationDataSource,
@@ -61,8 +72,18 @@ internal class PixivDataSource(
     PostDataSource,
     RelationDataSource,
     PostEventHandler.Handler {
+    constructor(
+        accountKey: MicroBlogKey,
+        credentialFlow: Flow<PixivCredential>,
+        updateCredential: suspend (PixivCredential) -> Unit,
+    ) : this(
+        accountKey = accountKey,
+        credentialFlow = credentialFlow,
+        updateCredential = updateCredential,
+        service = null,
+    )
     private val service =
-        PixivService(
+        service ?: PixivService(
             accountKey = accountKey,
             credentialFlow = credentialFlow,
             onCredentialRefreshed = updateCredential,
@@ -70,7 +91,7 @@ internal class PixivDataSource(
     private val loader by lazy {
         PixivLoader(
             accountKey = accountKey,
-            service = service,
+            service = this.service,
             credentialFlow = credentialFlow,
         )
     }
@@ -368,11 +389,92 @@ internal class PixivDataSource(
             statusKey = statusKey,
         )
 
+    override fun searchTabs(query: String): ImmutableList<SearchTab> =
+        persistentListOf(
+            SearchTab.gallery(
+                id = "illusts",
+                title = UiStrings.Illustrations.asText(),
+                filter =
+                    SearchTabFilter(
+                        options =
+                            persistentListOf(
+                                SearchTabFilterOption(id = PIXIV_SEARCH_SORT_DATE_DESC, title = UiStrings.Latest.asText()),
+                                SearchTabFilterOption(id = PIXIV_SEARCH_SORT_POPULAR, title = UiStrings.Popular.asText()),
+                                SearchTabFilterOption(id = PIXIV_SEARCH_SORT_DATE_ASC, title = UiStrings.Oldest.asText()),
+                            ),
+                        defaultOptionId = PIXIV_SEARCH_SORT_DATE_DESC,
+                    ),
+            ) { optionId ->
+                val sortOptionId =
+                    when (optionId) {
+                        PIXIV_SEARCH_SORT_POPULAR -> PIXIV_SEARCH_SORT_POPULAR
+                        PIXIV_SEARCH_SORT_DATE_ASC -> PIXIV_SEARCH_SORT_DATE_ASC
+                        else -> PIXIV_SEARCH_SORT_DATE_DESC
+                    }
+                PixivSearchTimelineLoader(
+                    service = service,
+                    accountKey = accountKey,
+                    query = query,
+                    sortOptionId = sortOptionId,
+                    credentialFlow = credentialFlow,
+                )
+            },
+            SearchTab.users(
+                id = "users",
+                title = UiStrings.Users.asText(),
+            ) { searchUser(query) },
+        )
+
+    override suspend fun searchSuggestions(query: String): SearchSuggestions {
+        if (query.isBlank()) return SearchSuggestions()
+        return coroutineScope {
+            val tagsDeferred =
+                async {
+                    try {
+                        service
+                            .searchAutoComplete(query)
+                            .tags
+                            .asSequence()
+                            .filter { it.name.isNotBlank() }
+                            .take(MAX_SEARCH_SUGGESTIONS)
+                            .map { it.toUiHashtag() }
+                            .toImmutableList()
+                    } catch (cause: CancellationException) {
+                        throw cause
+                    } catch (_: Exception) {
+                        persistentListOf()
+                    }
+                }
+            val usersDeferred =
+                async {
+                    try {
+                        service
+                            .searchUsers(query)
+                            .userPreviews
+                            .asSequence()
+                            .take(MAX_SEARCH_SUGGESTIONS)
+                            .map { it.user.toUiProfile(accountKey) }
+                            .toImmutableList()
+                    } catch (cause: CancellationException) {
+                        throw cause
+                    } catch (_: Exception) {
+                        persistentListOf()
+                    }
+                }
+            SearchSuggestions(
+                users = usersDeferred.await(),
+                hashtags = tagsDeferred.await(),
+            )
+        }
+    }
+
     override fun searchStatus(query: String): RemoteLoader<UiTimelineV2> =
         PixivSearchTimelineLoader(
             service = service,
             accountKey = accountKey,
             query = query,
+            sortOptionId = PIXIV_SEARCH_SORT_DATE_DESC,
+            credentialFlow = credentialFlow,
         )
 
     override fun searchUser(query: String): RemoteLoader<UiProfile> =

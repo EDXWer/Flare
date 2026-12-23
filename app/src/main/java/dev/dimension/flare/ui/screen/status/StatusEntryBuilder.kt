@@ -29,7 +29,7 @@ internal fun EntryProviderScope<NavKey>.statusEntryBuilder(
     }
 
     entry<Route.Status.AddReaction>(
-        metadata = BottomSheetSceneStrategy.bottomSheet()
+        metadata = BottomSheetSceneStrategy.bottomSheet(adaptiveDialog = true)
     ) { args ->
         AddReactionSheet(
             statusKey = args.statusKey,

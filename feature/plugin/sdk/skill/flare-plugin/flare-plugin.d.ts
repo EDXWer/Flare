@@ -238,6 +238,10 @@ interface SearchServiceV1 {
   discoverPosts(request: SearchRequestV1, context: PluginInvocationContextV1): MaybePromise<PageV1<TimelineItemV1>>;
   discoverProfiles(request: SearchRequestV1, context: PluginInvocationContextV1): MaybePromise<PageV1<ProfileV1>>;
   discoverHashtags(request: SearchRequestV1, context: PluginInvocationContextV1): MaybePromise<PageV1<HashtagV1>>;
+  /** API v2. Pair with platform.searchTabs. Return PageV1 of TimelineItemV1 (timeline/gallery), ProfileV1 (users), or HashtagV1 (hashtags). */
+  searchPage?(request: SearchPageRequestV1, context: PluginInvocationContextV1): MaybePromise<PageV1<TimelineItemV1 | ProfileV1 | HashtagV1>>;
+  /** API v2. Return up to 5 users and 5 hashtags for query typeahead suggestions. */
+  suggest?(request: SearchSuggestRequestV1, context: PluginInvocationContextV1): MaybePromise<SearchSuggestionsV1>;
 }
 
 interface ProfileServiceV1 {
@@ -654,6 +658,24 @@ interface TimelinePageRequestV1 { timelineId: string; page: PageRequestV1; param
 /** API v2: page.parameters is copied from the navigation target on every request. */
 interface TimelinePageLoadRequestV2 { pageId: string; page: PageRequestV1 }
 interface SearchRequestV1 { query: string; page: PageRequestV1 }
+/** API v2. page.parameters receives the declared tab parameters on every request. */
+interface SearchPageRequestV1 {
+  query: string;
+  tabId: string;
+  page: PageRequestV1;
+  /** Absent when the declared search tab has no filter group. */
+  filterId?: string;
+}
+/** API v2. Host sends limit = 5 and caps returned users and hashtags to 5 each. */
+interface SearchSuggestRequestV1 {
+  query: string;
+  limit?: number;
+}
+/** API v2. Lightweight search suggestions; omit or return empty arrays when there are no matches. */
+interface SearchSuggestionsV1 {
+  users?: ProfileV1[];
+  hashtags?: HashtagV1[];
+}
 /** entityToken is opaque entity context (at most 8192 characters), not a paging cursor. */
 interface EntityRequestV1 { key: EntityKeyV1; entityToken?: string }
 interface EntityPageRequestV1 { key: EntityKeyV1; page: PageRequestV1; entityToken?: string }

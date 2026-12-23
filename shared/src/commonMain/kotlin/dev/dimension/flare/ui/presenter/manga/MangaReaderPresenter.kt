@@ -467,9 +467,11 @@ public class MangaReaderPresenter(
                 0
             }
 
-        LaunchedEffect(session, isPagesLoaded, clampedPageIndex, currentDataSource, loadedPagesVersion, userNavTick) {
+        val syncLoadedPagesVersion = if (isPagesLoaded) loadedPagesVersion else 0
+        val syncUserNavTick = if (isPagesLoaded) userNavTick else 0
+        LaunchedEffect(session, isPagesLoaded, clampedPageIndex, currentDataSource, syncLoadedPagesVersion, syncUserNavTick) {
             val currentSession = session ?: return@LaunchedEffect
-            if (currentSession.pagesLoadState !is UiState.Success) return@LaunchedEffect
+            if (!isPagesLoaded || currentSession.pagesLoadState !is UiState.Success) return@LaunchedEffect
             val source = currentDataSource ?: return@LaunchedEffect
             currentSession.syncChunkWindow(
                 currentPageIndex = clampedPageIndex,
@@ -1350,6 +1352,11 @@ private data class InFlightChunkJob(
     val isExplicitRetry: Boolean,
 )
 
+private data class InFlightResolveJob(
+    val job: Job,
+    val isExplicitRetry: Boolean,
+)
+
 private val Job.isInFlight: Boolean
     get() = !isCompleted && !isCancelled
 
@@ -1376,7 +1383,7 @@ private class ChapterPagesSession(
     private val chunkJobsMutex = Mutex()
     private val resolveJobsMutex = Mutex()
     private val cursorAppendMutex = Mutex()
-    private val inFlightResolveJobs = mutableMapOf<String, Job>()
+    private val inFlightResolveJobs = mutableMapOf<String, InFlightResolveJob>()
     private val inFlightChunkJobs = mutableMapOf<Int, InFlightChunkJob>()
     private val pageAttempts = mutableMapOf<String, Int>()
     private val pageIndexById = mutableMapOf<String, Int>()
@@ -1444,22 +1451,24 @@ private class ChapterPagesSession(
                         }
                     currentCoroutineContext().ensureActive()
                     val initialLanding = latestLanding() ?: return@launch
-                    chunkCommitMutex.withLock {
-                        applyFirstChunkLocked(firstChunk)
-                    }
                     when {
                         firstChunk.totalCount != null -> {
                             val total = firstChunk.totalCount
                             val finalLanding = latestLanding() ?: initialLanding
                             val landingIndex = resolveClampedLanding(finalLanding, resolvedProgress, total)
-                            Snapshot.withMutableSnapshot {
-                                onSeedProgress(resolvedProgress)
-                                currentPageIndex = landingIndex
-                                pagesLoadState = UiState.Success(Unit)
+                            chunkCommitMutex.withLock {
+                                applyFirstChunkLocked(firstChunk) {
+                                    onSeedProgress(resolvedProgress)
+                                    currentPageIndex = landingIndex
+                                    pagesLoadState = UiState.Success(Unit)
+                                }
                             }
                         }
 
                         !firstChunk.endReached -> {
+                            chunkCommitMutex.withLock {
+                                applyFirstChunkLocked(firstChunk)
+                            }
                             val initialGoal = toCursorChaseGoal(initialLanding, resolvedProgress)
                             var chasedChunks = 0
                             while (!endReached && nextCursor != null && chasedChunks < MAX_CURSOR_LANDING_CHUNKS) {
@@ -1504,11 +1513,13 @@ private class ChapterPagesSession(
 
                         else -> {
                             val finalLanding = latestLanding() ?: initialLanding
-                            val landingIndex = resolveClampedLanding(finalLanding, resolvedProgress, loadedCount)
-                            Snapshot.withMutableSnapshot {
-                                onSeedProgress(resolvedProgress)
-                                currentPageIndex = landingIndex
-                                pagesLoadState = UiState.Success(Unit)
+                            val landingIndex = resolveClampedLanding(finalLanding, resolvedProgress, firstChunk.pages.size)
+                            chunkCommitMutex.withLock {
+                                applyFirstChunkLocked(firstChunk) {
+                                    onSeedProgress(resolvedProgress)
+                                    currentPageIndex = landingIndex
+                                    pagesLoadState = UiState.Success(Unit)
+                                }
                             }
                         }
                     }
@@ -1818,7 +1829,10 @@ private class ChapterPagesSession(
         }
     }
 
-    private fun applyFirstChunkLocked(chunk: MangaPagesChunk) {
+    private fun applyFirstChunkLocked(
+        chunk: MangaPagesChunk,
+        onCommit: () -> Unit = {},
+    ) {
         if (chunk.offset != null && chunk.offset != 0) {
             throw MangaInvalidResponseException("Initial chunk offset must be 0, was ${chunk.offset}")
         }
@@ -1863,6 +1877,7 @@ private class ChapterPagesSession(
             loadedCount = chunk.pages.size
             loadedPagesByIndex = nextMap
             loadedPagesVersion++
+            onCommit()
         }
     }
 
@@ -2068,11 +2083,11 @@ private class ChapterPagesSession(
         resolveJobsMutex.withLock {
             val iterator = inFlightResolveJobs.entries.iterator()
             while (iterator.hasNext()) {
-                val (pageId, inFlightJob) = iterator.next()
-                if (pageId !in windowIds) {
-                    jobsToCancel += inFlightJob
+                val (pageId, entry) = iterator.next()
+                if (!entry.isExplicitRetry && pageId !in windowIds) {
+                    jobsToCancel += entry.job
                     iterator.remove()
-                } else if (!inFlightJob.isActive) {
+                } else if (!entry.job.isInFlight) {
                     iterator.remove()
                 }
             }
@@ -2082,7 +2097,10 @@ private class ChapterPagesSession(
                 val idx = clampedCurrent + offset
                 if (idx !in start..end) continue
                 val deferred = loadedPagesByIndex[idx] as? UiMangaPage.Deferred ?: continue
-                if (deferred.id in resolvedMedia || deferred.id in failedPages || inFlightResolveJobs[deferred.id]?.isActive == true) {
+                if (deferred.id in resolvedMedia ||
+                    deferred.id in failedPages ||
+                    inFlightResolveJobs[deferred.id]?.job?.isInFlight == true
+                ) {
                     continue
                 }
                 val pageAttempt = pageAttempts.getOrPut(deferred.id) { 0 }
@@ -2100,6 +2118,7 @@ private class ChapterPagesSession(
                         attempt = pageAttempt,
                         reason = reason,
                         failedUrl = null,
+                        isExplicitRetry = false,
                     )
             }
         }
@@ -2115,15 +2134,16 @@ private class ChapterPagesSession(
     ) {
         if (!job.isActive) return
         val normalizedFailedUrl = failedUrl?.takeIf { it.isNotBlank() }
-        Snapshot.withMutableSnapshot {
-            resolvedMedia = resolvedMedia - page.id
-            failedPages = failedPages - page.id
-        }
         scope.launch {
             var oldJob: Job? = null
             val jobToStart =
                 resolveJobsMutex.withLock {
-                    oldJob = inFlightResolveJobs.remove(page.id)
+                    if (!job.isActive) return@withLock null
+                    oldJob = inFlightResolveJobs.remove(page.id)?.job
+                    Snapshot.withMutableSnapshot {
+                        resolvedMedia = resolvedMedia - page.id
+                        failedPages = failedPages - page.id
+                    }
                     val nextAttempt = ((pageAttempts[page.id] ?: 0) + 1).coerceAtMost(100)
                     pageAttempts[page.id] = nextAttempt
                     val reason =
@@ -2139,10 +2159,11 @@ private class ChapterPagesSession(
                         attempt = nextAttempt,
                         reason = reason,
                         failedUrl = normalizedFailedUrl,
+                        isExplicitRetry = true,
                     )
                 }
             oldJob?.cancel()
-            jobToStart.start()
+            jobToStart?.start()
         }
     }
 
@@ -2153,6 +2174,7 @@ private class ChapterPagesSession(
         attempt: Int,
         reason: MangaPageImageResolveReason,
         failedUrl: String?,
+        isExplicitRetry: Boolean,
     ): Job {
         val pageJob =
             scope.launch(start = CoroutineStart.LAZY) {
@@ -2171,40 +2193,47 @@ private class ChapterPagesSession(
                                 failedUrl = failedUrl,
                             )
                         }
-                    currentCoroutineContext().ensureActive()
-                    resolveJobsMutex.withLock {
-                        if (inFlightResolveJobs[page.id] === selfJob) {
-                            inFlightResolveJobs.remove(page.id)
-                        }
-                    }
                     val bound = if (media.proxy == ProxyRef.Unbound) media.withProxy(proxyRef) else media
-                    Snapshot.withMutableSnapshot {
-                        resolvedMedia = resolvedMedia + (page.id to bound)
-                        failedPages = failedPages - page.id
+                    publishResolveResult(page.id, selfJob) {
+                        Snapshot.withMutableSnapshot {
+                            resolvedMedia = resolvedMedia + (page.id to bound)
+                            failedPages = failedPages - page.id
+                        }
                     }
                 } catch (e: Throwable) {
                     if (e is CancellationException) throw e
-                    currentCoroutineContext().ensureActive()
-                    resolveJobsMutex.withLock {
-                        if (inFlightResolveJobs[page.id] === selfJob) {
-                            inFlightResolveJobs.remove(page.id)
+                    publishResolveResult(page.id, selfJob) {
+                        Snapshot.withMutableSnapshot {
+                            failedPages = failedPages + (page.id to e)
                         }
-                    }
-                    Snapshot.withMutableSnapshot {
-                        failedPages = failedPages + (page.id to e)
                     }
                 } finally {
                     withContext(NonCancellable) {
                         resolveJobsMutex.withLock {
-                            if (inFlightResolveJobs[page.id] === selfJob) {
+                            if (inFlightResolveJobs[page.id]?.job === selfJob) {
                                 inFlightResolveJobs.remove(page.id)
                             }
                         }
                     }
                 }
             }
-        inFlightResolveJobs[page.id] = pageJob
+        inFlightResolveJobs[page.id] = InFlightResolveJob(job = pageJob, isExplicitRetry = isExplicitRetry)
         return pageJob
+    }
+
+    private suspend fun publishResolveResult(
+        pageId: String,
+        completedJob: Job?,
+        publish: () -> Unit,
+    ) {
+        // Window planning must see the published result when the request leaves the in-flight set.
+        resolveJobsMutex.withLock {
+            currentCoroutineContext().ensureActive()
+            if (inFlightResolveJobs[pageId]?.job === completedJob) {
+                publish()
+                inFlightResolveJobs.remove(pageId)
+            }
+        }
     }
 
     fun cancel() {

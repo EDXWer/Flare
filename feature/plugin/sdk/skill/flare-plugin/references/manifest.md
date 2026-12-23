@@ -68,6 +68,7 @@ API on a build that implements the capability.
 | Interactive WebView session challenge recovery (`flare.datasource.session-challenge/v1`) | `2` |
 | QR login (`QrCode`) | `2` |
 | Configurable post detail tabs (`contextTabs` and `contextPage`) | `2` |
+| Custom search tabs, `searchPage`, and search suggestions (`platform.searchTabs`, `searchPage`, `suggest`) | `2` |
 | Plugin storage, text translation or offline settings | `2` |
 | Existing-account actions or `flare.datasource.account-http/v1` | `2` |
 | Temporary timelines using `flare.datasource.timeline-page/v1` | `2` |
@@ -142,6 +143,7 @@ version omits the platform; see [update compatibility](publishing.md#updates-and
 | `capabilities` | `{}` | Capability ID → declaration; up to 32 entries |
 | `timelines` | `[]` | Static timeline declarations; timeline capability requires at least one |
 | `profileTabs` | `[]` | Profile tab declarations; requires `profile.timeline` |
+| `searchTabs` | `[]` | API v2: up to 16 static search tabs (`{ "id", "title", "kind", "filter"?, "parameters"? }`); must be paired with `flare.datasource.search/v1` `searchPage` |
 | `deepLinks` | `[]` | Up to 64 structured rules; see [Deep Links](recipes.md#deep-links) |
 | `composeDefaults` | Omitted | Required conservative defaults when declaring `compose.publish` |
 | `composeDefaultsV3` | Omitted | Required defaults with visibility when declaring `composeV3.publish` |
@@ -256,6 +258,23 @@ updating/reloading a plugin does not recreate existing tabs or overwrite saved
 names, icons, ordering or user customizations. Updated declarations apply to
 newly added tabs.
 
+### Search tabs (API v2)
+
+Declare `platform.searchTabs` together with `flare.datasource.search/v1` operation
+`searchPage` on Host API v2. Declaring one without the other fails validation.
+
+| Field | Required / default | Contract |
+| --- | --- | --- |
+| `id` | Required | Unique identifier within `searchTabs`, `[A-Za-z][A-Za-z0-9_.-]{0,127}` |
+| `title` | Required | Manifest text (literal or localized `{ key, fallback }`) |
+| `kind` | Required | One of `"timeline"`, `"gallery"`, `"users"`, `"hashtags"` |
+| `filter` | Omitted or `null` | Optional single filter group `{ "options": [{ "id", "title" }], "defaultOptionId" }` (`1..32` unique option IDs; `defaultOptionId` must match an option) |
+| `parameters` | `{}` | Up to 32 string key-value pairs copied into `request.page.parameters` on every `searchPage` call |
+
+`searchTabs` entries do not accept extra fields (such as `showAllImagesInGallery`).
+All localized keys in tab titles and filter option titles must exist in the default
+locale catalog.
+
 ### Login methods
 
 Each method has required `id`, `interaction`, `title`; optional `description`;
@@ -346,6 +365,7 @@ older additive Hosts.
 
 - Timeline capability without a static/default timeline.
 - A profile tab without the profile timeline operation.
+- Declaring `platform.searchTabs` without `searchPage`, or `searchPage` without `platform.searchTabs`.
 - Compose capability without compose defaults, or defaults without the capability.
 - An empty `operations` object for `flare.datasource.search/v1`.
 - A login method ID that differs from the corresponding `login` object key.

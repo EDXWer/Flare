@@ -728,6 +728,7 @@ private fun GalleryDetailInfoCard(
                 TranslationBar(
                     state = bar,
                     onClick = onTranslationBarClick,
+                    modifier = Modifier.padding(top = 6.dp, bottom = 2.dp),
                 )
             }
             GalleryBody(detail = detail)

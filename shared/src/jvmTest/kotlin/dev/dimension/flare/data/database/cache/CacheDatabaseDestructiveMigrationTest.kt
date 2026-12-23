@@ -81,7 +81,7 @@ class CacheDatabaseDestructiveMigrationTest {
     @Test
     fun olderAndNewerCacheVersionsAreRebuiltWithoutMigration() =
         runTest {
-            listOf(44, 45, 47, 48, 49, 51, 52, 53, 54, 55, 56, 57, 58, 59, CACHE_DATABASE_VERSION + 1).forEach { version ->
+            listOf(44, 45, 47, 48, 49, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, CACHE_DATABASE_VERSION + 1).forEach { version ->
                 assertCacheIsRebuilt(fromVersion = version)
             }
         }

@@ -680,6 +680,8 @@
     <string name="clear_search">Vee soektog uit</string>
     <string name="collapsed">Ingeklap</string>
     <string name="compose_add_media">Voeg prent of video by</string>
+    <string name="compose_media_picker_photos_and_videos">Foto\'s en video\'s</string>
+    <string name="compose_media_picker_files">Lêers</string>
     <string name="compose_add_poll_option">Voeg peilingsopsie by</string>
     <string name="compose_change_visibility">Verander plasingsigbaarheid. Huidige: %1$s</string>
     <string name="compose_disable_content_warning">Verwyder inhoudswaarskuwing</string>

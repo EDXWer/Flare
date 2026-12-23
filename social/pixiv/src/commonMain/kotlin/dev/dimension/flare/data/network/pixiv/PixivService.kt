@@ -14,6 +14,7 @@ import dev.dimension.flare.data.network.pixiv.model.PixivCommentListResponse
 import dev.dimension.flare.data.network.pixiv.model.PixivIllustDetailResponse
 import dev.dimension.flare.data.network.pixiv.model.PixivIllustListResponse
 import dev.dimension.flare.data.network.pixiv.model.PixivNullResponse
+import dev.dimension.flare.data.network.pixiv.model.PixivTagAutoCompleteResponse
 import dev.dimension.flare.data.network.pixiv.model.PixivTokenResponse
 import dev.dimension.flare.data.network.pixiv.model.PixivTrendingTagsResponse
 import dev.dimension.flare.data.network.pixiv.model.PixivUgoiraMetadataResponse
@@ -237,6 +238,11 @@ internal class PixivService(
 
     suspend fun searchUsers(word: String): PixivUserListResponse =
         appResources.searchUsers(
+            word = word,
+        )
+
+    suspend fun searchAutoComplete(word: String): PixivTagAutoCompleteResponse =
+        appResources.searchAutoComplete(
             word = word,
         )
 

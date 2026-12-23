@@ -8,8 +8,8 @@ import androidx.room3.RoomDatabaseConstructor
 import androidx.room3.withWriteTransaction
 import dev.dimension.flare.model.AccountType
 
-// Version 58 was used by an incompatible cache schema; v60 rebuilds destructively.
-internal const val CACHE_DATABASE_VERSION = 60
+// Version 58 was used by an incompatible cache schema; v61 rebuilds destructively.
+internal const val CACHE_DATABASE_VERSION = 61
 
 @Database(
     entities = [
@@ -35,6 +35,7 @@ internal const val CACHE_DATABASE_VERSION = 60
         dev.dimension.flare.data.database.cache.model.DbPluginPostWidget::class,
         dev.dimension.flare.data.database.cache.model.DbMangaState::class,
         dev.dimension.flare.data.database.cache.model.DbMangaChapterProgress::class,
+        dev.dimension.flare.data.database.cache.model.DbSearchProfileHistory::class,
     ],
     version = CACHE_DATABASE_VERSION,
     exportSchema = false,
@@ -52,6 +53,7 @@ internal const val CACHE_DATABASE_VERSION = 60
 @ConstructedBy(CacheDatabaseConstructor::class)
 internal abstract class CacheDatabase : RoomDatabase() {
     val timelineResets = kotlinx.coroutines.flow.MutableStateFlow(0)
+    val emojiHistoryCache = EmojiHistoryMemoryCache()
 
     abstract fun emojiDao(): dev.dimension.flare.data.database.cache.dao.EmojiDao
 
@@ -72,6 +74,8 @@ internal abstract class CacheDatabase : RoomDatabase() {
     abstract fun pluginPostWidgetDao(): dev.dimension.flare.data.database.cache.dao.PluginPostWidgetDao
 
     abstract fun mangaProgressDao(): dev.dimension.flare.data.database.cache.dao.MangaProgressDao
+
+    abstract fun searchProfileHistoryDao(): dev.dimension.flare.data.database.cache.dao.SearchProfileHistoryDao
 }
 
 internal suspend fun CacheDatabase.clearHomeTimelinesForAccount(accountKey: dev.dimension.flare.model.MicroBlogKey) {
@@ -163,6 +167,7 @@ private suspend fun CacheDatabase.purgeGuestPluginTimelineAndStatusesInTx(
     statusDao().deleteByAccountType(guestType)
     userDao().deleteProfileTabsByAccountType(guestType)
     userDao().deleteHistoryByAccountType(guestType)
+    searchProfileHistoryDao().deleteByAccountType(guestType)
     emojiDao().clearHistoryByAccountType(guestType)
     messageDao().clearMessageTimeline(guestType)
 }

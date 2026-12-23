@@ -678,6 +678,8 @@
     <string name="clear_search">Очистить поиск</string>
     <string name="collapsed">Свёрнуто</string>
     <string name="compose_add_media">Добавить изображение или видео</string>
+    <string name="compose_media_picker_photos_and_videos">Фото и видео</string>
+    <string name="compose_media_picker_files">Файлы</string>
     <string name="compose_add_poll_option">Добавить опрос</string>
     <string name="compose_change_visibility">Изменить видимость сообщения. Текущий: %1$s</string>
     <string name="compose_disable_content_warning">Удалить предупреждение</string>

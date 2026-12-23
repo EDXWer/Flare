@@ -196,6 +196,14 @@ class VideoPlaybackSpeedTest {
             instrumentation.runOnMainSync { manager.player.pause() }
             awaitControl(context.getString(R.string.media_play))
             compose.runOnIdle { assertEquals(false, manager.player.playWhenReady) }
+            val sliderBoundsBeforeFast =
+                compose
+                    .onNodeWithContentDescription(context.getString(R.string.media_playback_position))
+                    .getUnclippedBoundsInRoot()
+            val speedButtonBoundsBeforeFast =
+                compose
+                    .onNodeWithContentDescription(context.getString(R.string.media_playback_speed))
+                    .getUnclippedBoundsInRoot()
             compose.onAllNodesWithContentDescription("Fixture video").onFirst().performTouchInput { down(center) }
             awaitSpeed(2f)
             awaitAudio(true)
@@ -212,6 +220,16 @@ class VideoPlaybackSpeedTest {
             assertTrue(
                 "Expected 2x indicator ($fastBadgeBounds) to sit to the right of slider ($sliderBounds)",
                 fastBadgeBounds.left >= sliderBounds.right,
+            )
+            assertTrue(
+                "Expected slider right edge ($sliderBounds) to remain stable when entering 2x ($sliderBoundsBeforeFast)",
+                abs(sliderBounds.right.value - sliderBoundsBeforeFast.right.value) <= 1f,
+            )
+            val badgeWidth = fastBadgeBounds.right.value - fastBadgeBounds.left.value
+            val speedButtonWidth = speedButtonBoundsBeforeFast.right.value - speedButtonBoundsBeforeFast.left.value
+            assertTrue(
+                "Expected 2x badge width ($badgeWidth) to match speed button width ($speedButtonWidth)",
+                abs(badgeWidth - speedButtonWidth) <= 1f,
             )
             val sliderCenterY = (sliderBounds.top.value + sliderBounds.bottom.value) / 2f
             val badgeCenterY = (fastBadgeBounds.top.value + fastBadgeBounds.bottom.value) / 2f

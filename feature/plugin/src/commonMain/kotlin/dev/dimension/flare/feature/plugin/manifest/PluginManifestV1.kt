@@ -52,6 +52,7 @@ public data class PluginPlatformManifestV1(
     val capabilities: Map<String, CapabilityManifestV1> = emptyMap(),
     val timelines: List<TimelineManifestV1> = emptyList(),
     val profileTabs: List<ProfileTabManifestV1> = emptyList(),
+    val searchTabs: List<SearchTabManifestV1> = emptyList(),
     val deepLinks: List<DeepLinkManifestV1> = emptyList(),
     val composeDefaults: ComposeConfigV2? = null,
     val guest: GuestManifestV1? = null,
@@ -138,6 +139,42 @@ public data class ProfileTabManifestV1(
     val title: PluginTextV1,
     val icon: HostIconV1 = HostIconV1.Profile,
     val display: TimelineDisplayV1 = TimelineDisplayV1.List,
+    val parameters: Map<String, String> = emptyMap(),
+)
+
+@Serializable
+public enum class SearchTabKindV1 {
+    @SerialName("timeline")
+    Timeline,
+
+    @SerialName("gallery")
+    Gallery,
+
+    @SerialName("users")
+    Users,
+
+    @SerialName("hashtags")
+    Hashtags,
+}
+
+@Serializable
+public data class SearchTabFilterOptionManifestV1(
+    val id: String,
+    val title: PluginTextV1,
+)
+
+@Serializable
+public data class SearchTabFilterManifestV1(
+    val options: List<SearchTabFilterOptionManifestV1>,
+    val defaultOptionId: String,
+)
+
+@Serializable
+public data class SearchTabManifestV1(
+    val id: String,
+    val title: PluginTextV1,
+    val kind: SearchTabKindV1,
+    val filter: SearchTabFilterManifestV1? = null,
     val parameters: Map<String, String> = emptyMap(),
 )
 

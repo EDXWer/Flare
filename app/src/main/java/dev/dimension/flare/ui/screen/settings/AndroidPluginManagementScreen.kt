@@ -1,5 +1,6 @@
 package dev.dimension.flare.ui.screen.settings
 
+import android.content.res.Configuration
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -61,6 +62,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalUriHandler
@@ -83,6 +85,7 @@ import compose.icons.fontawesomeicons.solid.Store
 import compose.icons.fontawesomeicons.solid.Trash
 import compose.icons.fontawesomeicons.solid.Xmark
 import dev.dimension.flare.R
+import dev.dimension.flare.common.Locale
 import dev.dimension.flare.data.model.PluginPermission
 import dev.dimension.flare.data.repository.PluginAuthoringPhase
 import dev.dimension.flare.di.koinGet
@@ -432,6 +435,9 @@ internal fun PluginMarketplaceScreen(
     }
 }
 
+internal fun configurationLocaleTag(configuration: Configuration): String =
+    if (configuration.locales.isEmpty) Locale.language else configuration.locales[0].toLanguageTag()
+
 @Composable
 internal fun PluginMarketplaceList(
     state: PluginManagementStateV1,
@@ -443,6 +449,7 @@ internal fun PluginMarketplaceList(
     query: String = "",
 ) {
     val uriHandler = LocalUriHandler.current
+    val localeTag = configurationLocaleTag(LocalConfiguration.current)
     val marketplace = state.marketplace
     val plugins = marketplace.search(query)
     RefreshContainer(
@@ -507,14 +514,16 @@ internal fun PluginMarketplaceList(
                     val iconPath by produceState<String?>(null, entry.icon) { value = onIcon(entry.id) }
                     val managed = state.isManaged(entry.id)
                     val repositoryUrl = entry.repositoryWebUrl.takeIf(String::isNotEmpty)
+                    val localizedName = entry.localizedName(localeTag)
+                    val localizedDescription = entry.localizedDescription(localeTag)
                     PluginListRow(
-                        name = entry.name,
+                        name = localizedName,
                         iconPath = iconPath,
                         source = entry.repositoryFullName,
                         sourceUrl = repositoryUrl,
                         version = entry.version,
                         updatedAt = entry.updatedAt,
-                        description = entry.description,
+                        description = localizedDescription,
                         shapes = ListItemDefaults.segmentedShapes2(index, plugins.size),
                         actions = {
                             if (managed) {
@@ -541,7 +550,7 @@ internal fun PluginMarketplaceList(
                                     IconButton(onClick = { showsMenu = true }) {
                                         FAIcon(
                                             FontAwesomeIcons.Solid.EllipsisVertical,
-                                            contentDescription = "${stringResource(R.string.more)}: ${entry.name}",
+                                            contentDescription = "${stringResource(R.string.more)}: $localizedName",
                                         )
                                     }
                                     FlareDropdownMenu(expanded = showsMenu, onDismissRequest = { showsMenu = false }) {

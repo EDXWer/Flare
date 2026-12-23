@@ -37,19 +37,41 @@ final class TranslationBarUIViewTests: XCTestCase {
             bar.frame = CGRect(x: 0, y: 0, width: 320, height: height1)
             bar.layoutIfNeeded()
             let label = try XCTUnwrap(bar.subviews.compactMap { $0 as? UILabel }.first)
-            XCTAssertEqual(label.text, TranslationBarFormatting.label(for: state))
+            XCTAssertEqual(label.text, TranslationBarFormatting.accessibilityLabel(for: state))
             XCTAssertLessThanOrEqual(label.frame.maxY, bar.bounds.height + 0.5, "\(state.status)")
             XCTAssertGreaterThan(label.frame.midY, 0, "\(state.status)")
             XCTAssertEqual(label.frame.midY, bar.bounds.midY, accuracy: 1.0, "\(state.status)")
 
             switch state.status {
-            case .idle, .translated:
-                XCTAssertEqual(label.textColor, .tintColor)
+            case .idle:
+                let expectedAction = UIColor.tintColor.withAlphaComponent(0.85).resolvedColor(with: bar.traitCollection)
+                XCTAssertEqual(label.textColor.resolvedColor(with: bar.traitCollection), expectedAction)
                 let icon = try XCTUnwrap(bar.subviews.compactMap { $0 as? UIImageView }.first { !$0.isHidden })
                 XCTAssertNotNil(icon.image)
                 XCTAssertEqual(
                     icon.tintColor.resolvedColor(with: bar.traitCollection),
-                    UIColor.tintColor.resolvedColor(with: bar.traitCollection)
+                    expectedAction
+                )
+                XCTAssertLessThan(icon.frame.maxX, label.frame.minX)
+            case .translated:
+                let icon = try XCTUnwrap(bar.subviews.compactMap { $0 as? UIImageView }.first { !$0.isHidden })
+                XCTAssertNotNil(icon.image)
+                XCTAssertEqual(
+                    icon.tintColor.resolvedColor(with: bar.traitCollection),
+                    UIColor.flarePostSecondaryLabel.resolvedColor(with: bar.traitCollection)
+                )
+                let attributed = try XCTUnwrap(label.attributedText)
+                XCTAssertTrue(attributed.string.contains(TranslationBarFormatting.label(for: state)))
+                XCTAssertTrue(attributed.string.contains(TranslationBarFormatting.showOriginalLabel))
+                let actionRange = (attributed.string as NSString).range(of: TranslationBarFormatting.showOriginalLabel)
+                let actionColor = try XCTUnwrap(attributed.attribute(.foregroundColor, at: actionRange.location, effectiveRange: nil) as? UIColor)
+                XCTAssertEqual(
+                    actionColor.resolvedColor(with: bar.traitCollection),
+                    UIColor.tintColor.withAlphaComponent(0.85).resolvedColor(with: bar.traitCollection)
+                )
+                XCTAssertNotEqual(
+                    bar.tintColor.resolvedColor(with: bar.traitCollection),
+                    UIColor.flarePostSecondaryLabel.resolvedColor(with: bar.traitCollection)
                 )
                 XCTAssertLessThan(icon.frame.maxX, label.frame.minX)
             case .translating:
@@ -59,10 +81,11 @@ final class TranslationBarUIViewTests: XCTestCase {
                 XCTAssertEqual(spinner.color, .flarePostSecondaryLabel)
                 XCTAssertLessThan(spinner.frame.maxX, label.frame.minX)
             case .failed:
-                XCTAssertEqual(label.textColor, .systemRed)
+                let expectedError = UIColor.systemRed.withAlphaComponent(0.90).resolvedColor(with: bar.traitCollection)
+                XCTAssertEqual(label.textColor.resolvedColor(with: bar.traitCollection), expectedError)
                 let icon = try XCTUnwrap(bar.subviews.compactMap { $0 as? UIImageView }.first { !$0.isHidden })
                 XCTAssertNotNil(icon.image)
-                XCTAssertEqual(icon.tintColor, .systemRed)
+                XCTAssertEqual(icon.tintColor.resolvedColor(with: bar.traitCollection), expectedError)
                 XCTAssertLessThan(icon.frame.maxX, label.frame.minX)
             }
 
@@ -349,11 +372,14 @@ final class TranslationBarUIViewTests: XCTestCase {
         XCTAssertTrue(articleElement.accessibilityActivate())
         XCTAssertEqual(openedURLs, [URL(string: "https://example.invalid/article")!])
 
-        // Bilingual mode shows original + translation.
+        // Bilingual mode shows original + translation without truncating translation behind original.
         view.configure(data: feed, showTranslate: true, showOriginalWithTranslation: true)
         view.layoutIfNeeded()
         XCTAssertNotNil(view.subviews.compactMap { $0 as? UILabel }.first { $0.text == "Original title\nTranslated title" })
-        XCTAssertNotNil(view.subviews.compactMap { $0 as? UILabel }.first { $0.text == "Original description\nTranslated description" })
+        let origDescLabel = try XCTUnwrap(view.subviews.compactMap { $0 as? UILabel }.first { !$0.isHidden && $0.text == "Original description" })
+        let translatedDescLabel = try XCTUnwrap(view.subviews.compactMap { $0 as? UILabel }.first { !$0.isHidden && $0.text == "Translated description" })
+        XCTAssertLessThan(origDescLabel.frame.maxY, translatedDescLabel.frame.minY)
+        XCTAssertNotNil(view.subviews.compactMap { $0 as? BilingualDividerUIView }.first { !$0.isHidden })
 
         // showTranslate == false hides the bar and shrinks height.
         view.configure(data: feed, showTranslate: false, showOriginalWithTranslation: false)

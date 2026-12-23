@@ -9,6 +9,7 @@ import FlareAppleCore
 
 struct UIGalleryTimelinePagingView: UIViewControllerRepresentable {
     let data: PagingState<UiTimelineV2>?
+    var topContentInset: CGFloat = 0
     var suppressInitialRefreshIndicator = false
     var onIsAtTopChanged: (Bool) -> Void = { _ in }
     @Environment(\.timelineAppearance) private var timelineAppearance
@@ -40,6 +41,7 @@ struct UIGalleryTimelinePagingView: UIViewControllerRepresentable {
         controller.onSessionChallenge = launchSessionChallenge
         controller.onIsAtTopChanged = onIsAtTopChanged
         controller.reading = reading
+        controller.topContentInset = topContentInset
         controller.suppressInitialRefreshIndicator = suppressInitialRefreshIndicator
         // Apply data before appearance so the appearance setter's reconfigure
         // sees a coherent itemIndexMap / currentSuccess pair.
@@ -71,6 +73,7 @@ struct UIGalleryTimelinePagingView: UIViewControllerRepresentable {
         controller.onSessionChallenge = launchSessionChallenge
         controller.onIsAtTopChanged = onIsAtTopChanged
         controller.reading = reading
+        controller.topContentInset = topContentInset
         controller.suppressInitialRefreshIndicator = suppressInitialRefreshIndicator
     }
 }
@@ -246,6 +249,13 @@ final class UIGalleryTimelineController: UIViewController, UICollectionViewDeleg
         var itemOrder: [String] = []
     }
 
+    var topContentInset: CGFloat = 0 {
+        didSet {
+            guard oldValue != topContentInset, isViewLoaded else { return }
+            updateContentInsets()
+        }
+    }
+
     override func viewDidLoad() {
         super.viewDidLoad()
         traitOverrides.preferredContentSizeCategory = appearance.preferredContentSizeCategory
@@ -256,8 +266,26 @@ final class UIGalleryTimelineController: UIViewController, UICollectionViewDeleg
         setupCollectionView()
         setupDataSource()
         setupRefreshControl()
+        updateContentInsets()
         if let data = currentData {
             applySnapshot(data: data)
+        }
+    }
+
+    private func updateContentInsets() {
+        guard collectionView != nil else { return }
+        let oldAdjustedTopInset = collectionView.restingAdjustedTopInset
+        let wasPinnedToTop = abs(collectionView.contentOffset.y + oldAdjustedTopInset) < 1
+        collectionView.setTopContentInset(topContentInset)
+        collectionView.verticalScrollIndicatorInsets.top = topContentInset
+        if wasPinnedToTop, !collectionView.isPresentingRefresh, !refreshControl.isRefreshing {
+            let topOffset = -collectionView.restingAdjustedTopInset
+            if abs(collectionView.contentOffset.y - topOffset) > 0.5 {
+                collectionView.setContentOffset(
+                    CGPoint(x: collectionView.contentOffset.x, y: topOffset),
+                    animated: false
+                )
+            }
         }
     }
 
@@ -1156,7 +1184,9 @@ private final class GalleryPostTileUIView: UIView, UIGestureRecognizerDelegate {
         return view
     }()
     private let textContainer = UIView()
+    private let textStack = UIStackView()
     private let bodyText = RichTextUIView()
+    private let bilingualDivider = BilingualDividerUIView()
     private let bodyTranslationText = RichTextUIView()
     private let userRow = UIStackView()
     private let avatar = AvatarUIView()
@@ -1211,14 +1241,16 @@ private final class GalleryPostTileUIView: UIView, UIGestureRecognizerDelegate {
         bodyTranslationText.setContentCompressionResistancePriority(.required, for: .vertical)
         textContainer.setContentHuggingPriority(.required, for: .vertical)
         textContainer.setContentCompressionResistancePriority(.required, for: .vertical)
-        let textStack = UIStackView()
         textStack.axis = .vertical
         textStack.alignment = .fill
         textStack.spacing = 4
         textStack.translatesAutoresizingMaskIntoConstraints = false
         bodyText.translatesAutoresizingMaskIntoConstraints = false
+        bilingualDivider.translatesAutoresizingMaskIntoConstraints = false
+        bilingualDivider.isHidden = true
         bodyTranslationText.translatesAutoresizingMaskIntoConstraints = false
         textStack.addArrangedSubview(bodyText)
+        textStack.addArrangedSubview(bilingualDivider)
         textStack.addArrangedSubview(bodyTranslationText)
         textContainer.addSubview(textStack)
         NSLayoutConstraint.activate([
@@ -1270,6 +1302,7 @@ private final class GalleryPostTileUIView: UIView, UIGestureRecognizerDelegate {
         playBadgeBackground.isHidden = true
         avatar.set(media: nil)
         bodyText.text = nil
+        bilingualDivider.isHidden = true
         bodyTranslationText.text = nil
         bodyTranslationText.isHidden = true
         userName.text = nil
@@ -1290,6 +1323,7 @@ private final class GalleryPostTileUIView: UIView, UIGestureRecognizerDelegate {
         imageView.cancel()
         textContainer.isHidden = true
         bodyText.text = nil
+        bilingualDivider.isHidden = true
         bodyTranslationText.text = nil
         bodyTranslationText.isHidden = true
         mediaPreviewURL = nil
@@ -1317,14 +1351,26 @@ private final class GalleryPostTileUIView: UIView, UIGestureRecognizerDelegate {
                 [post.content.original]
             }
             if contents.contains(where: { !$0.isEmpty }) {
+                let nonEmptyContents = contents.filter { !$0.isEmpty }
+                let isBilingual = nonEmptyContents.count > 1
                 textContainer.isHidden = false
-                let lineSpacing = appearance.postLineSpacing.richTextLineSpacing(fontSize: bodyText.baseFont.pointSize)
-                bodyText.lineSpacing = lineSpacing
-                bodyText.text = contents[0]
-                if contents.count > 1 {
-                    bodyTranslationText.lineSpacing = lineSpacing
-                    bodyTranslationText.text = contents[1]
+                textStack.spacing = isBilingual ? BilingualStyleMetrics.spacing : 4
+                bodyText.baseTextStyle = isBilingual ? .footnote : .subheadline
+                bodyText.baseTextColor = isBilingual ? .flarePostSecondaryLabel : .flarePostLabel
+                bodyText.lineSpacing = appearance.postLineSpacing.richTextLineSpacing(fontSize: bodyText.baseFont.pointSize)
+                bodyText.text = nonEmptyContents[0]
+                if isBilingual {
+                    bilingualDivider.isHidden = false
+                    bodyTranslationText.baseTextStyle = .subheadline
+                    bodyTranslationText.baseTextColor = .flarePostLabel
+                    bodyTranslationText.lineSpacing = appearance.postLineSpacing.richTextLineSpacing(
+                        fontSize: bodyTranslationText.baseFont.pointSize
+                    )
+                    bodyTranslationText.text = nonEmptyContents[1]
                     bodyTranslationText.isHidden = false
+                } else {
+                    bilingualDivider.isHidden = true
+                    bodyTranslationText.isHidden = true
                 }
             }
         }

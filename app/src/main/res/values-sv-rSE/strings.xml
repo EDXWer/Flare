@@ -676,6 +676,8 @@
     <string name="clear_search">Rensa sökning</string>
     <string name="collapsed">Ihopfällt</string>
     <string name="compose_add_media">Lägg till bild eller video</string>
+    <string name="compose_media_picker_photos_and_videos">Foton och videor</string>
+    <string name="compose_media_picker_files">Filer</string>
     <string name="compose_add_poll_option">Lägg till röstningsalternativ</string>
     <string name="compose_change_visibility">Ändra synlighet för inlägg. Aktuellt: %1$s</string>
     <string name="compose_disable_content_warning">Ta bort innehållsvarning</string>
