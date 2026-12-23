@@ -3,7 +3,7 @@ package dev.dimension.flare.data.datasource.microblog.handler
 import dev.dimension.flare.common.Cacheable
 import dev.dimension.flare.data.database.cache.CacheDatabase
 import dev.dimension.flare.data.database.cache.connect
-import dev.dimension.flare.data.database.cache.model.DbPagingTimeline
+import dev.dimension.flare.data.database.cache.dao.DbTimelineRowKey
 import dev.dimension.flare.data.database.cache.model.DbPagingTimelineWithStatus
 import dev.dimension.flare.data.database.cache.model.DbUserRelation
 import dev.dimension.flare.data.database.observeReaderFirst
@@ -29,6 +29,7 @@ import kotlin.native.HiddenFromObjC
 
 // ponytail: bounded hydration avoids Room's 25-statement LRU; use flat SQL if one page ever fans out enough to hit it.
 private const val CACHE_CLEANUP_PAGE_SIZE = 100
+private const val DELETE_BATCH_SIZE = 500
 
 @HiddenFromObjC
 public class RelationHandler(
@@ -329,26 +330,46 @@ public class RelationHandler(
         deleteUserHistory: Boolean,
     ) {
         val dbAccountType = accountType as DbAccountType
-        val timelines = mutableListOf<DbPagingTimeline>()
+        val dao = database.pagingTimelineDao()
+        val matchedKeys = LinkedHashMap<String, DbTimelineRowKey>()
+        dao.findTimelineIdsByUserCandidate(dbAccountType, userKey).forEach { row ->
+            matchedKeys[row._id] = row
+        }
         var afterId: String? = null
         do {
             val page =
-                database
-                    .pagingTimelineDao()
-                    .getByAccountTypeWithStatus(
-                        accountType = dbAccountType,
-                        afterId = afterId,
-                        limit = CACHE_CLEANUP_PAGE_SIZE,
-                    )
+                dao.getMultiUserByAccountTypeWithStatus(
+                    accountType = dbAccountType,
+                    afterId = afterId,
+                    limit = CACHE_CLEANUP_PAGE_SIZE,
+                )
             page
-                .filter { it.containsUser(userKey) }
-                .mapTo(timelines) { it.timeline }
+                .filter { it.timeline._id !in matchedKeys && it.containsUser(userKey) }
+                .forEach { matchedKeys[it.timeline._id] = DbTimelineRowKey(it.timeline.pagingKey, it.timeline._id) }
             afterId = page.lastOrNull()?.timeline?._id
         } while (page.size == CACHE_CLEANUP_PAGE_SIZE)
 
         database.connect {
-            if (timelines.isNotEmpty()) {
-                database.pagingTimelineDao().delete(timelines)
+            if (matchedKeys.isNotEmpty()) {
+                matchedKeys.values
+                    .groupBy { it.pagingKey }
+                    .forEach { (pagingKey, rows) ->
+                        rows
+                            .map { it._id }
+                            .chunked(DELETE_BATCH_SIZE)
+                            .forEach { chunk ->
+                                dao.deletePresentationReferences(
+                                    pagingKey = pagingKey,
+                                    timelineIds = chunk,
+                                )
+                            }
+                    }
+                matchedKeys.keys
+                    .toList()
+                    .chunked(DELETE_BATCH_SIZE)
+                    .forEach { chunk ->
+                        dao.deleteByIds(chunk)
+                    }
             }
             if (deleteUserHistory) {
                 database.userDao().deleteHistory(

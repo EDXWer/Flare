@@ -566,6 +566,95 @@ internal interface PagingTimelineDao {
     )
     suspend fun getByPagingKey(pagingKey: String): List<DbPagingTimeline>
 
+    @Query("SELECT _id FROM DbPagingTimeline WHERE pagingKey = :pagingKey")
+    suspend fun getIdsByPagingKey(pagingKey: String): List<String>
+
+    @Query("DELETE FROM DbPagingTimeline WHERE _id IN (:ids)")
+    suspend fun deleteByIds(ids: List<String>)
+
+    @Query(
+        "SELECT statusId FROM DbPagingTimeline " +
+            "WHERE pagingKey = :pagingKey AND statusId IN (:statusIds) " +
+            "UNION " +
+            "SELECT presentation.referenceStatusId FROM timeline_item_presentation_reference AS presentation " +
+            "INNER JOIN DbPagingTimeline AS timeline " +
+            "ON timeline.pagingKey = presentation.pagingKey AND timeline._id = presentation.timelineId " +
+            "WHERE timeline.pagingKey = :pagingKey " +
+            "AND presentation.presentationType = 'InlineParent' " +
+            "AND presentation.referenceStatusId IN (:statusIds)",
+    )
+    suspend fun getExistingStatusOrInlineParentIdsChunk(
+        pagingKey: String,
+        statusIds: List<String>,
+    ): List<String>
+
+    // :statusIds appears twice in the UNION query, so cap each chunk at 400 (802 bind params < 999 limit).
+    suspend fun getExistingStatusOrInlineParentIds(
+        pagingKey: String,
+        statusIds: List<String>,
+    ): List<String> =
+        when {
+            statusIds.isEmpty() -> emptyList()
+            statusIds.size <= DUAL_IN_CHUNK_SIZE -> getExistingStatusOrInlineParentIdsChunk(pagingKey, statusIds)
+            else ->
+                statusIds
+                    .chunked(DUAL_IN_CHUNK_SIZE)
+                    .flatMap { chunk -> getExistingStatusOrInlineParentIdsChunk(pagingKey, chunk) }
+                    .distinct()
+        }
+
+    @Query(
+        "SELECT t.pagingKey, t._id FROM DbPagingTimeline AS t " +
+            "INNER JOIN DbStatus AS s ON s.id = t.statusId " +
+            "WHERE s.accountType = :accountType AND s.authorUserKey = :userKey " +
+            "UNION " +
+            "SELECT t.pagingKey, t._id FROM DbPagingTimeline AS t " +
+            "INNER JOIN DbStatus AS s ON s.id = t.statusId " +
+            "WHERE s.accountType = :accountType AND t.messageUserKey = :userKey " +
+            "UNION " +
+            "SELECT t.pagingKey, t._id FROM DbStatus AS ref " +
+            "INNER JOIN status_reference AS sr ON sr.referenceStatusId = ref.id " +
+            "INNER JOIN DbPagingTimeline AS t ON t.statusId = sr.statusId " +
+            "INNER JOIN DbStatus AS root ON root.id = t.statusId " +
+            "WHERE ref.accountType = :accountType AND ref.authorUserKey = :userKey " +
+            "AND root.accountType = :accountType " +
+            "UNION " +
+            "SELECT t.pagingKey, t._id FROM DbStatus AS ref " +
+            "INNER JOIN timeline_item_presentation_reference AS p ON p.referenceStatusId = ref.id " +
+            "INNER JOIN DbPagingTimeline AS t ON t.pagingKey = p.pagingKey AND t._id = p.timelineId " +
+            "INNER JOIN DbStatus AS root ON root.id = t.statusId " +
+            "WHERE ref.accountType = :accountType AND ref.authorUserKey = :userKey " +
+            "AND root.accountType = :accountType " +
+            "UNION " +
+            "SELECT t.pagingKey, t._id FROM DbStatus AS ref " +
+            "INNER JOIN status_reference AS nested ON nested.referenceStatusId = ref.id " +
+            "INNER JOIN timeline_item_presentation_reference AS p " +
+            "ON p.referenceStatusId = nested.statusId AND p.presentationType = 'InlineParent' " +
+            "INNER JOIN DbPagingTimeline AS t ON t.pagingKey = p.pagingKey AND t._id = p.timelineId " +
+            "INNER JOIN DbStatus AS root ON root.id = t.statusId " +
+            "WHERE ref.accountType = :accountType AND ref.authorUserKey = :userKey " +
+            "AND root.accountType = :accountType",
+    )
+    suspend fun findTimelineIdsByUserCandidate(
+        accountType: DbAccountType,
+        userKey: MicroBlogKey,
+    ): List<DbTimelineRowKey>
+
+    @Transaction
+    @Query(
+        TIMELINE_WITH_STATUS_QUERY +
+            "WHERE DbStatus.accountType = :accountType " +
+            "AND DbStatus.hasMultiUser = 1 " +
+            "AND (:afterId IS NULL OR DbPagingTimeline._id > :afterId) " +
+            "ORDER BY DbPagingTimeline._id " +
+            "LIMIT :limit",
+    )
+    suspend fun getMultiUserByAccountTypeWithStatus(
+        accountType: DbAccountType,
+        afterId: String?,
+        limit: Int,
+    ): List<DbPagingTimelineWithStatus>
+
     @Query(
         "SELECT statusId FROM DbPagingTimeline WHERE pagingKey = :pagingKey " +
             "UNION " +
@@ -780,3 +869,10 @@ internal interface PagingTimelineDao {
         prevKey: String,
     )
 }
+
+internal data class DbTimelineRowKey(
+    val pagingKey: String,
+    val _id: String,
+)
+
+private const val DUAL_IN_CHUNK_SIZE = 400

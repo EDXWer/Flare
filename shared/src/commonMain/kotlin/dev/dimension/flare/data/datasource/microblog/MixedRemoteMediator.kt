@@ -1,13 +1,14 @@
 package dev.dimension.flare.data.datasource.microblog
 
 import dev.dimension.flare.data.database.cache.CacheDatabase
+import dev.dimension.flare.data.database.cache.model.DbStatus
 import dev.dimension.flare.data.datasource.microblog.paging.CacheableRemoteLoader
 import dev.dimension.flare.data.datasource.microblog.paging.ItemAccessObserver
 import dev.dimension.flare.data.datasource.microblog.paging.PagingRequest
 import dev.dimension.flare.data.datasource.microblog.paging.PagingResult
 import dev.dimension.flare.data.datasource.microblog.paging.SortIdProvider
-import dev.dimension.flare.data.datasource.microblog.paging.TimelinePagingMapper
 import dev.dimension.flare.data.model.tab.TimelineMergePolicy
+import dev.dimension.flare.model.DbAccountType
 import dev.dimension.flare.ui.model.UiTimelineV2
 
 /** The outer mediator commits the complete continuation together with its visible page. */
@@ -30,17 +31,22 @@ internal class MixedRemoteMediator(
         pageSize: Int,
         request: PagingRequest,
     ): PagingResult<UiTimelineV2> {
-        val seen =
-            if (request is PagingRequest.Append) {
-                database.pagingTimelineDao().getStatusIdsWithInlineParents(pagingKey).toSet()
-            } else {
-                emptySet()
-            }
+        val seenByStatusId = if (request is PagingRequest.Append) mutableMapOf<String, Boolean>() else null
         return MixedTimelinePageLoader(
             mediators.map { if (it is MixedRemoteMediator) it.pageLoader() else it },
             mergePolicy,
             exclude = { item ->
-                seen.isNotEmpty() && TimelinePagingMapper.toDb(listOf(item), pagingKey).any { it.timeline.statusId in seen }
+                if (seenByStatusId == null) {
+                    false
+                } else {
+                    val statusId = DbStatus.createId(item.accountType as DbAccountType, item.statusKey)
+                    seenByStatusId.getOrPut(statusId) {
+                        database
+                            .pagingTimelineDao()
+                            .getExistingStatusOrInlineParentIds(pagingKey, listOf(statusId))
+                            .isNotEmpty()
+                    }
+                }
             },
         ).load(pageSize, request)
     }

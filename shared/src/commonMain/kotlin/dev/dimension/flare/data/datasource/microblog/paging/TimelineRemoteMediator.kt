@@ -675,32 +675,33 @@ internal open class TimelineRemoteMediator(
             } else {
                 data
             }
-        val staleTimeline =
+        val staleTimelineIdsByPagingKey =
             if (request is PagingRequest.Refresh) {
                 val retainedTimelineIds =
                     dataToSave
                         .groupBy { it.timeline.pagingKey }
                         .mapValues { (_, rows) -> rows.mapTo(mutableSetOf()) { it.timeline._id } }
-                (retainedTimelineIds.keys + pagingKey).flatMap { key ->
-                    database
-                        .pagingTimelineDao()
-                        .getByPagingKey(key)
-                        .filter { it._id !in retainedTimelineIds[key].orEmpty() }
-                }
+                (retainedTimelineIds.keys + pagingKey)
+                    .associateWith { key ->
+                        database
+                            .pagingTimelineDao()
+                            .getIdsByPagingKey(key)
+                            .filter { it !in retainedTimelineIds[key].orEmpty() }
+                    }.filterValues { it.isNotEmpty() }
             } else {
-                emptyList()
+                emptyMap()
             }
         saveToDatabase(database, dataToSave)
-        staleTimeline.groupBy { it.pagingKey }.forEach { (pagingKey, rows) ->
-            database
-                .pagingTimelineDao()
-                .deletePresentationReferences(
-                    pagingKey = pagingKey,
-                    timelineIds = rows.map { it._id },
-                )
-        }
-        if (staleTimeline.isNotEmpty()) {
-            database.pagingTimelineDao().delete(staleTimeline)
+        staleTimelineIdsByPagingKey.forEach { (stalePagingKey, ids) ->
+            ids.chunked(500).forEach { chunk ->
+                database
+                    .pagingTimelineDao()
+                    .deletePresentationReferences(
+                        pagingKey = stalePagingKey,
+                        timelineIds = chunk,
+                    )
+                database.pagingTimelineDao().deleteByIds(chunk)
+            }
         }
     }
 

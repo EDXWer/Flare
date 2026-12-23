@@ -290,7 +290,12 @@ private suspend fun loadChangedTimeline(
 ): DbChanges<DbPagingTimeline> {
     val changed = incoming.filter { existingByPair[it.key]?.matches(it) != true }
     val changedExisting = changed.filter { it.key in existingByPair }
-    val latestByPair = loadTimelineVersions(database, changedExisting)
+    val latestByPair =
+        if (changedExisting.isEmpty()) {
+            emptyMap()
+        } else {
+            loadTimelineVersions(database, changedExisting)
+        }
     val revisionSafeChanges =
         changed.map { timeline ->
             val existing = existingByPair[timeline.key]

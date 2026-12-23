@@ -9,6 +9,7 @@ import androidx.room3.Query
 import androidx.room3.RawQuery
 import androidx.room3.RoomRawQuery
 import androidx.room3.Transaction
+import androidx.room3.Update
 import dev.dimension.flare.data.database.ReaderFirstPagingSourceDaoReturnTypeConverter
 import dev.dimension.flare.data.database.cache.model.DbProfileTabs
 import dev.dimension.flare.data.database.cache.model.DbUser
@@ -21,6 +22,14 @@ import dev.dimension.flare.model.MicroBlogKey
 import dev.dimension.flare.ui.model.UiProfile
 import kotlinx.coroutines.flow.Flow
 
+internal data class DbUserVersion(
+    val userKey: MicroBlogKey,
+    val name: String,
+    val canonicalHandle: String,
+    val host: String,
+    val contentFingerprint: Long,
+)
+
 @Dao
 @DaoReturnTypeConverters(ReaderFirstPagingSourceDaoReturnTypeConverter::class)
 internal interface UserDao {
@@ -29,6 +38,37 @@ internal interface UserDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAll(users: List<DbUser>)
+
+    @Insert
+    suspend fun insertNew(users: List<DbUser>)
+
+    @Update
+    suspend fun updateExisting(users: List<DbUser>)
+
+    @Query(
+        "SELECT userKey, name, canonicalHandle, host, contentFingerprint " +
+            "FROM DbUser WHERE userKey IN (:userKeys)",
+    )
+    suspend fun getVersionsByKeys(userKeys: List<MicroBlogKey>): List<DbUserVersion>
+
+    @Query(
+        "SELECT userKey FROM DbUser " +
+            "WHERE canonicalHandle = :canonicalHandle AND host = :host LIMIT 1",
+    )
+    suspend fun getKeyByCanonicalHandleAndHost(
+        canonicalHandle: String,
+        host: String,
+    ): MicroBlogKey?
+
+    @Query(
+        "DELETE FROM DbUser " +
+            "WHERE canonicalHandle = :canonicalHandle AND host = :host AND userKey != :excludingUserKey",
+    )
+    suspend fun deleteByCanonicalHandleAndHostExcludingKey(
+        canonicalHandle: String,
+        host: String,
+        excludingUserKey: MicroBlogKey,
+    )
 
     @Query("UPDATE DbUser SET content = :content, contentFingerprint = :contentFingerprint WHERE userKey = :userKey")
     suspend fun updateStoredContent(
