@@ -137,7 +137,7 @@
 {#if visible}
 	<div
 		class="suggestions-panel rounded-box border border-base-300 bg-base-100 shadow-lg"
-		role="listbox"
+		role="region"
 		aria-label={m.searchTitle()}
 	>
 		{#if showRecentProfiles}

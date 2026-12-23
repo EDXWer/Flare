@@ -101,12 +101,17 @@
 		const urlFilter = parsedRoute.filter ?? null;
 		if (search.tabs.length === 0) return;
 
+		const hasTargetTab = urlTab !== null && search.tabs.some((tab) => tab.id === urlTab);
 		if (urlTab !== prevUrlTab) {
-			prevUrlTab = urlTab;
-			if (urlTab && urlTab !== search.selectedTabId && search.tabs.some((tab) => tab.id === urlTab)) {
+			if (hasTargetTab && search.selectedTabId !== urlTab) {
 				search.selectTab(urlTab);
+				return;
 			}
+			prevUrlTab = urlTab;
 		}
+
+		// Wait until the active tab matches the URL tab before consuming/applying urlFilter.
+		if (hasTargetTab && search.selectedTabId !== urlTab) return;
 
 		if (urlFilter !== prevUrlFilter) {
 			prevUrlFilter = urlFilter;
