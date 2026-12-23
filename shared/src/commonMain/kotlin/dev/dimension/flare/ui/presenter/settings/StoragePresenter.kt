@@ -8,6 +8,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.room3.RoomDatabase
 import androidx.room3.useWriterConnection
+import androidx.sqlite.SQLiteException
 import androidx.sqlite.async.step
 import dev.dimension.flare.data.database.app.AppDatabase
 import dev.dimension.flare.data.database.cache.CacheDatabase
@@ -16,6 +17,7 @@ import dev.dimension.flare.data.repository.UgoiraRepository
 import dev.dimension.flare.di.koinInject
 import dev.dimension.flare.ui.presenter.PresenterBase
 import dev.dimension.flare.web.shared.WebPresenter
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 @WebPresenter("storage")
@@ -52,6 +54,8 @@ public class StoragePresenter : PresenterBase<StorageState>() {
             dev.dimension.flare.data.datastore.model
                 .HomeTimelinePreferences()
         }
+        cacheDatabase.truncateWal()
+        cacheDatabase.vacuumQuietly()
         val cacheWalCleared = cacheDatabase.truncateWal()
         val appWalCleared = appDatabase.truncateWal()
         return cacheWalCleared && appWalCleared
@@ -89,6 +93,29 @@ private suspend fun RoomDatabase.truncateWal(): Boolean =
             result.step() && result.getLong(0) == 0L
         }
     }
+
+private suspend fun RoomDatabase.vacuumQuietly(): Boolean =
+    try {
+        useWriterConnection { writer ->
+            writer.usePrepared("VACUUM") { result ->
+                result.step()
+            }
+        }
+        true
+    } catch (error: CancellationException) {
+        throw error
+    } catch (error: SQLiteException) {
+        if (error.isBusyOrLocked()) {
+            false
+        } else {
+            throw error
+        }
+    }
+
+private fun SQLiteException.isBusyOrLocked(): Boolean {
+    val text = message?.lowercase().orEmpty()
+    return "busy" in text || "locked" in text
+}
 
 @Immutable
 public interface StorageState {

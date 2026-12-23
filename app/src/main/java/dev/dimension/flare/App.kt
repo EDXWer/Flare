@@ -17,6 +17,7 @@ import dev.dimension.flare.common.AnimatedWebPDecoder
 import dev.dimension.flare.common.CorruptImageRetryInterceptor
 import dev.dimension.flare.common.StaticFirstFrameBypassDecoderFactory
 import dev.dimension.flare.common.StaticFirstFrameDecoderFactory
+import dev.dimension.flare.data.database.CacheDatabaseMaintenance
 import dev.dimension.flare.di.AndroidKoinApplication
 import dev.dimension.flare.di.koinGet
 import dev.dimension.flare.feature.plugin.PluginSubsystemV1
@@ -34,6 +35,7 @@ class App :
         startKoin<AndroidKoinApplication> {
             androidContext(this@App)
         }
+        koinGet<CacheDatabaseMaintenance>().scheduleIdleOptimize()
     }
 
     override fun onTrimMemory(level: Int) {
@@ -43,6 +45,21 @@ class App :
         if (level >= TRIM_MEMORY_RUNNING_LOW) {
             koinGet<CoroutineScope>().launch {
                 koinGet<PluginSubsystemV1>().onMemoryPressure()
+            }
+        }
+        @Suppress("DEPRECATION")
+        when {
+            level >= TRIM_MEMORY_UI_HIDDEN -> {
+                koinGet<CoroutineScope>().launch {
+                    val maintenance = koinGet<CacheDatabaseMaintenance>()
+                    maintenance.checkpointPassive()
+                    maintenance.shrinkMemory()
+                }
+            }
+            level >= TRIM_MEMORY_RUNNING_LOW -> {
+                koinGet<CoroutineScope>().launch {
+                    koinGet<CacheDatabaseMaintenance>().shrinkMemory()
+                }
             }
         }
     }

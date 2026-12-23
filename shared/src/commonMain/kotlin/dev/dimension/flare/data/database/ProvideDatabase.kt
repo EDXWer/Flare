@@ -35,6 +35,6 @@ internal fun buildCacheDatabase(builder: RoomDatabase.Builder<CacheDatabase>): C
     builder
         .fallbackToDestructiveMigration(dropAllTables = true)
         .addCallback(TimelineRevisionCallback)
-        .setDriver(createDatabaseDriver())
+        .setDriver(createCacheDatabaseDriver())
         .setQueryCoroutineContext(PlatformDispatchers.IO)
         .build()
