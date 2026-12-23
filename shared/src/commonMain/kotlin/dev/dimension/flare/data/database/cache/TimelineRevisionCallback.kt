@@ -1,3 +1,5 @@
+@file:OptIn(kotlin.concurrent.atomics.ExperimentalAtomicApi::class)
+
 package dev.dimension.flare.data.database.cache
 
 import androidx.room3.RoomDatabase
@@ -5,22 +7,183 @@ import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.async.executeSQL
 import androidx.sqlite.async.prepare
 import androidx.sqlite.async.step
+import kotlin.concurrent.atomics.AtomicReference
 
 internal object TimelineRevisionCallback : RoomDatabase.Callback() {
+    private val fts5Available = AtomicReference<Boolean?>(null)
+
+    fun isFts5Available(): Boolean = fts5Available.load() == true
+
     override suspend fun onOpen(connection: SQLiteConnection) {
-        if (triggersUpToDate(connection)) {
-            return
+        val fts5Enabled = resolveFts5Availability(connection)
+        val state = readInstallState(connection)
+        if (!state.timelineTriggersUpToDate) {
+            TRIGGERS.forEach { (oldName, sql) ->
+                connection.executeSQL("DROP TRIGGER IF EXISTS $oldName")
+                connection.executeSQL(sql)
+            }
         }
-        TRIGGERS.forEach { (oldName, sql) ->
-            connection.executeSQL("DROP TRIGGER IF EXISTS $oldName")
-            connection.executeSQL(sql)
+        if (fts5Enabled) {
+            ensureFts5Search(connection, state)
         }
     }
 
-    private suspend fun triggersUpToDate(connection: SQLiteConnection): Boolean =
-        connection.prepare(CHECK_TRIGGERS_SQL).use { statement ->
-            statement.step() && statement.getLong(0) == 1L
+    private suspend fun resolveFts5Availability(connection: SQLiteConnection): Boolean {
+        fts5Available.load()?.let { return it }
+        val available =
+            connection.prepare("SELECT sqlite_compileoption_used('ENABLE_FTS5')").use { statement ->
+                statement.step() && statement.getLong(0) == 1L
+            }
+        fts5Available.store(available)
+        return available
+    }
+
+    private suspend fun readInstallState(connection: SQLiteConnection): InstallState =
+        connection.prepare(CHECK_INSTALL_STATE_SQL).use { statement ->
+            if (!statement.step()) {
+                InstallState(
+                    timelineTriggersUpToDate = false,
+                    statusFtsTableExists = false,
+                    userFtsTableExists = false,
+                    statusFtsTriggersUpToDate = false,
+                    userFtsTriggersUpToDate = false,
+                )
+            } else {
+                InstallState(
+                    timelineTriggersUpToDate = statement.getLong(0) == 1L,
+                    statusFtsTableExists = statement.getLong(1) == 1L,
+                    userFtsTableExists = statement.getLong(2) == 1L,
+                    statusFtsTriggersUpToDate = statement.getLong(3) == 1L,
+                    userFtsTriggersUpToDate = statement.getLong(4) == 1L,
+                )
+            }
         }
+
+    private suspend fun ensureFts5Search(
+        connection: SQLiteConnection,
+        state: InstallState,
+    ) {
+        if (!state.statusFtsTableExists || !state.statusFtsTriggersUpToDate) {
+            connection.executeSQL(CREATE_STATUS_SEARCH_FTS_SQL)
+            connection.executeSQL(REBUILD_STATUS_SEARCH_FTS_SQL)
+            STATUS_SEARCH_FTS_TRIGGERS.forEach { (_, sql) ->
+                connection.executeSQL(sql)
+            }
+        }
+        if (!state.userFtsTableExists || !state.userFtsTriggersUpToDate) {
+            connection.executeSQL(CREATE_USER_SEARCH_FTS_SQL)
+            connection.executeSQL(REBUILD_USER_SEARCH_FTS_SQL)
+            USER_SEARCH_FTS_TRIGGERS.forEach { (_, sql) ->
+                connection.executeSQL(sql)
+            }
+        }
+    }
+
+    private data class InstallState(
+        val timelineTriggersUpToDate: Boolean,
+        val statusFtsTableExists: Boolean,
+        val userFtsTableExists: Boolean,
+        val statusFtsTriggersUpToDate: Boolean,
+        val userFtsTriggersUpToDate: Boolean,
+    )
+
+    private const val STATUS_SEARCH_FTS_TABLE = "DbStatusSearchFts"
+    private const val USER_SEARCH_FTS_TABLE = "DbUserSearchFts"
+
+    private val CREATE_STATUS_SEARCH_FTS_SQL =
+        """
+        CREATE VIRTUAL TABLE IF NOT EXISTS $STATUS_SEARCH_FTS_TABLE USING fts5(
+            text,
+            content='DbStatusSearch',
+            content_rowid='rowid',
+            tokenize='trigram'
+        )
+        """.trimIndent()
+
+    private const val REBUILD_STATUS_SEARCH_FTS_SQL =
+        "INSERT INTO $STATUS_SEARCH_FTS_TABLE($STATUS_SEARCH_FTS_TABLE) VALUES('rebuild')"
+
+    private val STATUS_SEARCH_FTS_TRIGGERS =
+        listOf(
+            "status_search_fts_insert_v1" to
+                """
+                CREATE TRIGGER IF NOT EXISTS status_search_fts_insert_v1
+                AFTER INSERT ON DbStatusSearch
+                BEGIN
+                    INSERT INTO $STATUS_SEARCH_FTS_TABLE(rowid, text)
+                    VALUES (NEW.rowid, NEW.text);
+                END
+                """.trimIndent(),
+            "status_search_fts_delete_v1" to
+                """
+                CREATE TRIGGER IF NOT EXISTS status_search_fts_delete_v1
+                AFTER DELETE ON DbStatusSearch
+                BEGIN
+                    INSERT INTO $STATUS_SEARCH_FTS_TABLE($STATUS_SEARCH_FTS_TABLE, rowid, text)
+                    VALUES ('delete', OLD.rowid, OLD.text);
+                END
+                """.trimIndent(),
+            "status_search_fts_update_v1" to
+                """
+                CREATE TRIGGER IF NOT EXISTS status_search_fts_update_v1
+                AFTER UPDATE ON DbStatusSearch
+                WHEN OLD.text IS NOT NEW.text
+                BEGIN
+                    INSERT INTO $STATUS_SEARCH_FTS_TABLE($STATUS_SEARCH_FTS_TABLE, rowid, text)
+                    VALUES ('delete', OLD.rowid, OLD.text);
+                    INSERT INTO $STATUS_SEARCH_FTS_TABLE(rowid, text)
+                    VALUES (NEW.rowid, NEW.text);
+                END
+                """.trimIndent(),
+        )
+
+    private val CREATE_USER_SEARCH_FTS_SQL =
+        """
+        CREATE VIRTUAL TABLE IF NOT EXISTS $USER_SEARCH_FTS_TABLE USING fts5(
+            name,
+            canonicalHandle,
+            content='DbUser',
+            content_rowid='rowid',
+            tokenize='trigram'
+        )
+        """.trimIndent()
+
+    private const val REBUILD_USER_SEARCH_FTS_SQL =
+        "INSERT INTO $USER_SEARCH_FTS_TABLE($USER_SEARCH_FTS_TABLE) VALUES('rebuild')"
+
+    private val USER_SEARCH_FTS_TRIGGERS =
+        listOf(
+            "user_search_fts_insert_v1" to
+                """
+                CREATE TRIGGER IF NOT EXISTS user_search_fts_insert_v1
+                AFTER INSERT ON DbUser
+                BEGIN
+                    INSERT INTO $USER_SEARCH_FTS_TABLE(rowid, name, canonicalHandle)
+                    VALUES (NEW.rowid, NEW.name, NEW.canonicalHandle);
+                END
+                """.trimIndent(),
+            "user_search_fts_delete_v1" to
+                """
+                CREATE TRIGGER IF NOT EXISTS user_search_fts_delete_v1
+                AFTER DELETE ON DbUser
+                BEGIN
+                    INSERT INTO $USER_SEARCH_FTS_TABLE($USER_SEARCH_FTS_TABLE, rowid, name, canonicalHandle)
+                    VALUES ('delete', OLD.rowid, OLD.name, OLD.canonicalHandle);
+                END
+                """.trimIndent(),
+            "user_search_fts_update_v1" to
+                """
+                CREATE TRIGGER IF NOT EXISTS user_search_fts_update_v1
+                AFTER UPDATE ON DbUser
+                WHEN OLD.name IS NOT NEW.name OR OLD.canonicalHandle IS NOT NEW.canonicalHandle
+                BEGIN
+                    INSERT INTO $USER_SEARCH_FTS_TABLE($USER_SEARCH_FTS_TABLE, rowid, name, canonicalHandle)
+                    VALUES ('delete', OLD.rowid, OLD.name, OLD.canonicalHandle);
+                    INSERT INTO $USER_SEARCH_FTS_TABLE(rowid, name, canonicalHandle)
+                    VALUES (NEW.rowid, NEW.name, NEW.canonicalHandle);
+                END
+                """.trimIndent(),
+        )
 
     private val TRIGGERS =
         listOf(
@@ -98,10 +261,12 @@ internal object TimelineRevisionCallback : RoomDatabase.Callback() {
     // Trigger existence is checked by versioned name (*_v2) to avoid running 22 DDL statements on every open.
     // When modifying any trigger definition in TRIGGERS, bump the version suffix (e.g. _v3) and include the
     // previous versioned names in the legacy drop list.
-    private val CHECK_TRIGGERS_SQL =
+    private val CHECK_INSTALL_STATE_SQL =
         buildString {
             val currentNames = TRIGGERS.joinToString(", ") { (name, _) -> "'${name}_v2'" }
             val legacyNames = TRIGGERS.joinToString(", ") { (name, _) -> "'$name'" }
+            val statusFtsTriggerNames = STATUS_SEARCH_FTS_TRIGGERS.joinToString(", ") { (name, _) -> "'$name'" }
+            val userFtsTriggerNames = USER_SEARCH_FTS_TRIGGERS.joinToString(", ") { (name, _) -> "'$name'" }
             append("SELECT ")
             append("(SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger' AND name IN (")
             append(currentNames)
@@ -109,7 +274,22 @@ internal object TimelineRevisionCallback : RoomDatabase.Callback() {
             append(TRIGGERS.size)
             append(" AND NOT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'trigger' AND name IN (")
             append(legacyNames)
-            append("))")
+            append(")), ")
+            append("EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = '")
+            append(STATUS_SEARCH_FTS_TABLE)
+            append("'), ")
+            append("EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = '")
+            append(USER_SEARCH_FTS_TABLE)
+            append("'), ")
+            append("(SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger' AND name IN (")
+            append(statusFtsTriggerNames)
+            append(")) = ")
+            append(STATUS_SEARCH_FTS_TRIGGERS.size)
+            append(", ")
+            append("(SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger' AND name IN (")
+            append(userFtsTriggerNames)
+            append(")) = ")
+            append(USER_SEARCH_FTS_TRIGGERS.size)
         }
 
     private fun contentTrigger(

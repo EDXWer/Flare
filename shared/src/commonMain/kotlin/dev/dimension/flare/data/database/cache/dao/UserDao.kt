@@ -6,6 +6,8 @@ import androidx.room3.DaoReturnTypeConverters
 import androidx.room3.Insert
 import androidx.room3.OnConflictStrategy
 import androidx.room3.Query
+import androidx.room3.RawQuery
+import androidx.room3.RoomRawQuery
 import androidx.room3.Transaction
 import dev.dimension.flare.data.database.ReaderFirstPagingSourceDaoReturnTypeConverter
 import dev.dimension.flare.data.database.cache.model.DbProfileTabs
@@ -105,6 +107,76 @@ internal interface UserDao {
         query: String,
         limit: Int,
     ): List<DbUser>
+
+    suspend fun searchUserLike(
+        likePattern: String,
+        limit: Int,
+    ): List<DbUser> = searchUser(query = likePattern, limit = limit)
+
+    @Query(
+        "SELECT * FROM DbUser " +
+            "WHERE DbUser.name LIKE :likePattern ESCAPE '\\' OR DbUser.canonicalHandle LIKE :likePattern ESCAPE '\\' " +
+            "ORDER BY DbUser.name COLLATE NOCASE " +
+            "LIMIT :limit OFFSET :offset",
+    )
+    suspend fun searchUserLikePage(
+        likePattern: String,
+        offset: Int,
+        limit: Int,
+    ): List<DbUser>
+
+    @RawQuery(observedEntities = [DbUser::class])
+    suspend fun searchUserRaw(query: RoomRawQuery): List<DbUser>
+
+    suspend fun searchUserFts(
+        ftsPhrase: String,
+        likePattern: String,
+        limit: Int,
+    ): List<DbUser> =
+        searchUserRaw(
+            RoomRawQuery(
+                sql =
+                    "SELECT DbUser.* " +
+                        "FROM DbUserSearchFts " +
+                        "INNER JOIN DbUser ON DbUser.rowid = DbUserSearchFts.rowid " +
+                        "WHERE DbUserSearchFts MATCH ? " +
+                        "AND (DbUser.name LIKE ? ESCAPE '\\' OR DbUser.canonicalHandle LIKE ? ESCAPE '\\') " +
+                        "ORDER BY DbUser.name COLLATE NOCASE " +
+                        "LIMIT ?",
+                onBindStatement = { statement ->
+                    statement.bindText(1, ftsPhrase)
+                    statement.bindText(2, likePattern)
+                    statement.bindText(3, likePattern)
+                    statement.bindLong(4, limit.toLong())
+                },
+            ),
+        )
+
+    suspend fun searchUserFtsPage(
+        ftsPhrase: String,
+        likePattern: String,
+        offset: Int,
+        limit: Int,
+    ): List<DbUser> =
+        searchUserRaw(
+            RoomRawQuery(
+                sql =
+                    "SELECT DbUser.* " +
+                        "FROM DbUserSearchFts " +
+                        "INNER JOIN DbUser ON DbUser.rowid = DbUserSearchFts.rowid " +
+                        "WHERE DbUserSearchFts MATCH ? " +
+                        "AND (DbUser.name LIKE ? ESCAPE '\\' OR DbUser.canonicalHandle LIKE ? ESCAPE '\\') " +
+                        "ORDER BY DbUser.name COLLATE NOCASE " +
+                        "LIMIT ? OFFSET ?",
+                onBindStatement = { statement ->
+                    statement.bindText(1, ftsPhrase)
+                    statement.bindText(2, likePattern)
+                    statement.bindText(3, likePattern)
+                    statement.bindLong(4, limit.toLong())
+                    statement.bindLong(5, offset.toLong())
+                },
+            ),
+        )
 
     @Query("DELETE FROM DbUserHistory WHERE accountType = :accountType")
     suspend fun deleteHistoryByAccountType(accountType: DbAccountType)

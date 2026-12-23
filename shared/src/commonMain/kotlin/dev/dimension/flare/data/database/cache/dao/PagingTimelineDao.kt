@@ -8,7 +8,9 @@ import androidx.room3.Embedded
 import androidx.room3.Insert
 import androidx.room3.OnConflictStrategy
 import androidx.room3.Query
+import androidx.room3.RawQuery
 import androidx.room3.RewriteQueriesToDropUnusedColumns
+import androidx.room3.RoomRawQuery
 import androidx.room3.Transaction
 import androidx.room3.Update
 import androidx.room3.Upsert
@@ -19,6 +21,7 @@ import dev.dimension.flare.data.database.cache.model.DbPagingTimelineWithStatus
 import dev.dimension.flare.data.database.cache.model.DbStatus
 import dev.dimension.flare.data.database.cache.model.DbStatusReference
 import dev.dimension.flare.data.database.cache.model.DbStatusReferenceWithStatus
+import dev.dimension.flare.data.database.cache.model.DbStatusSearch
 import dev.dimension.flare.data.database.cache.model.DbStatusWithReference
 import dev.dimension.flare.data.database.cache.model.DbStatusWithUser
 import dev.dimension.flare.data.database.cache.model.DbTimelineItemPresentationReference
@@ -364,6 +367,80 @@ internal interface PagingTimelineDao {
         query: String,
         limit: Int,
     ): List<DbStatusWithReference>
+
+    suspend fun searchCachedStatusesLike(
+        likePattern: String,
+        limit: Int,
+    ): List<DbStatusWithReference> = searchCachedStatuses(query = likePattern, limit = limit)
+
+    @Transaction
+    @RewriteQueriesToDropUnusedColumns
+    @Query(
+        "SELECT DbStatus.* FROM DbStatus " +
+            "INNER JOIN DbStatusSearch ON DbStatusSearch.statusId = DbStatus.id " +
+            "WHERE DbStatusSearch.text LIKE :likePattern ESCAPE '\\' " +
+            "ORDER BY DbStatusSearch.rowid " +
+            "LIMIT :limit OFFSET :offset",
+    )
+    suspend fun searchCachedStatusesLikePage(
+        likePattern: String,
+        offset: Int,
+        limit: Int,
+    ): List<DbStatusWithReference>
+
+    @Transaction
+    @RawQuery(observedEntities = [DbStatus::class, DbStatusSearch::class])
+    suspend fun searchCachedStatusesRaw(query: RoomRawQuery): List<DbStatusWithReference>
+
+    suspend fun searchCachedStatusesFts(
+        ftsPhrase: String,
+        likePattern: String,
+        limit: Int,
+    ): List<DbStatusWithReference> =
+        searchCachedStatusesRaw(
+            RoomRawQuery(
+                sql =
+                    "SELECT DbStatus.* " +
+                        "FROM DbStatusSearchFts " +
+                        "INNER JOIN DbStatusSearch ON DbStatusSearch.rowid = DbStatusSearchFts.rowid " +
+                        "INNER JOIN DbStatus ON DbStatus.id = DbStatusSearch.statusId " +
+                        "WHERE DbStatusSearchFts MATCH ? " +
+                        "AND DbStatusSearch.text LIKE ? ESCAPE '\\' " +
+                        "ORDER BY DbStatusSearchFts.rowid " +
+                        "LIMIT ?",
+                onBindStatement = { statement ->
+                    statement.bindText(1, ftsPhrase)
+                    statement.bindText(2, likePattern)
+                    statement.bindLong(3, limit.toLong())
+                },
+            ),
+        )
+
+    suspend fun searchCachedStatusesFtsPage(
+        ftsPhrase: String,
+        likePattern: String,
+        offset: Int,
+        limit: Int,
+    ): List<DbStatusWithReference> =
+        searchCachedStatusesRaw(
+            RoomRawQuery(
+                sql =
+                    "SELECT DbStatus.* " +
+                        "FROM DbStatusSearchFts " +
+                        "INNER JOIN DbStatusSearch ON DbStatusSearch.rowid = DbStatusSearchFts.rowid " +
+                        "INNER JOIN DbStatus ON DbStatus.id = DbStatusSearch.statusId " +
+                        "WHERE DbStatusSearchFts MATCH ? " +
+                        "AND DbStatusSearch.text LIKE ? ESCAPE '\\' " +
+                        "ORDER BY DbStatusSearchFts.rowid " +
+                        "LIMIT ? OFFSET ?",
+                onBindStatement = { statement ->
+                    statement.bindText(1, ftsPhrase)
+                    statement.bindText(2, likePattern)
+                    statement.bindLong(3, limit.toLong())
+                    statement.bindLong(4, offset.toLong())
+                },
+            ),
+        )
 
     @Transaction
     @Query(
