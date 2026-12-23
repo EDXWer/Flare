@@ -25,6 +25,7 @@ import dev.dimension.flare.data.database.cache.mapper.upsertUser
 import dev.dimension.flare.data.database.cache.mapper.upsertUsers
 import dev.dimension.flare.data.database.cache.model.DbStatus
 import dev.dimension.flare.data.database.cache.model.DbTranslation
+import dev.dimension.flare.data.database.cache.model.DbUser
 import dev.dimension.flare.data.database.cache.model.TranslationDisplayMode
 import dev.dimension.flare.data.database.cache.model.TranslationEntityType
 import dev.dimension.flare.data.database.cache.model.TranslationPayload
@@ -430,6 +431,68 @@ class WritePathOptimizationTest {
                 jobA.join()
                 jobB.join()
                 assertNotNull(db.userDao().getByCanonicalHandleAndHost(sharedA.canonicalHandle, sharedA.host))
+            }
+        }
+
+    @Test
+    fun concurrentUserUpsertPreservesNewerV2FieldWhenIncomingFieldIsBlank(): Unit =
+        runBlocking {
+            withTempDatabase { db, driver ->
+                val userKey = MicroBlogKey("merge-race-user", "race.social")
+                val v1 =
+                    profile(userKey, "OldName", "merge-handle")
+                        .copy(description = "OldBio".toUiPlainText())
+                        .toDbUser()
+                val v2 =
+                    profile(userKey, "NewNameV2", "merge-handle")
+                        .copy(description = "OldBio".toUiPlainText())
+                        .toDbUser()
+                val incomingProfile =
+                    profile(userKey, "", "merge-handle")
+                        .copy(description = "NewBio".toUiPlainText())
+                val incomingWithBlankName =
+                    DbUser(
+                        userKey = userKey,
+                        name = "",
+                        canonicalHandle = incomingProfile.handle.canonical,
+                        host = userKey.host,
+                        content = incomingProfile,
+                    )
+                db.upsertUser(v1)
+
+                val preMergeReadDone = CompletableDeferred<Unit>()
+                val writerHeld = CompletableDeferred<Unit>()
+                driver.onAfterStep { sql ->
+                    if (
+                        writerHeld.isCompleted &&
+                        sql.startsWith("SELECT", ignoreCase = true) &&
+                        sql.contains("FROM DbUser", ignoreCase = true) &&
+                        !sql.contains("contentFingerprint", ignoreCase = true) &&
+                        sql.contains("userKey IN", ignoreCase = true)
+                    ) {
+                        preMergeReadDone.complete(Unit)
+                    }
+                }
+
+                val writerJob =
+                    launch(Dispatchers.IO) {
+                        db.connect {
+                            writerHeld.complete(Unit)
+                            withTimeout(3_000) { preMergeReadDone.await() }
+                            db.userDao().insert(v2)
+                        }
+                    }
+                withTimeout(3_000) { writerHeld.await() }
+                val upsertJob = launch(Dispatchers.IO) { db.upsertUser(incomingWithBlankName) }
+
+                writerJob.join()
+                upsertJob.join()
+
+                assertTrue(preMergeReadDone.isCompleted, "Expected pre-merge getByKeys read to complete before v2 write")
+                val persisted = assertNotNull(db.userDao().getByKey(userKey))
+                assertEquals("NewNameV2", persisted.name)
+                assertEquals("NewNameV2", persisted.content.name.raw)
+                assertEquals("NewBio", persisted.content.description?.raw)
             }
         }
 

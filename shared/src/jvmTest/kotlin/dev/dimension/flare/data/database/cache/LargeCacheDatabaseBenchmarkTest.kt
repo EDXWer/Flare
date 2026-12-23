@@ -29,7 +29,6 @@ import dev.dimension.flare.data.database.cache.model.TranslationEntityType
 import dev.dimension.flare.data.database.cache.model.TranslationPayload
 import dev.dimension.flare.data.database.cache.model.TranslationStatus
 import dev.dimension.flare.data.database.cache.model.sourceHash
-import dev.dimension.flare.data.database.cache.model.translationPayload
 import dev.dimension.flare.data.database.createCacheDatabaseDriver
 import dev.dimension.flare.data.datasource.microblog.handler.RelationHandler
 import dev.dimension.flare.data.datasource.microblog.loader.RelationActionType
@@ -996,10 +995,11 @@ class LargeCacheDatabaseBenchmarkTest {
 
     private fun deleteDirectoryRecursively(dir: Path) {
         if (!Files.exists(dir)) return
-        Files
-            .walk(dir)
-            .sorted(Comparator.reverseOrder())
-            .forEach { path -> Files.deleteIfExists(path) }
+        Files.walk(dir).use { stream ->
+            stream
+                .sorted(Comparator.reverseOrder())
+                .forEach { path -> Files.deleteIfExists(path) }
+        }
     }
 
     private suspend fun CacheDatabase.queryScalarLong(sql: String): Long =

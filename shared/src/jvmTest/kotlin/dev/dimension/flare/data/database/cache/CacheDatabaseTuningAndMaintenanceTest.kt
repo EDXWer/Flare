@@ -43,6 +43,63 @@ import kotlin.time.Duration
 
 class CacheDatabaseTuningAndMaintenanceTest {
     @Test
+    fun maintenanceSkipsUnopenedBuildCacheDatabaseAndWorksAfterOpen() =
+        runBlocking {
+            val tempDir = Files.createTempDirectory("flare-unopened-cache")
+            val dbPath = tempDir.resolve("cache.db")
+            val secondDbPath = tempDir.resolve("cache-2.db")
+            val cache = buildCacheDatabase(Room.databaseBuilder<CacheDatabase>(name = dbPath.toAbsolutePath().toString()))
+            val secondCache = buildCacheDatabase(Room.databaseBuilder<CacheDatabase>(name = secondDbPath.toAbsolutePath().toString()))
+            val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+            try {
+                val maintenance =
+                    RoomCacheDatabaseMaintenance(
+                        cacheDatabase = cache,
+                        coroutineScope = scope,
+                        optimizeDelay = Duration.ZERO,
+                    )
+                assertFalse(maintenance.checkpointPassive())
+                maintenance.shrinkMemory()
+                maintenance.optimizeIfNeeded()
+                assertFalse(Files.exists(dbPath), "Unopened cache.db must not be created by maintenance calls")
+                assertFalse(Files.exists(tempDir.resolve("cache.db-wal")))
+                assertFalse(Files.exists(tempDir.resolve("cache.db-shm")))
+
+                // Once opened by real app access, maintenance methods operate normally (including optimizeIfNeeded).
+                cache.pagingTimelineDao().insertPagingKey(DbPagingKey("opened-row", sourceHeads = "a".repeat(256)))
+                assertTrue(Files.exists(dbPath))
+                assertTrue(maintenance.checkpointPassive())
+                maintenance.shrinkMemory()
+                maintenance.optimizeIfNeeded()
+                val statCount =
+                    cache.useReaderConnection { reader ->
+                        reader.usePrepared("SELECT COUNT(*) FROM sqlite_stat1") { statement ->
+                            assertTrue(statement.step())
+                            statement.getLong(0)
+                        }
+                    }
+                assertTrue(statCount > 0L, "Expected optimizeIfNeeded() to run after DB opens")
+
+                // Open tracking must remain per-instance so an unopened sibling DB is still skipped.
+                val secondMaintenance =
+                    RoomCacheDatabaseMaintenance(
+                        cacheDatabase = secondCache,
+                        coroutineScope = scope,
+                        optimizeDelay = Duration.ZERO,
+                    )
+                assertFalse(secondMaintenance.checkpointPassive())
+                secondMaintenance.shrinkMemory()
+                secondMaintenance.optimizeIfNeeded()
+                assertFalse(Files.exists(secondDbPath), "Sibling unopened cache-2.db must remain uncreated")
+            } finally {
+                scope.cancel()
+                secondCache.close()
+                cache.close()
+                tempDir.toFile().deleteRecursively()
+            }
+        }
+
+    @Test
     fun cacheDatabaseDriverAppliesExpectedPragmasWithoutTouchingJournalLimitOrPageSize() =
         runBlocking {
             val dbPath = Files.createTempFile("flare-cache-tuning", ".db")

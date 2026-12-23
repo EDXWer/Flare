@@ -49,6 +49,9 @@ internal class RoomCacheDatabaseMaintenance(
     }
 
     override suspend fun optimizeIfNeeded() {
+        if (!cacheDatabase.hasBeenOpened()) {
+            return
+        }
         if (!optimized.compareAndSet(expectedValue = false, newValue = true)) {
             return
         }
@@ -70,8 +73,11 @@ internal class RoomCacheDatabaseMaintenance(
         }
     }
 
-    override suspend fun checkpointPassive(): Boolean =
-        try {
+    override suspend fun checkpointPassive(): Boolean {
+        if (!cacheDatabase.hasBeenOpened()) {
+            return false
+        }
+        return try {
             cacheDatabase.useWriterConnection { writer ->
                 writer.usePrepared("PRAGMA wal_checkpoint(PASSIVE)") { statement ->
                     statement.step() && statement.getLong(0) == 0L
@@ -82,8 +88,12 @@ internal class RoomCacheDatabaseMaintenance(
         } catch (_: Exception) {
             false
         }
+    }
 
     override suspend fun shrinkMemory() {
+        if (!cacheDatabase.hasBeenOpened()) {
+            return
+        }
         try {
             cacheDatabase.useWriterConnection { writer ->
                 writer.usePrepared("PRAGMA shrink_memory") { statement ->

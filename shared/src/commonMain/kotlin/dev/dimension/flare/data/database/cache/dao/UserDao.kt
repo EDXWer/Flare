@@ -10,6 +10,7 @@ import androidx.room3.RawQuery
 import androidx.room3.RoomRawQuery
 import androidx.room3.Transaction
 import androidx.room3.Update
+import androidx.room3.Upsert
 import dev.dimension.flare.data.database.ReaderFirstPagingSourceDaoReturnTypeConverter
 import dev.dimension.flare.data.database.cache.model.DbProfileTabs
 import dev.dimension.flare.data.database.cache.model.DbUser
@@ -33,11 +34,41 @@ internal data class DbUserVersion(
 @Dao
 @DaoReturnTypeConverters(ReaderFirstPagingSourceDaoReturnTypeConverter::class)
 internal interface UserDao {
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insert(user: DbUser)
+    @Upsert
+    suspend fun upsertRaw(user: DbUser)
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertAll(users: List<DbUser>)
+    @Upsert
+    suspend fun upsertRawAll(users: List<DbUser>)
+
+    @Transaction
+    suspend fun insert(user: DbUser) {
+        deleteByCanonicalHandleAndHostExcludingKey(
+            canonicalHandle = user.canonicalHandle,
+            host = user.host,
+            excludingUserKey = user.userKey,
+        )
+        upsertRaw(user)
+    }
+
+    @Transaction
+    suspend fun insertAll(users: List<DbUser>) {
+        if (users.isEmpty()) return
+        // Deduplicate both userKey and (canonicalHandle, host) keeping the last entry to preserve REPLACE semantics.
+        val deduped =
+            users
+                .asReversed()
+                .distinctBy { it.userKey }
+                .distinctBy { it.canonicalHandle to it.host }
+                .asReversed()
+        deduped.forEach { user ->
+            deleteByCanonicalHandleAndHostExcludingKey(
+                canonicalHandle = user.canonicalHandle,
+                host = user.host,
+                excludingUserKey = user.userKey,
+            )
+        }
+        upsertRawAll(deduped)
+    }
 
     @Insert
     suspend fun insertNew(users: List<DbUser>)

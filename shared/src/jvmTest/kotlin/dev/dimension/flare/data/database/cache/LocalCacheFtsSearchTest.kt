@@ -301,7 +301,7 @@ class LocalCacheFtsSearchTest {
                 assertEquals(listOf("p-sync"), repository.searchPosts("replacement phrase", 10).map { it.statusKey.id })
                 db.assertFtsIntegrity()
 
-                // Update user name via insert (OnConflictStrategy.REPLACE)
+                // Update user name via insert (@Transaction delete-conflicts + @Upsert)
                 val renamedUser = createUser(id = "u-sync", name = "NewNameToken", handle = "new_handle")
                 db.userDao().insert(renamedUser.toDbUser())
                 assertEquals(emptyList(), repository.searchUsers("OldNameToken", 10))
@@ -329,6 +329,65 @@ class LocalCacheFtsSearchTest {
                 db.clearAllTables()
                 assertEquals(emptyList(), repository.searchPosts("original phrase", 10))
                 assertEquals(emptyList(), repository.searchUsers("ClearableUser", 10))
+                db.assertFtsIntegrity()
+            }
+        }
+
+    @Test
+    fun userDaoInsertAndInsertAllKeepFtsIntegrityAcrossUpdateRollbackAndHandleCollision() =
+        runTest {
+            withTempDatabase { db, _ ->
+                val repository = DatabaseLocalCacheRepository(db)
+                db.useWriterConnection { writer ->
+                    writer.usePrepared("PRAGMA recursive_triggers = 0") { it.step() }
+                    writer.usePrepared("PRAGMA recursive_triggers") { statement ->
+                        assertEquals(true, statement.step())
+                        assertEquals(0L, statement.getLong(0))
+                    }
+                }
+
+                // Single-row insert update and rollback (same userKey, name + handle change).
+                val initial = createUser(id = "u-edit", name = "AlphaInitialName", handle = "alpha_initial").toDbUser()
+                val edited = createUser(id = "u-edit", name = "BetaEditedName", handle = "beta_edited").toDbUser()
+                db.userDao().insert(initial)
+                assertEquals(listOf("u-edit"), repository.searchUsers("AlphaInitialName", 10).map { it.key.id })
+                db.assertFtsIntegrity()
+
+                db.userDao().insert(edited)
+                assertEquals(emptyList(), repository.searchUsers("AlphaInitialName", 10))
+                assertEquals(listOf("u-edit"), repository.searchUsers("BetaEditedName", 10).map { it.key.id })
+                db.assertFtsIntegrity()
+
+                db.userDao().insert(initial)
+                assertEquals(emptyList(), repository.searchUsers("BetaEditedName", 10))
+                assertEquals(listOf("u-edit"), repository.searchUsers("AlphaInitialName", 10).map { it.key.id })
+                db.assertFtsIntegrity()
+
+                // Batch insertAll: update existing + within-batch handle collision (last entry wins) + rollback.
+                val batchUpdated = createUser(id = "u-edit", name = "GammaBatchName", handle = "gamma_batch").toDbUser()
+                val collidingLoser = createUser(id = "u-lose", name = "DeltaLoserName", handle = "shared_batch").toDbUser()
+                val collidingWinner = createUser(id = "u-win", name = "DeltaWinnerName", handle = "shared_batch").toDbUser()
+                db.userDao().insertAll(listOf(batchUpdated, collidingLoser, collidingWinner))
+                assertEquals(emptyList(), repository.searchUsers("AlphaInitialName", 10))
+                assertEquals(emptyList(), repository.searchUsers("DeltaLoserName", 10))
+                assertEquals(listOf("u-edit"), repository.searchUsers("GammaBatchName", 10).map { it.key.id })
+                assertEquals(listOf("u-win"), repository.searchUsers("DeltaWinnerName", 10).map { it.key.id })
+                db.assertFtsIntegrity()
+
+                // Handle swap between two existing rows via insertAll.
+                val swappedEdit = createUser(id = "u-edit", name = "GammaSwapped", handle = "shared_batch").toDbUser()
+                val swappedWinner = createUser(id = "u-win", name = "DeltaSwapped", handle = "gamma_batch").toDbUser()
+                db.userDao().insertAll(listOf(swappedEdit, swappedWinner))
+                assertEquals(emptyList(), repository.searchUsers("GammaBatchName", 10))
+                assertEquals(emptyList(), repository.searchUsers("DeltaWinnerName", 10))
+                assertEquals(listOf("u-edit"), repository.searchUsers("GammaSwapped", 10).map { it.key.id })
+                assertEquals(listOf("u-win"), repository.searchUsers("DeltaSwapped", 10).map { it.key.id })
+                db.assertFtsIntegrity()
+
+                // Roll back u-edit via insertAll while clearing the conflicting handle owner cleanly.
+                db.userDao().insertAll(listOf(initial))
+                assertEquals(emptyList(), repository.searchUsers("GammaSwapped", 10))
+                assertEquals(listOf("u-edit"), repository.searchUsers("AlphaInitialName", 10).map { it.key.id })
                 db.assertFtsIntegrity()
             }
         }

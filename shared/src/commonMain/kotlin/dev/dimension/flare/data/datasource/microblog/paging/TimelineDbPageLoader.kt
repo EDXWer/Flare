@@ -278,13 +278,16 @@ internal class TimelineDbPageCache {
         if (restoreTarget == null || (restoreTarget.index <= 0 && restoreTarget.itemKey == null)) {
             return defaultLimit
         }
+        if (defaultLimit >= MAX_INITIAL_RESTORE_LOAD_SIZE) {
+            return defaultLimit
+        }
         val requiredPrefix =
             restoreTarget.itemKey
                 ?.let { itemKey ->
                     val timelineId = resolveTimelineId(pagingKey, itemKey)
-                    dao.getTimelineSizeThrough(pagingKey, timelineId).takeIf { it > 0 }
-                } ?: (restoreTarget.index.coerceAtLeast(0) + 1)
-        return (requiredPrefix.toLong() + defaultLimit.toLong())
+                    dao.getTimelineSizeThrough(pagingKey, timelineId).takeIf { it > 0 }?.toLong()
+                } ?: (restoreTarget.index.coerceAtLeast(0).toLong() + 1L)
+        return (requiredPrefix + defaultLimit.toLong())
             .coerceIn(defaultLimit.toLong(), MAX_INITIAL_RESTORE_LOAD_SIZE.toLong())
             .toInt()
     }

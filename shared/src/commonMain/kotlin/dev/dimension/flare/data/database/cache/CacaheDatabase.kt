@@ -1,3 +1,5 @@
+@file:OptIn(kotlin.concurrent.atomics.ExperimentalAtomicApi::class)
+
 package dev.dimension.flare.data.database.cache
 
 import androidx.room3.ColumnTypeConverters
@@ -7,6 +9,8 @@ import androidx.room3.RoomDatabase
 import androidx.room3.RoomDatabaseConstructor
 import androidx.room3.withWriteTransaction
 import dev.dimension.flare.model.AccountType
+import kotlin.concurrent.atomics.AtomicBoolean
+import kotlin.concurrent.atomics.AtomicReference
 
 // Version 58 was used by an incompatible cache schema; v62 rebuilds destructively.
 internal const val CACHE_DATABASE_VERSION = 62
@@ -57,6 +61,13 @@ internal const val CACHE_DATABASE_VERSION = 62
 internal abstract class CacheDatabase : RoomDatabase() {
     val timelineResets = kotlinx.coroutines.flow.MutableStateFlow(0)
     val emojiHistoryCache = EmojiHistoryMemoryCache()
+    private val openedState = AtomicReference<AtomicBoolean?>(null)
+
+    internal fun trackOpenedState(opened: AtomicBoolean) {
+        openedState.store(opened)
+    }
+
+    internal fun hasBeenOpened(): Boolean = openedState.load()?.load() ?: true
 
     abstract fun emojiDao(): dev.dimension.flare.data.database.cache.dao.EmojiDao
 

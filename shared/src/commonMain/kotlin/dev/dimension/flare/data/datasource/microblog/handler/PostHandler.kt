@@ -249,26 +249,42 @@ public class PostHandler(
                 pagingDao
                     .getPagePresentationReferences(pagingKey, listOf(timelineMeta.timelineId))
                     .sortedWith(PRESENTATION_REFERENCE_ORDER)
+            val initialStatusIds =
+                buildSet {
+                    add(rootStatusId)
+                    rawSemanticRefs.forEach { add(it.referenceStatusId) }
+                    presentationRefs.forEach { add(it.referenceStatusId) }
+                }
+            val statusVersionById = LinkedHashMap<String, DbStatusVersion>(initialStatusIds.size)
+            initialStatusIds
+                .toList()
+                .chunked(POST_QUERY_BATCH_SIZE)
+                .flatMap { statusDao.getVersions(it) }
+                .forEach { version -> statusVersionById[version.id] = version }
             val parentIds =
                 presentationRefs
                     .filter { it.presentationType == DbTimelineItemPresentationType.InlineParent }
                     .map { it.referenceStatusId }
                     .distinct()
-                    .filterNot { it == rootStatusId }
+                    .filter { it != rootStatusId && it in statusVersionById }
+            val nestedStatusIds = LinkedHashSet<String>()
+            val queriedStatusIds = initialStatusIds.toMutableSet()
             parentIds.chunked(POST_QUERY_BATCH_SIZE).forEach { batch ->
-                rawSemanticRefs += pagingDao.getPageStatusReferences(batch)
+                pagingDao.getPageStatusReferences(batch).forEach { reference ->
+                    rawSemanticRefs += reference
+                    if (queriedStatusIds.add(reference.referenceStatusId)) {
+                        nestedStatusIds += reference.referenceStatusId
+                    }
+                }
             }
-            val allStatusIds =
-                buildSet {
-                    add(rootStatusId)
-                    rawSemanticRefs.forEach { add(it.referenceStatusId) }
-                    presentationRefs.forEach { add(it.referenceStatusId) }
-                }.toList()
-            val statusVersions =
-                allStatusIds
+            if (nestedStatusIds.isNotEmpty()) {
+                nestedStatusIds
+                    .toList()
                     .chunked(POST_QUERY_BATCH_SIZE)
                     .flatMap { statusDao.getVersions(it) }
-                    .sortedBy { it.id }
+                    .forEach { version -> statusVersionById[version.id] = version }
+            }
+            val statusVersions = statusVersionById.values.sortedBy { it.id }
             val existingStatusIds = statusVersions.map { it.id }
             val translations =
                 existingStatusIds

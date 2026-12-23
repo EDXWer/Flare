@@ -22,6 +22,8 @@ import dev.dimension.flare.data.database.cache.mapper.saveToDatabase
 import dev.dimension.flare.data.database.cache.model.DbPagingKey
 import dev.dimension.flare.data.database.cache.model.DbPagingTimeline
 import dev.dimension.flare.data.database.cache.model.DbStatus
+import dev.dimension.flare.data.database.cache.model.DbStatusReference
+import dev.dimension.flare.model.ReferenceType
 import dev.dimension.flare.data.database.createDatabaseDriver
 import dev.dimension.flare.data.datasource.microblog.handler.PostHandler
 import dev.dimension.flare.data.datasource.microblog.loader.PostLoader
@@ -208,6 +210,29 @@ class TimelineColdLoadAndKeysetTest {
                     )
                 assertEquals(130, boundaryResult.items.size)
                 assertEquals(false, boundaryResult.hasMore)
+
+                // Verify Int.MAX_VALUE index does not overflow before .toLong(), and oversized defaultLimit does not throw.
+                driver.reset()
+                val maxIndexResult =
+                    TimelineDbPageCache().loadInitialWithRestoreHint(
+                        database = db,
+                        pagingKey = "restore-key",
+                        defaultLimit = 20,
+                        restoreTarget = TimelineReadingPosition(index = Int.MAX_VALUE, offset = 0.0),
+                    )
+                assertEquals(130, maxIndexResult.items.size)
+                assertEquals(false, maxIndexResult.hasMore)
+                assertEquals(MAX_INITIAL_RESTORE_LOAD_SIZE.toLong(), driver.maxRootLimit.get())
+
+                val oversizedDefaultResult =
+                    TimelineDbPageCache().loadInitialWithRestoreHint(
+                        database = db,
+                        pagingKey = "restore-key",
+                        defaultLimit = MAX_INITIAL_RESTORE_LOAD_SIZE + 50,
+                        restoreTarget = TimelineReadingPosition(index = 10, offset = 0.0),
+                    )
+                assertEquals(130, oversizedDefaultResult.items.size)
+                assertEquals(false, oversizedDefaultResult.hasMore)
             }
         }
 
@@ -517,6 +542,149 @@ class TimelineColdLoadAndKeysetTest {
                     assertNull(statusOnlyUpdates.tryReceive().getOrNull())
                 } finally {
                     statusOnlyCollector.cancelAndJoin()
+                }
+            } finally {
+                stopKoin()
+                scope.cancel()
+                db.close()
+                deleteDatabaseFiles(dbPath)
+                deleteTestRootPath(root)
+            }
+        }
+
+    @Test
+    fun postHandlerIgnoresDanglingInlineParentStatusReferencesWithoutRehydrating(): Unit =
+        runBlocking {
+            val root = createTestRootPath()
+            val dbPath = Files.createTempFile("flare-post-handler-dangling", ".db")
+            val driver = RecordingDriver()
+            val db =
+                Room
+                    .databaseBuilder<CacheDatabase>(name = dbPath.toString())
+                    .addCallback(TimelineRevisionCallback)
+                    .setDriver(driver)
+                    .setQueryCoroutineContext(Dispatchers.IO)
+                    .build()
+            val appDataStore = AppDataStore(OkioFileStorage(createTestFileSystem(), root))
+            val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+            try {
+                val rootKey = MicroBlogKey("dangling-root", "test.social")
+                val parentKey = MicroBlogKey("dangling-parent", "test.social")
+                val grandparentKey = MicroBlogKey("dangling-grandparent", "test.social")
+                val grandparentPost =
+                    post(100).copy(
+                        statusKey = grandparentKey,
+                        content = UiTranslatableText("Grandparent".toUiPlainText()),
+                    )
+                val parentPost =
+                    post(101).copy(
+                        statusKey = parentKey,
+                        content = UiTranslatableText("Parent".toUiPlainText()),
+                        references = persistentListOf(UiTimelineV2.Post.Reference(grandparentKey, ReferenceType.Reply)),
+                    )
+                val rootItem =
+                    UiTimelineV2.TimelinePostItem(
+                        post =
+                            post(102).copy(
+                                statusKey = rootKey,
+                                content = UiTranslatableText("Root with dangling parent".toUiPlainText()),
+                            ),
+                        presentation =
+                            UiTimelineV2.PostPresentation(
+                                inlineParents = persistentListOf(UiTimelineV2.TimelinePostItem(parentPost)),
+                            ),
+                    )
+                val pagingKey = "post_only_$rootKey"
+                db.connect {
+                    saveToDatabase(db, listOf(TimelinePagingMapper.toDb(rootItem, pagingKey)))
+                    val parentStatusId = DbStatus.createId(AccountType.Guest, parentKey)
+                    val grandparentStatusId = DbStatus.createId(AccountType.Guest, grandparentKey)
+                    db.statusReferenceDao().insertAll(
+                        listOf(
+                            DbStatusReference(
+                                statusId = parentStatusId,
+                                referenceStatusId = grandparentStatusId,
+                                referenceType = ReferenceType.Reply,
+                                referenceOrder = 0,
+                            ),
+                        ),
+                    )
+                    // Remove only the InlineParent DbStatus row while keeping presentation + orphaned status_reference rows.
+                    db.statusDao().deleteStatusRow(parentKey, AccountType.Guest)
+                    db.statusDao().insert(
+                        DbStatus(
+                            statusKey = grandparentKey,
+                            accountType = AccountType.Guest,
+                            content = grandparentPost,
+                            renderHash = grandparentPost.renderHash,
+                        ),
+                    )
+                }
+
+                startKoin {
+                    modules(
+                        module {
+                            testSingle { db }
+                            testSingle { appDataStore }
+                            testSingle<CoroutineScope> { scope }
+                            testSingle<PreTranslationService> { NoopPreTranslationService }
+                            testSingle<PlatformFormatter> { TestFormatter() }
+                        },
+                    )
+                }
+
+                val handler =
+                    PostHandler(
+                        accountType = AccountType.Guest,
+                        loader =
+                            object : PostLoader {
+                                override suspend fun status(statusKey: MicroBlogKey): UiTimelineV2 = error("unused")
+
+                                override suspend fun deleteStatus(statusKey: MicroBlogKey) = error("unused")
+                            },
+                    )
+
+                val updates = Channel<UiTimelineV2>(Channel.UNLIMITED)
+                val collector =
+                    launch(Dispatchers.IO) {
+                        handler
+                            .post(rootKey)
+                            .data
+                            .filterIsInstance<CacheState.Success<UiTimelineV2>>()
+                            .collect { updates.send(it.data) }
+                    }
+                try {
+                    val initial = withTimeout(2_000) { updates.receive() }
+                    assertEquals("Root with dangling parent", assertIs<UiTimelineV2.TimelinePostItem>(initial).post.content.original.raw)
+                    delay(250)
+
+                    driver.reset()
+                    // Write an unrelated status to invalidate the global tables watched by PostHandler.
+                    val unrelated = post(200).copy(statusKey = MicroBlogKey("unrelated-post", "test.social"))
+                    db.connect {
+                        saveToDatabase(db, listOf(TimelinePagingMapper.toDb(unrelated, "unrelated-timeline")))
+                    }
+                    delay(300)
+
+                    val queries = driver.queries()
+                    assertTrue(
+                        queries.any {
+                            it.contains("contentRevision", ignoreCase = true) &&
+                                it.contains("DbPagingTimeline", ignoreCase = true)
+                        },
+                        "Expected PostHandler fingerprint check to run after unrelated write, got: $queries",
+                    )
+                    val hydrationQueries = queries.filter { it.isPostHydrationQuery() }
+                    assertEquals(
+                        0,
+                        hydrationQueries.size,
+                        "Dangling InlineParent status_reference rows must not cause repeated full re-hydration, " +
+                            "got: $hydrationQueries (all: $queries)",
+                    )
+                    assertEquals(0L, driver.blobs.get(), "Expected 0 BLOB reads on unrelated invalidation, got queries: $queries")
+                    assertNull(updates.tryReceive().getOrNull(), "Expected no duplicate PostHandler emission on unrelated invalidation")
+                } finally {
+                    collector.cancelAndJoin()
                 }
             } finally {
                 stopKoin()

@@ -26,6 +26,7 @@ internal suspend fun CacheDatabase.upsertUsers(users: List<DbUser>) {
         return
     }
     val distinctUsers = users.distinctBy { it.userKey }
+    val rawByKey = distinctUsers.associateBy { it.userKey }
     val existingVersions =
         distinctUsers
             .map { it.userKey }
@@ -141,7 +142,7 @@ internal suspend fun CacheDatabase.upsertUsers(users: List<DbUser>) {
                             if (latestRow == null) {
                                 user
                             } else {
-                                val merged = user.mergeWith(latestRow)
+                                val merged = (rawByKey[user.userKey] ?: user).mergeWith(latestRow)
                                 if (merged == latestRow) null else merged
                             }
                         }
