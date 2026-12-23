@@ -27,6 +27,8 @@ struct DiscoverScreen: View {
     @State private var phaseMachine = DiscoverSearchPhaseMachine()
     @State private var searchBarText = ""
     @State private var isSearchPresented = false
+    @State private var isUserEditingSearchField = false
+    @State private var pendingClearTask: Task<Void, Never>?
     @State private var initializedSearchAccountId: String?
     @State private var usersAccessoryView = TimelineHostedAccessoryView()
     @State private var hashtagsAccessoryView = TimelineHostedAccessoryView()
@@ -92,25 +94,37 @@ struct DiscoverScreen: View {
                 commitSearch(searchBarText)
             }
             .onChange(of: searchBarText) { _, newValue in
+                pendingClearTask?.cancel()
+                pendingClearTask = nil
                 guard isSearchPresented else { return }
                 if newValue.isEmpty && phaseMachine.isShowingResults {
-                    SearchKeyboardDismissal.cancel()
-                    phaseMachine.clearSearch()
-                    phaseMachine.beginEditing()
-                    presenter.state.setSearchActive(active: false)
-                    if presenter.state.isAccountReady {
-                        searchPresenter.state.search(query: "")
+                    if SearchKeyboardDismissal.isDismissing {
+                        if case .restoreCommittedQuery(let query) = phaseMachine.applySearchTextChange("", isSettlingCommit: true) {
+                            restoreCommittedSearchBarTextIfStillPresented(query)
+                        }
+                        return
                     }
-                    searchSuggestionsPresenter.state.updateDraftQuery(query: "")
+                    if isUserEditingSearchField {
+                        clearResultsToSuggestions()
+                        return
+                    }
+                    pendingClearTask = Task { @MainActor in
+                        await Task.yield()
+                        guard !Task.isCancelled,
+                              isSearchPresented,
+                              searchBarText.isEmpty,
+                              phaseMachine.isShowingResults,
+                              !SearchKeyboardDismissal.isDismissing else { return }
+                        clearResultsToSuggestions()
+                    }
                     return
                 }
-                if phaseMachine.isShowingResults && newValue != phaseMachine.committedQuery {
+                if case .beganEditing(let draft) = phaseMachine.applySearchTextChange(
+                    newValue,
+                    isSettlingCommit: SearchKeyboardDismissal.isDismissing
+                ) {
                     SearchKeyboardDismissal.cancel()
-                    phaseMachine.beginEditing()
-                }
-                phaseMachine.updateDraftText(newValue)
-                if !phaseMachine.isShowingResults {
-                    searchSuggestionsPresenter.state.updateDraftQuery(query: newValue)
+                    searchSuggestionsPresenter.state.updateDraftQuery(query: draft)
                 }
             }
             .onChange(of: isSearchPresented) { _, presented in
@@ -123,6 +137,16 @@ struct DiscoverScreen: View {
                 } else {
                     cancelSearch()
                 }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidBeginEditingNotification)) { notification in
+                guard isSearchPresented,
+                      notification.object is UISearchTextField,
+                      !SearchKeyboardDismissal.isDismissing else { return }
+                isUserEditingSearchField = true
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidEndEditingNotification)) { notification in
+                guard notification.object is UISearchTextField else { return }
+                isUserEditingSearchField = false
             }
             .onChange(of: presenterAccountIdentity, initial: true) { _, _ in
                 syncSearchAccount()
@@ -152,6 +176,9 @@ struct DiscoverScreen: View {
                 }
             }
             .onDisappear {
+                pendingClearTask?.cancel()
+                pendingClearTask = nil
+                isUserEditingSearchField = false
                 SearchKeyboardDismissal.cancel()
             }
     }
@@ -380,6 +407,9 @@ struct DiscoverScreen: View {
     }
 
     private func finishCommitSearch() {
+        pendingClearTask?.cancel()
+        pendingClearTask = nil
+        isUserEditingSearchField = false
         let query = phaseMachine.committedQuery
         searchSuggestionsPresenter.state.recordKeyword(keyword: query)
         presenter.state.setSearchActive(active: true)
@@ -387,14 +417,40 @@ struct DiscoverScreen: View {
             searchPresenter.state.search(query: query)
         }
         let wasPresented = isSearchPresented
+        SearchKeyboardDismissal.dismiss(deferForPresentation: !wasPresented)
         searchBarText = query
         if !wasPresented {
             isSearchPresented = true
         }
-        SearchKeyboardDismissal.dismiss(deferForPresentation: !wasPresented)
+    }
+
+    private func clearResultsToSuggestions() {
+        SearchKeyboardDismissal.cancel()
+        _ = phaseMachine.applySearchTextChange("", isSettlingCommit: false)
+        presenter.state.setSearchActive(active: false)
+        if presenter.state.isAccountReady {
+            searchPresenter.state.search(query: "")
+        }
+        searchSuggestionsPresenter.state.updateDraftQuery(query: "")
+    }
+
+    private func restoreCommittedSearchBarTextIfStillPresented(_ query: String) {
+        pendingClearTask?.cancel()
+        pendingClearTask = Task { @MainActor in
+            await Task.yield()
+            guard !Task.isCancelled,
+                  isSearchPresented,
+                  phaseMachine.isShowingResults,
+                  phaseMachine.committedQuery == query,
+                  searchBarText.isEmpty else { return }
+            searchBarText = query
+        }
     }
 
     private func cancelSearch() {
+        pendingClearTask?.cancel()
+        pendingClearTask = nil
+        isUserEditingSearchField = false
         SearchKeyboardDismissal.cancel()
         phaseMachine.cancelSearch()
         if !searchBarText.isEmpty {
@@ -467,11 +523,23 @@ struct SearchFilterToolbarMenu: View {
 @MainActor
 enum SearchKeyboardDismissal {
     private static var pendingTask: Task<Void, Never>?
+    private static var generation: UInt64 = 0
+
+    static var isDismissing: Bool {
+        pendingTask != nil
+    }
 
     static func dismiss(deferForPresentation: Bool = false) {
         pendingTask?.cancel()
+        generation &+= 1
+        let currentGeneration = generation
         resignFirstResponder()
         pendingTask = Task { @MainActor in
+            defer {
+                if generation == currentGeneration {
+                    pendingTask = nil
+                }
+            }
             await Task.yield()
             guard !Task.isCancelled else { return }
             resignFirstResponder()
@@ -490,6 +558,7 @@ enum SearchKeyboardDismissal {
     }
 
     static func cancel() {
+        generation &+= 1
         pendingTask?.cancel()
         pendingTask = nil
     }

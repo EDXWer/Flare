@@ -2,6 +2,7 @@ import FlareAppleCore
 import FlareAppleUI
 @preconcurrency import KotlinSharedUI
 import SwiftUI
+import UIKit
 
 struct SearchScreen: View {
     @Environment(\.openURL) private var openURL
@@ -14,6 +15,8 @@ struct SearchScreen: View {
     @State private var phaseMachine: DiscoverSearchPhaseMachine
     @State private var searchBarText: String
     @State private var isSearchPresented: Bool
+    @State private var isUserEditingSearchField = false
+    @State private var pendingClearTask: Task<Void, Never>?
     @State private var didRecordInitialQuery = false
 
     init(
@@ -85,22 +88,37 @@ struct SearchScreen: View {
                 commitSearch(searchBarText)
             }
             .onChange(of: searchBarText) { _, newValue in
+                pendingClearTask?.cancel()
+                pendingClearTask = nil
                 guard isSearchPresented else { return }
                 if newValue.isEmpty && phaseMachine.isShowingResults {
-                    SearchKeyboardDismissal.cancel()
-                    phaseMachine.clearSearch()
-                    phaseMachine.beginEditing()
-                    searchPresenter.state.search(query: "")
-                    searchSuggestionsPresenter.state.updateDraftQuery(query: "")
+                    if SearchKeyboardDismissal.isDismissing {
+                        if case .restoreCommittedQuery(let query) = phaseMachine.applySearchTextChange("", isSettlingCommit: true) {
+                            restoreCommittedSearchBarTextIfStillPresented(query)
+                        }
+                        return
+                    }
+                    if isUserEditingSearchField {
+                        clearResultsToSuggestions()
+                        return
+                    }
+                    pendingClearTask = Task { @MainActor in
+                        await Task.yield()
+                        guard !Task.isCancelled,
+                              isSearchPresented,
+                              searchBarText.isEmpty,
+                              phaseMachine.isShowingResults,
+                              !SearchKeyboardDismissal.isDismissing else { return }
+                        clearResultsToSuggestions()
+                    }
                     return
                 }
-                if phaseMachine.isShowingResults && newValue != phaseMachine.committedQuery {
+                if case .beganEditing(let draft) = phaseMachine.applySearchTextChange(
+                    newValue,
+                    isSettlingCommit: SearchKeyboardDismissal.isDismissing
+                ) {
                     SearchKeyboardDismissal.cancel()
-                    phaseMachine.beginEditing()
-                }
-                phaseMachine.updateDraftText(newValue)
-                if !phaseMachine.isShowingResults {
-                    searchSuggestionsPresenter.state.updateDraftQuery(query: newValue)
+                    searchSuggestionsPresenter.state.updateDraftQuery(query: draft)
                 }
             }
             .onChange(of: isSearchPresented) { _, presented in
@@ -111,6 +129,9 @@ struct SearchScreen: View {
                         searchSuggestionsPresenter.state.updateDraftQuery(query: searchBarText)
                     }
                 } else {
+                    pendingClearTask?.cancel()
+                    pendingClearTask = nil
+                    isUserEditingSearchField = false
                     SearchKeyboardDismissal.cancel()
                     phaseMachine.clearSearch()
                     if !searchBarText.isEmpty {
@@ -119,6 +140,16 @@ struct SearchScreen: View {
                     searchSuggestionsPresenter.state.updateDraftQuery(query: "")
                     searchPresenter.state.search(query: "")
                 }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidBeginEditingNotification)) { notification in
+                guard isSearchPresented,
+                      notification.object is UISearchTextField,
+                      !SearchKeyboardDismissal.isDismissing else { return }
+                isUserEditingSearchField = true
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidEndEditingNotification)) { notification in
+                guard notification.object is UISearchTextField else { return }
+                isUserEditingSearchField = false
             }
             .onChange(of: searchAccountId) { _, _ in
                 searchSuggestionsPresenter.state.updateAccountType(
@@ -142,6 +173,9 @@ struct SearchScreen: View {
                 }
             }
             .onDisappear {
+                pendingClearTask?.cancel()
+                pendingClearTask = nil
+                isUserEditingSearchField = false
                 SearchKeyboardDismissal.cancel()
             }
     }
@@ -235,15 +269,38 @@ struct SearchScreen: View {
 
     private func commitSearch(_ rawQuery: String) {
         guard phaseMachine.commitSearch(rawQuery) else { return }
+        pendingClearTask?.cancel()
+        pendingClearTask = nil
+        isUserEditingSearchField = false
         let query = phaseMachine.committedQuery
         searchSuggestionsPresenter.state.recordKeyword(keyword: query)
         searchPresenter.state.search(query: query)
         let wasPresented = isSearchPresented
+        SearchKeyboardDismissal.dismiss(deferForPresentation: !wasPresented)
         searchBarText = query
         if !wasPresented {
             isSearchPresented = true
         }
-        SearchKeyboardDismissal.dismiss(deferForPresentation: !wasPresented)
+    }
+
+    private func clearResultsToSuggestions() {
+        SearchKeyboardDismissal.cancel()
+        _ = phaseMachine.applySearchTextChange("", isSettlingCommit: false)
+        searchPresenter.state.search(query: "")
+        searchSuggestionsPresenter.state.updateDraftQuery(query: "")
+    }
+
+    private func restoreCommittedSearchBarTextIfStillPresented(_ query: String) {
+        pendingClearTask?.cancel()
+        pendingClearTask = Task { @MainActor in
+            await Task.yield()
+            guard !Task.isCancelled,
+                  isSearchPresented,
+                  phaseMachine.isShowingResults,
+                  phaseMachine.committedQuery == query,
+                  searchBarText.isEmpty else { return }
+            searchBarText = query
+        }
     }
 
     private func openSuggestedProfile(_ profile: UiProfile) {

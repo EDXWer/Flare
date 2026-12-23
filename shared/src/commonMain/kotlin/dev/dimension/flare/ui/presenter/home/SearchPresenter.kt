@@ -255,6 +255,9 @@ public class SearchPresenter(
                     }
                 }
             }
+        var pendingInitialFilterId by remember {
+            mutableStateOf(initialFilterId?.takeIf { initialTabId == null })
+        }
 
         return key(dataSource, query) {
             val searchTabs =
@@ -269,14 +272,26 @@ public class SearchPresenter(
                 searchTabs.firstOrNull { it.id == selectedTabId }
                     ?: searchTabs.firstOrNull()
             LaunchedEffect(searchTabs, activeTab?.id) {
-                if (activeTab != null && selectedTabId != activeTab.id) {
-                    selectedTabId = activeTab.id
+                if (activeTab != null) {
+                    if (selectedTabId != activeTab.id) {
+                        selectedTabId = activeTab.id
+                    }
+                    val pendingFilter = pendingInitialFilterId
+                    if (pendingFilter != null) {
+                        if (activeTab.filter?.options?.any { it.id == pendingFilter } == true && activeTab.id !in selectedFiltersByTab) {
+                            selectedFiltersByTab[activeTab.id] = pendingFilter
+                        }
+                        pendingInitialFilterId = null
+                    }
                 }
             }
+
             fun resolveFilterId(tab: SearchTab): String? {
                 val filter = tab.filter ?: return null
                 val saved = selectedFiltersByTab[tab.id]
+                val initialFallback = pendingInitialFilterId?.takeIf { tab.id == activeTab?.id }
                 return saved?.takeIf { candidate -> filter.options.any { it.id == candidate } }
+                    ?: initialFallback?.takeIf { candidate -> filter.options.any { it.id == candidate } }
                     ?: filter.defaultOptionId
             }
 
@@ -399,6 +414,9 @@ public class SearchPresenter(
 
                 override fun selectTab(tabId: String) {
                     val tab = searchTabs.firstOrNull { it.id == tabId } ?: return
+                    if (tab.id != activeTab?.id) {
+                        pendingInitialFilterId = null
+                    }
                     val pageKey = SearchPageKey(tab.id, resolveFilterId(tab))
                     if (pageKey !in visitedPages) {
                         visitedPages += pageKey
@@ -415,6 +433,7 @@ public class SearchPresenter(
                         visitedPages += pageKey
                     }
                     selectedFiltersByTab[tab.id] = filterId
+                    pendingInitialFilterId = null
                 }
 
                 override suspend fun refreshSuspend() {

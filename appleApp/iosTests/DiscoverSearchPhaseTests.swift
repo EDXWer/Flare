@@ -120,4 +120,35 @@ final class DiscoverSearchPhaseTests: XCTestCase {
         XCTAssertEqual(machine.searchText, "")
         XCTAssertEqual(machine.committedQuery, "mika")
     }
+
+    func testApplySearchTextChangePreservesResultsDuringCommitSettleAndClearsOnExplicitClear() {
+        var machine = DiscoverSearchPhaseMachine()
+        machine.commitSearch("mika")
+
+        // Post-commit UIKit empty write while settling keeps results intact and asks to restore search bar text.
+        let settleAction = machine.applySearchTextChange("", isSettlingCommit: true)
+        XCTAssertEqual(settleAction, .restoreCommittedQuery("mika"))
+        XCTAssertEqual(machine.phase, .results("mika"))
+        XCTAssertEqual(machine.committedQuery, "mika")
+        XCTAssertEqual(machine.searchText, "mika")
+
+        // Re-applying the restored committed query while in results is a no-op.
+        XCTAssertEqual(machine.applySearchTextChange("mika", isSettlingCommit: true), .none)
+        XCTAssertEqual(machine.phase, .results("mika"))
+
+        // Explicit user clear once settled clears results and enters suggestions.
+        let clearAction = machine.applySearchTextChange("", isSettlingCommit: false)
+        XCTAssertEqual(clearAction, .clearedResultsToSuggestions)
+        XCTAssertEqual(machine.phase, .suggestions)
+        XCTAssertEqual(machine.committedQuery, "")
+        XCTAssertEqual(machine.searchText, "")
+
+        // Typing a non-empty edit from results enters suggestions even if settle has not finished yet.
+        machine.commitSearch("mika")
+        let editAction = machine.applySearchTextChange("mik", isSettlingCommit: true)
+        XCTAssertEqual(editAction, .beganEditing("mik"))
+        XCTAssertEqual(machine.phase, .suggestions)
+        XCTAssertEqual(machine.searchText, "mik")
+        XCTAssertEqual(machine.committedQuery, "mika")
+    }
 }

@@ -6,6 +6,13 @@ enum DiscoverSearchPhase: Equatable {
     case results(String)
 }
 
+enum SearchTextChangeAction: Equatable {
+    case none
+    case beganEditing(String)
+    case clearedResultsToSuggestions
+    case restoreCommittedQuery(String)
+}
+
 struct DiscoverSearchPhaseMachine: Equatable {
     private(set) var phase: DiscoverSearchPhase
     private(set) var searchText: String
@@ -39,6 +46,30 @@ struct DiscoverSearchPhaseMachine: Equatable {
         // Ignore empty writes delivered while .results is active (e.g. post-commit UIKit dismissal).
         guard !(text.isEmpty && isShowingResults) else { return }
         searchText = text
+    }
+
+    mutating func applySearchTextChange(
+        _ newValue: String,
+        isSettlingCommit: Bool
+    ) -> SearchTextChangeAction {
+        if newValue.isEmpty && isShowingResults {
+            if isSettlingCommit {
+                // Preserve results when UIKit delivers an empty write while settling a committed search.
+                updateDraftText("")
+                return .restoreCommittedQuery(committedQuery)
+            }
+            clearSearch()
+            beginEditing()
+            return .clearedResultsToSuggestions
+        }
+        if isShowingResults && newValue != committedQuery {
+            beginEditing()
+        }
+        updateDraftText(newValue)
+        if !isShowingResults {
+            return .beganEditing(newValue)
+        }
+        return .none
     }
 
     @discardableResult

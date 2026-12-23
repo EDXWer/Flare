@@ -221,6 +221,99 @@ class SearchPresenterTest {
         }
 
     @Test
+    fun initialFilterAppliesToDefaultTabWhenInitialTabOmitted() =
+        withFixture {
+            val loads = mutableListOf<String>()
+            val filter =
+                SearchTabFilter(
+                    options =
+                        persistentListOf(
+                            SearchTabFilterOption(id = "date_desc", title = UiText.Raw("Newest")),
+                            SearchTabFilterOption(id = "popular", title = UiText.Raw("Popular")),
+                        ),
+                    defaultOptionId = "date_desc",
+                )
+            tabsByAccount[accountA] = { _ ->
+                persistentListOf(
+                    SearchTab.gallery(id = "illusts", title = UiText.Raw("Illusts"), filter = filter) { filterId ->
+                        countingTimelineLoader("illusts:$filterId", loads)
+                    },
+                    SearchTab.users(id = "users", title = UiText.Raw("Users")) {
+                        countingUserLoader("users", loads)
+                    },
+                )
+            }
+            insertAccounts(accountA)
+
+            val states = MutableStateFlow<SearchState?>(null)
+            val job =
+                launchSearch(
+                    states = states,
+                    accountType = AccountType.Specific(accountA),
+                    initialQuery = "art",
+                    initialTabId = null,
+                    initialFilterId = "popular",
+                )
+            try {
+                val initial =
+                    states.filterNotNull().first {
+                        it.selectedTabId == "illusts" &&
+                            it.selectedFilterId == "popular" &&
+                            (it.selectedTimeline as? PagingState.Success)?.itemCount == 1
+                    }
+                assertEquals(listOf("illusts:popular"), loads)
+                assertEquals("popular", initial.tabs.first { it.id == "illusts" }.selectedFilterId)
+
+                initial.selectTab("users")
+                val users =
+                    states.filterNotNull().first {
+                        it.selectedTabId == "users" && (it.selectedUsers as? PagingState.Success)?.itemCount == 1
+                    }
+                users.selectTab("illusts")
+                val backToIllusts =
+                    states.filterNotNull().first {
+                        it.selectedTabId == "illusts" &&
+                            it.selectedFilterId == "popular" &&
+                            (it.selectedTimeline as? PagingState.Success)?.itemCount == 1
+                    }
+                assertEquals("popular", backToIllusts.selectedFilterId)
+                assertEquals(listOf("illusts:popular", "users"), loads)
+            } finally {
+                job.cancelAndJoin()
+            }
+
+            val invalidLoads = mutableListOf<String>()
+            tabsByAccount[accountA] = { _ ->
+                persistentListOf(
+                    SearchTab.gallery(id = "illusts", title = UiText.Raw("Illusts"), filter = filter) { filterId ->
+                        countingTimelineLoader("illusts:$filterId", invalidLoads)
+                    },
+                )
+            }
+            val invalidStates = MutableStateFlow<SearchState?>(null)
+            val invalidJob =
+                launchSearch(
+                    states = invalidStates,
+                    accountType = AccountType.Specific(accountA),
+                    initialQuery = "art",
+                    initialTabId = null,
+                    initialFilterId = "missing",
+                )
+            try {
+                val fallback =
+                    invalidStates.filterNotNull().first {
+                        it.selectedTabId == "illusts" &&
+                            it.selectedFilterId == "date_desc" &&
+                            (it.selectedTimeline as? PagingState.Success)?.itemCount == 1
+                    }
+                assertEquals("date_desc", fallback.selectedFilterId)
+                assertEquals(listOf("illusts:date_desc"), invalidLoads)
+            } finally {
+                invalidJob.cancelAndJoin()
+            }
+        }
+
+    @Test
     fun accountSwitchPreservesMatchingTabIdOrResetsToFirst() =
         withFixture {
             tabsByAccount[accountA] = { _ ->
@@ -458,7 +551,9 @@ class SearchPresenterTest {
                                 override fun guestDataSource(
                                     host: String,
                                     locale: String,
-                                ): MicroblogDataSource = guestDataSourceProvider?.invoke(host) ?: delegateGuest.guestDataSource(host, locale)
+                                ): MicroblogDataSource =
+                                    guestDataSourceProvider?.invoke(host)
+                                        ?: delegateGuest.guestDataSource(host, locale)
                             },
                         ),
                     extraTimelineSpecs = emptyList(),
@@ -466,6 +561,7 @@ class SearchPresenterTest {
             )
 
         fun createFakeSource(accountKey: MicroBlogKey): MicroblogDataSource = FakeSource(accountKey)
+
         val repository =
             AccountRepository(
                 app,
@@ -511,8 +607,10 @@ class SearchPresenterTest {
             states: MutableStateFlow<SearchState?>,
             accountType: AccountType,
             initialQuery: String,
+            initialTabId: String? = null,
+            initialFilterId: String? = null,
         ) = scope.launch {
-            val presenter = SearchPresenter(accountType, initialQuery)
+            val presenter = SearchPresenter(accountType, initialQuery, initialTabId, initialFilterId)
             moleculeFlow(RecompositionMode.Immediate) { presenter.body() }.collect { states.value = it }
         }
 
