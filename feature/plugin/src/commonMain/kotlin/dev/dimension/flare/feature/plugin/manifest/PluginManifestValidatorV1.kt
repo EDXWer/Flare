@@ -3,7 +3,7 @@ package dev.dimension.flare.feature.plugin.manifest
 import dev.dimension.flare.feature.plugin.abi.PluginAbiV1
 import dev.dimension.flare.feature.plugin.wire.requireValid
 import dev.dimension.flare.feature.plugin.wire.withLegacyComposeTypes
-import kotlinx.datetime.TimeZone
+import kotlinx.datetime.TimeZoneContext
 
 public data class ManifestValidationV1(
     val errors: List<ManifestIssueV1>,
@@ -199,7 +199,7 @@ public fun PluginManifestV1.validate(methodTable: PluginMethodTableV1? = null): 
             validateText(action.title, "$path.title", errors)
             action.description?.let { validateText(it, "$path.description", errors) }
             check(
-                action.dailyTimeZone == null || runCatching { TimeZone.of(action.dailyTimeZone) }.isSuccess,
+                action.dailyTimeZone == null || runCatching { TimeZoneContext.System.get(action.dailyTimeZone) }.isSuccess,
                 "extension.timezone",
                 "$path.dailyTimeZone",
                 "Invalid timezone",
