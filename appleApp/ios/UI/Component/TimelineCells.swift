@@ -520,7 +520,14 @@ final class TimelineUserRowContentUIView: UIView, ManualLayoutMeasurable, Timeli
     private static let followersSpacing: CGFloat = 4
 
     private let userCompatView = UserCompatUIView()
-    private let bioView = RichTextUIView()
+    private let bioLabel: UILabel = {
+        let label = UILabel()
+        label.numberOfLines = 2
+        label.lineBreakMode = .byTruncatingTail
+        label.textColor = .secondaryLabel
+        label.adjustsFontForContentSizeCategory = false
+        return label
+    }()
     private let followersLabel: UILabel = {
         let label = UILabel()
         label.numberOfLines = 1
@@ -536,10 +543,9 @@ final class TimelineUserRowContentUIView: UIView, ManualLayoutMeasurable, Timeli
     override init(frame: CGRect) {
         super.init(frame: frame)
         addSubview(userCompatView)
-        bioView.clipsToBounds = true
-        bioView.isUserInteractionEnabled = false
-        bioView.isHidden = true
-        addSubview(bioView)
+        bioLabel.isUserInteractionEnabled = false
+        bioLabel.isHidden = true
+        addSubview(bioLabel)
         followersLabel.isUserInteractionEnabled = false
         followersLabel.isHidden = true
         addSubview(followersLabel)
@@ -568,21 +574,19 @@ final class TimelineUserRowContentUIView: UIView, ManualLayoutMeasurable, Timeli
             contentSizeCategory: effectiveCategory
         )
 
-        if let description = user.description_, Self.hasVisibleBio(description) {
+        if let bioText = Self.flattenedBioPreview(user.description_) {
             showsBio = true
-            bioView.isHidden = false
-            bioView.configure(
-                text: description,
-                lineLimit: 2,
-                isTextSelectionEnabled: false,
-                onOpenURL: nil,
-                baseTextStyle: .subheadline,
-                baseTextColor: .secondaryLabel,
-                preferredContentSizeCategory: effectiveCategory
+            bioLabel.isHidden = false
+            bioLabel.traitOverrides.preferredContentSizeCategory = effectiveCategory
+            bioLabel.font = .preferredFont(
+                forTextStyle: .subheadline,
+                compatibleWith: UITraitCollection(preferredContentSizeCategory: effectiveCategory)
             )
+            bioLabel.text = bioText
         } else {
             showsBio = false
-            bioView.isHidden = true
+            bioLabel.isHidden = true
+            bioLabel.text = nil
         }
 
         if user.matrices.fansCount > 0 {
@@ -605,12 +609,13 @@ final class TimelineUserRowContentUIView: UIView, ManualLayoutMeasurable, Timeli
         setNeedsLayout()
     }
 
-    private static func hasVisibleBio(_ description: UiRichText) -> Bool {
-        guard !description.isEmpty else { return false }
-        if !description.innerText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            return true
-        }
-        return !description.imageUrls.isEmpty
+    private static func flattenedBioPreview(_ description: UiRichText?) -> String? {
+        guard let description, !description.isEmpty else { return nil }
+        let flattened = description.innerText
+            .components(separatedBy: .whitespacesAndNewlines)
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
+        return flattened.isEmpty ? nil : flattened
     }
 
     private func layoutMetrics(for width: CGFloat) -> (headerHeight: CGFloat, bioHeight: CGFloat, followersHeight: CGFloat, totalHeight: CGFloat) {
@@ -619,8 +624,8 @@ final class TimelineUserRowContentUIView: UIView, ManualLayoutMeasurable, Timeli
 
         let bioHeight: CGFloat
         if showsBio {
-            bioView.prepareForFitting(width: width)
-            bioHeight = ceil(bioView.timelineHeight(for: width) ?? childHeight(of: bioView, for: width))
+            let size = bioLabel.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude))
+            bioHeight = ceil(size.height)
             if bioHeight > 0 {
                 totalHeight += Self.bioSpacing + bioHeight
             }
@@ -654,7 +659,7 @@ final class TimelineUserRowContentUIView: UIView, ManualLayoutMeasurable, Timeli
 
         if showsBio && metrics.bioHeight > 0 {
             y += Self.bioSpacing
-            bioView.frame = CGRect(x: 0, y: y, width: width, height: metrics.bioHeight)
+            bioLabel.frame = CGRect(x: 0, y: y, width: width, height: metrics.bioHeight)
             y += metrics.bioHeight
         }
 

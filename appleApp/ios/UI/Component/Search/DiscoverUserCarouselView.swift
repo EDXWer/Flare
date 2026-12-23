@@ -35,8 +35,6 @@ struct DiscoverUserCarouselView: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 12)
                 .padding(.horizontal, 16)
-                .modifier(SearchCardSurface(cornerRadius: 18))
-                .padding(.horizontal, 16)
             }
             .padding(.vertical, 6)
         case .success(let success):
@@ -54,6 +52,9 @@ struct DiscoverUserCarouselView: View {
                             } else {
                                 DiscoverUserCardPlaceholder()
                                     .frame(width: 250)
+                                    .onAppear {
+                                        _ = success.get(index: Int32(index))
+                                    }
                             }
                         }
 

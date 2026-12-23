@@ -36,8 +36,6 @@ struct DiscoverHashtagFlowView: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 12)
                 .padding(.horizontal, 16)
-                .modifier(SearchCardSurface(cornerRadius: 18))
-                .padding(.horizontal, 16)
             }
             .padding(.vertical, 6)
         case .success(let success):
@@ -75,6 +73,9 @@ struct DiscoverHashtagFlowView: View {
                             DiscoverHashtagPlaceholderChip(
                                 width: Self.placeholderWidths[index % Self.placeholderWidths.count]
                             )
+                            .onAppear {
+                                _ = success.get(index: Int32(index))
+                            }
                         }
                     }
 

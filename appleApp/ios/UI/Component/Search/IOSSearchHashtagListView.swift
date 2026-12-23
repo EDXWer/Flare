@@ -35,7 +35,7 @@ struct IOSSearchHashtagListView: View {
                 .padding(.vertical, 24)
             case .success(let success):
                 VStack(spacing: 12) {
-                    VStack(spacing: 0) {
+                    LazyVStack(spacing: 0) {
                         ForEach(0..<Int(success.itemCount), id: \.self) { index in
                             if index > 0 {
                                 Divider()
@@ -77,6 +77,9 @@ struct IOSSearchHashtagListView: View {
                                 }
                             } else {
                                 SearchHashtagLoadingRow()
+                                    .onAppear {
+                                        _ = success.get(index: Int32(index))
+                                    }
                             }
                         }
                     }
