@@ -52,6 +52,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.TimeZoneContext
 import kotlinx.datetime.toLocalDateTime
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
@@ -531,7 +532,7 @@ internal class PluginExtensionServiceV1(
                     val date =
                         now()
                             .toLocalDateTime(
-                                action.dailyTimeZone?.let(TimeZone::of) ?: TimeZone.currentSystemDefault(),
+                                action.dailyTimeZone?.let(TimeZoneContext.System::get) ?: TimeZoneContext.System.currentTimeZone(),
                             ).date
                             .toString()
                     if (automatic &&

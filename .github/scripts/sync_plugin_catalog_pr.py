@@ -13,12 +13,23 @@ from pathlib import Path
 from typing import Callable, Collection, Dict, List, Optional, Set
 from urllib.parse import quote
 
+_SCRIPT_DIR = str(Path(__file__).resolve().parent)
+if _SCRIPT_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPT_DIR)
+
+from update_plugin_catalog import (  # noqa: E402
+    LOCALIZATION_FIELDS,
+    MAX_CATALOG_BYTES,
+    RELEASE_FIELDS,
+    apply_overrides_to_entry,
+    load_overrides,
+)
+
 
 PR_TITLE = "chore(plugin): update plugin catalog versions"
 COMMIT_MESSAGE = "chore(plugin): update plugin catalog versions"
 BOT_NAME = "github-actions[bot]"
 BOT_EMAIL = "41898282+github-actions[bot]@users.noreply.github.com"
-RELEASE_FIELDS = ("version", "updatedAt", "commitSha")
 AUTO_MERGE_NON_FATAL_HINTS = (
     "clean status",
     "auto merge is not allowed",
@@ -75,42 +86,78 @@ def git_auth_env(
     return env
 
 
+def _fields_snapshot(entry: dict, fields: Collection[str]) -> tuple:
+    return tuple(entry.get(field) for field in fields)
+
+
+def _copy_fields(source: dict, target: dict, fields: Collection[str]) -> None:
+    for field in fields:
+        if field in source:
+            target[field] = source[field]
+        else:
+            target.pop(field, None)
+
+
+def _localization_summary(prev: Optional[dict], entry: dict) -> str:
+    old_default = prev.get("defaultLocale") if prev else None
+    new_default = entry.get("defaultLocale")
+    old_locs = (prev.get("localizations") if prev else None) or {}
+    new_locs = entry.get("localizations") or {}
+    changed_locales = sorted(
+        (tag for tag in (set(old_locs) | set(new_locs)) if old_locs.get(tag) != new_locs.get(tag)),
+        key=lambda tag: tag.lower(),
+    )
+    parts: List[str] = []
+    if changed_locales:
+        locale_list = ", ".join(f"`{tag}`" for tag in changed_locales)
+        parts.append(f"updated localizations ({locale_list})")
+    if old_default != new_default:
+        default_delta = f"`{old_default or 'none'}` -> `{new_default or 'none'}`"
+        if parts:
+            parts.append(f"defaultLocale {default_delta}")
+        else:
+            parts.append(f"updated defaultLocale {default_delta}")
+    return ", ".join(parts)
+
+
 def summarize_changes(before: dict, after: dict) -> List[str]:
     before_by_id = {entry["id"]: entry for entry in before.get("plugins", [])}
     changes: List[str] = []
     for entry in after.get("plugins", []):
         prev = before_by_id.get(entry["id"])
-        old_version = prev.get("version") if prev else None
-        new_version = entry.get("version")
-        old_updated = prev.get("updatedAt") if prev else None
-        new_updated = entry.get("updatedAt")
-        old_sha = prev.get("commitSha") if prev else None
-        new_sha = entry.get("commitSha")
-
-        if prev is not None and (old_version, old_updated, old_sha) == (new_version, new_updated, new_sha):
+        release_changed = prev is None or _fields_snapshot(prev, RELEASE_FIELDS) != _fields_snapshot(entry, RELEASE_FIELDS)
+        loc_changed = prev is None or _fields_snapshot(prev, LOCALIZATION_FIELDS) != _fields_snapshot(entry, LOCALIZATION_FIELDS)
+        if not release_changed and not loc_changed:
             continue
 
+        loc_summary = _localization_summary(prev, entry) if loc_changed else ""
+        if not release_changed:
+            changes.append(f"- **{entry['name']}** (`{entry['id']}`): {loc_summary}")
+            continue
+
+        old_version = prev.get("version") if prev else None
+        new_version = entry.get("version")
+        new_updated = entry.get("updatedAt")
+        new_sha = entry.get("commitSha")
         updated_label = new_updated or "unknown"
         if old_version != new_version:
-            changes.append(
-                f"- **{entry['name']}** (`{entry['id']}`): "
-                f"`{old_version or 'none'}` -> `{new_version or 'none'}` (updated {updated_label})"
-            )
+            detail = f"`{old_version or 'none'}` -> `{new_version or 'none'}` (updated {updated_label})"
         else:
             short_sha = (new_sha or "")[:7]
             sha_part = f", `{short_sha}`" if short_sha else ""
-            changes.append(
-                f"- **{entry['name']}** (`{entry['id']}`): "
-                f"`{new_version or 'none'}` (updated {updated_label}{sha_part})"
-            )
+            detail = f"`{new_version or 'none'}` (updated {updated_label}{sha_part})"
+        if loc_summary:
+            detail = f"{detail}; {loc_summary}"
+        changes.append(f"- **{entry['name']}** (`{entry['id']}`): {detail}")
     return changes
 
 
 def render_pr_body(changes: List[str], base_branch: str = "master") -> str:
-    bullets = "\n".join(changes) if changes else "- Updated plugin catalog release metadata."
+    bullets = "\n".join(changes) if changes else "- Updated plugin catalog release and localization metadata."
     return (
-        "Refreshes checked-in plugin catalog release metadata (`version`, `updatedAt`, `commitSha`) "
-        "from each plugin's latest stable tag.\n\n"
+        "Refreshes checked-in plugin catalog release and localization metadata "
+        "(`version`, `updatedAt`, `commitSha`, `defaultLocale`, `localizations`) "
+        "from each plugin's latest stable tag and configured overrides.\n\n"
         "### Changes\n"
         f"{bullets}\n\n"
         f"Auto-merge is enabled on this pull request; approve once to merge into `{base_branch}`.\n"
@@ -233,10 +280,6 @@ def _enable_auto_merge(pr_url: str, gh: Callable[[List[str]], str]) -> None:
         raise
 
 
-def _release_snapshot(entry: dict) -> tuple:
-    return tuple(entry.get(field) for field in RELEASE_FIELDS)
-
-
 def _preserve_pending_failed_entries(
     repo: Path,
     rel_path: str,
@@ -245,6 +288,7 @@ def _preserve_pending_failed_entries(
     remote_oid: str,
     failed_ids: Set[str],
     env: Optional[Dict[str, str]] = None,
+    overrides: Optional[Dict[str, dict]] = None,
 ) -> bytes:
     merge_base_proc = _git("merge-base", "HEAD", remote_oid, cwd=repo, env=env, check=False)
     if merge_base_proc.returncode != 0:
@@ -275,21 +319,29 @@ def _preserve_pending_failed_entries(
         merge_base_entry = merge_base_by_key.get(key)
         if head_entry is None or pr_entry is None or merge_base_entry is None:
             continue
-        if _release_snapshot(merge_base_entry) != _release_snapshot(head_entry):
-            continue
-        if _release_snapshot(pr_entry) == _release_snapshot(head_entry):
-            continue
-        for field in RELEASE_FIELDS:
-            if field in pr_entry:
-                entry[field] = pr_entry[field]
-            else:
-                entry.pop(field, None)
-        changed = True
+        entry_changed = False
+        for fields in (RELEASE_FIELDS, LOCALIZATION_FIELDS):
+            if (
+                _fields_snapshot(merge_base_entry, fields) == _fields_snapshot(head_entry, fields)
+                and _fields_snapshot(pr_entry, fields) != _fields_snapshot(head_entry, fields)
+            ):
+                _copy_fields(pr_entry, entry, fields)
+                entry_changed = True
+        plugin_override = overrides.get(entry["id"]) if overrides else None
+        if overrides is not None and (entry_changed or plugin_override is not None):
+            before_loc = _fields_snapshot(entry, LOCALIZATION_FIELDS)
+            apply_overrides_to_entry(entry, plugin_override)
+            if _fields_snapshot(entry, LOCALIZATION_FIELDS) != before_loc:
+                entry_changed = True
+        if entry_changed:
+            changed = True
 
     if not changed:
         return current_bytes
 
     serialized = (json.dumps(current_catalog, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+    if len(serialized) > MAX_CATALOG_BYTES:
+        raise ValueError("Merged plugin catalog exceeds 1 MiB")
     (repo / rel_path).write_bytes(serialized)
     return serialized
 
@@ -302,6 +354,7 @@ def sync_pr(
     token: Optional[str],
     gh_runner: Optional[Callable[[List[str], Path, Dict[str, str]], str]] = None,
     failed_plugins: Optional[Collection[str]] = None,
+    overrides_path: Optional[str] = None,
 ) -> str:
     runner = gh_runner or _default_gh_runner
     rel_path = Path(catalog_path).as_posix()
@@ -318,6 +371,17 @@ def sync_pr(
     head_bytes = _git("show", f"HEAD:{rel_path}", cwd=repo, text=False).stdout
     current_bytes = (repo / rel_path).read_bytes()
 
+    overrides: Optional[Dict[str, dict]] = None
+    if overrides_path:
+        resolved_overrides = Path(overrides_path)
+        if not resolved_overrides.is_absolute():
+            resolved_overrides = repo / resolved_overrides
+        current_catalog = json.loads(current_bytes.decode("utf-8"))
+        overrides = load_overrides(
+            resolved_overrides,
+            [entry["id"] for entry in current_catalog.get("plugins", [])],
+        )
+
     endpoint = (
         "repos/{owner}/{repo}/pulls?state=open"
         f"&base={quote(base_branch, safe='')}"
@@ -333,7 +397,14 @@ def sync_pr(
         remote_fetched = True
         if remote_oid is not None:
             current_bytes = _preserve_pending_failed_entries(
-                repo, rel_path, head_bytes, current_bytes, remote_oid, failed_ids, env=auth_env
+                repo,
+                rel_path,
+                head_bytes,
+                current_bytes,
+                remote_oid,
+                failed_ids,
+                env=auth_env,
+                overrides=overrides,
             )
 
     if current_bytes == head_bytes:
@@ -409,6 +480,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--base", default="master", help="Base branch for the pull request")
     parser.add_argument("--branch", default="chore/update-plugin-catalog", help="Head branch for the pull request")
     parser.add_argument("--repo", default=".", help="Git repository root")
+    parser.add_argument("--overrides", help="Optional JSON path with manual plugin localization overrides")
     parser.add_argument("--refresh-report", help="Optional JSON report from update_plugin_catalog.py --report")
     args = parser.parse_args(argv)
 
@@ -426,6 +498,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             pr_branch=args.branch,
             token=token,
             failed_plugins=failed_plugins,
+            overrides_path=args.overrides,
         )
     except subprocess.CalledProcessError as error:
         details = error.stderr or error.output or str(error)

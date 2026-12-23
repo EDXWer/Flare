@@ -560,6 +560,7 @@ internal fun PluginMarketplaceList(
     modifier: Modifier = Modifier,
 ) {
     val uriHandler = LocalUriHandler.current
+    val localeTag = Locale.getDefault().toLanguageTag()
     val listState = rememberLazyListState()
     Box(modifier) {
         FlareScrollBar(state = listState) {
@@ -619,8 +620,10 @@ internal fun PluginMarketplaceList(
                 ) { entry ->
                     val iconPath by produceState<String?>(null, entry.icon) { value = state.icon(entry) }
                     val managed = state.isManaged(entry.id)
+                    val localizedName = entry.localizedName(localeTag)
+                    val localizedDescription = entry.localizedDescription(localeTag)
                     PluginListCard(
-                        name = entry.name,
+                        name = localizedName,
                         iconPath = iconPath,
                         actions = {
                             if (managed) {
@@ -649,15 +652,15 @@ internal fun PluginMarketplaceList(
                                 SubtleButton(onClick = { isFlyoutVisible = !isFlyoutVisible }, iconOnly = true) {
                                     FAIcon(
                                         FontAwesomeIcons.Solid.EllipsisVertical,
-                                        contentDescription = "${stringResource(Res.string.more)}: ${entry.name}",
+                                        contentDescription = "${stringResource(Res.string.more)}: $localizedName",
                                     )
                                 }
                             }
                         },
                     ) {
                         PluginRepositoryLink(entry.repositoryFullName, entry.repositoryWebUrl)
-                        if (entry.description.isNotBlank()) {
-                            Text(entry.description, style = FluentTheme.typography.body, color = FluentTheme.colors.text.text.secondary)
+                        if (localizedDescription.isNotBlank()) {
+                            Text(localizedDescription, style = FluentTheme.typography.body, color = FluentTheme.colors.text.text.secondary)
                         }
                         PluginReleaseInfo(entry.version, entry.updatedAt)
                         if (managed && !state.isInstalled(entry.id)) {

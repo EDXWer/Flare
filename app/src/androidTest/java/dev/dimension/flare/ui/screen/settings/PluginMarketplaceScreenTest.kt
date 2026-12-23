@@ -1,6 +1,9 @@
 package dev.dimension.flare.ui.screen.settings
 
+import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Bitmap
+import android.os.LocaleList
 import android.view.View
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -8,6 +11,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.test.SemanticsNodeInteractionsProvider
@@ -41,6 +46,7 @@ import dev.dimension.flare.feature.plugin.management.PluginManagementItemV1
 import dev.dimension.flare.feature.plugin.management.PluginManagementStateV1
 import dev.dimension.flare.feature.plugin.management.PluginMarketplacePresenter
 import dev.dimension.flare.feature.plugin.marketplace.PluginMarketplaceEntryV1
+import dev.dimension.flare.feature.plugin.marketplace.PluginMarketplaceLocalizationV1
 import dev.dimension.flare.ui.component.LocalGlobalAppearance
 import dev.dimension.flare.ui.component.LocalTimelineAppearance
 import dev.dimension.flare.ui.model.UiText
@@ -48,6 +54,7 @@ import dev.dimension.flare.ui.theme.FlareTheme
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -57,6 +64,7 @@ import java.io.IOException
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import java.util.Locale
 
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 class PluginMarketplaceScreenTest {
@@ -350,6 +358,91 @@ class PluginMarketplaceScreenTest {
         compose.runOnIdle { pluginsFlow.value = listOf(entry.copy(version = null)) }
         compose.onNodeWithText(metadata("0.1.11", 11).substringAfter(" · ")).assertIsDisplayed()
         compose.onNodeWithText(" · ", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun marketplaceDisplaysLocalizedMetadataAndHandlesLocaleChanges() {
+        val emptyLocaleTag =
+            configurationLocaleTag(
+                Configuration().apply {
+                    setLocales(LocaleList.getEmptyLocaleList())
+                },
+            )
+        assertTrue(emptyLocaleTag.isNotBlank())
+
+        val localizedEntry =
+            entry.copy(
+                localizations =
+                    mapOf(
+                        "en" to PluginMarketplaceLocalizationV1(name = "Zhihu", description = "English summary"),
+                        "zh-Hans" to PluginMarketplaceLocalizationV1(name = "知乎", description = "中文简介"),
+                    ),
+            )
+        var activeLocale by mutableStateOf(Locale.US)
+        val usContext = localizedContext(Locale.US)
+        val zhContext = localizedContext(Locale.SIMPLIFIED_CHINESE)
+
+        compose.setContent {
+            val items by remember { flowOf(listOf(localizedEntry)) }.collectPagingState()
+            val marketplaceState =
+                fakeMarketplaceState(
+                    items = items,
+                    management = PluginManagementStateV1(),
+                    query = "",
+                    onQuery = {},
+                    onRefresh = {},
+                    onInstall = {},
+                    onIcon = { null },
+                )
+            val configuration =
+                remember(activeLocale) {
+                    Configuration(context.resources.configuration).apply {
+                        setLocales(LocaleList(activeLocale))
+                    }
+                }
+            val localized =
+                remember(configuration) {
+                    context.createConfigurationContext(configuration)
+                }
+            CompositionLocalProvider(
+                LocalConfiguration provides configuration,
+                LocalResources provides localized.resources,
+                LocalGlobalAppearance provides GlobalAppearance(),
+                LocalTimelineAppearance provides TimelineAppearance(),
+                LocalUriHandler provides
+                    object : UriHandler {
+                        override fun openUri(uri: String) {
+                            openedUrl = uri
+                        }
+                    },
+            ) {
+                FlareTheme(darkTheme = false, dynamicColor = false) {
+                    PluginMarketplaceList(
+                        state = marketplaceState,
+                        onInstall = {},
+                        onManage = {},
+                    )
+                }
+            }
+        }
+
+        compose.onNodeWithText("Zhihu").assertIsDisplayed()
+        compose.onNodeWithText("English summary").assertIsDisplayed()
+        compose.onNodeWithContentDescription("${usContext.getString(R.string.more)}: Zhihu").assertIsDisplayed()
+
+        compose.runOnIdle { activeLocale = Locale.SIMPLIFIED_CHINESE }
+
+        compose.onNodeWithText("知乎").assertIsDisplayed()
+        compose.onNodeWithText("中文简介").assertIsDisplayed()
+        compose.onNodeWithContentDescription("${zhContext.getString(R.string.more)}: 知乎").assertIsDisplayed()
+    }
+
+    private fun localizedContext(locale: Locale): Context {
+        val configuration =
+            Configuration(context.resources.configuration).apply {
+                setLocales(LocaleList(locale))
+            }
+        return context.createConfigurationContext(configuration)
     }
 
     private fun metadata(

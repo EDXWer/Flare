@@ -678,6 +678,8 @@
     <string name="clear_search">Wyczyść wyszukiwanie</string>
     <string name="collapsed">Zwinięte</string>
     <string name="compose_add_media">Dodaj obraz lub film</string>
+    <string name="compose_media_picker_photos_and_videos">Zdjęcia i filmy</string>
+    <string name="compose_media_picker_files">Pliki</string>
     <string name="compose_add_poll_option">Dodaj opcję ankiety</string>
     <string name="compose_change_visibility">Zmień widoczność postu. Obecnie: %1$s</string>
     <string name="compose_disable_content_warning">Usuń ostrzeżenie o treści</string>

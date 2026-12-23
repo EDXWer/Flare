@@ -165,7 +165,73 @@ class PluginMarketplaceTest {
         runBlocking {
             val client = PluginMarketplace(files, MockEngine { respond(File("../../docs/plugins/index.json").readText()) })
             try {
-                assertTrue(client.refresh().plugins.isNotEmpty())
+                val plugins = client.refresh().plugins
+                assertTrue(plugins.isNotEmpty())
+                val byId = plugins.associateBy { it.id }
+
+                val zhihu = assertNotNull(byId["dev.maxlec.zhihu"])
+                assertEquals("Zhihu", zhihu.localizedName("en-US"))
+                assertEquals("知乎", zhihu.localizedName("zh-CN"))
+                assertEquals("知乎", zhihu.localizedName("zh-Hans-CN"))
+                assertEquals("Zhihu", zhihu.localizedName("ja-JP"))
+                assertEquals(
+                    "Zhihu hot list, recommendations, following feed, and answer/article details",
+                    zhihu.localizedDescription("en-US"),
+                )
+                assertEquals("知乎热榜、推荐、关注动态与回答/文章详情", zhihu.localizedDescription("zh-CN"))
+                assertEquals("知乎热榜、推荐、关注动态与回答/文章详情", zhihu.localizedDescription("zh-Hans-CN"))
+                assertEquals(
+                    "Zhihu hot list, recommendations, following feed, and answer/article details",
+                    zhihu.localizedDescription("ja-JP"),
+                )
+
+                val tieba = assertNotNull(byId["dev.maxlec.tieba"])
+                assertEquals("Baidu Tieba", tieba.localizedName("en-US"))
+                assertEquals("贴吧", tieba.localizedName("zh-CN"))
+                assertEquals("贴吧", tieba.localizedName("zh-Hans-CN"))
+                assertEquals("Baidu Tieba", tieba.localizedName("ja-JP"))
+                assertEquals(
+                    "Read-only Baidu Tieba browsing with guest access, forum/post search, " +
+                        "and nested comment replies (requires Flare 1.8.1+)",
+                    tieba.localizedDescription("en-US"),
+                )
+                assertEquals(
+                    "百度贴吧只读浏览，支持游客访问、搜吧搜帖与楼中楼阅读（需 Flare 1.8.1+）",
+                    tieba.localizedDescription("zh-CN"),
+                )
+                assertEquals(
+                    "百度贴吧只读浏览，支持游客访问、搜吧搜帖与楼中楼阅读（需 Flare 1.8.1+）",
+                    tieba.localizedDescription("zh-Hans-CN"),
+                )
+                assertEquals(
+                    "Read-only Baidu Tieba browsing with guest access, forum/post search, " +
+                        "and nested comment replies (requires Flare 1.8.1+)",
+                    tieba.localizedDescription("ja-JP"),
+                )
+
+                val reddit = assertNotNull(byId["dev.maxlec.reddit"])
+                assertEquals("Reddit", reddit.localizedName("en-US"))
+                assertEquals("Reddit", reddit.localizedName("zh-CN"))
+                assertEquals("Reddit", reddit.localizedName("zh-Hans-CN"))
+                assertEquals("Reddit", reddit.localizedName("ja-JP"))
+                assertEquals(
+                    "Read-only Reddit browsing: home, popular, subscribed communities, " +
+                        "sorted and nested comments, search, profiles, and notifications",
+                    reddit.localizedDescription("en-US"),
+                )
+                assertEquals(
+                    "Reddit 只读浏览：首页、热门、订阅社区、评论排序与楼中楼、搜索、主页与通知",
+                    reddit.localizedDescription("zh-CN"),
+                )
+                assertEquals(
+                    "Reddit 只读浏览：首页、热门、订阅社区、评论排序与楼中楼、搜索、主页与通知",
+                    reddit.localizedDescription("zh-Hans-CN"),
+                )
+                assertEquals(
+                    "Read-only Reddit browsing: home, popular, subscribed communities, " +
+                        "sorted and nested comments, search, profiles, and notifications",
+                    reddit.localizedDescription("ja-JP"),
+                )
             } finally {
                 client.close()
             }
@@ -540,6 +606,235 @@ class PluginMarketplaceTest {
                 client.close()
             }
         }
+
+    @Test
+    fun localizedNameAndDescriptionResolveBcp47BidirectionalChineseAndFallbacks() {
+        val entry =
+            PluginMarketplaceEntryV1(
+                id = "dev.maxlec.zhihu",
+                name = "知乎",
+                description = "默认中文",
+                repository = "https://github.com/anamaxlec/flare-zhihu-plugin",
+                icon = "",
+                defaultLocale = "ja",
+                localizations =
+                    mapOf(
+                        "zh-Hans-CN" to PluginMarketplaceLocalizationV1("知乎简中", "简中简介"),
+                        "zh-Hant-TW" to PluginMarketplaceLocalizationV1("知乎繁中", "繁中简介"),
+                        "en-US" to PluginMarketplaceLocalizationV1("Zhihu", "English desc"),
+                        "ja" to PluginMarketplaceLocalizationV1("知乎JA", "日本語説明"),
+                        "pt" to PluginMarketplaceLocalizationV1("Zhihu PT", null),
+                    ),
+            )
+
+        for (locale in listOf("zh-CN", "zh-SG", "zh-Hans", "zh-Hans-CN", "zh-Hans-US", "zh_Hans_CN@calendar=chinese", "zh")) {
+            assertEquals("知乎简中", entry.localizedName(locale), "name for $locale")
+            assertEquals("简中简介", entry.localizedDescription(locale), "description for $locale")
+        }
+        for (locale in listOf("zh-TW", "zh-HK", "zh-MO", "zh-Hant", "zh-Hant-TW", "zh-Hant-HK", "zh-Hant-US")) {
+            assertEquals("知乎繁中", entry.localizedName(locale), "name for $locale")
+            assertEquals("繁中简介", entry.localizedDescription(locale), "description for $locale")
+        }
+
+        // Reverse direction: region-only catalog keys matched by script-tagged user locales, preferring zh-CN / zh-TW.
+        val regionalZhEntry =
+            entry.copy(
+                defaultLocale = "en",
+                localizations =
+                    mapOf(
+                        "zh-SG" to PluginMarketplaceLocalizationV1("知乎新加坡"),
+                        "zh-CN" to PluginMarketplaceLocalizationV1("知乎大陆"),
+                        "zh-HK" to PluginMarketplaceLocalizationV1("知乎香港"),
+                        "zh-TW" to PluginMarketplaceLocalizationV1("知乎台灣"),
+                        "en" to PluginMarketplaceLocalizationV1("Zhihu"),
+                    ),
+            )
+        assertEquals("知乎大陆", regionalZhEntry.localizedName("zh-Hans-US"))
+        assertEquals("知乎大陆", regionalZhEntry.localizedName("zh"))
+        assertEquals("知乎台灣", regionalZhEntry.localizedName("zh-Hant-US"))
+        assertEquals("知乎大陆", regionalZhEntry.localizedName("zh-Hans-CN"))
+        assertEquals("知乎台灣", regionalZhEntry.localizedName("zh-Hant-TW"))
+
+        // Non-hans/hant Chinese tags check exact match first, and singleton subtags (u/x/t) are not misclassified.
+        val zhExtendedEntry =
+            entry.copy(
+                defaultLocale = "en",
+                localizations =
+                    mapOf(
+                        "zh-US" to PluginMarketplaceLocalizationV1("知乎美国"),
+                        "zh-Hans" to PluginMarketplaceLocalizationV1("知乎简中"),
+                        "zh-Hant" to PluginMarketplaceLocalizationV1("知乎繁中"),
+                        "en" to PluginMarketplaceLocalizationV1("Zhihu"),
+                    ),
+            )
+        assertEquals("知乎美国", zhExtendedEntry.localizedName("zh-US"))
+        assertEquals("知乎简中", zhExtendedEntry.localizedName("zh-u-rg-twzzzz"))
+        assertEquals("知乎简中", zhExtendedEntry.localizedName("zh-x-hant"))
+
+        // Strict no-crossover between zh-Hant and zh-Hans.
+        val hansAndEnOnly =
+            entry.copy(
+                defaultLocale = "zh-Hans",
+                localizations =
+                    mapOf(
+                        "en" to PluginMarketplaceLocalizationV1("Zhihu"),
+                        "zh-Hans" to PluginMarketplaceLocalizationV1("知乎简中"),
+                    ),
+            )
+        assertEquals("Zhihu", hansAndEnOnly.localizedName("zh-TW"))
+
+        val hansOnlyDefault =
+            entry.copy(
+                defaultLocale = "zh-Hans",
+                localizations = mapOf("zh-Hans" to PluginMarketplaceLocalizationV1("知乎简中")),
+            )
+        assertEquals("知乎简中", hansOnlyDefault.localizedName("zh-TW"))
+
+        val bareZhAndEn =
+            entry.copy(
+                defaultLocale = "en",
+                localizations =
+                    mapOf(
+                        "zh" to PluginMarketplaceLocalizationV1("知乎通用"),
+                        "en" to PluginMarketplaceLocalizationV1("Zhihu"),
+                    ),
+            )
+        assertEquals("知乎通用", bareZhAndEn.localizedName("zh-TW"))
+
+        // Mixed script+region Chinese tags must not cross scripts via zh-$region.
+        val mixedScriptEntry =
+            entry.copy(
+                defaultLocale = "en",
+                localizations =
+                    mapOf(
+                        "zh-CN" to PluginMarketplaceLocalizationV1("知乎简中"),
+                        "zh-TW" to PluginMarketplaceLocalizationV1("知乎繁中"),
+                        "en" to PluginMarketplaceLocalizationV1("Zhihu"),
+                    ),
+            )
+        assertEquals("知乎繁中", mixedScriptEntry.localizedName("zh-Hant-CN"))
+        assertEquals("知乎简中", mixedScriptEntry.localizedName("zh-Hans-TW"))
+        assertEquals("Zhihu", mixedScriptEntry.copy(localizations = mixedScriptEntry.localizations - "zh-TW").localizedName("zh-Hant-CN"))
+        assertEquals("Zhihu", mixedScriptEntry.copy(localizations = mixedScriptEntry.localizations - "zh-CN").localizedName("zh-Hans-TW"))
+
+        // Non-zh matching & independent field fallback.
+        assertEquals("Zhihu PT", entry.localizedName("pt-BR"))
+        assertEquals("English desc", entry.localizedDescription("pt-BR"))
+        for (locale in listOf("en", "en-GB", "en_US_POSIX@rg=cnzzzz")) {
+            assertEquals("Zhihu", entry.localizedName(locale), "name for $locale")
+            assertEquals("English desc", entry.localizedDescription(locale), "description for $locale")
+        }
+        for (locale in listOf("fr-FR", "", "C", "POSIX")) {
+            assertEquals("Zhihu", entry.localizedName(locale), "name for $locale")
+            assertEquals("English desc", entry.localizedDescription(locale), "description for $locale")
+        }
+
+        val noEnglishEntry =
+            entry.copy(
+                defaultLocale = "ja",
+                localizations = mapOf("ja" to PluginMarketplaceLocalizationV1("知乎JA", "日本語説明")),
+            )
+        assertEquals("知乎JA", noEnglishEntry.localizedName("fr-FR"))
+        assertEquals("日本語説明", noEnglishEntry.localizedDescription("fr-FR"))
+
+        val emptyLocalizationsEntry = entry.copy(localizations = emptyMap())
+        assertEquals("知乎", emptyLocalizationsEntry.localizedName("fr-FR"))
+        assertEquals("默认中文", emptyLocalizationsEntry.localizedDescription("fr-FR"))
+    }
+
+    @Test
+    fun lenientValidationSanitizesBadLocalizationsAndPreservesValidPartialFieldsAndLegacyCache() =
+        runBlocking {
+            val oversizedDescription = "x".repeat(4097)
+            val extraLocales =
+                (1..35).joinToString(",") { index ->
+                    val suffix = ('a' + (index % 26))
+                    val prefix = ('a' + (index / 26))
+                    """"x$prefix$suffix":{"name":"Extra $index"}"""
+                }
+            val rawEntry =
+                """
+                {
+                  "id":"example.plugin",
+                  "name":"Example",
+                  "description":"Example plugin",
+                  "repository":"https://github.com/owner/repo",
+                  "icon":"https://raw.githubusercontent.com/owner/repo/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/icon.png",
+                  "defaultLocale":"bad locale!",
+                  "localizations":{
+                    "not_a valid":{"name":"Bad Key"},
+                    "en":{"name":"First EN","description":"First EN desc"},
+                    "EN":{"name":"Duplicate EN","description":"Duplicate EN desc"},
+                    "fr":{"name":"\u0007Bad","description":"Description française"},
+                    "de":{"name":"   ","description":"Deutsch"},
+                    "es":{"name":"  ","description":""},
+                    "it":{"name":"Italiano","description":"$oversizedDescription"},
+                    $extraLocales
+                  }
+                }
+                """.trimIndent()
+            val payload = """{"schemaVersion":1,"plugins":[$rawEntry]}"""
+            val client = PluginMarketplace(files, MockEngine { respond(payload) })
+            try {
+                val entry = client.refresh().plugins.single()
+                assertNull(entry.defaultLocale)
+                assertEquals(32, entry.localizations.size)
+                assertEquals(PluginMarketplaceLocalizationV1("First EN", "First EN desc"), entry.localizations["en"])
+                assertNull(entry.localizations["EN"])
+                assertNull(entry.localizations["not_a valid"])
+                assertEquals(PluginMarketplaceLocalizationV1(null, "Description française"), entry.localizations["fr"])
+                assertEquals("Description française", entry.localizedDescription("fr"))
+                assertEquals("First EN", entry.localizedName("fr"))
+                assertEquals(PluginMarketplaceLocalizationV1(null, "Deutsch"), entry.localizations["de"])
+                assertNull(entry.localizations["es"])
+                assertEquals(PluginMarketplaceLocalizationV1("Italiano", null), entry.localizations["it"])
+                assertEquals("Italiano", entry.localizedName("it"))
+                assertEquals("First EN desc", entry.localizedDescription("it"))
+            } finally {
+                client.close()
+            }
+
+            // Legacy cache without defaultLocale or localizations must still load cleanly.
+            val cacheDir = files.directory("plugin-marketplace-v1")
+            FileSystem.SYSTEM.createDirectories(cacheDir)
+            FileSystem.SYSTEM.write(cacheDir / "catalog.json") {
+                writeUtf8("""{"fetchedAt":1000,"catalog":$CATALOG}""")
+            }
+            val legacyReader = PluginMarketplace(files, MockEngine { error("Legacy cache read must not hit network") })
+            try {
+                val cachedEntry = assertNotNull(legacyReader.cachedCatalog()).plugins.single()
+                assertNull(cachedEntry.defaultLocale)
+                assertEquals(emptyMap(), cachedEntry.localizations)
+            } finally {
+                legacyReader.close()
+            }
+        }
+
+    @Test
+    fun searchMatchesAllLocalizedNamesAndDescriptionsWithoutMatchingLocaleKeysOrDefaultLocale() {
+        val entry =
+            PluginMarketplaceEntryV1(
+                id = "dev.maxlec.zhihu",
+                name = "知乎",
+                description = "中文简介",
+                repository = "https://github.com/anamaxlec/flare-zhihu-plugin",
+                icon = "",
+                defaultLocale = "zh-Hans",
+                localizations =
+                    mapOf(
+                        "en" to PluginMarketplaceLocalizationV1("Zhihu", "Trending Q&A"),
+                        "ja" to PluginMarketplaceLocalizationV1("知乎日本", "トレンド"),
+                        "zz" to PluginMarketplaceLocalizationV1("Q&A Feed", "Forum"),
+                    ),
+            )
+        assertTrue(entry.matchesQuery("Zhihu"))
+        assertTrue(entry.matchesQuery("trending q&a"))
+        assertTrue(entry.matchesQuery("トレンド"))
+        assertTrue(entry.matchesQuery("知乎"))
+        assertFalse(entry.matchesQuery("zh-Hans"))
+        assertFalse(entry.matchesQuery("zz"))
+        assertFalse(entry.matchesQuery("ja"))
+    }
 }
 
 private val ENTRY =

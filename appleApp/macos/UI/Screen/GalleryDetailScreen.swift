@@ -266,14 +266,18 @@ private struct GalleryInfoCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             GalleryMetadataRow(detail: detail)
-            if let translationBar {
-                TranslationBarView(state: translationBar, onTap: onTranslationBarClick)
-            }
-            if let content = detail.content {
-                RichText(text: content)
-                    .lineSpacing(1)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .fixedSize(horizontal: false, vertical: true)
+            if translationBar != nil || detail.content != nil {
+                VStack(alignment: .leading, spacing: 4) {
+                    if let translationBar {
+                        TranslationBarView(state: translationBar, onTap: onTranslationBarClick)
+                    }
+                    if let content = detail.content {
+                        RichText(text: content)
+                            .lineSpacing(1)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
             }
         }
         .padding(.horizontal, 12)

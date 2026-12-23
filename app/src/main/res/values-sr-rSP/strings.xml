@@ -681,6 +681,8 @@
     <string name="clear_search">Обриши претрагу</string>
     <string name="collapsed">Скупљено</string>
     <string name="compose_add_media">Додај слику или видео</string>
+    <string name="compose_media_picker_photos_and_videos">Фотографије и видео записи</string>
+    <string name="compose_media_picker_files">Датотеке</string>
     <string name="compose_add_poll_option">Додај опцију анкете</string>
     <string name="compose_change_visibility">Промени видљивост објаве. Тренутно: %1$s</string>
     <string name="compose_disable_content_warning">Уклони упозорење о садржају</string>

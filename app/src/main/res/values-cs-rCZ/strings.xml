@@ -678,6 +678,8 @@
     <string name="clear_search">Vymazat hledání</string>
     <string name="collapsed">Sbaleno</string>
     <string name="compose_add_media">Přidat obrázek nebo video</string>
+    <string name="compose_media_picker_photos_and_videos">Fotky a videa</string>
+    <string name="compose_media_picker_files">Soubory</string>
     <string name="compose_add_poll_option">Přidat možnost ankety</string>
     <string name="compose_change_visibility">Změnit viditelnost příspěvku. Aktuální: %1$s</string>
     <string name="compose_disable_content_warning">Odstranit upozornění na obsah</string>

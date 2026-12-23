@@ -1,5 +1,6 @@
 package dev.dimension.flare.feature.plugin.marketplace
 
+import dev.dimension.flare.common.Locale
 import dev.dimension.flare.data.io.AppFileStore
 import dev.dimension.flare.data.model.ProxyRef
 import dev.dimension.flare.data.network.proxyHttpClientEngine
@@ -44,6 +45,12 @@ import kotlin.time.Clock
 import kotlin.time.Duration
 
 @Serializable
+public data class PluginMarketplaceLocalizationV1(
+    val name: String? = null,
+    val description: String? = null,
+)
+
+@Serializable
 public data class PluginMarketplaceEntryV1(
     val id: String,
     val name: String,
@@ -53,7 +60,27 @@ public data class PluginMarketplaceEntryV1(
     val version: String? = null,
     val updatedAt: String? = null,
     val commitSha: String? = null,
+    val defaultLocale: String? = null,
+    val localizations: Map<String, PluginMarketplaceLocalizationV1> = emptyMap(),
 ) {
+    public fun localizedName(locale: String = Locale.language): String =
+        resolveMarketplaceLocalizedText(
+            locale = locale,
+            defaultLocale = defaultLocale,
+            localizations = localizations,
+            fallback = name,
+            selector = PluginMarketplaceLocalizationV1::name,
+        )
+
+    public fun localizedDescription(locale: String = Locale.language): String =
+        resolveMarketplaceLocalizedText(
+            locale = locale,
+            defaultLocale = defaultLocale,
+            localizations = localizations,
+            fallback = description,
+            selector = PluginMarketplaceLocalizationV1::description,
+        )
+
     public val ownerHandle: String
         get() =
             repository
@@ -83,7 +110,11 @@ public data class PluginMarketplaceEntryV1(
             name.contains(term, ignoreCase = true) ||
             description.contains(term, ignoreCase = true) ||
             id.contains(term, ignoreCase = true) ||
-            searchableSource.contains(term, ignoreCase = true)
+            searchableSource.contains(term, ignoreCase = true) ||
+            localizations.values.any { localization ->
+                localization.name?.contains(term, ignoreCase = true) == true ||
+                    localization.description?.contains(term, ignoreCase = true) == true
+            }
     }
 }
 
@@ -246,6 +277,8 @@ public class PluginMarketplace(
                                 .parseOrNull(it)
                                 ?.toString() == it
                         },
+                    defaultLocale = sanitizeMarketplaceLocaleTag(entry.defaultLocale),
+                    localizations = sanitizeMarketplaceLocalizations(entry.localizations),
                 )
             }
         return catalog.copy(plugins = entries)

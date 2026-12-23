@@ -37,6 +37,7 @@ import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.scene.DialogSceneStrategy
 import dev.dimension.flare.ui.component.BottomSheetSceneStrategy
 import dev.dimension.flare.ui.component.platform.isBigScreen
+import dev.dimension.flare.ui.component.rememberFullScreenDialogSceneStrategy
 import dev.dimension.flare.ui.screen.article.articleEntryBuilder
 import dev.dimension.flare.ui.screen.bluesky.blueskyEntryBuilder
 import dev.dimension.flare.ui.screen.compose.composeEntryBuilder
@@ -109,6 +110,7 @@ internal fun Router(
                 misskeyEntryBuilder(stableNavigate, stableOnBack)
             }
         }
+    val fullScreenDialogStrategy = rememberFullScreenDialogSceneStrategy<NavKey>()
     val isBigScreen = isBigScreen()
     val isInMultiWindowMode = rememberIsInMultiWindowMode()
     val cornerShape = rememberDeviceCornerShape(isInMultiWindowMode).takeUnless { isBigScreen || isInMultiWindowMode }
@@ -120,8 +122,9 @@ internal fun Router(
         modifier = modifier,
         cornerShape = cornerShape,
         sceneStrategies =
-            remember {
+            remember(fullScreenDialogStrategy, listDetailStrategy) {
                 listOf(
+                    fullScreenDialogStrategy,
                     DialogSceneStrategy(),
                     BottomSheetSceneStrategy(),
                     listDetailStrategy,

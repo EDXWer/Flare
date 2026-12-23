@@ -64,7 +64,8 @@
         </activity>
         <activity
             android:label="@string/compose_title"
-            android:theme="@android:style/Theme.DeviceDefault.Dialog.NoActionBar"
+            android:theme="@style/Theme.Flare.ShortcutCompose"
+            android:windowSoftInputMode="adjustResize"
             android:exported="true"
             android:name=".ui.screen.compose.ShortcutComposeActivity">
             <intent-filter>

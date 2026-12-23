@@ -75,7 +75,7 @@ public object AppearanceKeys {
 
     public object MediaLayout : PerTimeline<AppearanceTimelineMediaLayout>(
         "timeline.media_layout",
-        AppearanceTimelineMediaLayout.Grid,
+        AppearanceTimelineMediaLayout.Auto,
         AppearanceTimelineMediaLayout.serializer(),
     )
 

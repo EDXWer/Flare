@@ -12,7 +12,7 @@ JavaScript methods live under
 | `session-challenge` | `sessionChallenge` | `complete` | None | API v2 account-only interactive WebView challenge recovery; requires `challengeProbes`; no displayable entry; non-auto-granted on upgrade (pair with `account-capabilities/v1`) |
 | `account-capabilities` | `accountCapabilities` | `negotiate` | None | Optional read-only account renegotiation after upgrade; runtime APIs 1 and 2; no displayable entry |
 | `timeline` | `timeline` | `page` | None | Static timelines, including at least one default |
-| `search` | `search` | At least one search operation | `posts`, `profiles`, `discoverPosts`, `discoverProfiles`, `discoverHashtags` | Each supported operation enables its own section |
+| `search` | `search` | At least one search operation | `posts`, `profiles`, `discoverPosts`, `discoverProfiles`, `discoverHashtags`, `searchPage` (API v2, paired with `platform.searchTabs`), `suggest` (API v2) | Each supported operation enables its own section; `searchTabs` + `searchPage` bridges legacy post/profile search when `posts`/`profiles` are omitted |
 | `profile` | `profile` | `byId`, `byHandle` | `timeline`, `following`, `followers` | Profile lookup; tabs additionally require `timeline` and profileTabs |
 | `post` | `post` | `detail` (or `mutate` alone in API v2) | `context`, `delete`, `mutate`, `contextTabs` and `contextPage` (API v2 pair) | Internal post detail (`detail` required), thread context, tabbed detail, and supported semantic actions (`mutate` alone is not a displayable login capability) |
 | `relation` | `relation` | `state`, `mutate` | None | Follow/block/mute controls; nonempty static relationActions |
@@ -99,6 +99,28 @@ lookup methods. Use this for a minimal read-only feed such as the template.
 
 See [recipes](recipes.md) for every service's inputs, result shape, and adaptation
 points, and [the type declarations](../flare-plugin.d.ts) for full signatures.
+
+## API v2 search tabs and suggestions
+
+Declare `platform.searchTabs` and `flare.datasource.search/v1` operation `searchPage`
+together on Host API v2. `searchTabs` defines up to 16 tabs with `kind` in
+`timeline`, `gallery`, `users`, or `hashtags`, optional single `filter`, and
+optional `parameters` copied into `request.page.parameters`. `searchPage` receives
+`{ query, tabId, filterId?, page }` and returns `PageV1<TimelineItemV1>` for
+`timeline`/`gallery`, `PageV1<ProfileV1>` for `users`, or `PageV1<HashtagV1>` for
+`hashtags`.
+
+When a v2 plugin declares `searchTabs` and `searchPage` without legacy `posts` or
+`profiles`, Flare bridges `searchStatus` to the first `timeline`/`gallery` tab and
+`searchUser` to the first `users` tab using that tab's `defaultOptionId`. Legacy
+v1 plugins declaring `posts` and `profiles` continue to expose default `posts` and
+`users` tabs.
+
+Optional API v2 operation `suggest` receives `{ query, limit }` (Host sends
+`limit: 5`) and returns `{ users?, hashtags? }`. Flare caps results to 5 users and
+5 hashtags. For blank queries or errors when `suggest` is declared, Flare returns
+empty suggestions and suppresses the legacy search fallback; when `suggest` is not
+declared, Flare runs its default suggestion fallback.
 
 ## API v2 post detail tabs
 

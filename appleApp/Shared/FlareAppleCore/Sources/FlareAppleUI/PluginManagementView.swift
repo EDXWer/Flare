@@ -1400,7 +1400,28 @@ struct PluginMarketplaceCommunityNoticeView: View {
     }
 }
 
+private func isUsableLocaleIdentifier(_ id: String) -> Bool {
+    let base = id
+        .split(separator: "@", maxSplits: 1, omittingEmptySubsequences: false)[0]
+        .split(separator: ".", maxSplits: 1, omittingEmptySubsequences: false)[0]
+        .trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !base.isEmpty else { return false }
+    let normalized = base.lowercased()
+    return normalized != "c" && !normalized.hasPrefix("posix")
+}
+
+internal func marketplaceLocaleIdentifier(
+    environmentIdentifier: String,
+    preferredLanguages: [String] = Foundation.Locale.preferredLanguages
+) -> String {
+    if isUsableLocaleIdentifier(environmentIdentifier) {
+        return environmentIdentifier
+    }
+    return preferredLanguages.first(where: isUsableLocaleIdentifier) ?? "en"
+}
+
 struct PluginMarketplaceRow: View {
+    @Environment(\.locale) private var locale
     let entry: PluginMarketplaceEntryV1
     let installed: Bool
     let managed: Bool
@@ -1410,11 +1431,28 @@ struct PluginMarketplaceRow: View {
     var onIcon: () async -> String? = { nil }
     @State private var iconPath: String?
 
+    internal static func repositoryMenuAccessibilityLabel(
+        for displayName: String
+    ) -> String {
+        "\(String(localized: "more")): \(displayName)"
+    }
+
+    internal static func repositoryMenuAccessibilityLabel(
+        for entry: PluginMarketplaceEntryV1,
+        localeIdentifier: String
+    ) -> String {
+        let resolvedLocale = marketplaceLocaleIdentifier(environmentIdentifier: localeIdentifier)
+        return repositoryMenuAccessibilityLabel(for: entry.localizedName(locale: resolvedLocale))
+    }
+
     var body: some View {
-        pluginListRow(name: entry.name, iconPath: iconPath ?? "") {
+        let localeIdentifier = marketplaceLocaleIdentifier(environmentIdentifier: locale.identifier)
+        let displayName = entry.localizedName(locale: localeIdentifier)
+        let displayDescription = entry.localizedDescription(locale: localeIdentifier)
+        pluginListRow(name: displayName, iconPath: iconPath ?? "") {
             pluginRepositoryLink(name: entry.repositoryFullName, address: entry.repositoryWebUrl)
-            if !entry.description_.isEmpty {
-                Text(verbatim: entry.description_)
+            if !displayDescription.isEmpty {
+                Text(verbatim: displayDescription)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             }
@@ -1433,14 +1471,14 @@ struct PluginMarketplaceRow: View {
                     .buttonStyle(.borderedProminent)
                     .disabled(!canInstall)
             }
-            repositoryMenu
+            repositoryMenu(displayName: displayName)
         }
         .task(id: entry.icon) {
             iconPath = await onIcon()
         }
     }
 
-    private var repositoryMenu: some View {
+    private func repositoryMenu(displayName: String) -> some View {
         Menu {
             if let url = URL(string: entry.repositoryWebUrl), url.scheme == "https" {
                 Link("plugin_marketplace_repository", destination: url)
@@ -1451,7 +1489,7 @@ struct PluginMarketplaceRow: View {
         }
         .labelStyle(.iconOnly)
         .buttonStyle(.borderless)
-        .accessibilityLabel(Text(verbatim: "\(String(localized: "more")): \(entry.name)"))
+        .accessibilityLabel(Text(verbatim: Self.repositoryMenuAccessibilityLabel(for: displayName)))
         #if os(macOS)
         .menuIndicator(.hidden)
         #endif

@@ -266,6 +266,7 @@
     <string name="settings_appearance_limit_single_media_height_description">展開媒體時，等比縮小過高的單附件，減少螢幕佔用。</string>
     <string name="settings_appearance_media_layout">媒體佈局</string>
     <string name="settings_appearance_media_layout_description">選擇時間軸貼文中多個媒體項目的排列方式</string>
+    <string name="settings_appearance_media_layout_auto">自動</string>
     <string name="settings_appearance_media_layout_grid">網格</string>
     <string name="settings_appearance_media_layout_carousel">平鋪</string>
     <string name="settings_appearance_video_autoplay">影片自動播放</string>
@@ -720,6 +721,8 @@
     <string name="clear_search">清除搜尋</string>
     <string name="collapsed">已收合</string>
     <string name="compose_add_media">新增圖片或影片</string>
+    <string name="compose_media_picker_photos_and_videos">相片與影片</string>
+    <string name="compose_media_picker_files">檔案</string>
     <string name="compose_add_poll_option">新增投票選項</string>
     <string name="compose_change_visibility">更改貼文可見性。目前：%1$s</string>
     <string name="compose_disable_content_warning">移除內容警告</string>
@@ -1067,4 +1070,10 @@
     <string name="session_challenge_expired">目前驗證工作階段已過期或失效，請關閉後重試。</string>
     <string name="session_challenge_relogin_title">需要重新登入</string>
     <string name="session_challenge_relogin_message">目前登入狀態已失效，請重新登入以繼續使用。</string>
+    <string name="search_hashtags">標籤</string>
+    <string name="search_recent_accounts">最近搜尋的帳號</string>
+    <string name="search_recent_keywords">最近搜尋</string>
+    <string name="search_clear_all">清除全部</string>
+    <string name="search_for_query">搜尋「%1$s」</string>
+    <string name="search_filter">篩選</string>
 </resources>

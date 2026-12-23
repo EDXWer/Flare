@@ -515,8 +515,143 @@ final class StatusShareTests: XCTestCase {
         post(id, textBlocks: [text])
     }
 
+    private func withCarouselFixture(_ operation: @MainActor (UiTimelineV2.Post) async throws -> Void) async throws {
+        let urls = (0..<2).map { index in
+            FileManager.default.temporaryDirectory.appendingPathComponent("share-auto-\(index)-\(UUID().uuidString).png")
+        }
+        defer { urls.forEach { try? FileManager.default.removeItem(at: $0) } }
+        let imageData = try XCTUnwrap(UIGraphicsImageRenderer(size: CGSize(width: 60, height: 120)).image { context in
+            UIColor.systemTeal.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 60, height: 120))
+        }.pngData())
+        for url in urls {
+            try imageData.write(to: url)
+        }
+        let images: [UiMedia] = urls.map { url in
+            UiMediaImage(
+                url: url.absoluteString,
+                previewUrl: url.absoluteString,
+                description: nil,
+                height: 120,
+                width: 60,
+                sensitive: false,
+                customHeaders: nil,
+                proxy: ProxyRef.Global.shared
+            )
+        }
+        let carouselPost = post("share-auto", textBlocks: ["Carousel preferred post"], images: images, preferredMediaLayout: .carousel)
+        try await operation(carouselPost)
+    }
+
+    func testShareCardForcesGridForCarouselPreferredPostUnderAuto() async throws {
+        let base = TimelineAppearance.companion.Default
+        XCTAssertEqual(base.mediaLayout, .auto)
+        let helper = TimelinePresentationAppearancePatchHelper.shared
+        let gridAppearance = helper.resolve(base: base, patch: helper.setMediaLayout(patch: helper.empty, value: .grid))
+        let carouselAppearance = helper.resolve(base: base, patch: helper.setMediaLayout(patch: helper.empty, value: .carousel))
+
+        try await withCarouselFixture { root in
+            @MainActor func snapshotHeight(_ content: some View, appearance: TimelineAppearance) async throws -> CGFloat {
+                let image = try await content
+                    .frame(width: 360)
+                    .environment(\.timelineAppearance, appearance)
+                    .snapshot(colorScheme: .light)
+                return image.size.height
+            }
+
+            let timelineGrid = try await snapshotHeight(
+                TimelineView(data: root, detailStatusKey: root.statusKey, showTranslate: false),
+                appearance: gridAppearance
+            )
+            let timelineCarousel = try await snapshotHeight(
+                TimelineView(data: root, detailStatusKey: root.statusKey, showTranslate: false),
+                appearance: carouselAppearance
+            )
+            XCTAssertGreaterThan(
+                timelineCarousel,
+                timelineGrid,
+                "Positive control: TimelineView carousel must be taller than grid for the same 2-image fixture"
+            )
+
+            let shareGrid = try await snapshotHeight(StatusShareContent(data: root, statusKey: root.statusKey, replies: []), appearance: gridAppearance)
+            let shareAuto = try await snapshotHeight(StatusShareContent(data: root, statusKey: root.statusKey, replies: []), appearance: base)
+            let shareCarousel = try await snapshotHeight(StatusShareContent(data: root, statusKey: root.statusKey, replies: []), appearance: carouselAppearance)
+            XCTAssertEqual(shareAuto, shareGrid, accuracy: 1,
+                           "StatusShareContent must render grid under Auto for carousel-preferred posts")
+            XCTAssertEqual(shareCarousel, shareGrid, accuracy: 1,
+                           "StatusShareContent must force grid even when appearance media layout is Carousel")
+        }
+    }
+
+    func testReplyPickerForcesGridForCarouselPreferredReplyUnderAutoAndCarousel() async throws {
+        let base = TimelineAppearance.companion.Default
+        XCTAssertEqual(base.mediaLayout, .auto)
+        let helper = TimelinePresentationAppearancePatchHelper.shared
+        let gridAppearance = helper.resolve(base: base, patch: helper.setMediaLayout(patch: helper.empty, value: .grid))
+        let carouselAppearance = helper.resolve(base: base, patch: helper.setMediaLayout(patch: helper.empty, value: .carousel))
+
+        try await withCarouselFixture { reply in
+            let state = ReplyPickerState(replies: [reply])
+
+            @MainActor func measureFirstReplyCell(appearance: TimelineAppearance) async throws -> (height: CGFloat, hasHorizontalScroll: Bool) {
+                let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+                let window = UIWindow(windowScene: scene)
+                let host = UIHostingController(rootView: StatusShareReplyPicker(state: state)
+                    .environment(\.timelineAppearance, appearance))
+                window.overrideUserInterfaceStyle = .light
+                window.rootViewController = host
+                window.isHidden = false
+                defer { window.isHidden = true }
+
+                func descendants(_ view: UIView) -> [UIView] { [view] + view.subviews.flatMap(descendants) }
+                func replyList(in view: UIView) -> UICollectionView? {
+                    (view as? UICollectionView) ?? view.subviews.lazy.compactMap { replyList(in: $0) }.first
+                }
+
+                var previousHeight: CGFloat?
+                var stableTicks = 0
+                for _ in 0..<60 {
+                    try await Task.sleep(for: .milliseconds(25))
+                    window.layoutIfNeeded()
+                    guard let collectionView = replyList(in: host.view),
+                          let cell = collectionView.cellForItem(at: IndexPath(item: 0, section: 0)),
+                          cell.bounds.height > 100 else { continue }
+                    cell.layoutIfNeeded()
+                    if let previousHeight, abs(cell.bounds.height - previousHeight) < 0.5 {
+                        stableTicks += 1
+                    } else {
+                        stableTicks = 0
+                    }
+                    previousHeight = cell.bounds.height
+                    if stableTicks >= 3 {
+                        let hasHorizontalScroll = descendants(cell.contentView).compactMap { $0 as? UIScrollView }.contains {
+                            $0.alwaysBounceHorizontal || $0.contentSize.width > $0.bounds.width + 1
+                        }
+                        return (cell.bounds.height, hasHorizontalScroll)
+                    }
+                }
+                return try XCTUnwrap(nil, "The first reply cell must finish laying out before measuring height")
+            }
+
+            let gridResult = try await measureFirstReplyCell(appearance: gridAppearance)
+            let autoResult = try await measureFirstReplyCell(appearance: base)
+            let carouselResult = try await measureFirstReplyCell(appearance: carouselAppearance)
+
+            XCTAssertFalse(gridResult.hasHorizontalScroll)
+            XCTAssertFalse(autoResult.hasHorizontalScroll,
+                           "StatusShareReplyPicker must render grid without a horizontal scroll view under Auto")
+            XCTAssertFalse(carouselResult.hasHorizontalScroll,
+                           "StatusShareReplyPicker must render grid without a horizontal scroll view under Carousel")
+            XCTAssertEqual(autoResult.height, gridResult.height, accuracy: 1,
+                           "StatusShareReplyPicker must match grid height under Auto for carousel-preferred replies")
+            XCTAssertEqual(carouselResult.height, gridResult.height, accuracy: 1,
+                           "StatusShareReplyPicker must match grid height under Carousel for carousel-preferred replies")
+        }
+    }
+
     private func post(_ id: String, textBlocks: [String], platformIcon: IconType = IconType.Material(icon: .world), images: [UiMedia] = [],
-                      user: UiProfile? = nil, translation: UiRichText? = nil, translationDisplayState: TranslationDisplayState = .hidden) -> UiTimelineV2.Post {
+                      user: UiProfile? = nil, translation: UiRichText? = nil, translationDisplayState: TranslationDisplayState = .hidden,
+                      preferredMediaLayout: PostMediaLayout = .grid) -> UiTimelineV2.Post {
         let style = RenderTextStyle(link: nil, bold: false, italic: false, strikethrough: false,
                                     monospace: false, code: false, underline: false, small: false, time: false, imageLink: nil)
         let text = textBlocks.joined(separator: "\n\n")
@@ -532,6 +667,7 @@ final class StatusShareTests: XCTestCase {
                                 emojiReactions: [], sourceChannel: nil, visibility: nil, replyToHandle: nil,
                                 references: [], clickEvent: ClickEventNoop.shared, mediaClickPolicy: .openStatusMedia,
                                 accountType: AccountType.Guest.shared, itemKey: id, pluginId: nil, authorSubtitleInternal: nil, communityNote: nil,
+                                preferredMediaLayout: preferredMediaLayout,
                                 pluginWidgets: [], translationBar: nil, detectedSourceLanguage: nil, translationSuppressed: false, canTriggerTranslation: true)
     }
 

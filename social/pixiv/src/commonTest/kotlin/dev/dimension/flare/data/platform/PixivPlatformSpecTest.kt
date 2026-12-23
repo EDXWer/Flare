@@ -1,5 +1,6 @@
 package dev.dimension.flare.data.platform
 
+import dev.dimension.flare.data.model.PostMediaLayout
 import dev.dimension.flare.model.AccountType
 import dev.dimension.flare.model.MicroBlogKey
 import dev.dimension.flare.model.PlatformDeepLink
@@ -12,6 +13,11 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class PixivPlatformSpecTest {
+    @Test
+    fun defaultMediaLayoutIsCarousel() {
+        assertEquals(PostMediaLayout.Carousel, PixivPlatformSpec.defaultMediaLayout)
+    }
+
     @Test
     fun registersArtworkAndProfileVariantsForEachPixivAccount() {
         for (account in listOf(MicroBlogKey("1", PIXIV_HOST), MicroBlogKey("2", PIXIV_HOST))) {

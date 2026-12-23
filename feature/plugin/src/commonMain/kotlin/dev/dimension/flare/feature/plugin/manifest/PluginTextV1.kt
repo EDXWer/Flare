@@ -150,18 +150,18 @@ internal fun PluginTextV1.requireValid(path: String) {
 
 internal fun isValidLocaleTag(value: String): Boolean = LOCALE_TAG.matches(value)
 
-internal fun normalizePluginInvocationLocale(locale: String): String {
+internal fun normalizeLocaleTagOrNull(locale: String): String? {
     val base =
         locale
             .trim()
             .substringBefore('@')
             .substringBefore('.')
     if (base.isBlank() || base.equals("C", ignoreCase = true) || base.equals("POSIX", ignoreCase = true)) {
-        return DEFAULT_INVOCATION_LOCALE
+        return null
     }
     val rawParts = base.replace('_', '-').split('-')
     if (rawParts.any(String::isEmpty) || rawParts.first().equals("POSIX", ignoreCase = true)) {
-        return DEFAULT_INVOCATION_LOCALE
+        return null
     }
     val parts =
         if (rawParts.size > 1 && rawParts.last().equals("POSIX", ignoreCase = true)) {
@@ -169,9 +169,10 @@ internal fun normalizePluginInvocationLocale(locale: String): String {
         } else {
             rawParts
         }
-    val candidate = parts.joinToString("-")
-    return candidate.takeIf(::isValidLocaleTag) ?: DEFAULT_INVOCATION_LOCALE
+    return parts.joinToString("-").takeIf(::isValidLocaleTag)
 }
+
+internal fun normalizePluginInvocationLocale(locale: String): String = normalizeLocaleTagOrNull(locale) ?: DEFAULT_INVOCATION_LOCALE
 
 private const val DEFAULT_INVOCATION_LOCALE = "en"
 

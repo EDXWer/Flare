@@ -7,6 +7,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -72,6 +73,7 @@ import dev.dimension.flare.feature.plugin.management.PluginMarketplacePresenter
 import dev.dimension.flare.feature.plugin.marketplace.PluginMarketplace
 import dev.dimension.flare.feature.plugin.marketplace.PluginMarketplaceCatalogV1
 import dev.dimension.flare.feature.plugin.marketplace.PluginMarketplaceEntryV1
+import dev.dimension.flare.feature.plugin.marketplace.PluginMarketplaceLocalizationV1
 import dev.dimension.flare.ui.component.LocalExternalTextResolver
 import dev.dimension.flare.ui.component.LocalTimelineAppearance
 import dev.dimension.flare.ui.model.UiText
@@ -177,6 +179,7 @@ class DesktopPluginManagementScreenTest {
 
     @Test
     fun marketplaceLoadsTheSavedCatalogAndKeepsRepositoryLinksExternal() {
+        val oldLocale = Locale.getDefault()
         val catalog = File("../docs/plugins/index.json").readText()
         val seed = PluginMarketplace(koinGet<AppFileStore>(), MockEngine { respond(catalog) })
         try {
@@ -202,6 +205,7 @@ class DesktopPluginManagementScreenTest {
         var openedUrl: String? = null
         var marketplace by mutableStateOf(false)
         try {
+            Locale.setDefault(Locale.US)
             compose.setContent {
                 if (visible) {
                     CompositionLocalProvider(
@@ -245,10 +249,10 @@ class DesktopPluginManagementScreenTest {
             screenshot("management")
             compose.onNodeWithContentDescription("Marketplace").assertIsDisplayed().performClick()
             compose.waitUntil(timeoutMillis = 5_000) {
-                compose.onAllNodes(hasText("知乎")).fetchSemanticsNodes().isNotEmpty() && refreshRequests.get() == 1
+                compose.onAllNodes(hasText("Zhihu")).fetchSemanticsNodes().isNotEmpty() && refreshRequests.get() == 1
             }
             // Cached entries remain visible while the automatic refresh is still in flight.
-            compose.onNodeWithText("知乎").assertIsDisplayed()
+            compose.onNodeWithText("Zhihu").assertIsDisplayed()
             refreshGate.complete(Unit)
             compose.waitUntil(timeoutMillis = 5_000) {
                 compose.onAllNodes(hasContentDescription("Refresh") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
@@ -256,7 +260,7 @@ class DesktopPluginManagementScreenTest {
             compose.onNodeWithText("Unable to load the marketplace").assertDoesNotExist()
             val menu =
                 compose
-                    .onNodeWithContentDescription("More: 知乎")
+                    .onNodeWithContentDescription("More: Zhihu")
                     .assertIsDisplayed()
                     .fetchSemanticsNode()
                     .boundsInRoot
@@ -281,7 +285,7 @@ class DesktopPluginManagementScreenTest {
                 openedUrl = null
             }
             compose.onNodeWithText("View repository").assertDoesNotExist()
-            compose.onNodeWithContentDescription("More: 知乎").performClick()
+            compose.onNodeWithContentDescription("More: Zhihu").performClick()
             compose.onNodeWithText("View repository").performClick()
             compose.runOnIdle { assertEquals("https://github.com/anamaxlec/flare-zhihu-plugin", openedUrl) }
             compose.onNodeWithContentDescription("Refresh").assertIsDisplayed()
@@ -290,26 +294,26 @@ class DesktopPluginManagementScreenTest {
             val search = compose.onNode(hasSetTextAction())
             search.performTextInput("知")
             compose.waitUntil(timeoutMillis = 5_000) {
-                compose.onAllNodes(hasText("知乎")).fetchSemanticsNodes().isNotEmpty()
+                compose.onAllNodes(hasText("Zhihu")).fetchSemanticsNodes().isNotEmpty()
             }
-            compose.onNodeWithText("知乎").assertIsDisplayed()
+            compose.onNodeWithText("Zhihu").assertIsDisplayed()
             search.performTextReplacement("not-a-plugin")
             compose.waitUntil(timeoutMillis = 5_000) {
                 compose.onAllNodes(hasText("No search results")).fetchSemanticsNodes().isNotEmpty()
             }
             compose.onNodeWithText("No search results").assertIsDisplayed()
-            compose.onNodeWithText("知乎").assertDoesNotExist()
+            compose.onNodeWithText("Zhihu").assertDoesNotExist()
             search.performTextReplacement("推荐")
             compose.waitUntil(timeoutMillis = 5_000) {
-                compose.onAllNodes(hasText("知乎")).fetchSemanticsNodes().isNotEmpty()
+                compose.onAllNodes(hasText("Zhihu")).fetchSemanticsNodes().isNotEmpty()
             }
-            compose.onNodeWithText("知乎").assertIsDisplayed()
+            compose.onNodeWithText("Zhihu").assertIsDisplayed()
             screenshot("store-search")
             search.performTextClearance()
             compose.waitUntil(timeoutMillis = 5_000) {
-                compose.onAllNodes(hasText("知乎")).fetchSemanticsNodes().isNotEmpty()
+                compose.onAllNodes(hasText("Zhihu")).fetchSemanticsNodes().isNotEmpty()
             }
-            compose.onNodeWithText("知乎").assertIsDisplayed()
+            compose.onNodeWithText("Zhihu").assertIsDisplayed()
             compose.onNodeWithText("Plugins (Beta)").assertDoesNotExist()
             compose.onNodeWithText("Marketplace").assertIsDisplayed()
             compose.onNodeWithContentDescription("Go back").performClick()
@@ -319,11 +323,13 @@ class DesktopPluginManagementScreenTest {
             compose.runOnIdle { visible = false }
             compose.waitForIdle()
             market.close()
+            Locale.setDefault(oldLocale)
         }
     }
 
     @Test
     fun marketplaceShowsErrorAndRetryWhenCacheIsEmpty() {
+        val oldLocale = Locale.getDefault()
         val catalog = File("../docs/plugins/index.json").readText()
         val attempts = AtomicInteger(0)
         val market =
@@ -341,6 +347,7 @@ class DesktopPluginManagementScreenTest {
                 },
             )
         try {
+            Locale.setDefault(Locale.US)
             compose.setContent {
                 if (visible) {
                     CompositionLocalProvider(
@@ -372,20 +379,22 @@ class DesktopPluginManagementScreenTest {
             compose.onNodeWithText("Unable to load the marketplace").assertIsDisplayed()
             compose.onNodeWithText("Retry").assertIsDisplayed().performClick()
             compose.waitUntil(timeoutMillis = 5_000) {
-                compose.onAllNodes(hasText("知乎")).fetchSemanticsNodes().isNotEmpty()
+                compose.onAllNodes(hasText("Zhihu")).fetchSemanticsNodes().isNotEmpty()
             }
             compose.onNodeWithText("Unable to load the marketplace").assertDoesNotExist()
-            compose.onNodeWithText("知乎").assertIsDisplayed()
+            compose.onNodeWithText("Zhihu").assertIsDisplayed()
             assertEquals(2, attempts.get())
         } finally {
             compose.runOnIdle { visible = false }
             compose.waitForIdle()
             market.close()
+            Locale.setDefault(oldLocale)
         }
     }
 
     @Test
     fun marketplaceKeepsCachedEntriesWhenRefreshFails() {
+        val oldLocale = Locale.getDefault()
         val catalog = File("../docs/plugins/index.json").readText()
         val seed = PluginMarketplace(koinGet<AppFileStore>(), MockEngine { respond(catalog) })
         try {
@@ -406,6 +415,7 @@ class DesktopPluginManagementScreenTest {
                 },
             )
         try {
+            Locale.setDefault(Locale.US)
             compose.setContent {
                 if (visible) {
                     CompositionLocalProvider(
@@ -433,11 +443,11 @@ class DesktopPluginManagementScreenTest {
             }
             compose.waitUntil(timeoutMillis = 5_000) {
                 attempts.get() >= 1 &&
-                    compose.onAllNodes(hasText("知乎")).fetchSemanticsNodes().isNotEmpty() &&
+                    compose.onAllNodes(hasText("Zhihu")).fetchSemanticsNodes().isNotEmpty() &&
                     compose.onAllNodes(hasContentDescription("Refresh") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
             }
             compose.onNodeWithText("Unable to load the marketplace").assertDoesNotExist()
-            compose.onNodeWithText("知乎").assertIsDisplayed()
+            compose.onNodeWithText("Zhihu").assertIsDisplayed()
             assertEquals(1, attempts.get())
             val search = compose.onNode(hasSetTextAction())
             search.performTextInput("not-a-plugin")
@@ -451,6 +461,7 @@ class DesktopPluginManagementScreenTest {
             compose.runOnIdle { visible = false }
             compose.waitForIdle()
             market.close()
+            Locale.setDefault(oldLocale)
         }
     }
 
@@ -725,6 +736,63 @@ class DesktopPluginManagementScreenTest {
 
             override suspend fun icon(entry: PluginMarketplaceEntryV1): String? = onIcon(entry)
         }
+
+    @Test
+    fun marketplaceRendersLocalizedNameDescriptionAndAccessibilityLabelForCurrentLocale() {
+        val entry =
+            PluginMarketplaceEntryV1(
+                id = "dev.maxlec.zhihu",
+                name = "知乎",
+                description = "中文简介",
+                repository = "https://github.com/anamaxlec/flare-zhihu-plugin",
+                icon = "",
+                defaultLocale = "zh-Hans",
+                localizations =
+                    mapOf(
+                        "en" to PluginMarketplaceLocalizationV1("Zhihu", "English desc"),
+                        "zh-Hans" to PluginMarketplaceLocalizationV1("知乎", "中文简介"),
+                    ),
+            )
+        val oldLocale = Locale.getDefault()
+        var currentLocale by mutableStateOf(Locale.US)
+        try {
+            Locale.setDefault(Locale.US)
+            compose.setContent {
+                if (visible) {
+                    val items by remember { flowOf(listOf(entry)) }.collectPagingState()
+                    val marketplaceState =
+                        fakeMarketplaceState(
+                            items = items,
+                            management = PluginManagementStateV1(),
+                        )
+                    key(currentLocale) {
+                        FlareTheme(isDarkTheme = false) {
+                            Box(Modifier.width(448.dp).height(700.dp)) {
+                                PluginMarketplaceList(
+                                    state = marketplaceState,
+                                    onInstall = {},
+                                    onManage = {},
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            compose.onNodeWithText("Zhihu").assertIsDisplayed()
+            compose.onNodeWithText("English desc").assertIsDisplayed()
+            compose.onNodeWithContentDescription("More: Zhihu").assertIsDisplayed()
+
+            compose.runOnIdle {
+                Locale.setDefault(Locale.SIMPLIFIED_CHINESE)
+                currentLocale = Locale.SIMPLIFIED_CHINESE
+            }
+            compose.onNodeWithText("知乎").assertIsDisplayed()
+            compose.onNodeWithText("中文简介").assertIsDisplayed()
+            compose.onNodeWithContentDescription("更多: 知乎").assertIsDisplayed()
+        } finally {
+            Locale.setDefault(oldLocale)
+        }
+    }
 
     @Test
     fun allPluginSourcesRemainTogetherAfterOperationNotices() {

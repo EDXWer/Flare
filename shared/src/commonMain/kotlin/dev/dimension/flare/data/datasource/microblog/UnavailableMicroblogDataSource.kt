@@ -11,6 +11,10 @@ import kotlinx.collections.immutable.persistentListOf
 internal object UnavailableMicroblogDataSource : MicroblogDataSource {
     override val searchOperations: Set<SearchOperation> = emptySet()
 
+    override val supportsRemoteSearchSuggestions: Boolean = false
+
+    override fun searchTabs(query: String) = persistentListOf<SearchTab>()
+
     override fun homeTimeline() = notSupported<UiTimelineV2>()
 
     override fun userTimeline(

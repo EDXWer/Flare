@@ -51,7 +51,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
-import kotlinx.datetime.TimeZone
+import kotlinx.datetime.TimeZoneContext
+import kotlinx.datetime.TransitionHandler
 import kotlinx.datetime.atStartOfDayIn
 import kotlinx.datetime.toInstant
 import kotlinx.datetime.toLocalDateTime
@@ -648,7 +649,7 @@ private val ROOM_UID = Regex("[?&]uid=(\\d+)(?:&|$)")
 private val ROOM_GID = Regex("[?&]gid=(\\d+)(?:&|$)")
 private val AGE = Regex("(\\d{1,6})\\s*(秒|分钟|小时|天)前")
 private val SHORT_MESSAGE_DATE = Regex("\\d{2}-\\d{2}")
-private val MESSAGE_TIME_ZONE = TimeZone.of("Asia/Shanghai")
+private val MESSAGE_TIME_ZONE = TimeZoneContext.System.get("Asia/Shanghai")
 private val IMAGE_DOMAINS = listOf("sinaimg.cn", "weibo.cn", "weibo.com")
 
 private fun JsonElement.decodeMessageDataOrSingleEntry(): DirectMessageData? {
@@ -790,7 +791,11 @@ private fun JsonPrimitive?.toMessageTime(): Instant {
                 else -> elapsed.days
             }
     }
-    return runCatching { LocalDateTime.parse(value.replace(' ', 'T')).toInstant(MESSAGE_TIME_ZONE) }.getOrNull()
+    return runCatching {
+        LocalDateTime
+            .parse(value.replace(' ', 'T'))
+            .toInstant(MESSAGE_TIME_ZONE, TransitionHandler.USE_OFFSET_BEFORE)
+    }.getOrNull()
         ?: runCatching { value.toMessageDate()?.atStartOfDayIn(MESSAGE_TIME_ZONE) }.getOrNull()
         ?: Instant.DISTANT_PAST
 }

@@ -69,6 +69,7 @@ import dev.dimension.flare.settings_appearance_limit_single_media_height_descrip
 import dev.dimension.flare.settings_appearance_media_group_subtitle
 import dev.dimension.flare.settings_appearance_media_group_title
 import dev.dimension.flare.settings_appearance_media_layout
+import dev.dimension.flare.settings_appearance_media_layout_auto
 import dev.dimension.flare.settings_appearance_media_layout_carousel
 import dev.dimension.flare.settings_appearance_media_layout_description
 import dev.dimension.flare.settings_appearance_media_layout_grid
@@ -557,6 +558,7 @@ internal fun TimelinePresentationEditor(
                                 caption = stringResource(Res.string.settings_appearance_media_layout_description),
                                 items =
                                     persistentMapOf(
+                                        TimelineMediaLayout.Auto to Res.string.settings_appearance_media_layout_auto,
                                         TimelineMediaLayout.Grid to Res.string.settings_appearance_media_layout_grid,
                                         TimelineMediaLayout.Carousel to Res.string.settings_appearance_media_layout_carousel,
                                     ),
@@ -570,7 +572,7 @@ internal fun TimelinePresentationEditor(
                                     )
                                 },
                             )
-                            AnimatedVisibility(timelineAppearance.mediaLayout == TimelineMediaLayout.Grid) {
+                            AnimatedVisibility(timelineAppearance.mediaLayout.allowsGrid) {
                                 Column {
                                     ExpanderItemSeparator()
                                     SwitchItem(

@@ -33,7 +33,6 @@ internal fun providePluginPostWidgetDao(cacheDatabase: CacheDatabase): PluginPos
 
 internal fun buildCacheDatabase(builder: RoomDatabase.Builder<CacheDatabase>): CacheDatabase =
     builder
-        .addMigrations(CacheDatabase.MIGRATION_57_59)
         .fallbackToDestructiveMigration(dropAllTables = true)
         .addCallback(TimelineRevisionCallback)
         .setDriver(createDatabaseDriver())

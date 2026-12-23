@@ -33,9 +33,9 @@ jobs:
           python3 -B .github/scripts/test_sync_plugin_catalog_pr.py
 
       - name: Refresh plugin catalog metadata
-        run: python3 .github/scripts/update_plugin_catalog.py --no-published-fallback --report "${{ runner.temp }}/plugin-catalog-refresh.json" docs/plugins/index.json
+        run: python3 .github/scripts/update_plugin_catalog.py --overrides .github/plugin-catalog-overrides.json --no-published-fallback --report "${{ runner.temp }}/plugin-catalog-refresh.json" docs/plugins/index.json
 
       - name: Sync plugin catalog pull request
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: python3 .github/scripts/sync_plugin_catalog_pr.py --catalog docs/plugins/index.json --base master --branch chore/update-plugin-catalog --refresh-report "${{ runner.temp }}/plugin-catalog-refresh.json"
+        run: python3 .github/scripts/sync_plugin_catalog_pr.py --catalog docs/plugins/index.json --base master --branch chore/update-plugin-catalog --overrides .github/plugin-catalog-overrides.json --refresh-report "${{ runner.temp }}/plugin-catalog-refresh.json"

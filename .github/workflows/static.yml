@@ -32,7 +32,7 @@ jobs:
       - name: Test plugin catalog metadata
         run: python3 -B .github/scripts/test_update_plugin_catalog.py
       - name: Refresh plugin versions and content update dates
-        run: python3 .github/scripts/update_plugin_catalog.py docs/plugins/index.json
+        run: python3 .github/scripts/update_plugin_catalog.py --overrides .github/plugin-catalog-overrides.json docs/plugins/index.json
       - name: Setup Pages
         uses: actions/configure-pages@v6
       - name: Upload artifact

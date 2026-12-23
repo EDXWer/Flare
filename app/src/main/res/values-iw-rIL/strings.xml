@@ -682,6 +682,8 @@
     <string name="clear_search">ניקוי החיפוש</string>
     <string name="collapsed">מכווץ</string>
     <string name="compose_add_media">הוספת תמונה או סרטון</string>
+    <string name="compose_media_picker_photos_and_videos">תמונות וסרטונים</string>
+    <string name="compose_media_picker_files">קבצים</string>
     <string name="compose_add_poll_option">הוספת אפשרות לסקר</string>
     <string name="compose_change_visibility">שינוי נראות הפוסט. נוכחי: %1$s</string>
     <string name="compose_disable_content_warning">הסרת אזהרת תוכן</string>

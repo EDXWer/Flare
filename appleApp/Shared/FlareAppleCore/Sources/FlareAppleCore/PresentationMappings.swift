@@ -364,6 +364,18 @@ public extension UiStrings {
             localizedPresentationString("status_detail_reactions", fallback: "Reactions")
         case .allReactions:
             localizedPresentationString("status_detail_all_reactions", fallback: "All reactions")
+        case .users:
+            localizedPresentationString("search_tab_users", fallback: "Users")
+        case .hashtags:
+            localizedPresentationString("search_tab_hashtags", fallback: "Hashtags")
+        case .top:
+            localizedPresentationString("search_filter_top", fallback: "Top")
+        case .latest:
+            localizedPresentationString("search_filter_latest", fallback: "Latest")
+        case .creators:
+            localizedPresentationString("search_tab_creators", fallback: "Creators")
+        case .realtime:
+            localizedPresentationString("search_filter_realtime", fallback: "Realtime")
         case .reposts:
             localizedPresentationString("vvo_status_reposts", fallback: "Reposts")
         case .articles:

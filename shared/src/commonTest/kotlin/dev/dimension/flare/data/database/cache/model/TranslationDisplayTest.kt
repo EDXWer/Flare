@@ -828,8 +828,15 @@ class TranslationDisplayTest {
         assertEquals("Japanese description", manualTranslated.translatedDescription)
         assertEquals("Hello world", manualTranslated.visibleTitle(showOriginal = false))
         assertEquals("こんにちは世界\nHello world", manualTranslated.visibleTitle(showOriginal = true))
+        assertEquals(listOf("Hello world"), manualTranslated.visibleTitleParts(showOriginal = false))
+        assertEquals(listOf("こんにちは世界", "Hello world"), manualTranslated.visibleTitleParts(showOriginal = true))
         assertEquals("Japanese description", manualTranslated.visibleDescription(showOriginal = false))
         assertEquals("日本語の説明文です\nJapanese description", manualTranslated.visibleDescription(showOriginal = true))
+        assertEquals(listOf("Japanese description"), manualTranslated.visibleDescriptionParts(showOriginal = false))
+        assertEquals(listOf("日本語の説明文です", "Japanese description"), manualTranslated.visibleDescriptionParts(showOriginal = true))
+        val blankTranslated = manualTranslated.copy(translatedTitle = "", translatedDescription = "   ")
+        assertEquals(listOf("こんにちは世界"), blankTranslated.visibleTitleParts(showOriginal = true))
+        assertEquals(listOf("日本語の説明文です"), blankTranslated.visibleDescriptionParts(showOriginal = true))
         assertNotEquals(autoHidden.renderHash, manualTranslated.renderHash)
 
         val originalMode =
