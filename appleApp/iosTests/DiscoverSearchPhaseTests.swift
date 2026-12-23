@@ -31,10 +31,6 @@ final class DiscoverSearchPhaseTests: XCTestCase {
         XCTAssertEqual(machine.searchText, "mi")
         XCTAssertEqual(machine.committedQuery, "mika")
 
-        machine.endEditingWithoutCommit()
-        XCTAssertEqual(machine.phase, .results("mika"))
-        XCTAssertEqual(machine.searchText, "mika")
-
         machine.clearSearch()
         XCTAssertEqual(machine.phase, .discover)
         XCTAssertEqual(machine.committedQuery, "")
@@ -69,30 +65,6 @@ final class DiscoverSearchPhaseTests: XCTestCase {
         XCTAssertEqual(machine.phase, .results("#iOS"))
         XCTAssertEqual(machine.committedQuery, "#iOS")
         XCTAssertEqual(machine.searchText, "#iOS")
-    }
-
-    func testEndEditingWithoutCommitReturnsToDiscoverWhenNoCommittedQuery() {
-        var machine = DiscoverSearchPhaseMachine()
-        machine.beginEditing()
-        machine.updateDraftText("draft")
-        XCTAssertEqual(machine.phase, .suggestions)
-
-        machine.endEditingWithoutCommit()
-        XCTAssertEqual(machine.phase, .discover)
-        XCTAssertEqual(machine.committedQuery, "")
-        XCTAssertEqual(machine.searchText, "")
-    }
-
-    func testEndEditingWithoutCommitIsNoOpInResultsAndDiscover() {
-        var machine = DiscoverSearchPhaseMachine()
-        machine.endEditingWithoutCommit()
-        XCTAssertEqual(machine.phase, .discover)
-
-        machine.commitSearch("cats")
-        machine.endEditingWithoutCommit()
-        XCTAssertEqual(machine.phase, .results("cats"))
-        XCTAssertEqual(machine.committedQuery, "cats")
-        XCTAssertEqual(machine.searchText, "cats")
     }
 
     func testClearSearchResetsFromSuggestionsAndResults() {
@@ -147,9 +119,5 @@ final class DiscoverSearchPhaseTests: XCTestCase {
         XCTAssertEqual(machine.phase, .suggestions)
         XCTAssertEqual(machine.searchText, "")
         XCTAssertEqual(machine.committedQuery, "mika")
-
-        machine.endEditingWithoutCommit()
-        XCTAssertEqual(machine.phase, .results("mika"))
-        XCTAssertEqual(machine.searchText, "mika")
     }
 }

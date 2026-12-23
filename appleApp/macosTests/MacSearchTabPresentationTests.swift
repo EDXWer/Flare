@@ -129,4 +129,16 @@ final class MacSearchTabPresentationTests: XCTestCase {
         XCTAssertTrue(sections.showsLoadingSuggestions)
         XCTAssertTrue(sections.hasAnyContent)
     }
+
+    func testDistinctHashtagDescriptionOmitsBlankAndDuplicateVariants() {
+        XCTAssertNil(distinctHashtagDescription(hashtag: "#Art", description: nil, searchContent: "#Art"))
+        XCTAssertNil(distinctHashtagDescription(hashtag: "#Art", description: "   ", searchContent: "#Art"))
+        XCTAssertNil(distinctHashtagDescription(hashtag: "#Art", description: "#art", searchContent: "art"))
+        XCTAssertNil(distinctHashtagDescription(hashtag: "#Art", description: "ART", searchContent: "#Art"))
+        XCTAssertNil(distinctHashtagDescription(hashtag: "Art", description: "#ART", searchContent: "#art"))
+        XCTAssertEqual(
+            distinctHashtagDescription(hashtag: "#Art", description: "  艺术  ", searchContent: "#Art"),
+            "艺术"
+        )
+    }
 }

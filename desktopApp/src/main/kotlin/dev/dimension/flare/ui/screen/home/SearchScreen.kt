@@ -179,10 +179,16 @@ internal fun resolveSearchEmptyMessage(
         else -> null
     }
 
-internal fun formatHashtagSubtitle(hashtag: UiHashtag): String? =
-    hashtag.description
-        ?.trim()
-        ?.takeIf { it.isNotEmpty() && it != hashtag.hashtag.trim() }
+internal fun formatHashtagSubtitle(hashtag: UiHashtag): String? {
+    val subtitle = hashtag.description?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    val title = hashtag.hashtag.trim()
+    if (subtitle.equals(title, ignoreCase = true)) return null
+    val bareTag = title.trimStart('#').trim()
+    if (bareTag.isNotEmpty() && subtitle.equals(bareTag, ignoreCase = true)) return null
+    val searchContent = hashtag.searchContent.trim()
+    if (searchContent.isNotEmpty() && subtitle.equals(searchContent, ignoreCase = true)) return null
+    return subtitle
+}
 
 internal fun buildSearchSuggestionSections(
     draftQuery: String,
@@ -845,7 +851,7 @@ private fun LazyStaggeredGridScope.searchResultContent(
             )
         }
 
-        null -> Unit
+        null -> {}
     }
 }
 

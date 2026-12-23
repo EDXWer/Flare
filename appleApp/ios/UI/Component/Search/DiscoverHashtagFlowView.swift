@@ -127,16 +127,3 @@ private struct DiscoverHashtagPlaceholderChip: View {
             .redacted(reason: .placeholder)
     }
 }
-
-func distinctHashtagDescription(_ item: UiHashtag) -> String? {
-    guard let description = nonEmptyTrimmedText(item.description_) else { return nil }
-    let trimmedTag = item.hashtag.trimmingCharacters(in: .whitespacesAndNewlines)
-    if description.caseInsensitiveCompare(trimmedTag) == .orderedSame {
-        return nil
-    }
-    let bareTag = trimmedTag.trimmingCharacters(in: CharacterSet(charactersIn: "#"))
-    if !bareTag.isEmpty && description.caseInsensitiveCompare(bareTag) == .orderedSame {
-        return nil
-    }
-    return description
-}

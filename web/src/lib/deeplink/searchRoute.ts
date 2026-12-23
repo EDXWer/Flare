@@ -39,6 +39,95 @@ export function withSearchTab(current: SearchRouteParams, nextTab: string): Sear
 	};
 }
 
+export type SearchUrlSyncInput = {
+	urlTab: string | null;
+	urlFilter: string | null;
+	prevUrlTab: string | null;
+	prevUrlFilter: string | null;
+	tabIds: readonly string[];
+	selectedTabId: string | null;
+	filterIds: readonly string[];
+	selectedFilterId: string | null;
+	defaultFilterId?: string | null;
+};
+
+export type SearchUrlSyncResult = {
+	nextPrevUrlTab: string | null;
+	nextPrevUrlFilter: string | null;
+	selectTabId: string | null;
+	selectFilterId: string | null;
+};
+
+export function resolveSearchUrlSync(input: SearchUrlSyncInput): SearchUrlSyncResult {
+	const {
+		urlTab,
+		urlFilter,
+		prevUrlTab,
+		prevUrlFilter,
+		tabIds,
+		selectedTabId,
+		filterIds,
+		selectedFilterId,
+		defaultFilterId = null,
+	} = input;
+
+	if (tabIds.length === 0) {
+		return {
+			nextPrevUrlTab: prevUrlTab,
+			nextPrevUrlFilter: prevUrlFilter,
+			selectTabId: null,
+			selectFilterId: null,
+		};
+	}
+
+	const defaultTabId = tabIds[0] ?? null;
+	const targetTabId = urlTab !== null && tabIds.includes(urlTab) ? urlTab : defaultTabId;
+
+	if (urlTab !== prevUrlTab && targetTabId !== null && selectedTabId !== targetTabId) {
+		return {
+			nextPrevUrlTab: prevUrlTab,
+			nextPrevUrlFilter: prevUrlFilter,
+			selectTabId: targetTabId,
+			selectFilterId: null,
+		};
+	}
+
+	const nextPrevUrlTab = urlTab;
+
+	// Wait until the active tab matches targetTabId before applying urlFilter.
+	if (targetTabId !== null && selectedTabId !== targetTabId) {
+		return {
+			nextPrevUrlTab,
+			nextPrevUrlFilter: prevUrlFilter,
+			selectTabId: null,
+			selectFilterId: null,
+		};
+	}
+
+	if (urlFilter !== prevUrlFilter) {
+		const fallbackFilterId =
+			defaultFilterId !== null && filterIds.includes(defaultFilterId)
+				? defaultFilterId
+				: (filterIds[0] ?? null);
+		const targetFilterId =
+			urlFilter !== null && filterIds.includes(urlFilter) ? urlFilter : fallbackFilterId;
+		return {
+			nextPrevUrlTab,
+			nextPrevUrlFilter: urlFilter,
+			selectTabId: null,
+			selectFilterId:
+				targetFilterId !== null && targetFilterId !== selectedFilterId ? targetFilterId : null,
+		};
+	}
+
+	return {
+		nextPrevUrlTab,
+		nextPrevUrlFilter: prevUrlFilter,
+		selectTabId: null,
+		selectFilterId: null,
+	};
+}
+
 function normalizeParam(value: string | null | undefined): string | null {
 	if (value === null || value === undefined) return null;
 	const trimmed = value.trim();

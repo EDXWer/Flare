@@ -43,11 +43,40 @@ public nonisolated struct SearchSuggestionSections: Equatable, Sendable {
     }
 }
 
-public func nonEmptyTrimmedText(_ value: String?) -> String? {
+public nonisolated func nonEmptyTrimmedText(_ value: String?) -> String? {
     guard let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else {
         return nil
     }
     return trimmed
+}
+
+public nonisolated func distinctHashtagDescription(
+    hashtag: String,
+    description: String?,
+    searchContent: String? = nil
+) -> String? {
+    guard let description = nonEmptyTrimmedText(description) else { return nil }
+    let trimmedTag = hashtag.trimmingCharacters(in: .whitespacesAndNewlines)
+    if description.caseInsensitiveCompare(trimmedTag) == .orderedSame {
+        return nil
+    }
+    let bareTag = trimmedTag.trimmingCharacters(in: CharacterSet(charactersIn: "#"))
+    if !bareTag.isEmpty && description.caseInsensitiveCompare(bareTag) == .orderedSame {
+        return nil
+    }
+    if let searchContent = nonEmptyTrimmedText(searchContent),
+       description.caseInsensitiveCompare(searchContent) == .orderedSame {
+        return nil
+    }
+    return description
+}
+
+public func distinctHashtagDescription(_ item: UiHashtag) -> String? {
+    distinctHashtagDescription(
+        hashtag: item.hashtag,
+        description: item.description_,
+        searchContent: item.searchContent
+    )
 }
 
 public struct SearchHistorySuggestions: View {
@@ -256,7 +285,7 @@ private struct SuggestedHashtagRow: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(item.hashtag)
                         .lineLimit(1)
-                    if let description = nonEmptyTrimmedText(item.description_) {
+                    if let description = distinctHashtagDescription(item) {
                         Text(description)
                             .font(.caption)
                             .flareSecondaryText()

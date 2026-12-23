@@ -56,17 +56,6 @@ struct DiscoverSearchPhaseMachine: Equatable {
         commitSearch(hashtag)
     }
 
-    mutating func endEditingWithoutCommit() {
-        guard phase == .suggestions else { return }
-        if committedQuery.isEmpty {
-            phase = .discover
-            searchText = ""
-        } else {
-            phase = .results(committedQuery)
-            searchText = committedQuery
-        }
-    }
-
     mutating func cancelSearch() {
         clearSearch()
     }

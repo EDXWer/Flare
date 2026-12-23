@@ -3,6 +3,7 @@
 	import FaIcon from '$lib/components/FaIcon.svelte';
 	import RichText from '$lib/components/RichText.svelte';
 	import { initials } from '$lib/components/UiTimeline/post/postUtils';
+	import { distinctHashtagDescription } from '$lib/components/search/hashtagDescription';
 	import { useDeepLink } from '$lib/deeplink/deepLink.svelte';
 	import { m } from '$lib/paraglide/messages.js';
 	import {
@@ -103,16 +104,6 @@
 
 	function profileKey(user: UiProfile): string {
 		return `${user.key.host}:${user.key.id}`;
-	}
-
-	function distinctDescription(hashtag: UiHashtag): string | null {
-		const desc = hashtag.description?.trim() ?? '';
-		if (!desc) return null;
-		const title = hashtag.hashtag.trim();
-		const search = hashtag.searchContent.trim();
-		if (desc === title || desc === search) return null;
-		if (desc.toLowerCase() === title.replace(/^#/, '').trim().toLowerCase()) return null;
-		return desc;
 	}
 
 	function handleSelectProfile(user: UiProfile): void {
@@ -257,7 +248,7 @@
 				</div>
 				<ul class="suggestion-list">
 					{#each suggestions.suggestedHashtags as hashtag (hashtag.hashtag + ':' + hashtag.searchContent)}
-						{@const desc = distinctDescription(hashtag)}
+						{@const desc = distinctHashtagDescription(hashtag)}
 						<li class="suggestion-row">
 							<button
 								class="suggestion-main"

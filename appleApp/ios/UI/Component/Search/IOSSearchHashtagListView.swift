@@ -4,7 +4,10 @@ import FlareAppleUI
 import SwiftUI
 
 struct IOSSearchHashtagListView: View {
+    private static let topAnchorID = "ios_search_hashtags_top"
+
     @Environment(\.timelineAppearance.timelineDisplayMode) private var timelineDisplayMode
+    @Environment(\.tabBarNotificationCenter) private var tabBarNotificationCenter
 
     let data: PagingState<UiHashtag>
     let onSelect: (String) -> Void
@@ -14,47 +17,61 @@ struct IOSSearchHashtagListView: View {
             let isMultipleColumn = TimelineColumnPolicy.adaptive.columnCount(for: proxy.size.width) > 1
             let isPlainMode = !isMultipleColumn && timelineDisplayMode == .plain
 
-            ScrollView {
-                Group {
-                    switch onEnum(of: data) {
-                    case .empty:
-                        ListEmptyView("search_empty_title", icon: .magnifyingGlass)
-                            .frame(maxWidth: .infinity, minHeight: 280)
-                            .padding(.horizontal, 16)
-                    case .loading:
-                        loadingList(isPlainMode: isPlainMode)
-                    case .error(let error):
-                        ListErrorView(error: error.error) {
-                            _ = error.onRetry()
-                        }
-                        .frame(maxWidth: .infinity, minHeight: 240)
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 24)
-                    case .success(let success):
-                        VStack(spacing: isPlainMode ? 0 : 12) {
-                            hashtagRows(success: success, isPlainMode: isPlainMode)
+            ScrollViewReader { scrollProxy in
+                ScrollView {
+                    VStack(spacing: 0) {
+                        Color.clear
+                            .frame(height: 0)
+                            .id(Self.topAnchorID)
 
-                            switch onEnum(of: success.appendState) {
+                        Group {
+                            switch onEnum(of: data) {
+                            case .empty:
+                                ListEmptyView("search_empty_title", icon: .magnifyingGlass)
+                                    .frame(maxWidth: .infinity, minHeight: 280)
+                                    .padding(.horizontal, 16)
                             case .loading:
-                                ProgressView()
-                                    .padding(.vertical, 12)
+                                loadingList(isPlainMode: isPlainMode)
                             case .error(let error):
                                 ListErrorView(error: error.error) {
-                                    success.retry()
+                                    _ = error.onRetry()
                                 }
-                                .padding(.vertical, 12)
-                            case .notLoading:
-                                EmptyView()
+                                .frame(maxWidth: .infinity, minHeight: 240)
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 24)
+                            case .success(let success):
+                                VStack(spacing: isPlainMode ? 0 : 12) {
+                                    hashtagRows(success: success, isPlainMode: isPlainMode)
+
+                                    switch onEnum(of: success.appendState) {
+                                    case .loading:
+                                        ProgressView()
+                                            .padding(.vertical, 12)
+                                    case .error(let error):
+                                        ListErrorView(error: error.error) {
+                                            success.retry()
+                                        }
+                                        .padding(.vertical, 12)
+                                    case .notLoading:
+                                        EmptyView()
+                                    }
+                                }
+                                .padding(isPlainMode ? 0 : 16)
                             }
                         }
-                        .padding(isPlainMode ? 0 : 16)
+                        .frame(maxWidth: isMultipleColumn ? 680 : .infinity)
+                        .frame(maxWidth: .infinity)
                     }
                 }
-                .frame(maxWidth: isMultipleColumn ? 680 : .infinity)
-                .frame(maxWidth: .infinity)
+                .scrollDismissesKeyboard(.interactively)
+                .environment(\.searchUsesPlainStyle, isPlainMode)
+                .onReceive((tabBarNotificationCenter ?? .default).publisher(for: .tabTapped)) { _ in
+                    guard tabBarNotificationCenter != nil else { return }
+                    withAnimation {
+                        scrollProxy.scrollTo(Self.topAnchorID, anchor: .top)
+                    }
+                }
             }
-            .scrollDismissesKeyboard(.interactively)
-            .environment(\.searchUsesPlainStyle, isPlainMode)
         }
         .modifier(TimelineListBackground(columnPolicy: .adaptive))
     }

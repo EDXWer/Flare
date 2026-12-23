@@ -94,6 +94,7 @@ struct DiscoverScreen: View {
             .onChange(of: searchBarText) { _, newValue in
                 guard isSearchPresented else { return }
                 if newValue.isEmpty && phaseMachine.isShowingResults {
+                    SearchKeyboardDismissal.cancel()
                     phaseMachine.clearSearch()
                     phaseMachine.beginEditing()
                     presenter.state.setSearchActive(active: false)
@@ -104,17 +105,21 @@ struct DiscoverScreen: View {
                     return
                 }
                 if phaseMachine.isShowingResults && newValue != phaseMachine.committedQuery {
+                    SearchKeyboardDismissal.cancel()
                     phaseMachine.beginEditing()
                 }
                 phaseMachine.updateDraftText(newValue)
-                searchSuggestionsPresenter.state.updateDraftQuery(query: newValue)
+                if !phaseMachine.isShowingResults {
+                    searchSuggestionsPresenter.state.updateDraftQuery(query: newValue)
+                }
             }
             .onChange(of: isSearchPresented) { _, presented in
                 if presented {
                     if !phaseMachine.isShowingResults {
+                        SearchKeyboardDismissal.cancel()
                         phaseMachine.beginEditing()
+                        searchSuggestionsPresenter.state.updateDraftQuery(query: searchBarText)
                     }
-                    searchSuggestionsPresenter.state.updateDraftQuery(query: searchBarText)
                 } else {
                     cancelSearch()
                 }
@@ -142,7 +147,12 @@ struct DiscoverScreen: View {
             }
             .detectScrolling()
             .onAppear {
-                searchSuggestionsPresenter.state.updateDraftQuery(query: phaseMachine.searchText)
+                if phaseMachine.phase == .suggestions || phaseMachine.searchText.isEmpty {
+                    searchSuggestionsPresenter.state.updateDraftQuery(query: phaseMachine.searchText)
+                }
+            }
+            .onDisappear {
+                SearchKeyboardDismissal.cancel()
             }
     }
 
@@ -372,7 +382,6 @@ struct DiscoverScreen: View {
     private func finishCommitSearch() {
         let query = phaseMachine.committedQuery
         searchSuggestionsPresenter.state.recordKeyword(keyword: query)
-        searchSuggestionsPresenter.state.updateDraftQuery(query: query)
         presenter.state.setSearchActive(active: true)
         if presenter.state.isAccountReady {
             searchPresenter.state.search(query: query)
@@ -382,10 +391,11 @@ struct DiscoverScreen: View {
         if !wasPresented {
             isSearchPresented = true
         }
-        dismissSearchKeyboard(deferForPresentation: !wasPresented)
+        SearchKeyboardDismissal.dismiss(deferForPresentation: !wasPresented)
     }
 
     private func cancelSearch() {
+        SearchKeyboardDismissal.cancel()
         phaseMachine.cancelSearch()
         if !searchBarText.isEmpty {
             searchBarText = ""
@@ -399,7 +409,7 @@ struct DiscoverScreen: View {
 
     private func openSuggestedProfile(_ profile: UiProfile) {
         searchSuggestionsPresenter.state.recordSearchedProfile(profile: profile)
-        dismissSearchKeyboard()
+        SearchKeyboardDismissal.dismiss()
         profile.onClicked(ClickContext(launcher: AppleUriLauncher(openUrl: openURL)))
     }
 
@@ -409,7 +419,7 @@ struct DiscoverScreen: View {
 
     private func askAi(_ query: String?) {
         let trimmed = query?.trimmingCharacters(in: .whitespacesAndNewlines)
-        dismissSearchKeyboard()
+        SearchKeyboardDismissal.dismiss()
         onAskAi(trimmed?.isEmpty == false ? trimmed : nil)
     }
 }
@@ -455,17 +465,37 @@ struct SearchFilterToolbarMenu: View {
 }
 
 @MainActor
-func dismissSearchKeyboard(deferForPresentation: Bool = false) {
-    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-    Task { @MainActor in
-        await Task.yield()
-        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-        if deferForPresentation {
-            try? await Task.sleep(for: .milliseconds(150))
-            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-            try? await Task.sleep(for: .milliseconds(250))
-            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+enum SearchKeyboardDismissal {
+    private static var pendingTask: Task<Void, Never>?
+
+    static func dismiss(deferForPresentation: Bool = false) {
+        pendingTask?.cancel()
+        resignFirstResponder()
+        pendingTask = Task { @MainActor in
+            await Task.yield()
+            guard !Task.isCancelled else { return }
+            resignFirstResponder()
+            guard deferForPresentation else { return }
+            do {
+                try await Task.sleep(for: .milliseconds(150))
+                guard !Task.isCancelled else { return }
+                resignFirstResponder()
+                try await Task.sleep(for: .milliseconds(250))
+                guard !Task.isCancelled else { return }
+                resignFirstResponder()
+            } catch {
+                return
+            }
         }
+    }
+
+    static func cancel() {
+        pendingTask?.cancel()
+        pendingTask = nil
+    }
+
+    private static func resignFirstResponder() {
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
     }
 }
 

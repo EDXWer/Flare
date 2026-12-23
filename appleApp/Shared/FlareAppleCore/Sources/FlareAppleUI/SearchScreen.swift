@@ -103,7 +103,9 @@ public struct SearchScreen: View {
         }
         .detectScrolling()
         .onChange(of: searchText) {
-            searchSuggestionsPresenter.state.updateDraftQuery(query: searchText)
+            if isSearchPresented {
+                searchSuggestionsPresenter.state.updateDraftQuery(query: searchText)
+            }
             if isSearchPresented && searchText.isEmpty {
                 committedSearchText = ""
                 searchPresenter.state.search(query: "")
@@ -113,12 +115,19 @@ public struct SearchScreen: View {
                 }
             }
         }
+        .onChange(of: isSearchPresented) { _, presented in
+            if presented {
+                searchSuggestionsPresenter.state.updateDraftQuery(query: searchText)
+            }
+        }
         .onChange(of: searchPresenter.state.selectedAccountType) { _, newAccountType in
             searchSuggestionsPresenter.state.updateAccountType(accountType: newAccountType)
         }
         .onAppear {
             searchSuggestionsPresenter.state.updateAccountType(accountType: searchPresenter.state.selectedAccountType)
-            searchSuggestionsPresenter.state.updateDraftQuery(query: searchText)
+            if isSearchPresented || searchText.isEmpty {
+                searchSuggestionsPresenter.state.updateDraftQuery(query: searchText)
+            }
             guard !didRecordInitialQuery else { return }
             didRecordInitialQuery = true
             let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -132,12 +141,11 @@ public struct SearchScreen: View {
         let query = rawQuery.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty else { return }
 
+        isSearchPresented = false
         searchText = query
         committedSearchText = query
         searchSuggestionsPresenter.state.recordKeyword(keyword: query)
-        searchSuggestionsPresenter.state.updateDraftQuery(query: query)
         searchPresenter.state.search(query: query)
-        isSearchPresented = false
     }
 
     private func openSuggestedProfile(_ profile: UiProfile) {
@@ -532,7 +540,7 @@ private struct SearchResultHashtagRow: View {
                         .font(.body.weight(.medium))
                         .flarePrimaryText()
                         .lineLimit(1)
-                    if let description = nonEmptyTrimmedText(item.description_) {
+                    if let description = distinctHashtagDescription(item) {
                         Text(description)
                             .font(.caption)
                             .flareSecondaryText()

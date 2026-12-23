@@ -93,7 +93,9 @@ public struct DiscoverContentScreen<AskAiOverlay: View>: View {
                 commitSearch(searchText)
             }
             .onChange(of: searchText) {
-                searchSuggestionsPresenter.state.updateDraftQuery(query: searchText)
+                if isSearchPresented {
+                    searchSuggestionsPresenter.state.updateDraftQuery(query: searchText)
+                }
                 if isSearchPresented && searchText.isEmpty {
                     committedSearchText = ""
                     search(query: "")
@@ -101,6 +103,11 @@ public struct DiscoverContentScreen<AskAiOverlay: View>: View {
                     DispatchQueue.main.async {
                         searchText = committedSearchText
                     }
+                }
+            }
+            .onChange(of: isSearchPresented) { _, presented in
+                if presented {
+                    searchSuggestionsPresenter.state.updateDraftQuery(query: searchText)
                 }
             }
             .onChange(of: presenter.state.selectedAccountKey, initial: true) { _, _ in
@@ -112,7 +119,9 @@ public struct DiscoverContentScreen<AskAiOverlay: View>: View {
                 }
             }
             .onAppear {
-                searchSuggestionsPresenter.state.updateDraftQuery(query: searchText)
+                if isSearchPresented || searchText.isEmpty {
+                    searchSuggestionsPresenter.state.updateDraftQuery(query: searchText)
+                }
             }
     }
 
@@ -291,12 +300,11 @@ public struct DiscoverContentScreen<AskAiOverlay: View>: View {
         let query = rawQuery.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty else { return }
 
+        isSearchPresented = false
         searchText = query
         committedSearchText = query
         searchSuggestionsPresenter.state.recordKeyword(keyword: query)
-        searchSuggestionsPresenter.state.updateDraftQuery(query: query)
         search(query: query)
-        isSearchPresented = false
     }
 
     private func search(query: String, recreatePresenter: Bool = false) {
@@ -469,7 +477,7 @@ private struct DiscoverHashtagSection: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(item.hashtag)
                                 .lineLimit(1)
-                            if let description = nonEmptyTrimmedText(item.description_) {
+                            if let description = distinctHashtagDescription(item) {
                                 Text(description)
                                     .font(.caption)
                                     .flareSecondaryText()

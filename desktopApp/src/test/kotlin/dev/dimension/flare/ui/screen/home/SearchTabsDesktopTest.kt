@@ -48,6 +48,7 @@ import org.junit.Test
 
 class SearchTabsDesktopTest {
     @get:Rule val compose = createComposeRule()
+
     @Test
     fun normalizeSearchQueryTrimsSurroundingWhitespace() {
         assertEquals("", normalizeSearchQuery("   \t\n  "))
@@ -119,6 +120,8 @@ class SearchTabsDesktopTest {
         assertNull(formatHashtagSubtitle(UiHashtag(hashtag = "cats", description = null, searchContent = "#cats")))
         assertNull(formatHashtagSubtitle(UiHashtag(hashtag = "cats", description = "   ", searchContent = "#cats")))
         assertNull(formatHashtagSubtitle(UiHashtag(hashtag = "cats", description = " cats ", searchContent = "#cats")))
+        assertNull(formatHashtagSubtitle(UiHashtag(hashtag = "#cats", description = "CATS", searchContent = "#cats")))
+        assertNull(formatHashtagSubtitle(UiHashtag(hashtag = "cats", description = "#Cats", searchContent = "#cats")))
         assertEquals(
             "猫",
             formatHashtagSubtitle(UiHashtag(hashtag = "cats", description = "  猫  ", searchContent = "#cats")),

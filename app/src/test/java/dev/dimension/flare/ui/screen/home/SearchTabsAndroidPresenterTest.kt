@@ -117,7 +117,8 @@ class SearchTabsAndroidPresenterTest {
         assertNull(formatHashtagSubtitle(UiHashtag("#art", null, "art")))
         assertNull(formatHashtagSubtitle(UiHashtag("#art", "   ", "art")))
         assertNull(formatHashtagSubtitle(UiHashtag("#art", "#art", "art")))
-        assertNull(formatHashtagSubtitle(UiHashtag("#art", "  #art  ", "art")))
+        assertNull(formatHashtagSubtitle(UiHashtag("#art", "  #ART  ", "art")))
+        assertNull(formatHashtagSubtitle(UiHashtag("#art", "Art", "#art")))
         assertEquals("艺术", formatHashtagSubtitle(UiHashtag("#art", " 艺术 ", "art")))
     }
 

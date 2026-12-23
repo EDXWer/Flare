@@ -87,6 +87,7 @@ struct SearchScreen: View {
             .onChange(of: searchBarText) { _, newValue in
                 guard isSearchPresented else { return }
                 if newValue.isEmpty && phaseMachine.isShowingResults {
+                    SearchKeyboardDismissal.cancel()
                     phaseMachine.clearSearch()
                     phaseMachine.beginEditing()
                     searchPresenter.state.search(query: "")
@@ -94,18 +95,23 @@ struct SearchScreen: View {
                     return
                 }
                 if phaseMachine.isShowingResults && newValue != phaseMachine.committedQuery {
+                    SearchKeyboardDismissal.cancel()
                     phaseMachine.beginEditing()
                 }
                 phaseMachine.updateDraftText(newValue)
-                searchSuggestionsPresenter.state.updateDraftQuery(query: newValue)
+                if !phaseMachine.isShowingResults {
+                    searchSuggestionsPresenter.state.updateDraftQuery(query: newValue)
+                }
             }
             .onChange(of: isSearchPresented) { _, presented in
                 if presented {
                     if !phaseMachine.isShowingResults {
+                        SearchKeyboardDismissal.cancel()
                         phaseMachine.beginEditing()
+                        searchSuggestionsPresenter.state.updateDraftQuery(query: searchBarText)
                     }
-                    searchSuggestionsPresenter.state.updateDraftQuery(query: searchBarText)
                 } else {
+                    SearchKeyboardDismissal.cancel()
                     phaseMachine.clearSearch()
                     if !searchBarText.isEmpty {
                         searchBarText = ""
@@ -124,14 +130,19 @@ struct SearchScreen: View {
                 searchSuggestionsPresenter.state.updateAccountType(
                     accountType: searchPresenter.state.selectedAccountType
                 )
-                searchSuggestionsPresenter.state.updateDraftQuery(query: phaseMachine.searchText)
+                if phaseMachine.phase == .suggestions || phaseMachine.searchText.isEmpty {
+                    searchSuggestionsPresenter.state.updateDraftQuery(query: phaseMachine.searchText)
+                }
                 if !didRecordInitialQuery {
                     didRecordInitialQuery = true
                     if !phaseMachine.committedQuery.isEmpty {
                         searchSuggestionsPresenter.state.recordKeyword(keyword: phaseMachine.committedQuery)
-                        dismissSearchKeyboard(deferForPresentation: true)
+                        SearchKeyboardDismissal.dismiss(deferForPresentation: true)
                     }
                 }
+            }
+            .onDisappear {
+                SearchKeyboardDismissal.cancel()
             }
     }
 
@@ -226,19 +237,18 @@ struct SearchScreen: View {
         guard phaseMachine.commitSearch(rawQuery) else { return }
         let query = phaseMachine.committedQuery
         searchSuggestionsPresenter.state.recordKeyword(keyword: query)
-        searchSuggestionsPresenter.state.updateDraftQuery(query: query)
         searchPresenter.state.search(query: query)
         let wasPresented = isSearchPresented
         searchBarText = query
         if !wasPresented {
             isSearchPresented = true
         }
-        dismissSearchKeyboard(deferForPresentation: !wasPresented)
+        SearchKeyboardDismissal.dismiss(deferForPresentation: !wasPresented)
     }
 
     private func openSuggestedProfile(_ profile: UiProfile) {
         searchSuggestionsPresenter.state.recordSearchedProfile(profile: profile)
-        dismissSearchKeyboard()
+        SearchKeyboardDismissal.dismiss()
         profile.onClicked(ClickContext(launcher: AppleUriLauncher(openUrl: openURL)))
     }
 
@@ -248,7 +258,7 @@ struct SearchScreen: View {
 
     private func askAi(_ query: String?) {
         let trimmed = query?.trimmingCharacters(in: .whitespacesAndNewlines)
-        dismissSearchKeyboard()
+        SearchKeyboardDismissal.dismiss()
         onAskAi(trimmed?.isEmpty == false ? trimmed : nil)
     }
 }

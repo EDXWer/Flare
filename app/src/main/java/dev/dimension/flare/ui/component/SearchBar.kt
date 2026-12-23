@@ -174,8 +174,14 @@ internal fun resolveSelectedSearchFilter(
 internal fun normalizeSearchQuery(raw: CharSequence): String = raw.toString().trim()
 
 internal fun formatHashtagSubtitle(hashtag: UiHashtag): String? {
-    val subtitle = hashtag.description?.trim() ?: return null
-    return subtitle.takeIf { it.isNotEmpty() && it != hashtag.hashtag.trim() }
+    val subtitle = hashtag.description?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    val title = hashtag.hashtag.trim()
+    if (subtitle.equals(title, ignoreCase = true)) return null
+    val bareTag = title.trimStart('#').trim()
+    if (bareTag.isNotEmpty() && subtitle.equals(bareTag, ignoreCase = true)) return null
+    val searchContent = hashtag.searchContent.trim()
+    if (searchContent.isNotEmpty() && subtitle.equals(searchContent, ignoreCase = true)) return null
+    return subtitle
 }
 
 @Composable
@@ -487,35 +493,11 @@ private fun SearchSuggestionsBody(
                             items = state.recentKeywords,
                             key = { "keyword:${it.keyword}" },
                         ) { item ->
-                            ListItem(
-                                modifier =
-                                    Modifier.clickable(enabled = canSearch) {
-                                        onSearch(item.keyword)
-                                    },
-                                leadingContent = {
-                                    FAIcon(
-                                        imageVector = FontAwesomeIcons.Solid.ClockRotateLeft,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp),
-                                    )
-                                },
-                                trailingContent = {
-                                    IconButton(onClick = { state.deleteKeyword(item.keyword) }) {
-                                        FAIcon(
-                                            imageVector = FontAwesomeIcons.Solid.Xmark,
-                                            contentDescription = stringResource(R.string.delete),
-                                        )
-                                    }
-                                },
-                                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                                elevation = ListItemDefaults.elevation(),
-                                content = {
-                                    Text(
-                                        text = item.keyword,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                },
+                            SearchRecentKeywordListItem(
+                                keyword = item.keyword,
+                                canSearch = canSearch,
+                                onClick = { onSearch(item.keyword) },
+                                onDelete = { state.deleteKeyword(item.keyword) },
                             )
                         }
                     }
@@ -579,35 +561,11 @@ private fun SearchSuggestionsBody(
                         items = state.recentKeywords,
                         key = { "matched_keyword:${it.keyword}" },
                     ) { item ->
-                        ListItem(
-                            modifier =
-                                Modifier.clickable(enabled = canSearch) {
-                                    onSearch(item.keyword)
-                                },
-                            leadingContent = {
-                                FAIcon(
-                                    imageVector = FontAwesomeIcons.Solid.ClockRotateLeft,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                            },
-                            trailingContent = {
-                                IconButton(onClick = { state.deleteKeyword(item.keyword) }) {
-                                    FAIcon(
-                                        imageVector = FontAwesomeIcons.Solid.Xmark,
-                                        contentDescription = stringResource(R.string.delete),
-                                    )
-                                }
-                            },
-                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                            elevation = ListItemDefaults.elevation(),
-                            content = {
-                                Text(
-                                    text = item.keyword,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            },
+                        SearchRecentKeywordListItem(
+                            keyword = item.keyword,
+                            canSearch = canSearch,
+                            onClick = { onSearch(item.keyword) },
+                            onDelete = { state.deleteKeyword(item.keyword) },
                         )
                     }
                 }
@@ -761,6 +719,42 @@ private fun SuggestionSectionHeader(
             }
         }
     }
+}
+
+@Composable
+private fun SearchRecentKeywordListItem(
+    keyword: String,
+    canSearch: Boolean,
+    onClick: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    ListItem(
+        modifier = Modifier.clickable(enabled = canSearch, onClick = onClick),
+        leadingContent = {
+            FAIcon(
+                imageVector = FontAwesomeIcons.Solid.ClockRotateLeft,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+            )
+        },
+        trailingContent = {
+            IconButton(onClick = onDelete) {
+                FAIcon(
+                    imageVector = FontAwesomeIcons.Solid.Xmark,
+                    contentDescription = stringResource(R.string.delete),
+                )
+            }
+        },
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+        elevation = ListItemDefaults.elevation(),
+        content = {
+            Text(
+                text = keyword,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        },
+    )
 }
 
 @Composable

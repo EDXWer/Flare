@@ -6,6 +6,7 @@
 	import DiscoverSection from '$lib/components/discover/DiscoverSection.svelte';
 	import FaIcon from '$lib/components/FaIcon.svelte';
 	import SearchSuggestionsPanel from '$lib/components/search/SearchSuggestionsPanel.svelte';
+	import { distinctHashtagDescription } from '$lib/components/search/hashtagDescription';
 	import TimelineList from '$lib/components/UiTimeline/TimelineList.svelte';
 	import UserDisplay from '$lib/components/user/UserDisplay.svelte';
 	import { m } from '$lib/paraglide/messages.js';
@@ -13,7 +14,6 @@
 	import {
 		createDiscoverPresenterController,
 		type PagingState as DiscoverPagingState,
-		type UiHashtag,
 		type UiProfile as DiscoverUiProfile,
 	} from '@flare/web-presenters/discover.svelte';
 	import type {
@@ -80,16 +80,6 @@
 			account: accountSegment(discover.selectedAccountType),
 			q: nextQuery,
 		});
-	}
-
-	function distinctDescription(hashtag: UiHashtag): string | null {
-		const desc = hashtag.description?.trim() ?? '';
-		if (!desc) return null;
-		const title = hashtag.hashtag.trim();
-		const search = hashtag.searchContent.trim();
-		if (desc === title || desc === search) return null;
-		if (desc.toLowerCase() === title.replace(/^#/, '').trim().toLowerCase()) return null;
-		return desc;
 	}
 
 	function handleWindowPointerDown(event: PointerEvent): void {
@@ -286,7 +276,7 @@
 			<div class="hashtag-cloud">
 				{#each indexes(discover.hashtags, 28) as index (index)}
 					{@const hashtag = discover.hashtags.type === 'Success' ? discover.hashtags.peek(index) : null}
-					{@const desc = hashtag ? distinctDescription(hashtag) : null}
+					{@const desc = hashtag ? distinctHashtagDescription(hashtag) : null}
 					<button
 						class="btn btn-outline btn-sm rounded-box hashtag-chip"
 						class:has-subtitle={Boolean(desc)}

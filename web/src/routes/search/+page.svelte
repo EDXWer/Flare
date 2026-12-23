@@ -8,8 +8,10 @@
 	import {
 		buildSearchUrl,
 		parseSearchRoute,
+		resolveSearchUrlSync,
 		withSearchTab,
 	} from '$lib/deeplink/searchRoute';
+	import { distinctHashtagDescription } from '$lib/components/search/hashtagDescription';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import AppBackButton from '$lib/components/AppBackButton.svelte';
@@ -26,7 +28,6 @@
 	import {
 		createSearchPresenterController,
 		type PagingState,
-		type UiHashtag,
 		type UiProfile as SearchUiProfile,
 	} from '@flare/web-presenters/search.svelte';
 	import type {
@@ -61,6 +62,8 @@
 
 	let prevUrlTab = untrack(() => parsedRoute.tab ?? null);
 	let prevUrlFilter = untrack(() => parsedRoute.filter ?? null);
+	let defaultFilterScopeKey = '';
+	const defaultFilterByTab = new Map<string, string>();
 	let requestedUsersKey = '';
 	let requestedUsersIndexes = new Set<number>();
 	let requestedHashtagsKey = '';
@@ -82,46 +85,56 @@
 	$effect(() => {
 		if (requestedAccount !== null || search.defaultAccountType.type !== 'Success') return;
 		const segment = formatAccountSegment(search.defaultAccountType.data);
-		void goto(
+		navigateToSearch(
 			buildSearchUrl({
 				account: segment,
 				q: searchQuerySegment,
 				tab: parsedRoute.tab,
 				filter: parsedRoute.filter,
 			}),
-			{
-				reset: false,
-				replace: true,
-			},
+			true,
 		);
 	});
 
 	$effect(() => {
+		const scopeKey = `${requestedAccount ?? ''}:${searchQuerySegment}`;
+		if (scopeKey !== defaultFilterScopeKey) {
+			defaultFilterScopeKey = scopeKey;
+			defaultFilterByTab.clear();
+		}
 		const urlTab = parsedRoute.tab ?? null;
 		const urlFilter = parsedRoute.filter ?? null;
 		if (search.tabs.length === 0) return;
 
-		const hasTargetTab = urlTab !== null && search.tabs.some((tab) => tab.id === urlTab);
-		if (urlTab !== prevUrlTab) {
-			if (hasTargetTab && search.selectedTabId !== urlTab) {
-				search.selectTab(urlTab);
-				return;
-			}
-			prevUrlTab = urlTab;
+		if (
+			urlFilter === null &&
+			search.selectedTabId !== null &&
+			search.selectedFilterId !== null &&
+			!defaultFilterByTab.has(search.selectedTabId)
+		) {
+			defaultFilterByTab.set(search.selectedTabId, search.selectedFilterId);
 		}
 
-		// Wait until the active tab matches the URL tab before consuming/applying urlFilter.
-		if (hasTargetTab && search.selectedTabId !== urlTab) return;
-
-		if (urlFilter !== prevUrlFilter) {
-			prevUrlFilter = urlFilter;
-			if (
-				urlFilter &&
-				urlFilter !== search.selectedFilterId &&
-				search.selectedTabFilters.some((option) => option.id === urlFilter)
-			) {
-				search.selectFilter(urlFilter);
-			}
+		const sync = resolveSearchUrlSync({
+			urlTab,
+			urlFilter,
+			prevUrlTab,
+			prevUrlFilter,
+			tabIds: search.tabs.map((tab) => tab.id),
+			selectedTabId: search.selectedTabId,
+			filterIds: search.selectedTabFilters.map((option) => option.id),
+			selectedFilterId: search.selectedFilterId,
+			defaultFilterId:
+				search.selectedTabId !== null ? (defaultFilterByTab.get(search.selectedTabId) ?? null) : null,
+		});
+		prevUrlTab = sync.nextPrevUrlTab;
+		prevUrlFilter = sync.nextPrevUrlFilter;
+		if (sync.selectTabId !== null) {
+			search.selectTab(sync.selectTabId);
+			return;
+		}
+		if (sync.selectFilterId !== null) {
+			search.selectFilter(sync.selectFilterId);
 		}
 	});
 
@@ -145,6 +158,12 @@
 		requestedHashtagsIndexes = new Set<number>();
 	});
 
+	function navigateToSearch(nextUrl: string, replace = false): void {
+		const currentUrl = `${page.url.pathname}${page.url.search}`;
+		if (nextUrl === currentUrl) return;
+		void goto(nextUrl, replace ? { reset: false, replace: true } : { reset: false });
+	}
+
 	function submitSearch(): void {
 		const next = query.trim();
 		query = next;
@@ -152,10 +171,7 @@
 			suggestionsPanel?.recordKeyword(next);
 		}
 		suggestionsOpen = false;
-		void goto(buildSearchUrl({ account: accountSegment, q: next }), {
-			reset: false,
-			replace: true,
-		});
+		navigateToSearch(buildSearchUrl({ account: accountSegment, q: next }));
 	}
 
 	function clearSearch(): void {
@@ -165,10 +181,7 @@
 	function selectSuggestedKeyword(keyword: string): void {
 		query = keyword;
 		suggestionsOpen = false;
-		void goto(buildSearchUrl({ account: accountSegment, q: keyword.trim() }), {
-			reset: false,
-			replace: true,
-		});
+		navigateToSearch(buildSearchUrl({ account: accountSegment, q: keyword.trim() }));
 	}
 
 	function selectHashtag(hashtag: { hashtag: string; searchContent: string }): void {
@@ -177,25 +190,18 @@
 		suggestionsPanel?.recordKeyword(next);
 		query = next;
 		suggestionsOpen = false;
-		void goto(buildSearchUrl({ account: accountSegment, q: next }), {
-			reset: false,
-			replace: true,
-		});
+		navigateToSearch(buildSearchUrl({ account: accountSegment, q: next }));
 	}
 
 	function selectAccount(profile: SearchUiProfile): void {
 		showAccountMenu = false;
-		void goto(
+		navigateToSearch(
 			buildSearchUrl({
 				account: searchAccountSegment(profile.key),
 				q: searchQuerySegment,
 				tab: search.selectedTabId,
 				filter: search.selectedFilterId,
 			}),
-			{
-				reset: false,
-				replace: true,
-			},
 		);
 	}
 
@@ -212,38 +218,21 @@
 		);
 		prevUrlTab = nextRoute.tab ?? null;
 		prevUrlFilter = nextRoute.filter ?? null;
-		void goto(buildSearchUrl(nextRoute), {
-			reset: false,
-			replace: true,
-		});
+		navigateToSearch(buildSearchUrl(nextRoute));
 	}
 
 	function selectFilter(filterId: string): void {
 		search.selectFilter(filterId);
 		prevUrlTab = search.selectedTabId ?? null;
 		prevUrlFilter = filterId;
-		void goto(
+		navigateToSearch(
 			buildSearchUrl({
 				account: accountSegment,
 				q: searchQuerySegment,
 				tab: search.selectedTabId,
 				filter: filterId,
 			}),
-			{
-				reset: false,
-				replace: true,
-			},
 		);
-	}
-
-	function distinctDescription(hashtag: UiHashtag): string | null {
-		const desc = hashtag.description?.trim() ?? '';
-		if (!desc) return null;
-		const title = hashtag.hashtag.trim();
-		const searchText = hashtag.searchContent.trim();
-		if (desc === title || desc === searchText) return null;
-		if (desc.toLowerCase() === title.replace(/^#/, '').trim().toLowerCase()) return null;
-		return desc;
 	}
 
 	function handleWindowPointerDown(event: PointerEvent): void {
@@ -537,7 +526,7 @@
 					{:else if search.selectedHashtags.type === 'Success'}
 						{#each hashtagIndexes as index (index)}
 							{@const hashtag = search.selectedHashtags.peek(index)}
-							{@const desc = hashtag ? distinctDescription(hashtag) : null}
+							{@const desc = hashtag ? distinctHashtagDescription(hashtag) : null}
 							<div use:loadWhenVisible={{ channel: 'hashtags', index }}>
 								{#if hashtag}
 									<button

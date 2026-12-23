@@ -98,7 +98,7 @@ struct IOSSearchResultsView: View {
         .padding(.top, 4)
         .padding(.bottom, 8)
         .frame(maxWidth: .infinity)
-        .modifier(SearchScopeBarBackgroundModifier())
+        .background(.bar)
     }
 
     @ViewBuilder
@@ -180,12 +180,5 @@ struct IOSSearchResultsView: View {
                     .modifier(TimelineListBackground(columnPolicy: .adaptive))
             }
         }
-    }
-}
-
-private struct SearchScopeBarBackgroundModifier: ViewModifier {
-    func body(content: Content) -> some View {
-        content
-            .background(.bar)
     }
 }
