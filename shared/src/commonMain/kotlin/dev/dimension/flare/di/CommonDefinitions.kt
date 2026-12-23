@@ -50,9 +50,11 @@ internal fun sendDraftUseCase(
 @Single
 internal fun accountProfileSaveUseCase(
     coroutineScope: CoroutineScope,
+    cacheDatabase: CacheDatabase,
     @Provided inAppNotification: InAppNotification,
 ): AccountProfileSaveUseCase =
     AccountProfileSaveUseCase(
         scope = coroutineScope,
         inAppNotification = inAppNotification,
+        cacheDatabase = cacheDatabase,
     )

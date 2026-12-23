@@ -12,6 +12,7 @@ import dev.dimension.flare.createTestFileSystem
 import dev.dimension.flare.createTestRootPath
 import dev.dimension.flare.data.database.app.AppDatabase
 import dev.dimension.flare.data.database.cache.CacheDatabase
+import dev.dimension.flare.data.database.cache.mapper.toDbUser
 import dev.dimension.flare.data.database.createDatabaseDriver
 import dev.dimension.flare.data.datasource.microblog.DataSourceCapabilityProvider
 import dev.dimension.flare.data.datasource.microblog.DataSourceCapabilitySet
@@ -61,8 +62,11 @@ import dev.dimension.flare.ui.model.asText
 import dev.dimension.flare.ui.model.asType
 import dev.dimension.flare.ui.model.createSampleUser
 import dev.dimension.flare.ui.model.takeSuccess
+import dev.dimension.flare.ui.model.toUiImage
+import dev.dimension.flare.ui.render.toUiPlainText
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.persistentMapOf
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -166,6 +170,7 @@ class AccountEditPresenterTest : RobolectricTest() {
             AccountProfileSaveUseCase(
                 scope = scope,
                 inAppNotification = notifications,
+                cacheDatabase = cacheDb,
                 notificationDispatcher = Dispatchers.Unconfined,
             )
         startKoin {
@@ -825,6 +830,197 @@ class AccountEditPresenterTest : RobolectricTest() {
                 scope.cancel()
                 assertFalse(edited.save())
                 assertTrue(edited.hasUnsavedChanges)
+            }
+        }
+
+    @Test
+    fun saveOptimisticallyUpdatesCacheDatabaseBeforeRemoteCompletesAndLeavesUploadsUntouched() =
+        runTest {
+            withContext(Dispatchers.Default) {
+                val initialProfile =
+                    createSampleUser().copy(
+                        key = accountKey,
+                        nameInternal = "Alice".toUiPlainText(),
+                        description = "Hello".toUiPlainText(),
+                        avatar = "https://example.org/old-avatar.png".toUiImage(),
+                        banner = "https://example.org/old-banner.png".toUiImage(),
+                        mark = persistentListOf(UiProfile.Mark.Bot),
+                        bottomContent =
+                            UiProfile.BottomContent.Fields(
+                                persistentMapOf("Blog" to "https://blog.example".toUiPlainText()),
+                            ),
+                    )
+                cacheDb.userDao().insert(initialProfile.toDbUser())
+
+                val saveStarted = CompletableDeferred<Unit>()
+                val releaseSave = CompletableDeferred<Unit>()
+                val editor =
+                    FakeProfileEditor(
+                        onLoad = { sampleDraft() },
+                        onSave = { _, _ ->
+                            saveStarted.complete(Unit)
+                            releaseSave.await()
+                        },
+                    )
+                val capability =
+                    FakeAccountSettingsCapability(
+                        availability = AccountSettingsAvailability(canEditProfile = true, hasAccountSettings = false),
+                        entries = persistentListOf(),
+                        profileEditor = editor,
+                    )
+                attachAccount(capability)
+
+                val states = observePresenter()
+                val loaded = states.await { it.profileDraftState is UiState.Success }
+                loaded.updateDisplayName("Alice 2")
+                loaded.updateBio("Updated bio")
+                loaded.removeBanner()
+                loaded.setAvatarFile(createTestFileItem(root, "new.png", byteArrayOf(1, 2, 3), FileType.Image))
+                loaded.updateToggleField("locked", true)
+                val rowId = loaded.kvField("fields")!!.items.single().id
+                loaded.updateKeyValueValue("fields", rowId, "https://flare.example")
+
+                val edited =
+                    states.await {
+                        it.form()?.displayName?.value == "Alice 2" &&
+                            it.form()?.bio?.value == "Updated bio" &&
+                            it.form()?.banner?.change == ProfileImageChange.Remove &&
+                            it.form()?.avatar?.change is ProfileImageChange.Upload &&
+                            it.toggleField("locked")?.value == true &&
+                            it.kvField("fields")?.items?.single()?.value == "https://flare.example"
+                    }
+                assertTrue(edited.save())
+                withTimeout(5_000) { saveStarted.await() }
+
+                // Before the remote save finishes, CacheDatabase already reflects optimistic edits,
+                // while local file uploads wait for the server CDN URL.
+                val cachedDuringSave = assertNotNull(cacheDb.userDao().getByKey(accountKey))
+                assertEquals("Alice 2", cachedDuringSave.name)
+                assertEquals("Alice 2", cachedDuringSave.content.nameInternal.raw)
+                assertEquals("Updated bio", cachedDuringSave.content.description?.raw)
+                assertNull(cachedDuringSave.content.banner)
+                assertEquals("https://example.org/old-avatar.png", cachedDuringSave.content.avatar?.url)
+                assertEquals(ProxyRef.Unbound, cachedDuringSave.content.avatar?.proxy)
+                assertTrue(UiProfile.Mark.Locked in cachedDuringSave.content.mark)
+                assertTrue(UiProfile.Mark.Bot in cachedDuringSave.content.mark)
+                val cachedFields = assertNotNull(cachedDuringSave.content.bottomContent as? UiProfile.BottomContent.Fields)
+                assertEquals("https://flare.example", cachedFields.fields["Blog"]?.raw)
+
+                releaseSave.complete(Unit)
+                withTimeout(5_000) {
+                    notifications.events.first { events ->
+                        events.any { it is NotificationEvent.Success && it.message == Message.AccountEdit }
+                    }
+                }
+                states.cancel()
+            }
+        }
+
+    @Test
+    fun saveFailureRollsBackOptimisticCacheDatabaseUpdate() =
+        runTest {
+            withContext(Dispatchers.Default) {
+                val initialDbUser =
+                    createSampleUser()
+                        .copy(
+                            key = accountKey,
+                            nameInternal = "Alice".toUiPlainText(),
+                            description = "Hello".toUiPlainText(),
+                            banner = "https://example.org/old-banner.png".toUiImage(),
+                        ).toDbUser()
+                cacheDb.userDao().insert(initialDbUser)
+
+                val saveStarted = CompletableDeferred<Unit>()
+                val releaseSave = CompletableDeferred<Unit>()
+                val editor =
+                    FakeProfileEditor(
+                        onLoad = { sampleDraft() },
+                        onSave = { _, _ ->
+                            saveStarted.complete(Unit)
+                            releaseSave.await()
+                            throw IllegalStateException("Server rejected profile update")
+                        },
+                    )
+                val capability =
+                    FakeAccountSettingsCapability(
+                        availability = AccountSettingsAvailability(canEditProfile = true, hasAccountSettings = false),
+                        entries = persistentListOf(),
+                        profileEditor = editor,
+                    )
+                attachAccount(capability)
+
+                val states = observePresenter()
+                val loaded = states.await { it.profileDraftState is UiState.Success }
+                loaded.updateDisplayName("Alice 2")
+                loaded.removeBanner()
+                val edited = states.await { it.form()?.displayName?.value == "Alice 2" && it.form()?.banner?.change == ProfileImageChange.Remove }
+                assertTrue(edited.save())
+                withTimeout(5_000) { saveStarted.await() }
+
+                val optimistic = assertNotNull(cacheDb.userDao().getByKey(accountKey))
+                assertEquals("Alice 2", optimistic.name)
+                assertNull(optimistic.content.banner)
+
+                releaseSave.complete(Unit)
+                withTimeout(5_000) {
+                    notifications.events.first { events ->
+                        events.any { it is NotificationEvent.Error && it.message == Message.AccountEdit }
+                    }
+                }
+                assertEquals(initialDbUser, cacheDb.userDao().getByKey(accountKey))
+                states.cancel()
+            }
+        }
+
+    @Test
+    fun saveFailureDoesNotOverwriteNewerServerCacheRefreshDuringPartialFailure() =
+        runTest {
+            withContext(Dispatchers.Default) {
+                val initialProfile =
+                    createSampleUser().copy(
+                        key = accountKey,
+                        nameInternal = "Alice".toUiPlainText(),
+                        avatar = "https://example.org/old-avatar.png".toUiImage(),
+                    )
+                cacheDb.userDao().insert(initialProfile.toDbUser())
+                val partialServerDbUser =
+                    initialProfile
+                        .copy(
+                            avatar = null,
+                            nameInternal = "Alice Server".toUiPlainText(),
+                        ).toDbUser()
+
+                val editor =
+                    FakeProfileEditor(
+                        onLoad = { sampleDraft() },
+                        onSave = { _, _ ->
+                            // Simulate Mastodon deleteAvatar() refreshing cache before a later PATCH fails.
+                            cacheDb.userDao().insert(partialServerDbUser)
+                            throw IllegalStateException("Subsequent PATCH failed")
+                        },
+                    )
+                val capability =
+                    FakeAccountSettingsCapability(
+                        availability = AccountSettingsAvailability(canEditProfile = true, hasAccountSettings = false),
+                        entries = persistentListOf(),
+                        profileEditor = editor,
+                    )
+                attachAccount(capability)
+
+                val states = observePresenter()
+                val loaded = states.await { it.profileDraftState is UiState.Success }
+                loaded.updateDisplayName("Alice 2")
+                loaded.removeAvatar()
+                val edited = states.await { it.form()?.displayName?.value == "Alice 2" && it.form()?.avatar?.change == ProfileImageChange.Remove }
+                assertTrue(edited.save())
+
+                withTimeout(5_000) {
+                    notifications.events.first { events ->
+                        events.any { it is NotificationEvent.Error && it.message == Message.AccountEdit }
+                    }
+                }
+                assertEquals(partialServerDbUser, cacheDb.userDao().getByKey(accountKey))
+                states.cancel()
             }
         }
 
