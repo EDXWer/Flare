@@ -2,16 +2,16 @@ import FlareAppleCore
 @preconcurrency import KotlinSharedUI
 import SwiftUI
 
-nonisolated enum SearchTabBarLayout {
-    static func shouldShowBar(tabCount: Int, filterCount: Int) -> Bool {
+public nonisolated enum SearchTabBarLayout {
+    public static func shouldShowBar(tabCount: Int, filterCount: Int) -> Bool {
         tabCount > 1 || filterCount > 1
     }
 
-    static func shouldShowTabStrip(tabCount: Int) -> Bool {
+    public static func shouldShowTabStrip(tabCount: Int) -> Bool {
         tabCount > 1
     }
 
-    static func shouldShowFilterPicker(filterCount: Int) -> Bool {
+    public static func shouldShowFilterPicker(filterCount: Int) -> Bool {
         filterCount > 1
     }
 }

@@ -515,6 +515,188 @@ final class TimelineHostedViewCell: UICollectionViewCell {
     }
 }
 
+final class TimelineUserRowContentUIView: UIView, ManualLayoutMeasurable, TimelineHeightProviding, UIGestureRecognizerDelegate {
+    private static let bioSpacing: CGFloat = 6
+    private static let followersSpacing: CGFloat = 4
+
+    private let userCompatView = UserCompatUIView()
+    private let bioView = RichTextUIView()
+    private let followersLabel: UILabel = {
+        let label = UILabel()
+        label.numberOfLines = 1
+        label.textColor = .secondaryLabel
+        label.adjustsFontForContentSizeCategory = false
+        return label
+    }()
+
+    private var showsBio = false
+    private var showsFollowers = false
+    private var onClicked: (() -> Void)?
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        addSubview(userCompatView)
+        bioView.clipsToBounds = true
+        bioView.isUserInteractionEnabled = false
+        bioView.isHidden = true
+        addSubview(bioView)
+        followersLabel.isUserInteractionEnabled = false
+        followersLabel.isHidden = true
+        addSubview(followersLabel)
+
+        let tap = UITapGestureRecognizer(target: self, action: #selector(handleTap))
+        tap.delegate = self
+        addGestureRecognizer(tap)
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) not supported")
+    }
+
+    func configure(
+        user: UiProfile,
+        contentSizeCategory: UIContentSizeCategory,
+        onClicked: @escaping () -> Void
+    ) {
+        let effectiveCategory = FlareDynamicType.normalized(contentSizeCategory)
+        self.onClicked = onClicked
+
+        userCompatView.configure(
+            data: user,
+            trailing: nil,
+            onClicked: onClicked,
+            contentSizeCategory: effectiveCategory
+        )
+
+        if let description = user.description_, Self.hasVisibleBio(description) {
+            showsBio = true
+            bioView.isHidden = false
+            bioView.configure(
+                text: description,
+                lineLimit: 2,
+                isTextSelectionEnabled: false,
+                onOpenURL: nil,
+                baseTextStyle: .subheadline,
+                baseTextColor: .secondaryLabel,
+                preferredContentSizeCategory: effectiveCategory
+            )
+        } else {
+            showsBio = false
+            bioView.isHidden = true
+        }
+
+        if user.matrices.fansCount > 0 {
+            showsFollowers = true
+            followersLabel.isHidden = false
+            followersLabel.traitOverrides.preferredContentSizeCategory = effectiveCategory
+            followersLabel.font = .preferredFont(
+                forTextStyle: .caption1,
+                compatibleWith: UITraitCollection(preferredContentSizeCategory: effectiveCategory)
+            )
+            followersLabel.text = "\(user.matrices.fansCountHumanized) \(String(localized: "matrix_followers"))"
+        } else {
+            showsFollowers = false
+            followersLabel.isHidden = true
+            followersLabel.text = nil
+        }
+
+        isAccessibilityElement = false
+        invalidateIntrinsicContentSize()
+        setNeedsLayout()
+    }
+
+    private static func hasVisibleBio(_ description: UiRichText) -> Bool {
+        guard !description.isEmpty else { return false }
+        if !description.innerText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return true
+        }
+        return !description.imageUrls.isEmpty
+    }
+
+    private func layoutMetrics(for width: CGFloat) -> (headerHeight: CGFloat, bioHeight: CGFloat, followersHeight: CGFloat, totalHeight: CGFloat) {
+        let headerHeight = childHeight(of: userCompatView, for: width)
+        var totalHeight = headerHeight
+
+        let bioHeight: CGFloat
+        if showsBio {
+            bioView.prepareForFitting(width: width)
+            bioHeight = ceil(bioView.timelineHeight(for: width) ?? childHeight(of: bioView, for: width))
+            if bioHeight > 0 {
+                totalHeight += Self.bioSpacing + bioHeight
+            }
+        } else {
+            bioHeight = 0
+        }
+
+        let followersHeight: CGFloat
+        if showsFollowers {
+            let size = followersLabel.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude))
+            followersHeight = ceil(size.height)
+            if followersHeight > 0 {
+                totalHeight += (bioHeight > 0 ? Self.followersSpacing : Self.bioSpacing) + followersHeight
+            }
+        } else {
+            followersHeight = 0
+        }
+
+        return (headerHeight, bioHeight, followersHeight, ceil(totalHeight))
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let width = bounds.width
+        guard width > 0 else { return }
+        let metrics = layoutMetrics(for: width)
+        var y: CGFloat = 0
+
+        userCompatView.frame = CGRect(x: 0, y: y, width: width, height: metrics.headerHeight)
+        y += metrics.headerHeight
+
+        if showsBio && metrics.bioHeight > 0 {
+            y += Self.bioSpacing
+            bioView.frame = CGRect(x: 0, y: y, width: width, height: metrics.bioHeight)
+            y += metrics.bioHeight
+        }
+
+        if showsFollowers && metrics.followersHeight > 0 {
+            y += (metrics.bioHeight > 0 ? Self.followersSpacing : Self.bioSpacing)
+            followersLabel.frame = CGRect(x: 0, y: y, width: width, height: metrics.followersHeight)
+        }
+    }
+
+    func timelineHeight(for width: CGFloat) -> CGFloat? {
+        guard width.isFinite, width > 0 else { return nil }
+        return layoutMetrics(for: width).totalHeight
+    }
+
+    override func sizeThatFits(_ size: CGSize) -> CGSize {
+        CGSize(width: size.width, height: timelineHeight(for: size.width) ?? 0)
+    }
+
+    override func systemLayoutSizeFitting(
+        _ targetSize: CGSize,
+        withHorizontalFittingPriority horizontalFittingPriority: UILayoutPriority,
+        verticalFittingPriority: UILayoutPriority
+    ) -> CGSize {
+        sizeThatFits(CGSize(width: targetSize.width, height: .greatestFiniteMagnitude))
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        var current = touch.view
+        while let view = current, view !== self {
+            if let recognizers = view.gestureRecognizers, !recognizers.isEmpty {
+                return false
+            }
+            current = view.superview
+        }
+        return true
+    }
+
+    @objc private func handleTap() {
+        onClicked?()
+    }
+}
+
 final class CenteredCellContentView: UIView {
     init(content: UIView) {
         super.init(frame: .zero)

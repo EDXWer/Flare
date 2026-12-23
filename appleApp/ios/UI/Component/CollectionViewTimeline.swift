@@ -26,6 +26,7 @@ struct UITimelineCollectionView: UIViewControllerRepresentable {
     // Changing a non-nil key replaces the list while retaining its scroll position.
     let contentKey: AnyHashable?
     let onIsAtTopChanged: (Bool) -> Void
+    let onUserSelected: ((UiProfile) -> Void)?
     @Environment(\.timelineAppearance) private var timelineAppearance
     @Environment(\.globalAppearance) private var globalAppearance
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -49,7 +50,8 @@ struct UITimelineCollectionView: UIViewControllerRepresentable {
         accessoryItems: [UITimelineCollectionViewAccessoryItem] = [],
         suppressInitialRefreshIndicator: Bool = false,
         contentKey: AnyHashable? = nil,
-        onIsAtTopChanged: @escaping (Bool) -> Void = { _ in }
+        onIsAtTopChanged: @escaping (Bool) -> Void = { _ in },
+        onUserSelected: ((UiProfile) -> Void)? = nil
     ) {
         self.data = data
         self.headerState = headerState
@@ -62,6 +64,7 @@ struct UITimelineCollectionView: UIViewControllerRepresentable {
         self.suppressInitialRefreshIndicator = suppressInitialRefreshIndicator
         self.contentKey = contentKey
         self.onIsAtTopChanged = onIsAtTopChanged
+        self.onUserSelected = onUserSelected
     }
 
     func makeCoordinator() -> TabBarScrollToTopObserver { TabBarScrollToTopObserver() }
@@ -84,6 +87,7 @@ struct UITimelineCollectionView: UIViewControllerRepresentable {
             { await action() }
         }
         controller.onIsAtTopChanged = onIsAtTopChanged
+        controller.onUserSelected = onUserSelected
         controller.reading = reading
         controller.topContentInset = topContentInset
         controller.topScrollIndicatorInset = topContentInset
@@ -244,6 +248,7 @@ final class UITimelineCollectionViewController: UIViewController, UICollectionVi
 
     var refreshCallback: (() async -> Void)?
     var onIsAtTopChanged: ((Bool) -> Void)?
+    var onUserSelected: ((UiProfile) -> Void)?
     var onContentOffsetChanged: ((CGFloat) -> Void)?
     var onScrollInteractionBegan: (() -> Void)?
     var openURL: ((URL) -> Void)?
@@ -1056,23 +1061,23 @@ final class UITimelineCollectionViewController: UIViewController, UICollectionVi
     private func userCard(for itemID: String) -> UIView? {
         guard let index = itemIndexMap[itemID], content.items.indices.contains(index),
               let user = content.items[index]?.user else { return nil }
-        let view = UserCompatUIView()
+        let view = TimelineUserRowContentUIView()
         view.configure(
-            data: user,
-            trailing: nil,
+            user: user,
+            contentSizeCategory: appearance.status.preferredContentSizeCategory,
             onClicked: { [weak self] in
+                self?.onUserSelected?(user)
                 user.onClicked(ClickContext(launcher: AppleUriLauncher(openUrl: OpenURLAction { url in
                     self?.openURL?(url)
                     return .handled
                 })))
-            },
-            contentSizeCategory: appearance.status.preferredContentSizeCategory
+            }
         )
         let card = AdaptiveTimelineCardUIView()
         card.isPlainTimelineDisplayMode = appearance.isPlainTimelineDisplayMode
         card.isMultipleColumn = columnCount > 1
-        card.setContent(UIView.padding(view, insets: UIEdgeInsets(top: 8, left: TimelineHorizontalInsets.content,
-                                                                bottom: 8, right: TimelineHorizontalInsets.content)))
+        card.setContent(UIView.padding(view, insets: UIEdgeInsets(top: 10, left: TimelineHorizontalInsets.content,
+                                                                bottom: 10, right: TimelineHorizontalInsets.content)))
         card.configure(index: index, totalCount: content.items.count)
         return card
     }

@@ -2,16 +2,16 @@ import FlareAppleCore
 @preconcurrency import KotlinSharedUI
 import SwiftUI
 
-nonisolated struct SearchSuggestionSections: Equatable, Sendable {
-    let showsRecentProfiles: Bool
-    let showsRecentKeywords: Bool
-    let showsSuggestedHashtags: Bool
-    let showsSuggestedUsers: Bool
-    let showsLoadingSuggestions: Bool
-    let showsClearRecentProfiles: Bool
-    let showsClearRecentKeywords: Bool
+public nonisolated struct SearchSuggestionSections: Equatable, Sendable {
+    public let showsRecentProfiles: Bool
+    public let showsRecentKeywords: Bool
+    public let showsSuggestedHashtags: Bool
+    public let showsSuggestedUsers: Bool
+    public let showsLoadingSuggestions: Bool
+    public let showsClearRecentProfiles: Bool
+    public let showsClearRecentKeywords: Bool
 
-    var hasAnyContent: Bool {
+    public var hasAnyContent: Bool {
         showsRecentProfiles
             || showsRecentKeywords
             || showsSuggestedHashtags
@@ -19,7 +19,7 @@ nonisolated struct SearchSuggestionSections: Equatable, Sendable {
             || showsLoadingSuggestions
     }
 
-    static func resolve(
+    public static func resolve(
         draftQuery: String,
         recentProfileCount: Int,
         recentKeywordCount: Int,
@@ -42,7 +42,7 @@ nonisolated struct SearchSuggestionSections: Equatable, Sendable {
     }
 }
 
-func nonEmptyTrimmedText(_ value: String?) -> String? {
+public func nonEmptyTrimmedText(_ value: String?) -> String? {
     guard let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else {
         return nil
     }
