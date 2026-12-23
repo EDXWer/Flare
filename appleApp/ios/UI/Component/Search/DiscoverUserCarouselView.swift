@@ -107,25 +107,8 @@ private struct DiscoverUserCard: View {
             user.onClicked(ClickContext(launcher: AppleUriLauncher(openUrl: openURL)))
         } label: {
             VStack(alignment: .leading, spacing: 8) {
-                HStack(alignment: .center, spacing: 10) {
-                    AvatarView(data: user.avatar)
-                        .frame(width: 40, height: 40)
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack(spacing: 4) {
-                            RichText(text: user.name)
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(Color.flareLabel)
-                                .lineLimit(1)
-                                .allowsHitTesting(false)
-                            SearchProfileMarksView(marks: Array(user.mark))
-                        }
-                        Text(user.handle.display)
-                            .font(.caption)
-                            .flareSecondaryText()
-                            .lineLimit(1)
-                    }
-                    Spacer(minLength: 0)
-                }
+                UserCompatView(data: user)
+                    .allowsHitTesting(false)
 
                 if let description = user.description_, hasVisibleProfileBio(description) {
                     RichText(text: description)
@@ -134,11 +117,6 @@ private struct DiscoverUserCard: View {
                         .lineLimit(2)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .allowsHitTesting(false)
-                } else if user.matrices.fansCount > 0 {
-                    Text(verbatim: "\(user.matrices.fansCountHumanized) \(FlareAppleUILocalization.string("matrix_followers"))")
-                        .font(.caption)
-                        .flareSecondaryText()
-                        .lineLimit(1)
                 }
             }
             .padding(14)
@@ -178,35 +156,6 @@ private struct DiscoverUserCardPlaceholder: View {
         .frame(maxWidth: .infinity, minHeight: 100, alignment: .topLeading)
         .modifier(SearchCardSurface(cornerRadius: 18))
         .redacted(reason: .placeholder)
-    }
-}
-
-struct SearchProfileMarksView: View {
-    let marks: [UiProfile.Mark]
-
-    var body: some View {
-        if !marks.isEmpty {
-            HStack(spacing: 3) {
-                ForEach(Array(marks.enumerated()), id: \.offset) { _, mark in
-                    switch mark {
-                    case .cat:
-                        Image(fontAwesome: .cat)
-                            .accessibilityLabel(Text("profile_mark_cat", bundle: FlareAppleUILocalization.bundle))
-                    case .verified:
-                        Image(fontAwesome: .circleCheck)
-                            .accessibilityLabel(Text("profile_mark_verified", bundle: FlareAppleUILocalization.bundle))
-                    case .locked:
-                        Image(fontAwesome: .lock)
-                            .accessibilityLabel(Text("profile_mark_locked", bundle: FlareAppleUILocalization.bundle))
-                    case .bot:
-                        Image(fontAwesome: .robot)
-                            .accessibilityLabel(Text("profile_mark_bot", bundle: FlareAppleUILocalization.bundle))
-                    }
-                }
-            }
-            .font(.caption2)
-            .foregroundStyle(.secondary)
-        }
     }
 }
 

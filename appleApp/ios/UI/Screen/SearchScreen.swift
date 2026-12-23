@@ -11,7 +11,9 @@ struct SearchScreen: View {
     @State private var searchPresenter: KotlinPresenter<SearchState>
     @State private var searchSuggestionsPresenter: KotlinPresenter<SearchSuggestionsState>
     @State private var phaseMachine: DiscoverSearchPhaseMachine
+    @State private var searchBarText: String
     @State private var isSearchPresented = false
+    @State private var pendingCommittedTextRestore: String?
     @State private var didRecordInitialQuery = false
     @State private var didApplyInitialFocus = false
 
@@ -26,6 +28,7 @@ struct SearchScreen: View {
         )
         self.onAskAi = onAskAi
         self._phaseMachine = .init(initialValue: machine)
+        self._searchBarText = .init(initialValue: machine.searchText)
         self._searchPresenter = .init(
             wrappedValue: .init(
                 presenter: SearchPresenter(
@@ -47,36 +50,75 @@ struct SearchScreen: View {
         searchAccountIdentity(searchPresenter.state.selectedAccountType)
     }
 
-    private var searchTextBinding: Binding<String> {
-        Binding(
-            get: { phaseMachine.searchText },
-            set: { newValue in
-                if newValue.isEmpty && phaseMachine.isShowingResults {
-                    return
-                }
-                phaseMachine.updateDraftText(newValue)
-                searchSuggestionsPresenter.state.updateDraftQuery(query: newValue)
-            }
-        )
-    }
-
     var body: some View {
         phaseContent
-            .background(Color.flareSystemGroupedBackground)
-            .navigationTitle(navigationTitle)
-            .navigationBarTitleDisplayMode(phaseMachine.isShowingResults ? .inline : .automatic)
+            .background(
+                SearchBarTextSyncBridge(
+                    committedText: phaseMachine.isShowingResults ? phaseMachine.committedQuery : nil,
+                    isSearchPresented: isSearchPresented
+                )
+            )
+            .navigationTitle(Text("search", bundle: FlareAppleUILocalization.bundle))
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 accountToolbarItem
             }
-            .searchable(text: searchTextBinding, isPresented: $isSearchPresented)
+            .searchable(
+                text: $searchBarText,
+                isPresented: $isSearchPresented,
+                placement: .navigationBarDrawer(displayMode: .always)
+            )
             .onSubmit(of: .search) {
-                commitSearch(phaseMachine.searchText)
+                commitSearch(searchBarText)
+            }
+            .onChange(of: searchBarText) { _, newValue in
+                if isSearchPresented || phaseMachine.phase == .suggestions {
+                    phaseMachine.updateDraftText(newValue)
+                    searchSuggestionsPresenter.state.updateDraftQuery(query: newValue)
+                } else if newValue.isEmpty && phaseMachine.isShowingResults {
+                    if let restored = pendingCommittedTextRestore {
+                        pendingCommittedTextRestore = nil
+                        Task { @MainActor in
+                            if phaseMachine.isShowingResults && searchBarText.isEmpty {
+                                searchBarText = restored
+                            }
+                        }
+                    } else {
+                        phaseMachine.clearSearch()
+                        searchSuggestionsPresenter.state.updateDraftQuery(query: "")
+                        searchPresenter.state.search(query: "")
+                    }
+                } else {
+                    phaseMachine.updateDraftText(newValue)
+                    searchSuggestionsPresenter.state.updateDraftQuery(query: newValue)
+                }
             }
             .onChange(of: isSearchPresented) { _, presented in
                 if presented {
+                    pendingCommittedTextRestore = nil
                     phaseMachine.beginEditing()
+                    if searchBarText != phaseMachine.searchText {
+                        searchBarText = phaseMachine.searchText
+                    }
                 } else {
+                    let wasEditingSuggestions = phaseMachine.phase == .suggestions
                     phaseMachine.endEditingWithoutCommit()
+                    if phaseMachine.isShowingResults {
+                        let committed = phaseMachine.committedQuery
+                        if wasEditingSuggestions {
+                            pendingCommittedTextRestore = committed
+                        }
+                        if searchBarText != committed {
+                            Task { @MainActor in
+                                if phaseMachine.isShowingResults && !isSearchPresented {
+                                    searchBarText = committed
+                                    pendingCommittedTextRestore = nil
+                                }
+                            }
+                        }
+                    } else if !searchBarText.isEmpty {
+                        searchBarText = ""
+                    }
                 }
                 searchSuggestionsPresenter.state.updateDraftQuery(query: phaseMachine.searchText)
             }
@@ -104,14 +146,6 @@ struct SearchScreen: View {
                     }
                 }
             }
-    }
-
-    private var navigationTitle: Text {
-        if case .results(let query) = phaseMachine.phase {
-            Text(verbatim: query)
-        } else {
-            Text("search", bundle: FlareAppleUILocalization.bundle)
-        }
     }
 
     @ViewBuilder
@@ -192,6 +226,8 @@ struct SearchScreen: View {
         searchSuggestionsPresenter.state.recordKeyword(keyword: query)
         searchSuggestionsPresenter.state.updateDraftQuery(query: query)
         searchPresenter.state.search(query: query)
+        pendingCommittedTextRestore = isSearchPresented ? query : nil
+        searchBarText = query
         isSearchPresented = false
     }
 

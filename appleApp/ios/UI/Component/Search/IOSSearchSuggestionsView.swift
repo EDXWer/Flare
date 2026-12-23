@@ -78,7 +78,7 @@ struct IOSSearchSuggestionsView: View {
             .padding(.vertical, 12)
         }
         .scrollDismissesKeyboard(.interactively)
-        .background(Color.flareSystemGroupedBackground)
+        .background(Color.flareSystemGroupedBackground.ignoresSafeArea())
     }
 
     private func quickActionsSection(query: String) -> some View {
@@ -316,34 +316,11 @@ struct IOSSearchSuggestionsView: View {
                     Button {
                         onSelectProfile(user)
                     } label: {
-                        HStack(spacing: 12) {
-                            AvatarView(data: user.avatar)
-                                .frame(width: 36, height: 36)
-                            VStack(alignment: .leading, spacing: 2) {
-                                HStack(spacing: 4) {
-                                    RichText(text: user.name)
-                                        .font(.callout.weight(.medium))
-                                        .foregroundStyle(Color.flareLabel)
-                                        .lineLimit(1)
-                                        .allowsHitTesting(false)
-                                    SearchProfileMarksView(marks: Array(user.mark))
-                                }
-                                HStack(spacing: 4) {
-                                    Text(user.handle.display)
-                                        .lineLimit(1)
-                                    if user.matrices.fansCount > 0 {
-                                        Text(verbatim: "· \(user.matrices.fansCountHumanized) \(FlareAppleUILocalization.string("matrix_followers"))")
-                                            .lineLimit(1)
-                                    }
-                                }
-                                .font(.caption)
-                                .flareSecondaryText()
-                            }
-                            Spacer(minLength: 0)
-                        }
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 10)
-                        .contentShape(Rectangle())
+                        UserCompatView(data: user)
+                            .allowsHitTesting(false)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 10)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                 }

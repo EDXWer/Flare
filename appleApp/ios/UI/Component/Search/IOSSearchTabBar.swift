@@ -94,7 +94,18 @@ struct IOSSearchTabBar: View {
                     Divider()
                 }
             }
-            .background(style == .pill ? Color.flareSystemGroupedBackground : Color.flareSystemBackground)
+            .background {
+                if style == .pill {
+                    Rectangle()
+                        .fill(.bar)
+                        .overlay(alignment: .bottom) {
+                            Divider()
+                                .opacity(0.35)
+                        }
+                } else {
+                    Color.flareSystemBackground
+                }
+            }
         }
     }
 

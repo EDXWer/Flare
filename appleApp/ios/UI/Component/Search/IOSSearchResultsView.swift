@@ -9,20 +9,45 @@ struct IOSSearchResultsView: View {
     let onSelectUser: (UiProfile) -> Void
     let onRefresh: () async -> Void
 
-    var body: some View {
-        VStack(spacing: 0) {
-            IOSSearchTabBar(
-                tabs: state.tabs,
-                selectedTabId: state.selectedTabId,
-                filters: state.selectedTabFilters,
-                selectedFilterId: state.selectedFilterId,
-                onSelectTab: state.selectTab,
-                onSelectFilter: state.selectFilter
-            )
+    @State private var tabBarHeight: CGFloat = 52
 
-            contentArea
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
+    private var showsTabBar: Bool {
+        SearchTabBarLayout.shouldShowBar(
+            tabCount: state.tabs.count,
+            filterCount: state.selectedTabFilters.count
+        )
+    }
+
+    private var effectiveTopInset: CGFloat {
+        showsTabBar ? tabBarHeight : 0
+    }
+
+    var body: some View {
+        contentArea
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if showsTabBar {
+                    IOSSearchTabBar(
+                        tabs: state.tabs,
+                        selectedTabId: state.selectedTabId,
+                        filters: state.selectedTabFilters,
+                        selectedFilterId: state.selectedFilterId,
+                        onSelectTab: state.selectTab,
+                        onSelectFilter: state.selectFilter
+                    )
+                    .background {
+                        GeometryReader { proxy in
+                            Color.clear
+                                .onAppear {
+                                    tabBarHeight = proxy.size.height
+                                }
+                                .onChange(of: proxy.size.height) { _, height in
+                                    tabBarHeight = height
+                                }
+                        }
+                    }
+                }
+            }
     }
 
     @ViewBuilder
@@ -39,7 +64,7 @@ struct IOSSearchResultsView: View {
                 )
                 .allowsHitTesting(false)
             }
-            .background(Color.flareSystemGroupedBackground)
+            .background(Color.flareSystemGroupedBackground.ignoresSafeArea())
             .refreshable {
                 await onRefresh()
             }
@@ -52,35 +77,43 @@ struct IOSSearchResultsView: View {
                     UITimelineCollectionView(
                         data: state.selectedTimeline,
                         detailStatusKey: nil,
+                        topContentInset: effectiveTopInset,
                         columnCount: columnCount
                     )
                     .id("timeline:\(viewId)")
-                    .modifier(TimelineListBackground(columnPolicy: .adaptive))
-                    .refreshable {
-                        await onRefresh()
-                    }
+                    .ignoresSafeArea(edges: .vertical)
+                }
+                .modifier(TimelineListBackground(columnPolicy: .adaptive))
+                .refreshable {
+                    await onRefresh()
                 }
             case .gallery:
-                UIGalleryTimelinePagingView(data: state.selectedTimeline)
-                    .id("gallery:\(viewId)")
-                    .background(Color.flareSystemGroupedBackground)
-                    .refreshable {
-                        await onRefresh()
-                    }
+                UIGalleryTimelinePagingView(
+                    data: state.selectedTimeline,
+                    topContentInset: effectiveTopInset
+                )
+                .id("gallery:\(viewId)")
+                .ignoresSafeArea(edges: .vertical)
+                .background(Color.flareSystemGroupedBackground.ignoresSafeArea())
+                .refreshable {
+                    await onRefresh()
+                }
             case .users:
                 GeometryReader { proxy in
                     let columnCount = TimelineColumnPolicy.adaptive.columnCount(for: proxy.size.width)
                     UITimelineCollectionView(
                         detailStatusKey: nil,
                         userData: state.selectedUsers,
+                        topContentInset: effectiveTopInset,
                         columnCount: columnCount,
                         onUserSelected: onSelectUser
                     )
                     .id("users:\(viewId)")
-                    .modifier(TimelineListBackground(columnPolicy: .adaptive))
-                    .refreshable {
-                        await onRefresh()
-                    }
+                    .ignoresSafeArea(edges: .vertical)
+                }
+                .modifier(TimelineListBackground(columnPolicy: .adaptive))
+                .refreshable {
+                    await onRefresh()
                 }
             case .hashtags:
                 IOSSearchHashtagListView(
@@ -93,6 +126,7 @@ struct IOSSearchResultsView: View {
                 }
             default:
                 Color.clear
+                    .background(Color.flareSystemGroupedBackground.ignoresSafeArea())
             }
         }
     }

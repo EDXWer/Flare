@@ -1061,10 +1061,10 @@ final class UITimelineCollectionViewController: UIViewController, UICollectionVi
     private func userCard(for itemID: String) -> UIView? {
         guard let index = itemIndexMap[itemID], content.items.indices.contains(index),
               let user = content.items[index]?.user else { return nil }
-        let view = TimelineUserRowContentUIView()
+        let view = UserCompatUIView()
         view.configure(
-            user: user,
-            contentSizeCategory: appearance.status.preferredContentSizeCategory,
+            data: user,
+            trailing: nil,
             onClicked: { [weak self] in
                 if !(user.clickEvent is ClickEventNoop) {
                     self?.onUserSelected?(user)
@@ -1073,13 +1073,14 @@ final class UITimelineCollectionViewController: UIViewController, UICollectionVi
                     self?.openURL?(url)
                     return .handled
                 })))
-            }
+            },
+            contentSizeCategory: appearance.status.preferredContentSizeCategory
         )
         let card = AdaptiveTimelineCardUIView()
         card.isPlainTimelineDisplayMode = appearance.isPlainTimelineDisplayMode
         card.isMultipleColumn = columnCount > 1
-        card.setContent(UIView.padding(view, insets: UIEdgeInsets(top: 10, left: TimelineHorizontalInsets.content,
-                                                                bottom: 10, right: TimelineHorizontalInsets.content)))
+        card.setContent(UIView.padding(view, insets: UIEdgeInsets(top: 8, left: TimelineHorizontalInsets.content,
+                                                                bottom: 8, right: TimelineHorizontalInsets.content)))
         card.configure(index: index, totalCount: content.items.count)
         return card
     }

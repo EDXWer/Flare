@@ -24,7 +24,9 @@ struct DiscoverScreen: View {
         presenter: SearchSuggestionsPresenter(initialAccountType: AccountType.Guest.shared)
     )
     @State private var phaseMachine = DiscoverSearchPhaseMachine()
+    @State private var searchBarText = ""
     @State private var isSearchPresented = false
+    @State private var pendingCommittedTextRestore: String?
     @State private var initializedSearchAccountId: String?
     @State private var usersAccessoryView = TimelineHostedAccessoryView()
     @State private var hashtagsAccessoryView = TimelineHostedAccessoryView()
@@ -46,19 +48,6 @@ struct DiscoverScreen: View {
         searchAccountIdentity(searchPresenter.state.selectedAccountType)
     }
 
-    private var searchTextBinding: Binding<String> {
-        Binding(
-            get: { phaseMachine.searchText },
-            set: { newValue in
-                if newValue.isEmpty && phaseMachine.isShowingResults {
-                    return
-                }
-                phaseMachine.updateDraftText(newValue)
-                searchSuggestionsPresenter.state.updateDraftQuery(query: newValue)
-            }
-        )
-    }
-
     private var isDiscoverRefreshing: Bool {
         if case .success(let state) = onEnum(of: presenter.state.status), state.isRefreshing {
             return true
@@ -74,8 +63,13 @@ struct DiscoverScreen: View {
 
     var body: some View {
         phaseContent
-            .background(Color.flareSystemGroupedBackground)
-            .navigationTitle(navigationTitle)
+            .background(
+                SearchBarTextSyncBridge(
+                    committedText: phaseMachine.isShowingResults ? phaseMachine.committedQuery : nil,
+                    isSearchPresented: isSearchPresented
+                )
+            )
+            .navigationTitle(Text("discover_title", bundle: FlareAppleUILocalization.bundle))
             .navigationBarTitleDisplayMode(phaseMachine.isShowingResults ? .inline : .automatic)
             .toolbar {
                 if phaseMachine.isShowingResults {
@@ -90,15 +84,60 @@ struct DiscoverScreen: View {
                 }
                 accountToolbarItem
             }
-            .searchable(text: searchTextBinding, isPresented: $isSearchPresented)
+            .searchable(
+                text: $searchBarText,
+                isPresented: $isSearchPresented,
+                placement: .navigationBarDrawer(displayMode: .always)
+            )
             .onSubmit(of: .search) {
-                commitSearch(phaseMachine.searchText)
+                commitSearch(searchBarText)
+            }
+            .onChange(of: searchBarText) { _, newValue in
+                if isSearchPresented || phaseMachine.phase == .suggestions {
+                    phaseMachine.updateDraftText(newValue)
+                    searchSuggestionsPresenter.state.updateDraftQuery(query: newValue)
+                } else if newValue.isEmpty && phaseMachine.isShowingResults {
+                    if let restored = pendingCommittedTextRestore {
+                        pendingCommittedTextRestore = nil
+                        Task { @MainActor in
+                            if phaseMachine.isShowingResults && searchBarText.isEmpty {
+                                searchBarText = restored
+                            }
+                        }
+                    } else {
+                        cancelSearch()
+                    }
+                } else {
+                    phaseMachine.updateDraftText(newValue)
+                    searchSuggestionsPresenter.state.updateDraftQuery(query: newValue)
+                }
             }
             .onChange(of: isSearchPresented) { _, presented in
                 if presented {
+                    pendingCommittedTextRestore = nil
                     phaseMachine.beginEditing()
+                    if searchBarText != phaseMachine.searchText {
+                        searchBarText = phaseMachine.searchText
+                    }
                 } else {
+                    let wasEditingSuggestions = phaseMachine.phase == .suggestions
                     phaseMachine.endEditingWithoutCommit()
+                    if phaseMachine.isShowingResults {
+                        let committed = phaseMachine.committedQuery
+                        if wasEditingSuggestions {
+                            pendingCommittedTextRestore = committed
+                        }
+                        if searchBarText != committed {
+                            Task { @MainActor in
+                                if phaseMachine.isShowingResults && !isSearchPresented {
+                                    searchBarText = committed
+                                    pendingCommittedTextRestore = nil
+                                }
+                            }
+                        }
+                    } else if !searchBarText.isEmpty {
+                        searchBarText = ""
+                    }
                 }
                 searchSuggestionsPresenter.state.updateDraftQuery(query: phaseMachine.searchText)
             }
@@ -127,14 +166,6 @@ struct DiscoverScreen: View {
             .onAppear {
                 searchSuggestionsPresenter.state.updateDraftQuery(query: phaseMachine.searchText)
             }
-    }
-
-    private var navigationTitle: Text {
-        if case .results(let query) = phaseMachine.phase {
-            Text(verbatim: query)
-        } else {
-            Text("discover_title", bundle: FlareAppleUILocalization.bundle)
-        }
     }
 
     @ViewBuilder
@@ -176,16 +207,17 @@ struct DiscoverScreen: View {
                 onIsAtTopChanged: { isAtTop = $0 }
             )
             .id("discover:\(presenterAccountIdentity)")
-            .modifier(TimelineListBackground(columnPolicy: .adaptive))
-            .overlay {
-                if state.hasNoRecommendations {
-                    ListEmptyView("discover_empty_title", icon: .globe)
-                        .allowsHitTesting(false)
-                }
+            .ignoresSafeArea(edges: .vertical)
+        }
+        .modifier(TimelineListBackground(columnPolicy: .adaptive))
+        .overlay {
+            if state.hasNoRecommendations {
+                ListEmptyView("discover_empty_title", icon: .globe)
+                    .allowsHitTesting(false)
             }
-            .refreshable {
-                try? await presenter.state.refreshSuspend()
-            }
+        }
+        .refreshable {
+            try? await presenter.state.refreshSuspend()
         }
     }
 
@@ -344,11 +376,15 @@ struct DiscoverScreen: View {
         if presenter.state.isAccountReady {
             searchPresenter.state.search(query: query)
         }
+        pendingCommittedTextRestore = isSearchPresented ? query : nil
+        searchBarText = query
         isSearchPresented = false
     }
 
     private func cancelSearch() {
+        pendingCommittedTextRestore = nil
         phaseMachine.cancelSearch()
+        searchBarText = ""
         searchSuggestionsPresenter.state.updateDraftQuery(query: "")
         presenter.state.setSearchActive(active: false)
         if presenter.state.isAccountReady {
@@ -384,6 +420,96 @@ func searchAccountIdentity(_ accountType: AccountType) -> String {
         "guest_plugin:\(guestPlugin.platformId):\(guestPlugin.host)"
     case .specific(let specific):
         "specific:\(specific.accountKey.host):\(specific.accountKey.id)"
+    }
+}
+
+/// Keeps the committed search query visible inside UIKit's `UISearchBar` after
+/// `UISearchController` dismisses (`isPresented == false`), because UIKit clears
+/// `searchBar.text` during dismissal animation without always re-reading SwiftUI's binding.
+struct SearchBarTextSyncBridge: UIViewControllerRepresentable {
+    let committedText: String?
+    let isSearchPresented: Bool
+
+    func makeUIViewController(context: Context) -> Controller {
+        Controller()
+    }
+
+    func updateUIViewController(_ controller: Controller, context: Context) {
+        controller.sync(committedText: committedText, isSearchPresented: isSearchPresented)
+    }
+
+    final class Controller: UIViewController {
+        private var committedText: String?
+        private var isSearchPresented = false
+        private var pendingSyncTask: Task<Void, Never>?
+
+        override func viewDidLoad() {
+            super.viewDidLoad()
+            view.isUserInteractionEnabled = false
+            view.backgroundColor = .clear
+        }
+
+        override func viewDidLayoutSubviews() {
+            super.viewDidLayoutSubviews()
+            applyIfNeeded()
+        }
+
+        func sync(committedText: String?, isSearchPresented: Bool) {
+            let changed = self.committedText != committedText || self.isSearchPresented != isSearchPresented
+            self.committedText = committedText
+            self.isSearchPresented = isSearchPresented
+            applyIfNeeded()
+            guard changed, !isSearchPresented, let target = committedText, !target.isEmpty else {
+                if isSearchPresented || committedText == nil {
+                    pendingSyncTask?.cancel()
+                    pendingSyncTask = nil
+                }
+                return
+            }
+            if let coordinator = resolveSearchController()?.transitionCoordinator {
+                coordinator.animate(alongsideTransition: nil) { [weak self] _ in
+                    Task { @MainActor [weak self] in
+                        self?.applyIfNeeded()
+                    }
+                }
+            }
+            pendingSyncTask?.cancel()
+            pendingSyncTask = Task { @MainActor [weak self] in
+                for delayMs in [50, 200, 450] {
+                    try? await Task.sleep(for: .milliseconds(delayMs))
+                    guard !Task.isCancelled else { return }
+                    self?.applyIfNeeded()
+                }
+            }
+        }
+
+        private func resolveSearchController() -> UISearchController? {
+            var current: UIViewController? = self
+            while let vc = current {
+                if let sc = vc.navigationItem.searchController {
+                    return sc
+                }
+                current = vc.parent
+            }
+            return navigationController?.topViewController?.navigationItem.searchController
+        }
+
+        private func applyIfNeeded() {
+            guard !isSearchPresented,
+                  let target = committedText,
+                  !target.isEmpty,
+                  let searchController = resolveSearchController(),
+                  !searchController.isActive else {
+                return
+            }
+            if searchController.searchBar.text != target {
+                searchController.searchBar.text = target
+            }
+        }
+
+        deinit {
+            pendingSyncTask?.cancel()
+        }
     }
 }
 

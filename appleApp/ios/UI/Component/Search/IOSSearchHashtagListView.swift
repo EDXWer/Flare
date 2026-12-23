@@ -102,7 +102,7 @@ struct IOSSearchHashtagListView: View {
             }
         }
         .scrollDismissesKeyboard(.interactively)
-        .background(Color.flareSystemGroupedBackground)
+        .background(Color.flareSystemGroupedBackground.ignoresSafeArea())
     }
 }
 
