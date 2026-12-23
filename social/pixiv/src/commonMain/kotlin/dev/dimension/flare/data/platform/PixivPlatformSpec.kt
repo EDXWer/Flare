@@ -2,6 +2,7 @@ package dev.dimension.flare.data.platform
 
 import dev.dimension.flare.data.datasource.microblog.MicroblogDataSource
 import dev.dimension.flare.data.datasource.pixiv.PixivDataSource
+import dev.dimension.flare.data.model.PostMediaLayout
 import dev.dimension.flare.data.model.tab.TimelineSpec
 import dev.dimension.flare.data.model.tab.accountLoader
 import dev.dimension.flare.data.network.pixiv.PixivRankingMode
@@ -41,6 +42,7 @@ public data object PixivPlatformSpec :
         )
     override val order: Int = 50
     override val shortLink: PlatformShortLink = pixivShortLink
+    override val defaultMediaLayout: PostMediaLayout = PostMediaLayout.Carousel
 
     internal val bookmarkTimelineSpec =
         TimelineSpec(

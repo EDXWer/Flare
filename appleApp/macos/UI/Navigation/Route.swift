@@ -341,7 +341,7 @@ enum Route: Hashable, Identifiable {
             )
         case .statusAddReaction(let accountType, let statusKey):
             StatusAddReactionSheet(accountType: accountType, statusKey: statusKey)
-                .frame(width: 400, height: 300)
+                .frame(width: 400, height: 380)
         case .statusShareSheet(let accountType, let statusKey, _, _, _):
             MacStatusShareSheet(
                 statusKey: statusKey,

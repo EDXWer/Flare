@@ -57,6 +57,8 @@
     <string name="compose_select_accounts">Select posting accounts</string>
     <string name="compose_select_accounts_current">Select posting accounts. Selected: %1$s</string>
     <string name="compose_add_media">Add image or video</string>
+    <string name="compose_media_picker_photos_and_videos">Photos &amp; videos</string>
+    <string name="compose_media_picker_files">Files</string>
     <string name="compose_enable_poll">Add poll</string>
     <string name="compose_disable_poll">Remove poll</string>
     <string name="compose_add_poll_option">Add poll option</string>
@@ -80,6 +82,9 @@
     <string name="compose_close_confirm_message">You have unsaved changes. Save this as a draft before closing?</string>
     <string name="compose_save_draft">Save</string>
     <string name="compose_close_discard">Discard</string>
+    <string name="compose_post">Post</string>
+    <string name="compose_alt_add">+ ALT</string>
+    <string name="compose_language_fallback">Lang</string>
     <string name="status_insight_title">Post insight</string>
     <string name="profile_insight_title">Profile insight</string>
     <string name="profile_blocked_gate_title">Blocked profile</string>
@@ -340,6 +345,12 @@
 
     <string name="search_users">Users</string>
     <string name="search_status">Posts</string>
+    <string name="search_hashtags">Hashtags</string>
+    <string name="search_recent_accounts">Recent accounts</string>
+    <string name="search_recent_keywords">Recent searches</string>
+    <string name="search_clear_all">Clear</string>
+    <string name="search_for_query">Search “%1$s”</string>
+    <string name="search_filter">Filter</string>
 
     <string name="quick_menu_add_account">Add account</string>
 
@@ -398,6 +409,7 @@
     <string name="settings_appearance_limit_single_media_height_description">Scale down tall single attachments when expanded to reduce screen space.</string>
     <string name="settings_appearance_media_layout">Media layout</string>
     <string name="settings_appearance_media_layout_description">Choose how multiple media items are arranged in timeline posts</string>
+    <string name="settings_appearance_media_layout_auto">Auto</string>
     <string name="settings_appearance_media_layout_grid">Grid</string>
     <string name="settings_appearance_media_layout_carousel">Carousel</string>
     <string name="settings_appearance_limit_media_grid_to_nine">Limit media grids to 9 items</string>
@@ -700,6 +712,8 @@
 
     <string name="emoji_picker_recent">Recent</string>
     <string name="emoji_picker_search">Search</string>
+    <string name="emoji_picker_category_all">All</string>
+    <string name="emoji_picker_category_other">Other</string>
 
     <string name="podcast_host">Host</string>
     <string name="podcast_title">Podcast</string>

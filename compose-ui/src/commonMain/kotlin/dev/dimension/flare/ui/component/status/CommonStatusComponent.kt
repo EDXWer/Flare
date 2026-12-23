@@ -55,6 +55,7 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
@@ -130,11 +131,13 @@ import dev.dimension.flare.compose.ui.vote
 import dev.dimension.flare.data.datasource.microblog.ActionMenu
 import dev.dimension.flare.data.datasource.microblog.applyPostActionLayout
 import dev.dimension.flare.data.model.PostActionStyle
+import dev.dimension.flare.data.model.PostMediaLayout
 import dev.dimension.flare.data.model.TimelineDisplayMode
-import dev.dimension.flare.data.model.TimelineMediaLayout
 import dev.dimension.flare.ui.component.AdaptiveGrid
 import dev.dimension.flare.ui.component.AvatarComponent
 import dev.dimension.flare.ui.component.AvatarScaleRole
+import dev.dimension.flare.ui.component.BilingualDivider
+import dev.dimension.flare.ui.component.BilingualTextDefaults
 import dev.dimension.flare.ui.component.DateTimeText
 import dev.dimension.flare.ui.component.EmojiImage
 import dev.dimension.flare.ui.component.FAIcon
@@ -146,6 +149,7 @@ import dev.dimension.flare.ui.component.RichText
 import dev.dimension.flare.ui.component.TabIcon
 import dev.dimension.flare.ui.component.TranslationBar
 import dev.dimension.flare.ui.component.allowLinkAnnotation
+import dev.dimension.flare.ui.component.asBilingualOriginal
 import dev.dimension.flare.ui.component.opticalMetrics
 import dev.dimension.flare.ui.component.placeholder
 import dev.dimension.flare.ui.component.platform.PlatformCard
@@ -293,7 +297,7 @@ public fun CommonStatusComponent(
                 item.user != null &&
                 showMedia &&
                 allowMediaCarousel &&
-                appearanceSettings.mediaLayout == TimelineMediaLayout.Carousel &&
+                appearanceSettings.mediaLayout.resolve(item.preferredMediaLayout) == PostMediaLayout.Carousel &&
                 item.images.size > 1
         Row(
             modifier =
@@ -515,14 +519,15 @@ public fun CommonStatusComponent(
                     }
                     translationBar?.let { bar ->
                         val topPadding =
-                            if (replyToHandle == null && item.user != null) {
-                                (headerSpacing - 4.dp).coerceAtLeast(0.dp)
-                            } else {
-                                0.dp
+                            when {
+                                replyToHandle != null -> 4.dp
+                                hasFullWidthHeader -> headerSpacing
+                                item.user != null -> headerSpacing + 2.dp
+                                else -> 0.dp
                             }
                         TranslationBar(
                             state = bar,
-                            modifier = if (topPadding > 0.dp) Modifier.padding(top = topPadding) else Modifier,
+                            modifier = Modifier.padding(top = topPadding, bottom = 2.dp),
                         )
                     }
                     val body = @Composable {
@@ -1455,16 +1460,29 @@ private fun StatusContentComponent(
             Spacer(modifier = Modifier.height(topSpacing))
         }
         val expandContentWarning = appearanceSettings.expandContentWarning
-        if (visibleContentWarning.any { !it.isEmpty }) {
+        val nonEmptyWarnings = visibleContentWarning.filter { !it.isEmpty }
+        val isBilingualWarning = nonEmptyWarnings.size > 1
+        if (nonEmptyWarnings.isNotEmpty()) {
             Column(
                 modifier =
                     Modifier
                         .fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(if (isBilingualWarning) BilingualTextDefaults.Spacing else 8.dp),
             ) {
-                visibleContentWarning.forEach { warning ->
-                    if (!warning.isEmpty) {
-                        RichText(text = warning)
+                nonEmptyWarnings.forEachIndexed { index, warning ->
+                    val isOriginalInBilingual = isBilingualWarning && index == 0
+                    RichText(
+                        text = warning,
+                        color = if (isOriginalInBilingual) StatusComponentDefaults.secondaryColor else PlatformContentColor.current,
+                        textStyle =
+                            if (isOriginalInBilingual) {
+                                PlatformTextStyle.current.asBilingualOriginal()
+                            } else {
+                                PlatformTextStyle.current
+                            },
+                    )
+                    if (isOriginalInBilingual) {
+                        BilingualDivider()
                     }
                 }
                 if (!expandContentWarning) {
@@ -1483,47 +1501,67 @@ private fun StatusContentComponent(
                 }
             }
         }
+        val nonEmptyContent = visibleContent.filter { !it.isEmpty }
+        val isBilingualContent = nonEmptyContent.size > 1
         AnimatedVisibility(visible = showsBody) {
             Column(
                 modifier =
                     Modifier.padding(
                         top =
-                            if (visibleContentWarning.any { !it.isEmpty } && (visibleContent.any { !it.isEmpty } || poll != null)) {
+                            if (nonEmptyWarnings.isNotEmpty() && (nonEmptyContent.isNotEmpty() || poll != null)) {
                                 8.dp
                             } else {
                                 0.dp
                             },
                     ),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(if (isBilingualContent) BilingualTextDefaults.Spacing else 8.dp),
             ) {
                 key(visibleContent, effectiveMaxLines) {
-                    visibleContent.forEachIndexed { index, visibleText ->
-                        if (!visibleText.isEmpty) {
-                            if (expanded || effectiveMaxLines == Int.MAX_VALUE) {
-                                RichText(
-                                    text = visibleText,
-                                    modifier = Modifier.fillMaxWidth(),
-                                    postLineSpacing = LocalPostLineSpacing.current,
-                                )
+                    nonEmptyContent.forEachIndexed { index, visibleText ->
+                        val isOriginalInBilingual = isBilingualContent && index == 0
+                        val textColor =
+                            if (isOriginalInBilingual) {
+                                StatusComponentDefaults.secondaryColor
                             } else {
-                                CollapsibleRichText(
-                                    text = visibleText,
-                                    lineLimit = effectiveMaxLines,
-                                    collapseThresholdLines = collapseThresholdLines,
-                                    onOverflowChanged = { overflows ->
-                                        overflowingTextIndexes =
-                                            if (overflows) {
-                                                overflowingTextIndexes + index
-                                            } else {
-                                                overflowingTextIndexes - index
-                                            }
-                                    },
-                                )
+                                PlatformContentColor.current
                             }
+                        val textStyle =
+                            if (isOriginalInBilingual) {
+                                PlatformTextStyle.current.asBilingualOriginal()
+                            } else {
+                                PlatformTextStyle.current
+                            }
+                        if (expanded || effectiveMaxLines == Int.MAX_VALUE) {
+                            RichText(
+                                text = visibleText,
+                                modifier = Modifier.fillMaxWidth(),
+                                color = textColor,
+                                textStyle = textStyle,
+                                postLineSpacing = LocalPostLineSpacing.current,
+                            )
+                        } else {
+                            CollapsibleRichText(
+                                text = visibleText,
+                                lineLimit = effectiveMaxLines,
+                                collapseThresholdLines = collapseThresholdLines,
+                                color = textColor,
+                                textStyle = textStyle,
+                                onOverflowChanged = { overflows ->
+                                    overflowingTextIndexes =
+                                        if (overflows) {
+                                            overflowingTextIndexes + index
+                                        } else {
+                                            overflowingTextIndexes - index
+                                        }
+                                },
+                            )
+                        }
+                        if (isOriginalInBilingual) {
+                            BilingualDivider()
                         }
                     }
                 }
-                if (visibleContent.any { !it.isEmpty }) {
+                if (nonEmptyContent.isNotEmpty()) {
                     if (overflowingTextIndexes.isNotEmpty() && showExpandButton) {
                         PlatformTextButton(
                             onClick = { onExpandedChange(true) },
@@ -1552,11 +1590,13 @@ private fun CollapsibleRichText(
     lineLimit: Int,
     collapseThresholdLines: Int,
     onOverflowChanged: (Boolean) -> Unit,
+    color: Color = PlatformContentColor.current,
+    textStyle: TextStyle = PlatformTextStyle.current,
 ) {
     val postLineSpacing = LocalPostLineSpacing.current
     val lineHeight =
         with(LocalDensity.current) {
-            PlatformTextStyle.current
+            textStyle
                 .postLineHeight(postLineSpacing)
                 .roundToPx()
                 .coerceAtLeast(1)
@@ -1580,6 +1620,8 @@ private fun CollapsibleRichText(
                     Modifier
                         .fillMaxWidth()
                         .onSizeChanged { fullHeight = it.height },
+                color = color,
+                textStyle = textStyle,
                 onTextLayout = { if (singleTextBlock) textLayout = it },
                 postLineSpacing = postLineSpacing,
             )

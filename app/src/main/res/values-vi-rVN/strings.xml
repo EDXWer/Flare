@@ -679,6 +679,8 @@
     <string name="clear_search">Xóa tìm kiếm</string>
     <string name="collapsed">Đã thu gọn</string>
     <string name="compose_add_media">Thêm hình ảnh hoặc video</string>
+    <string name="compose_media_picker_photos_and_videos">Ảnh và video</string>
+    <string name="compose_media_picker_files">Tệp</string>
     <string name="compose_add_poll_option">Thêm tùy chọn bình chọn</string>
     <string name="compose_change_visibility">Thay đổi chế độ hiển thị bài đăng. Hiện tại: %1$s</string>
     <string name="compose_disable_content_warning">Xóa cảnh báo nội dung</string>

@@ -22,6 +22,8 @@ import dev.dimension.flare.data.datasource.microblog.PostDetailTabs
 import dev.dimension.flare.data.datasource.microblog.PostEvent
 import dev.dimension.flare.data.datasource.microblog.ProfileTab
 import dev.dimension.flare.data.datasource.microblog.SearchOperation
+import dev.dimension.flare.data.datasource.microblog.SearchSuggestions
+import dev.dimension.flare.data.datasource.microblog.SearchTab
 import dev.dimension.flare.data.datasource.microblog.account.AccountSettingsCapability
 import dev.dimension.flare.data.datasource.microblog.account.AccountSettingsDataSource
 import dev.dimension.flare.data.datasource.microblog.datasource.ArticleDataSource
@@ -50,6 +52,7 @@ import dev.dimension.flare.data.model.tab.TimelineSpec
 import dev.dimension.flare.data.network.xqt.XQTMediaUploader
 import dev.dimension.flare.data.network.xqt.XQTService
 import dev.dimension.flare.data.network.xqt.api.UserApi
+import dev.dimension.flare.data.network.xqt.api.V11GetApi
 import dev.dimension.flare.data.network.xqt.api.XQT_POLL_CONFIG
 import dev.dimension.flare.data.network.xqt.api.createPoll
 import dev.dimension.flare.data.network.xqt.api.publishTweet
@@ -71,8 +74,11 @@ import dev.dimension.flare.data.network.xqt.model.PostDeleteRetweetRequestVariab
 import dev.dimension.flare.data.network.xqt.model.PostFavoriteTweetRequest
 import dev.dimension.flare.data.network.xqt.model.PostMediaMetadataCreateRequest
 import dev.dimension.flare.data.network.xqt.model.PostUnfavoriteTweetRequest
+import dev.dimension.flare.data.network.xqt.model.SearchTypeaheadResponse
+import dev.dimension.flare.data.network.xqt.model.SearchTypeaheadUser
 import dev.dimension.flare.data.network.xqt.model.TweetUnion
 import dev.dimension.flare.data.network.xqt.model.User
+import dev.dimension.flare.data.network.xqt.model.UserLegacy
 import dev.dimension.flare.data.network.xqt.model.toXqtConversationControl
 import dev.dimension.flare.data.platform.CommonTimelineSpecs
 import dev.dimension.flare.data.platform.XQTCredential
@@ -84,6 +90,7 @@ import dev.dimension.flare.model.AccountType
 import dev.dimension.flare.model.MicroBlogKey
 import dev.dimension.flare.shared.image.ImageCompressor
 import dev.dimension.flare.ui.model.UiArticle
+import dev.dimension.flare.ui.model.UiHashtag
 import dev.dimension.flare.ui.model.UiIcon
 import dev.dimension.flare.ui.model.UiList
 import dev.dimension.flare.ui.model.UiPodcast
@@ -108,6 +115,8 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
+private const val MAX_SEARCH_SUGGESTIONS = 5
+
 private const val BULK_SIZE: Long = 512 * 1024L // 512 Kib
 
 private val MEDIA_COMPRESSION =
@@ -122,6 +131,7 @@ internal class XQTDataSource(
     override val accountKey: MicroBlogKey,
     sourceCredentialFlow: Flow<XQTCredential>,
     profileTabApi: UserApi? = null,
+    typeaheadApi: V11GetApi? = null,
 ) : AuthenticatedMicroblogDataSource,
     NotificationTimelineDataSource,
     ComposeDataSource,
@@ -151,6 +161,7 @@ internal class XQTDataSource(
     }
     private val seenTweetTracker = XQTSeenTweetTracker(accountKey)
     private val profileTabApi = profileTabApi ?: service
+    private val typeaheadApi by lazy { typeaheadApi ?: service }
     private val loader by lazy {
         XQTLoader(
             accountKey = accountKey,
@@ -703,6 +714,61 @@ internal class XQTDataSource(
 
     override val searchOperations: Set<SearchOperation> = SearchOperation.entries.toSet() - SearchOperation.DiscoverPosts
 
+    override fun searchTabs(query: String): ImmutableList<SearchTab> =
+        persistentListOf(
+            SearchTab.timeline(
+                id = "top",
+                title = UiStrings.Top.asText(),
+            ) {
+                SearchStatusPagingSource(
+                    service = service,
+                    accountKey = accountKey,
+                    query = query,
+                    product = "Top",
+                )
+            },
+            SearchTab.timeline(
+                id = "latest",
+                title = UiStrings.Latest.asText(),
+            ) {
+                SearchStatusPagingSource(
+                    service = service,
+                    accountKey = accountKey,
+                    query = query,
+                    product = "Latest",
+                )
+            },
+            SearchTab.users(
+                id = "users",
+                title = UiStrings.Users.asText(),
+            ) { searchUser(query) },
+            SearchTab.gallery(
+                id = "media",
+                title = UiStrings.Media.asText(),
+            ) {
+                SearchStatusPagingSource(
+                    service = service,
+                    accountKey = accountKey,
+                    query = query,
+                    product = "Media",
+                )
+            },
+        )
+
+    override suspend fun searchSuggestions(query: String): SearchSuggestions {
+        if (query.isBlank()) return SearchSuggestions()
+        return try {
+            val response = typeaheadApi.getSearchTypeahead(q = query)
+            if (!response.isSuccessful) return SearchSuggestions()
+            val body = response.body() ?: return SearchSuggestions()
+            body.toSearchSuggestions(accountKey)
+        } catch (cause: CancellationException) {
+            throw cause
+        } catch (_: Exception) {
+            SearchSuggestions()
+        }
+    }
+
     override fun searchStatus(query: String) =
         SearchStatusPagingSource(
             service,
@@ -975,4 +1041,56 @@ internal class XQTDataSource(
                 }.toImmutableList()
         }
     }
+}
+
+private fun SearchTypeaheadResponse.toSearchSuggestions(accountKey: MicroBlogKey): SearchSuggestions =
+    SearchSuggestions(
+        users =
+            users
+                .asSequence()
+                .mapNotNull { it.toUiProfileOrNull(accountKey) }
+                .take(MAX_SEARCH_SUGGESTIONS)
+                .toImmutableList(),
+        hashtags =
+            topics
+                .asSequence()
+                .mapNotNull { it.topic?.takeIf(String::isNotBlank) }
+                .take(MAX_SEARCH_SUGGESTIONS)
+                .map { topic ->
+                    UiHashtag(
+                        hashtag = topic,
+                        description = null,
+                        searchContent = topic,
+                    )
+                }.toImmutableList(),
+    )
+
+private fun SearchTypeaheadUser.toUiProfileOrNull(accountKey: MicroBlogKey): dev.dimension.flare.ui.model.UiProfile? {
+    val id = idStr?.takeIf { it.isNotBlank() } ?: id?.toString()?.takeIf { it.isNotBlank() } ?: return null
+    val handle = screenName?.takeIf { it.isNotBlank() } ?: return null
+    return User(
+        legacy =
+            UserLegacy(
+                name = name.orEmpty(),
+                screenName = handle,
+                location = location,
+                description = null,
+                url = null,
+                entities = null,
+                `protected` = isProtected,
+                followersCount = 0,
+                friendsCount = 0,
+                listedCount = 0,
+                createdAt = "",
+                favouritesCount = 0,
+                verified = verified,
+                statusesCount = 0,
+                isTranslator = false,
+                profileImageUrlHttps = profileImageUrlHttps ?: profileImageUrl,
+                profileBannerUrl = null,
+                translatorType = "",
+            ),
+        isBlueVerified = isBlueVerified,
+        restId = id,
+    ).render(accountKey)
 }

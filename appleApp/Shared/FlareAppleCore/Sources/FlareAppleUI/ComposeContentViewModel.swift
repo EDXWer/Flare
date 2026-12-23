@@ -49,7 +49,7 @@ public final class ComposeContentViewModel {
     }
 
     public func addEmoji(emoji: UiEmoji) {
-        showEmoji = false
+        // Keep the emoji picker open so users can insert multiple emojis in sequence.
     }
 
     public func makeComposeData(

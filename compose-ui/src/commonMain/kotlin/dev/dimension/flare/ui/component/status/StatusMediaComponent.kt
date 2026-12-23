@@ -76,8 +76,8 @@ import dev.dimension.flare.compose.ui.media_play_video
 import dev.dimension.flare.compose.ui.media_view_alt_text
 import dev.dimension.flare.compose.ui.show_sensitive_media
 import dev.dimension.flare.compose.ui.status_sensitive_media
+import dev.dimension.flare.data.model.PostMediaLayout
 import dev.dimension.flare.data.model.TimelineDisplayMode
-import dev.dimension.flare.data.model.TimelineMediaLayout
 import dev.dimension.flare.data.model.VideoAutoplay
 import dev.dimension.flare.ui.component.AdaptiveGrid
 import dev.dimension.flare.ui.component.AdaptiveGridOverflow
@@ -157,7 +157,7 @@ internal fun StatusMediaComponent(
     val showSensitiveButton = sensitive && !appearanceSettings.showSensitiveContent
     val usesCarousel =
         allowCarousel &&
-            appearanceSettings.mediaLayout == TimelineMediaLayout.Carousel &&
+            appearanceSettings.mediaLayout.resolve(post.preferredMediaLayout) == PostMediaLayout.Carousel &&
             data.size > 1
     val visibleGridCount = if (appearanceSettings.limitMediaGridToNine) minOf(data.size, 9) else data.size
     val carouselState = if (usesCarousel) rememberLazyListState() else null

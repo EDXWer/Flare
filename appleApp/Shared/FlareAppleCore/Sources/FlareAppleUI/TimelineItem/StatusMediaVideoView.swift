@@ -29,7 +29,7 @@ public final class VideoPlaybackTimeStore {
     }
 }
 
-private struct VideoTimeSource: DynamicProperty {
+struct VideoTimeSource: DynamicProperty {
     @Binding private var binding: CMTime
     private let store: VideoPlaybackTimeStore?
     private let url: String?
@@ -73,6 +73,10 @@ public struct VideoControlView: View {
     private let isFastPlayback: Bool
     private let onSpeedSelected: ((VideoPlaybackSpeed) -> Void)?
     @State private var speedSelectionHandler = VideoSpeedSelectionHandler()
+    #if os(iOS)
+    @State private var speedMenuCapsuleSize: CGSize = .zero
+    @Namespace private var speedSlotNamespace
+    #endif
 
     private init(
         isPlaying: Binding<Bool>,
@@ -141,6 +145,7 @@ public struct VideoControlView: View {
         #endif
     }
 
+    #if os(iOS)
     @ViewBuilder
     private var controlContent: some View {
         HStack {
@@ -171,29 +176,88 @@ public struct VideoControlView: View {
                 playbackRate: playbackRate
             )
 
-            if isFastPlayback {
+            if let onSpeedSelected {
+                trailingSpeedMorphSlot(onSpeedSelected: onSpeedSelected)
+            } else if isFastPlayback {
                 VideoFastPlaybackBadge(
-                    label: VideoPlaybackSpeed.companion.fromRate(rate: playbackRate).label
+                    label: VideoPlaybackSpeed.companion.fromRate(rate: playbackRate).label,
+                    matchedSize: .zero
                 )
                 .equatable()
-            } else if let onSpeedSelected {
-                speedMenu(onSpeedSelected: onSpeedSelected)
+                .transition(.opacity.combined(with: .scale(scale: 0.9)))
             }
+        }
+    }
+
+    @ViewBuilder
+    private func trailingSpeedMorphSlot(onSpeedSelected: @escaping (VideoPlaybackSpeed) -> Void) -> some View {
+        if #available(iOS 26.0, *) {
+            GlassEffectContainer {
+                trailingSpeedSlotContent(onSpeedSelected: onSpeedSelected)
+            }
+        } else {
+            trailingSpeedSlotContent(onSpeedSelected: onSpeedSelected)
+        }
+    }
+
+    @ViewBuilder
+    private func trailingSpeedSlotContent(onSpeedSelected: @escaping (VideoPlaybackSpeed) -> Void) -> some View {
+        if isFastPlayback {
+            VideoFastPlaybackBadge(
+                label: VideoPlaybackSpeed.companion.fromRate(rate: playbackRate).label,
+                matchedSize: speedMenuCapsuleSize
+            )
+            .equatable()
+            .modifier(SpeedSlotGlassEffectID(id: "video-speed-control", namespace: speedSlotNamespace))
+            .transition(.opacity.combined(with: .scale(scale: 0.9)))
+        } else {
+            speedMenu(onSpeedSelected: onSpeedSelected)
+                .modifier(SpeedSlotGlassEffectID(id: "video-speed-control", namespace: speedSlotNamespace))
+                .transition(.opacity.combined(with: .scale(scale: 0.9)))
         }
     }
 
     private func speedMenu(onSpeedSelected: @escaping (VideoPlaybackSpeed) -> Void) -> some View {
         speedSelectionHandler.action = onSpeedSelected
+        speedSelectionHandler.onCapsuleSizeChange = { size in
+            if size.width > 0, size.height > 0, size != speedMenuCapsuleSize {
+                speedMenuCapsuleSize = size
+            }
+        }
         return VideoPlaybackSpeedMenu(
             selectedSpeed: selectedSpeed,
             selectionHandler: speedSelectionHandler
         )
         .equatable()
     }
+    #endif
 }
+
+#if os(iOS)
+private struct SpeedSlotGlassEffectID: ViewModifier {
+    let id: String
+    let namespace: Namespace.ID
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content.glassEffectID(id, in: namespace)
+        } else {
+            content
+        }
+    }
+}
+#endif
 
 private struct VideoFastPlaybackBadge: View, Equatable {
     let label: String
+    let matchedSize: CGSize
+
+    private static var labelMinWidth: CGFloat {
+        if #available(iOS 26.0, macOS 26.0, *) {
+            return 44
+        }
+        return 60
+    }
 
     var body: some View {
         HStack(spacing: 4) {
@@ -206,9 +270,10 @@ private struct VideoFastPlaybackBadge: View, Equatable {
         .foregroundStyle(.white)
         .fixedSize(horizontal: true, vertical: false)
         .padding(.horizontal, 10)
-        .frame(minWidth: 44)
-        .frame(height: 24)
-        .padding(.vertical, 6)
+        .frame(
+            minWidth: max(44, matchedSize.width),
+            minHeight: max(36, matchedSize.height)
+        )
         .backport
         .glassEffect(.tinted(.accentColor), in: .capsule, fallbackBackground: Color.accentColor)
         .frame(minHeight: 44)
@@ -222,6 +287,7 @@ private struct VideoFastPlaybackBadge: View, Equatable {
 @MainActor
 private final class VideoSpeedSelectionHandler {
     var action: (VideoPlaybackSpeed) -> Void = { _ in }
+    var onCapsuleSizeChange: (CGSize) -> Void = { _ in }
 }
 
 private struct VideoPlaybackSpeedMenu: View, Equatable {
@@ -230,6 +296,13 @@ private struct VideoPlaybackSpeedMenu: View, Equatable {
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.selectedSpeed == rhs.selectedSpeed && lhs.selectionHandler === rhs.selectionHandler
+    }
+
+    private static var labelMinWidth: CGFloat {
+        if #available(iOS 26.0, macOS 26.0, *) {
+            return 44
+        }
+        return 60
     }
 
     var body: some View {
@@ -252,7 +325,7 @@ private struct VideoPlaybackSpeedMenu: View, Equatable {
                 .monospacedDigit()
                 .lineLimit(1)
                 .fixedSize(horizontal: true, vertical: false)
-                .frame(minWidth: 44)
+                .frame(minWidth: Self.labelMinWidth)
                 .frame(height: 24)
                 .contentShape(Rectangle())
         }
@@ -261,135 +334,13 @@ private struct VideoPlaybackSpeedMenu: View, Equatable {
         .accessibilityIdentifier("video-playback-speed")
         .backport
         .glassButtonStyle(fallbackStyle: .plain)
+        .onGeometryChange(for: CGSize.self) { proxy in
+            proxy.size
+        } action: { size in
+            selectionHandler.onCapsuleSizeChange(size)
+        }
         .frame(minHeight: 44)
         .contentShape(Rectangle())
-    }
-}
-
-private struct VideoProgressScrubber: View {
-    @Binding var isPlaying: Bool
-    let timeSource: VideoTimeSource
-    let videoState: VideoState
-    let playbackRate: Float
-    @State private var sliderValue: Double = 0
-    @State private var lastKnownDuration: Double = 0
-    @State private var isSeeking = false
-    @State private var wasPlayingBeforeSeek = false
-    @State private var baselineSeconds: Double = 0
-    @State private var baselineDate = Date()
-
-    private struct ProgressUpdates: Hashable {
-        let isActive: Bool
-        let duration: Double
-        let playbackRate: Float
-    }
-
-    var body: some View {
-        HStack {
-            Text(formatTime(sliderValue))
-                .font(.caption)
-                .monospacedDigit()
-
-            Slider(value: $sliderValue, in: 0...max(duration, 0.1)) { editing in
-                isSeeking = editing
-                if editing {
-                    wasPlayingBeforeSeek = isPlaying
-                    isPlaying = false
-                } else {
-                    timeSource.setTime(CMTime(seconds: sliderValue, preferredTimescale: 600))
-                    baselineSeconds = sliderValue
-                    baselineDate = Date()
-                    if wasPlayingBeforeSeek {
-                        isPlaying = true
-                    }
-                }
-            }
-            .accessibilityLabel(
-                Text("media_playback_position", bundle: FlareAppleUILocalization.bundle)
-            )
-
-            Text(formatTime(duration))
-                .font(.caption)
-                .monospacedDigit()
-        }
-        .onAppear {
-            lastKnownDuration = duration
-            let seconds = timeSource.currentTime.seconds.isFinite ? timeSource.currentTime.seconds : 0
-            sliderValue = seconds
-            baselineSeconds = seconds
-            baselineDate = Date()
-        }
-        .onDisappear {
-            if isSeeking { timeSource.setTime(CMTime(seconds: sliderValue, preferredTimescale: 600)) }
-        }
-        .onChange(of: timeSource.currentTime.seconds) { _, newValue in
-            guard !isSeeking, newValue.isFinite else { return }
-            baselineSeconds = newValue
-            baselineDate = Date()
-            sliderValue = newValue
-        }
-        .onChange(of: isProgressActive) { _, active in
-            if active {
-                baselineSeconds = sliderValue
-                baselineDate = Date()
-            }
-        }
-        .onChange(of: playbackRate) { _, _ in
-            baselineSeconds = sliderValue
-            baselineDate = Date()
-        }
-        .onChange(of: duration) { _, newValue in
-            lastKnownDuration = newValue
-            if sliderValue > newValue {
-                sliderValue = newValue
-            }
-        }
-        .task(id: ProgressUpdates(
-            isActive: isProgressActive,
-            duration: duration,
-            playbackRate: playbackRate
-        )) {
-            guard isProgressActive else { return }
-            while !Task.isCancelled {
-                do {
-                    try await Task.sleep(for: .milliseconds(100))
-                } catch {
-                    return
-                }
-                guard !Task.isCancelled else { return }
-                let elapsed = Date().timeIntervalSince(baselineDate)
-                let projected = min(baselineSeconds + elapsed * Double(playbackRate), duration)
-                if projected != sliderValue {
-                    sliderValue = projected
-                }
-            }
-        }
-    }
-
-    private var isProgressActive: Bool {
-        guard !isSeeking, isPlaying, case .playing(let duration) = videoState else { return false }
-        return duration > 0
-    }
-
-    private var duration: Double {
-        switch videoState {
-        case .playing(let duration), .paused(let duration):
-            return duration
-        case .loading:
-            return lastKnownDuration
-        default:
-            return 0
-        }
-    }
-
-    private func formatTime(_ seconds: Double) -> String {
-        if seconds.isNaN || seconds.isInfinite {
-            return "0:00"
-        }
-        let seconds = Int(seconds)
-        let minutes = seconds / 60
-        let remainingSeconds = seconds % 60
-        return String(format: "%d:%02d", minutes, remainingSeconds)
     }
 }
 

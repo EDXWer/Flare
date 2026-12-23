@@ -126,12 +126,7 @@ internal fun EntryProviderScope<NavKey>.settingsSelectEntryBuilder(
     entry<Route.Settings.PluginMarketplace>(
         metadata = ListDetailSceneStrategy.detailPane(sceneKey = "Settings"),
     ) {
-        AndroidPluginManagementScreen(
-            onBack = onBack,
-            onSettings = { navigate(Route.Settings.PluginSettings(it)) },
-            onExtensions = { navigate(Route.Settings.PluginExtensions(it)) },
-            marketplace = true,
-        )
+        AndroidPluginMarketplaceScreen(onBack = onBack)
     }
 
     entry<Route.Settings.AppearanceTheme>(

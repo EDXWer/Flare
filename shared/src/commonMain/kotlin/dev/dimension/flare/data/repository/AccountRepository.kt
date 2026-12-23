@@ -517,9 +517,13 @@ internal class AccountRepository internal constructor(
         cacheDatabase.userDao().deleteHistoryByAccountType(
             AccountType.Specific(accountKey),
         )
+        cacheDatabase.searchProfileHistoryDao().deleteByAccountType(
+            AccountType.Specific(accountKey),
+        )
         cacheDatabase.emojiDao().clearHistoryByAccountType(
             AccountType.Specific(accountKey),
         )
+        cacheDatabase.emojiHistoryCache.clear(AccountType.Specific(accountKey))
         cacheDatabase.messageDao().clearMessageTimeline(
             AccountType.Specific(accountKey),
         )

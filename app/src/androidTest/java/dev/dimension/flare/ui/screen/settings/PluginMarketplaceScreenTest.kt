@@ -1,11 +1,18 @@
 package dev.dimension.flare.ui.screen.settings
 
+import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Bitmap
+import android.os.LocaleList
 import android.view.View
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.test.SemanticsNodeInteractionsProvider
@@ -28,26 +35,36 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.dimension.flare.R
+import dev.dimension.flare.common.PagingState
+import dev.dimension.flare.common.collectPagingState
 import dev.dimension.flare.data.model.appearance.GlobalAppearance
 import dev.dimension.flare.data.model.appearance.TimelineAppearance
 import dev.dimension.flare.data.repository.AuthoredPlugin
 import dev.dimension.flare.feature.plugin.github.GitHubPluginVersionV1
+import dev.dimension.flare.feature.plugin.management.PluginInstallReviewV1
 import dev.dimension.flare.feature.plugin.management.PluginManagementItemV1
 import dev.dimension.flare.feature.plugin.management.PluginManagementStateV1
+import dev.dimension.flare.feature.plugin.management.PluginMarketplacePresenter
 import dev.dimension.flare.feature.plugin.marketplace.PluginMarketplaceEntryV1
-import dev.dimension.flare.feature.plugin.marketplace.PluginMarketplaceStateV1
+import dev.dimension.flare.feature.plugin.marketplace.PluginMarketplaceLocalizationV1
 import dev.dimension.flare.ui.component.LocalGlobalAppearance
 import dev.dimension.flare.ui.component.LocalTimelineAppearance
 import dev.dimension.flare.ui.model.UiText
 import dev.dimension.flare.ui.theme.FlareTheme
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import java.io.File
+import java.io.IOException
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import java.util.Locale
 
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 class PluginMarketplaceScreenTest {
@@ -76,9 +93,12 @@ class PluginMarketplaceScreenTest {
             updatedAt = "2026-11-11",
             commitSha = "557b6195db413fecc65468195c6646c668b64d64",
         )
-    private var state by mutableStateOf(
-        PluginManagementStateV1(marketplace = PluginMarketplaceStateV1(plugins = listOf(entry), loaded = true)),
-    )
+    private var state by mutableStateOf(PluginManagementStateV1())
+    private val pluginsFlow = MutableStateFlow(listOf(entry))
+    private var marketplaceQuery by mutableStateOf("")
+    private var marketplaceError by mutableStateOf(false)
+    private var marketplaceRefreshing by mutableStateOf(false)
+    private var errorAttempts = 0
     private var installedId: String? = null
     private var openedUrl: String? = null
     private var managed = false
@@ -167,7 +187,7 @@ class PluginMarketplaceScreenTest {
             ).performTouchInput { swipeDown(startY = height * 0.1f, endY = height * 0.9f) }
         compose.runOnIdle {
             assertEquals(true, refreshed)
-            state = state.copy(marketplace = state.marketplace.copy(plugins = listOf(entry.copy(description = "其他简介"))))
+            pluginsFlow.value = listOf(entry.copy(description = "其他简介"))
         }
         compose.onNodeWithText(context.getString(R.string.empty_search_results)).assertIsDisplayed()
         compose.onNodeWithText("推荐").assertIsDisplayed()
@@ -177,22 +197,47 @@ class PluginMarketplaceScreenTest {
     }
 
     @Test
-    fun localDraftsOfferManagementAndARefreshFailureKeepsTheCatalog() {
-        state =
-            state.copy(
-                authoredPlugins = listOf(AuthoredPlugin(entry.id, entry.name)),
-                marketplace = state.marketplace.copy(error = "offline"),
-            )
+    fun localDraftsOfferManagementAndEmptyCacheFailureOffersRetry() {
+        state = state.copy(authoredPlugins = listOf(AuthoredPlugin(entry.id, entry.name)))
         show()
         compose.onNodeWithText(context.getString(R.string.plugin_marketplace_install)).assertDoesNotExist()
         compose.onNodeWithText("anamaxlec/flare-zhihu-plugin").assertIsDisplayed()
         compose.onNodeWithText(context.getString(R.string.plugin_marketplace_local)).assertIsDisplayed()
-        compose.onNodeWithText(context.getString(R.string.plugin_marketplace_cached)).assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.plugin_marketplace_cached)).assertDoesNotExist()
+
+        compose.runOnIdle { marketplaceError = true }
+        compose.onNodeWithText(context.getString(R.string.plugin_marketplace_failed)).assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.plugin_marketplace_cached)).assertDoesNotExist()
+        compose.runOnIdle { assertEquals(1, errorAttempts) }
         compose.onNodeWithText(context.getString(R.string.plugin_retry)).performClick()
-        compose.runOnIdle { assertEquals(true, refreshed) }
-        compose.onNodeWithText(entry.name).assertIsDisplayed()
+        compose.runOnIdle { assertEquals(2, errorAttempts) }
+
+        compose.runOnIdle { marketplaceError = false }
         compose.onNodeWithText(context.getString(R.string.plugin_marketplace_manage)).performClick()
         compose.runOnIdle { assertEquals(true, managed) }
+    }
+
+    @Test
+    fun cachedCatalogStaysDisplayedWhenRefreshFails() {
+        show()
+        compose.onNodeWithText(entry.name).assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.plugin_marketplace_cached)).assertDoesNotExist()
+        compose.onNodeWithText(context.getString(R.string.plugin_marketplace_failed)).assertDoesNotExist()
+
+        compose
+            .onNode(hasScrollAction() and !hasSetTextAction())
+            .performTouchInput { swipeDown(startY = height * 0.1f, endY = height * 0.9f) }
+        compose.runOnIdle {
+            assertEquals(true, refreshed)
+            marketplaceRefreshing = true
+        }
+        compose.onNodeWithText(entry.name).assertIsDisplayed()
+
+        // Under 2B semantics, a refresh failure with cached entries finishes refreshing without entering Error.
+        compose.runOnIdle { marketplaceRefreshing = false }
+        compose.onNodeWithText(entry.name).assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.plugin_marketplace_failed)).assertDoesNotExist()
+        compose.onNodeWithText(context.getString(R.string.plugin_marketplace_cached)).assertDoesNotExist()
     }
 
     @Test
@@ -204,10 +249,7 @@ class PluginMarketplaceScreenTest {
                 repository = "https://github.com/alice/flare-plugins?path=/plugins/zhihu-lite",
                 commitSha = "b".repeat(40),
             )
-        state =
-            state.copy(
-                marketplace = PluginMarketplaceStateV1(plugins = listOf(entry, duplicate), loaded = true),
-            )
+        pluginsFlow.value = listOf(entry, duplicate)
         show()
         compose.onNodeWithText(context.getString(R.string.plugin_marketplace_community_notice)).assertIsDisplayed()
         compose.onNodeWithText("anamaxlec/flare-zhihu-plugin").assertIsDisplayed()
@@ -217,9 +259,7 @@ class PluginMarketplaceScreenTest {
         }
         screenshot("store-duplicates")
 
-        compose.runOnIdle {
-            state = state.copy(marketplace = PluginMarketplaceStateV1(plugins = emptyList(), loaded = true))
-        }
+        compose.runOnIdle { pluginsFlow.value = emptyList() }
         compose.onNodeWithText(context.getString(R.string.plugin_marketplace_community_notice)).assertDoesNotExist()
         compose.onNodeWithText(context.getString(R.string.plugin_marketplace_empty)).assertIsDisplayed()
     }
@@ -309,15 +349,100 @@ class PluginMarketplaceScreenTest {
                 updatedAt = "not-a-date",
                 commitSha = null,
             )
-        state = state.copy(marketplace = state.marketplace.copy(plugins = listOf(legacy)))
+        pluginsFlow.value = listOf(legacy)
         show()
         compose.onNodeWithText("v0.1.11").assertIsDisplayed()
         compose.onNodeWithText(" · ", substring = true).assertDoesNotExist()
         compose.onNodeWithText("alice/flare-plugins/plugins/zhihu-lite").performFirstLinkClick()
         compose.runOnIdle { assertEquals("https://github.com/alice/flare-plugins/tree/HEAD/plugins/zhihu-lite", openedUrl) }
-        compose.runOnIdle { state = state.copy(marketplace = state.marketplace.copy(plugins = listOf(entry.copy(version = null)))) }
+        compose.runOnIdle { pluginsFlow.value = listOf(entry.copy(version = null)) }
         compose.onNodeWithText(metadata("0.1.11", 11).substringAfter(" · ")).assertIsDisplayed()
         compose.onNodeWithText(" · ", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun marketplaceDisplaysLocalizedMetadataAndHandlesLocaleChanges() {
+        val emptyLocaleTag =
+            configurationLocaleTag(
+                Configuration().apply {
+                    setLocales(LocaleList.getEmptyLocaleList())
+                },
+            )
+        assertTrue(emptyLocaleTag.isNotBlank())
+
+        val localizedEntry =
+            entry.copy(
+                localizations =
+                    mapOf(
+                        "en" to PluginMarketplaceLocalizationV1(name = "Zhihu", description = "English summary"),
+                        "zh-Hans" to PluginMarketplaceLocalizationV1(name = "知乎", description = "中文简介"),
+                    ),
+            )
+        var activeLocale by mutableStateOf(Locale.US)
+        val usContext = localizedContext(Locale.US)
+        val zhContext = localizedContext(Locale.SIMPLIFIED_CHINESE)
+
+        compose.setContent {
+            val items by remember { flowOf(listOf(localizedEntry)) }.collectPagingState()
+            val marketplaceState =
+                fakeMarketplaceState(
+                    items = items,
+                    management = PluginManagementStateV1(),
+                    query = "",
+                    onQuery = {},
+                    onRefresh = {},
+                    onInstall = {},
+                    onIcon = { null },
+                )
+            val configuration =
+                remember(activeLocale) {
+                    Configuration(context.resources.configuration).apply {
+                        setLocales(LocaleList(activeLocale))
+                    }
+                }
+            val localized =
+                remember(configuration) {
+                    context.createConfigurationContext(configuration)
+                }
+            CompositionLocalProvider(
+                LocalConfiguration provides configuration,
+                LocalResources provides localized.resources,
+                LocalGlobalAppearance provides GlobalAppearance(),
+                LocalTimelineAppearance provides TimelineAppearance(),
+                LocalUriHandler provides
+                    object : UriHandler {
+                        override fun openUri(uri: String) {
+                            openedUrl = uri
+                        }
+                    },
+            ) {
+                FlareTheme(darkTheme = false, dynamicColor = false) {
+                    PluginMarketplaceList(
+                        state = marketplaceState,
+                        onInstall = {},
+                        onManage = {},
+                    )
+                }
+            }
+        }
+
+        compose.onNodeWithText("Zhihu").assertIsDisplayed()
+        compose.onNodeWithText("English summary").assertIsDisplayed()
+        compose.onNodeWithContentDescription("${usContext.getString(R.string.more)}: Zhihu").assertIsDisplayed()
+
+        compose.runOnIdle { activeLocale = Locale.SIMPLIFIED_CHINESE }
+
+        compose.onNodeWithText("知乎").assertIsDisplayed()
+        compose.onNodeWithText("中文简介").assertIsDisplayed()
+        compose.onNodeWithContentDescription("${zhContext.getString(R.string.more)}: 知乎").assertIsDisplayed()
+    }
+
+    private fun localizedContext(locale: Locale): Context {
+        val configuration =
+            Configuration(context.resources.configuration).apply {
+                setLocales(LocaleList(locale))
+            }
+        return context.createConfigurationContext(configuration)
     }
 
     private fun metadata(
@@ -339,6 +464,30 @@ class PluginMarketplaceScreenTest {
     private fun show(management: Boolean = false) {
         var showingManagement by mutableStateOf(false)
         compose.setContent {
+            val items by remember(marketplaceError) {
+                if (marketplaceError) {
+                    flow {
+                        errorAttempts++
+                        throw IOException("offline")
+                    }
+                } else {
+                    combine(pluginsFlow, snapshotFlow { marketplaceQuery }) { plugins, query ->
+                        val term = query.trim()
+                        if (term.isEmpty()) plugins else plugins.filter { it.matchesQuery(term) }
+                    }
+                }
+            }.collectPagingState()
+            val marketplaceState =
+                fakeMarketplaceState(
+                    items = items,
+                    isRefreshing = marketplaceRefreshing,
+                    management = state,
+                    query = marketplaceQuery,
+                    onQuery = { marketplaceQuery = it },
+                    onRefresh = { refreshed = true },
+                    onInstall = { installedId = it.id },
+                    onIcon = { if (it.id == entry.id) zhihuIcon else null },
+                )
             CompositionLocalProvider(
                 LocalGlobalAppearance provides GlobalAppearance(),
                 LocalTimelineAppearance provides TimelineAppearance(),
@@ -373,21 +522,67 @@ class PluginMarketplaceScreenTest {
                         )
                     } else {
                         PluginMarketplaceScreen(
-                            state = state,
+                            state = marketplaceState,
                             onBack = {},
-                            onInstall = { installedId = it },
                             onManage = {
                                 managed = true
                                 showingManagement = true
                             },
-                            onRefresh = { refreshed = true },
-                            onIcon = { if (it == entry.id) zhihuIcon else null },
                         )
                     }
                 }
             }
         }
     }
+
+    private fun fakeMarketplaceState(
+        items: PagingState<PluginMarketplaceEntryV1>,
+        isRefreshing: Boolean = false,
+        management: PluginManagementStateV1,
+        query: String,
+        onQuery: (String) -> Unit,
+        onRefresh: () -> Unit,
+        onInstall: (PluginMarketplaceEntryV1) -> Unit,
+        onIcon: suspend (PluginMarketplaceEntryV1) -> String?,
+    ): PluginMarketplacePresenter.State =
+        object : PluginMarketplacePresenter.State {
+            override val items: PagingState<PluginMarketplaceEntryV1> = items
+            override val isRefreshing: Boolean = isRefreshing
+            override val query: String = query
+            override val busy: Boolean = management.busy
+            override val error: String? = management.error
+            override val pendingInstall: PluginInstallReviewV1? = management.pendingInstall
+            override val needsRepositoryDownloadConfirmation: Boolean = management.needsRepositoryDownloadConfirmation
+            override val canInstall: Boolean =
+                !management.busy &&
+                    management.gitHubInstall == null &&
+                    management.pendingInstall == null &&
+                    !management.needsRepositoryDownloadConfirmation
+
+            override fun isInstalled(pluginId: String): Boolean = management.isInstalled(pluginId)
+
+            override fun isManaged(pluginId: String): Boolean = management.isManaged(pluginId)
+
+            override fun setQuery(query: String) = onQuery(query)
+
+            override fun refresh() = onRefresh()
+
+            override fun refreshIfStale() = Unit
+
+            override suspend fun refreshSuspend() = onRefresh()
+
+            override suspend fun inspectMarketplace(entry: PluginMarketplaceEntryV1) = onInstall(entry)
+
+            override suspend fun confirmInstall(addDefaultTabs: Boolean) = Unit
+
+            override suspend fun cancelInstall() = Unit
+
+            override suspend fun confirmRepositoryDownload() = Unit
+
+            override suspend fun cancelRepositoryDownload() = Unit
+
+            override suspend fun icon(entry: PluginMarketplaceEntryV1): String? = onIcon(entry)
+        }
 
     private fun screenshot(page: String = "store") {
         compose.mainClock.advanceTimeBy(500)

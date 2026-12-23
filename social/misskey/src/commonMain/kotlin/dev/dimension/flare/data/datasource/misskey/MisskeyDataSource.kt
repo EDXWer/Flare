@@ -22,6 +22,7 @@ import dev.dimension.flare.data.datasource.microblog.PostDetailTabs
 import dev.dimension.flare.data.datasource.microblog.PostEvent
 import dev.dimension.flare.data.datasource.microblog.ProfileTab
 import dev.dimension.flare.data.datasource.microblog.ReactionDataSource
+import dev.dimension.flare.data.datasource.microblog.SearchTab
 import dev.dimension.flare.data.datasource.microblog.account.AccountSettingsCapability
 import dev.dimension.flare.data.datasource.microblog.account.AccountSettingsDataSource
 import dev.dimension.flare.data.datasource.microblog.datasource.ListDataSource
@@ -721,6 +722,18 @@ internal class MisskeyDataSource(
             )
         }
     }
+
+    override fun searchTabs(query: String): ImmutableList<SearchTab> =
+        persistentListOf(
+            SearchTab.timeline(
+                id = "posts",
+                title = UiStrings.Posts.asText(),
+            ) { searchStatus(query) },
+            SearchTab.users(
+                id = "users",
+                title = UiStrings.Users.asText(),
+            ) { searchUser(query) },
+        )
 
     override fun searchStatus(query: String) =
         SearchStatusRemoteMediator(

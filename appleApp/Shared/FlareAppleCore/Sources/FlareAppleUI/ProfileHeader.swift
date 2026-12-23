@@ -323,16 +323,29 @@ public struct CommonProfileHeader: View {
                     }
                 }
             }
-            if showTranslate, let bar = user.translationBar {
-                TranslationBarView(state: bar)
-            }
-            let descriptions = user.visibleDescriptions(showOriginal: translateConfig.showOriginalWithTranslation)
-            if !descriptions.isEmpty {
-                VStack(alignment: .leading, spacing: 8) {
-                    ForEach(Array(descriptions.enumerated()), id: \.offset) { _, desc in
-                        RichText(text: desc)
-                            .lineSpacing(1)
-                            .textSelection(.enabled)
+            let descriptions = user.visibleDescriptions(showOriginal: translateConfig.showOriginalWithTranslation).filter { !$0.isEmpty }
+            let translationBar = showTranslate ? user.translationBar : nil
+            if translationBar != nil || !descriptions.isEmpty {
+                let isBilingual = descriptions.count > 1
+                VStack(alignment: .leading, spacing: 4) {
+                    if let bar = translationBar {
+                        TranslationBarView(state: bar)
+                    }
+                    if !descriptions.isEmpty {
+                        VStack(alignment: .leading, spacing: isBilingual ? BilingualStyleMetrics.spacing : 8) {
+                            ForEach(Array(descriptions.enumerated()), id: \.offset) { index, desc in
+                                let isOriginalInBilingual = isBilingual && index == 0
+                                RichText(text: desc)
+                                    .if(isOriginalInBilingual) { view in
+                                        view.bilingualOriginalStyle()
+                                    }
+                                    .lineSpacing(1)
+                                    .textSelection(.enabled)
+                                if isOriginalInBilingual {
+                                    BilingualDividerView()
+                                }
+                            }
+                        }
                     }
                 }
             }

@@ -3,12 +3,12 @@
 package dev.dimension.flare.data.database
 
 import androidx.room3.RoomDatabase
-import dev.dimension.flare.common.PlatformDispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
@@ -80,7 +80,11 @@ internal fun RoomDatabase.observeReaderFirstInvalidations(
 ): ReaderFirstInvalidationHandle {
     val ready = CompletableDeferred<Unit>()
     val subscriptionJob = SupervisorJob()
-    val subscriptionScope = CoroutineScope(PlatformDispatchers.IO + subscriptionJob)
+    // Stay on the database's own queryCoroutineContext rather than hopping to a separate IO pool:
+    // Room's syncTriggers(), refreshInvalidationAsync(), withReadTransaction(), and DAO queries
+    // already dispatch onto the database's configured context (PlatformDispatchers.IO in production,
+    // Dispatchers.Unconfined / TestDispatcher in tests).
+    val subscriptionScope = CoroutineScope(Dispatchers.Unconfined + subscriptionJob)
     val triggersReady = AtomicBoolean(false)
     val needsReconcile = AtomicBoolean(false)
 

@@ -36,6 +36,106 @@ final class MediaViewerInteractionTests: XCTestCase {
     }
 
     @MainActor
+    func testLandscapeToggleWithPostSheetRotatesOnceWithoutBouncing() {
+        assertLandscapeToggleRotatesOnce(withoutPost: false, cycles: 2)
+    }
+
+    @MainActor
+    func testLandscapeToggleWithoutPostRotatesOnce() {
+        assertLandscapeToggleRotatesOnce(withoutPost: true, cycles: 1)
+    }
+
+    @MainActor
+    private func assertLandscapeToggleRotatesOnce(withoutPost: Bool, cycles: Int) {
+        XCUIDevice.shared.orientation = .portrait
+        let app = openMedia(withoutPost: withoutPost)
+        defer {
+            XCUIDevice.shared.orientation = .portrait
+            app.terminate()
+        }
+
+        let transitions = app.otherElements["media-fixture-orientation-transitions"]
+        XCTAssertTrue(transitions.waitForExistence(timeout: 5))
+        XCTAssertEqual(transitions.value as? String ?? "", "")
+
+        var expected: [String] = []
+        for cycle in 1...cycles {
+            let landscapeButton = app.buttons["Landscape view"]
+            XCTAssertTrue(landscapeButton.waitForExistence(timeout: 5))
+            landscapeButton.tap()
+
+            expected.append("landscape")
+            let expectedAfterEnter = expected.joined(separator: ",")
+            let settledInLandscape = NSPredicate { _, _ in
+                let recorded = (transitions.value as? String ?? "").split(separator: ",").count
+                return app.buttons["Exit landscape view"].exists
+                    && app.windows.firstMatch.frame.width > app.windows.firstMatch.frame.height
+                    && recorded >= expected.count
+            }
+            XCTAssertEqual(
+                XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: settledInLandscape, object: nil)], timeout: 5),
+                .completed,
+                "Viewer must rotate into landscape on cycle \(cycle) (withoutPost=\(withoutPost))"
+            )
+            XCTAssertEqual(
+                transitions.value as? String,
+                expectedAfterEnter,
+                "Entering landscape on cycle \(cycle) must trigger a single rotation without bouncing (withoutPost=\(withoutPost))"
+            )
+            let extraEnterTransition = XCTNSPredicateExpectation(
+                predicate: NSPredicate { _, _ in
+                    (transitions.value as? String ?? "") != expectedAfterEnter
+                },
+                object: nil
+            )
+            extraEnterTransition.isInverted = true
+            XCTAssertEqual(
+                XCTWaiter.wait(for: [extraEnterTransition], timeout: 1.5),
+                .completed,
+                "Entering landscape on cycle \(cycle) must not bounce after settling (actual: \(transitions.value as? String ?? "<nil>"), withoutPost=\(withoutPost))"
+            )
+            XCTAssertFalse(app.buttons["Sheet Grabber"].exists, "Post sheet must remain hidden in landscape view")
+
+            let exitButton = app.buttons["Exit landscape view"]
+            XCTAssertTrue(exitButton.waitForExistence(timeout: 5))
+            exitButton.tap()
+
+            expected.append("portrait")
+            let expectedAfterExit = expected.joined(separator: ",")
+            let settledInPortrait = NSPredicate { _, _ in
+                let sheetReady = withoutPost || app.buttons["Sheet Grabber"].exists
+                let recorded = (transitions.value as? String ?? "").split(separator: ",").count
+                return app.buttons["Landscape view"].exists
+                    && sheetReady
+                    && app.windows.firstMatch.frame.height > app.windows.firstMatch.frame.width
+                    && recorded >= expected.count
+            }
+            XCTAssertEqual(
+                XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: settledInPortrait, object: nil)], timeout: 5),
+                .completed,
+                "Exiting landscape on cycle \(cycle) must rotate back to portrait (withoutPost=\(withoutPost))"
+            )
+            XCTAssertEqual(
+                transitions.value as? String,
+                expectedAfterExit,
+                "Exiting landscape on cycle \(cycle) must trigger a single rotation back to portrait (withoutPost=\(withoutPost))"
+            )
+            let extraExitTransition = XCTNSPredicateExpectation(
+                predicate: NSPredicate { _, _ in
+                    (transitions.value as? String ?? "") != expectedAfterExit
+                },
+                object: nil
+            )
+            extraExitTransition.isInverted = true
+            XCTAssertEqual(
+                XCTWaiter.wait(for: [extraExitTransition], timeout: 1.0),
+                .completed,
+                "Exiting landscape on cycle \(cycle) must not bounce after settling (actual: \(transitions.value as? String ?? "<nil>"), withoutPost=\(withoutPost))"
+            )
+        }
+    }
+
+    @MainActor
     func testUnconfiguredImageTranslationIsHiddenWithPost() {
         assertUnconfiguredTranslation(withoutPost: false)
     }
@@ -718,10 +818,11 @@ final class MediaViewerInteractionTests: XCTestCase {
         defer { app.terminate() }
 
         let grabber = app.buttons["Sheet Grabber"]
-        let slider = app.sliders["Playback position"]
-        XCTAssertTrue(slider.waitForExistence(timeout: 5))
-        XCTAssertGreaterThanOrEqual(slider.frame.minY, grabber.frame.maxY, "The playback slider should be below the sheet grabber")
-        XCTAssertTrue(slider.isHittable)
+        let scrubber = app.otherElements["video-progress-scrubber"]
+        XCTAssertTrue(scrubber.waitForExistence(timeout: 5))
+        XCTAssertEqual(scrubber.label, "Playback position")
+        XCTAssertGreaterThanOrEqual(scrubber.frame.minY, grabber.frame.maxY, "The playback scrubber should be below the sheet grabber")
+        XCTAssertTrue(scrubber.isHittable)
     }
 
     @MainActor

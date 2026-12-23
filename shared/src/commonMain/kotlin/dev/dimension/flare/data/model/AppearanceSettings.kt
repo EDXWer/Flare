@@ -94,7 +94,25 @@ public enum class TimelineDisplayMode {
 }
 
 @Serializable
+public enum class PostMediaLayout {
+    Grid,
+    Carousel,
+}
+
+@Serializable
 public enum class TimelineMediaLayout {
     Grid,
     Carousel,
+    Auto,
+    ;
+
+    public val allowsGrid: Boolean
+        get() = this != Carousel
+
+    public fun resolve(preferred: PostMediaLayout): PostMediaLayout =
+        when (this) {
+            Grid -> PostMediaLayout.Grid
+            Carousel -> PostMediaLayout.Carousel
+            Auto -> preferred
+        }
 }

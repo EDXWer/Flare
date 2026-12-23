@@ -568,6 +568,12 @@
   "statusDetailLikedBy": "Kedvelték",
   "statusDetailReactions": "Reakciók",
   "statusDetailAllReactions": "Összes reakció",
+  "searchTabUsers": "Felhasználók",
+  "searchTabHashtags": "Hashtagek",
+  "searchFilterTop": "Népszerű",
+  "searchFilterLatest": "Legújabb",
+  "searchTabCreators": "Alkotók",
+  "searchFilterRealtime": "Valós idejű",
   "statusDetailFilterEmpty": "Nincs találat ezzel a szűrővel",
   "statusDetailTabs": "A bejegyzés részleteinek lapjai",
   "statusDetailFilter": "Rendezés és szűrés",
@@ -602,5 +608,11 @@
   "settingsAiUseSharedDescription": "Kikapcsolja, ha külön szerver-, modell- és élettér beállításokat szeretne konfigurálni az Ügynök számára.",
   "settingsAiAgentEnabled": "AI Ügynök engedélyezése",
   "settingsAiAgentDescription": "Megjeleníti az AI Ügynök bemeneti pontjait, ha kompatibilis modell van konfigurálva.",
-  "settingsAiModelLoadError": "Nem sikerült betölteni a modelleket"
+  "settingsAiModelLoadError": "Nem sikerült betölteni a modelleket",
+  "searchRecentAccounts": "Recent accounts",
+  "searchRecentKeywords": "Recent searches",
+  "searchClearAll": "Clear",
+  "searchTabsAriaLabel": "Search result tabs",
+  "searchFilterAriaLabel": "Filter",
+  "searchSuggestionsLoading": "Loading suggestions"
 }

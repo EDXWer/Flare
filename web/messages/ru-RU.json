@@ -568,6 +568,12 @@
   "statusDetailLikedBy": "Понравилось",
   "statusDetailReactions": "Реакции",
   "statusDetailAllReactions": "Все реакции",
+  "searchTabUsers": "Пользователи",
+  "searchTabHashtags": "Хэштеги",
+  "searchFilterTop": "Популярное",
+  "searchFilterLatest": "Последнее",
+  "searchTabCreators": "Авторы",
+  "searchFilterRealtime": "Реальное время",
   "statusDetailFilterEmpty": "Нет результатов для этого фильтра",
   "statusDetailTabs": "Вкладки сведений о посте",
   "statusDetailFilter": "Сортировка и фильтры",
@@ -602,5 +608,11 @@
   "settingsAiUseSharedDescription": "Отключить для настройки отдельных настроек сервера, модели и рассуждений для Агента.",
   "settingsAiAgentEnabled": "Включить ИИ-агента",
   "settingsAiAgentDescription": "Показывать точки входа ИИ-агента при настройке совместимой модели.",
-  "settingsAiModelLoadError": "Не удалось загрузить модели"
+  "settingsAiModelLoadError": "Не удалось загрузить модели",
+  "searchRecentAccounts": "Recent accounts",
+  "searchRecentKeywords": "Recent searches",
+  "searchClearAll": "Clear",
+  "searchTabsAriaLabel": "Search result tabs",
+  "searchFilterAriaLabel": "Filter",
+  "searchSuggestionsLoading": "Loading suggestions"
 }

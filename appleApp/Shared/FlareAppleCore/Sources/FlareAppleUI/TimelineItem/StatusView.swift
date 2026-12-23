@@ -173,7 +173,7 @@ public struct StatusView: View {
             showMedia &&
             showAttachments &&
             allowsMediaCarousel &&
-            mediaLayout == .carousel &&
+            mediaLayout.resolve(preferred: data.preferredMediaLayout) == .carousel &&
             images.count > 1
         let sensitive = data.sensitive
         let card = data.card
@@ -357,23 +357,37 @@ public struct StatusView: View {
                                 .padding(.bottom, replyBottomSpacing)
                             }
                             if hasBodyAfterReply {
+                                let nonEmptyWarnings = contentWarnings.filter { !$0.isEmpty }
+                                let isBilingualWarning = nonEmptyWarnings.count > 1
+                                let nonEmptyContents = contents.filter { !$0.isEmpty }
+                                let isBilingualContent = nonEmptyContents.count > 1
                                 VStack(
                                     alignment: .leading,
-                                    spacing: 8,
+                                    spacing: 4,
                                 ) {
                                     if let translationBar {
                                         TranslationBarView(state: translationBar)
+                                            .padding(.top, hasFullWidthHeader ? 0 : 2)
                                     }
-                                    if !contentWarningIsEmpty {
-                                        VStack(alignment: .leading, spacing: 8) {
-                                            ForEach(Array(contentWarnings.enumerated()), id: \.offset) { _, contentWarning in
-                                                if !contentWarning.isEmpty {
-                                                    RichText(text: contentWarning)
-                                                        .fixedSize(horizontal: false, vertical: true)
-                                                        .if(isDetail) { view in
-                                                            view.textSelection(.enabled)
-                                                        }
+                                    VStack(
+                                        alignment: .leading,
+                                        spacing: 8,
+                                    ) {
+                                        if !nonEmptyWarnings.isEmpty {
+                                        VStack(alignment: .leading, spacing: isBilingualWarning ? BilingualStyleMetrics.spacing : 8) {
+                                            ForEach(Array(nonEmptyWarnings.enumerated()), id: \.offset) { index, contentWarning in
+                                                let isOriginalInBilingual = isBilingualWarning && index == 0
+                                                RichText(text: contentWarning)
+                                                    .fixedSize(horizontal: false, vertical: true)
+                                                    .if(isOriginalInBilingual) { view in
+                                                        view.bilingualOriginalStyle()
                                                     }
+                                                    .if(isDetail) { view in
+                                                        view.textSelection(.enabled)
+                                                    }
+                                                if isOriginalInBilingual {
+                                                    BilingualDividerView()
+                                                }
                                             }
 
                                             if !expandContentWarning {
@@ -401,23 +415,28 @@ public struct StatusView: View {
                                     }
 
                                     if (hasBodyText || showsPoll) && showsBody {
-                                        VStack(alignment: .leading, spacing: 8) {
-                                            ForEach(Array(contents.enumerated()), id: \.offset) { index, content in
-                                                if !content.isEmpty {
-                                                    CollapsibleRichText(
-                                                        text: content,
-                                                        lineLimit: contentLineLimit,
-                                                        collapseThreshold: collapseThreshold,
-                                                        isExpanded: textExpanded,
-                                                        isTextSelectionEnabled: isDetail
-                                                    ) { overflows in
-                                                        if overflows {
-                                                            overflowingTextIndexes.insert(index)
-                                                        } else {
-                                                            overflowingTextIndexes.remove(index)
-                                                        }
+                                        VStack(alignment: .leading, spacing: isBilingualContent ? BilingualStyleMetrics.spacing : 8) {
+                                            ForEach(Array(nonEmptyContents.enumerated()), id: \.offset) { index, content in
+                                                let isOriginalInBilingual = isBilingualContent && index == 0
+                                                CollapsibleRichText(
+                                                    text: content,
+                                                    lineLimit: contentLineLimit,
+                                                    collapseThreshold: collapseThreshold,
+                                                    isExpanded: textExpanded,
+                                                    isTextSelectionEnabled: isDetail
+                                                ) { overflows in
+                                                    if overflows {
+                                                        overflowingTextIndexes.insert(index)
+                                                    } else {
+                                                        overflowingTextIndexes.remove(index)
                                                     }
-                                                    .postRichTextLineSpacing()
+                                                }
+                                                .if(isOriginalInBilingual) { view in
+                                                    view.bilingualOriginalStyle()
+                                                }
+                                                .postRichTextLineSpacing()
+                                                if isOriginalInBilingual {
+                                                    BilingualDividerView()
                                                 }
                                             }
                                             if !overflowingTextIndexes.isEmpty, canExpandLineLimitedContent {
@@ -437,11 +456,12 @@ public struct StatusView: View {
                                         }
                                     }
 
-                                    if showsDetailTldr {
-                                        StatusTldrView(
-                                            content: data.content.original,
-                                            contentWarning: data.contentWarning?.original
-                                        )
+                                        if showsDetailTldr {
+                                            StatusTldrView(
+                                                content: data.content.original,
+                                                contentWarning: data.contentWarning?.original
+                                            )
+                                        }
                                     }
                                 }
                                 .padding(.top, bodyTopSpacing)

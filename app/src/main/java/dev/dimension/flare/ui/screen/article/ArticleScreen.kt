@@ -427,7 +427,9 @@ private fun ArticleSuccessContent(
             }
             translation?.translationBar?.let { bar ->
                 item(key = "translation-bar") {
-                    ArticleBodyContainer {
+                    ArticleBodyContainer(
+                        contentPadding = PaddingValues(start = 16.dp, top = 4.dp, end = 16.dp, bottom = 0.dp),
+                    ) {
                         TranslationBar(
                             state = bar,
                             onClick = translation::onTranslationBarClick,

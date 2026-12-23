@@ -21,6 +21,10 @@ import dev.dimension.flare.data.datasource.microblog.ProfileCapability
 import dev.dimension.flare.data.datasource.microblog.ProfileTab
 import dev.dimension.flare.data.datasource.microblog.SearchCapability
 import dev.dimension.flare.data.datasource.microblog.SearchOperation
+import dev.dimension.flare.data.datasource.microblog.SearchSuggestions
+import dev.dimension.flare.data.datasource.microblog.SearchTab
+import dev.dimension.flare.data.datasource.microblog.SearchTabFilter
+import dev.dimension.flare.data.datasource.microblog.SearchTabFilterOption
 import dev.dimension.flare.data.datasource.microblog.TabCatalogCapability
 import dev.dimension.flare.data.datasource.microblog.TimelineCapability
 import dev.dimension.flare.data.datasource.microblog.datasource.PostDataSource
@@ -39,6 +43,7 @@ import dev.dimension.flare.data.datasource.microblog.paging.PagingResult
 import dev.dimension.flare.data.datasource.microblog.paging.RemoteLoader
 import dev.dimension.flare.data.datasource.microblog.paging.ShareRepliesLoader
 import dev.dimension.flare.data.datasource.microblog.paging.notSupported
+import dev.dimension.flare.data.model.PostMediaLayout
 import dev.dimension.flare.data.model.ProxyRef
 import dev.dimension.flare.data.model.tab.TimelineCandidate
 import dev.dimension.flare.data.model.tab.TimelineSpec
@@ -54,6 +59,8 @@ import dev.dimension.flare.feature.plugin.host.validateAuthenticationHeaders
 import dev.dimension.flare.feature.plugin.lifecycle.RunningPluginV1
 import dev.dimension.flare.feature.plugin.login.PluginSessionChallengeCoordinatorV1
 import dev.dimension.flare.feature.plugin.manifest.ProfileTabManifestV1
+import dev.dimension.flare.feature.plugin.manifest.SearchTabKindV1
+import dev.dimension.flare.feature.plugin.manifest.SearchTabManifestV1
 import dev.dimension.flare.feature.plugin.manifest.TimelineManifestV1
 import dev.dimension.flare.feature.plugin.manifest.normalizePluginInvocationLocale
 import dev.dimension.flare.feature.plugin.manifest.socialPlatform
@@ -80,7 +87,10 @@ import dev.dimension.flare.feature.plugin.wire.PostContextTabsV2
 import dev.dimension.flare.feature.plugin.wire.PostV1
 import dev.dimension.flare.feature.plugin.wire.ProfileTimelineRequestV1
 import dev.dimension.flare.feature.plugin.wire.ProfileV1
+import dev.dimension.flare.feature.plugin.wire.SearchPageRequestV1
 import dev.dimension.flare.feature.plugin.wire.SearchRequestV1
+import dev.dimension.flare.feature.plugin.wire.SearchSuggestRequestV1
+import dev.dimension.flare.feature.plugin.wire.SearchSuggestionsV1
 import dev.dimension.flare.feature.plugin.wire.SemanticActionV1
 import dev.dimension.flare.feature.plugin.wire.TimelineDisplayV1
 import dev.dimension.flare.feature.plugin.wire.TimelineItemV1
@@ -93,6 +103,7 @@ import dev.dimension.flare.feature.plugin.wire.requireDeleteResult
 import dev.dimension.flare.feature.plugin.wire.requirePostMutationResult
 import dev.dimension.flare.feature.plugin.wire.requireUserMutationResult
 import dev.dimension.flare.feature.plugin.wire.requireValid
+import dev.dimension.flare.feature.plugin.wire.toHost
 import dev.dimension.flare.model.AccountType
 import dev.dimension.flare.model.MicroBlogKey
 import dev.dimension.flare.model.PlatformDataSourceContext
@@ -106,6 +117,7 @@ import io.ktor.http.Url
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
@@ -156,9 +168,30 @@ internal class PluginDataSourceV1 private constructor(
         )
     }
 
+    private val declaredSearchTabs: List<SearchTabManifestV1> =
+        plugin.installed.manifest.socialPlatform.searchTabs
+            .takeIf {
+                plugin.installed.manifest.apiVersion >= 2 &&
+                    capabilities.hasOperation(PluginAbiV1.Capabilities.SEARCH, "searchPage")
+            }.orEmpty()
+
+    private val supportsSuggest: Boolean =
+        plugin.installed.manifest.apiVersion >= 2 &&
+            capabilities.hasOperation(PluginAbiV1.Capabilities.SEARCH, "suggest")
+
     override val searchOperations: Set<SearchOperation> =
-        SearchOperation.entries.filterTo(linkedSetOf()) {
-            capabilities.hasOperation(PluginAbiV1.Capabilities.SEARCH, it.pluginName)
+        buildSet {
+            SearchOperation.entries.forEach { op ->
+                if (capabilities.hasOperation(PluginAbiV1.Capabilities.SEARCH, op.pluginName)) {
+                    add(op)
+                }
+            }
+            if (declaredSearchTabs.any { it.kind == SearchTabKindV1.Timeline || it.kind == SearchTabKindV1.Gallery }) {
+                add(SearchOperation.Posts)
+            }
+            if (declaredSearchTabs.any { it.kind == SearchTabKindV1.Users }) {
+                add(SearchOperation.Profiles)
+            }
         }
 
     private val pageRevision = MutableStateFlow(0L)
@@ -671,9 +704,107 @@ internal class PluginDataSourceV1 private constructor(
         }
     }
 
-    override fun searchStatus(query: String): RemoteLoader<UiTimelineV2> = searchPosts(SearchOperation.Posts, query)
+    override fun searchTabs(query: String): ImmutableList<SearchTab> {
+        if (declaredSearchTabs.isEmpty()) return super.searchTabs(query)
+        val pluginId = plugin.installed.pluginId
+        return declaredSearchTabs
+            .map { tab ->
+                val filter =
+                    tab.filter?.let { group ->
+                        SearchTabFilter(
+                            options =
+                                group.options
+                                    .map { option ->
+                                        SearchTabFilterOption(
+                                            id = option.id,
+                                            title = option.title.toUiText(pluginId),
+                                        )
+                                    }.toImmutableList(),
+                            defaultOptionId = group.defaultOptionId,
+                        )
+                    }
+                val title = tab.title.toUiText(pluginId)
+                when (tab.kind) {
+                    SearchTabKindV1.Timeline -> {
+                        SearchTab.timeline(
+                            id = tab.id,
+                            title = title,
+                            filter = filter,
+                        ) { optionId -> searchPageTimelineLoader(tab, query, resolveSearchFilterId(tab, optionId)) }
+                    }
 
-    override fun searchUser(query: String): RemoteLoader<UiProfile> = searchProfiles(SearchOperation.Profiles, query)
+                    SearchTabKindV1.Gallery -> {
+                        SearchTab.gallery(
+                            id = tab.id,
+                            title = title,
+                            filter = filter,
+                        ) { optionId -> searchPageTimelineLoader(tab, query, resolveSearchFilterId(tab, optionId)) }
+                    }
+
+                    SearchTabKindV1.Users -> {
+                        SearchTab.users(
+                            id = tab.id,
+                            title = title,
+                            filter = filter,
+                        ) { optionId -> searchPageProfileLoader(tab, query, resolveSearchFilterId(tab, optionId)) }
+                    }
+
+                    SearchTabKindV1.Hashtags -> {
+                        SearchTab.hashtags(
+                            id = tab.id,
+                            title = title,
+                            filter = filter,
+                        ) { optionId -> searchPageHashtagLoader(tab, query, resolveSearchFilterId(tab, optionId)) }
+                    }
+                }
+            }.toImmutableList()
+    }
+
+    override suspend fun searchSuggestions(query: String): SearchSuggestions? {
+        if (!supportsSuggest) return null
+        if (query.isBlank()) return SearchSuggestions()
+        return try {
+            val result =
+                invoker.invoke(
+                    capabilityId = PluginAbiV1.Capabilities.SEARCH,
+                    operation = "suggest",
+                    request =
+                        SearchSuggestRequestV1(query = query, limit = SEARCH_SUGGEST_LIMIT)
+                            .also(SearchSuggestRequestV1::requireValid),
+                    requestSerializer = SearchSuggestRequestV1.serializer(),
+                    responseSerializer = SearchSuggestionsV1.serializer(),
+                    validate = SearchSuggestionsV1::requireValid,
+                )
+            SearchSuggestions(
+                users = result.users.take(SEARCH_SUGGEST_LIMIT).map(mapper::profile).toImmutableList(),
+                hashtags = result.hashtags.take(SEARCH_SUGGEST_LIMIT).map(mapper::hashtag).toImmutableList(),
+            )
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            SearchSuggestions()
+        }
+    }
+
+    override fun searchStatus(query: String): RemoteLoader<UiTimelineV2> {
+        if (capabilities.hasOperation(PluginAbiV1.Capabilities.SEARCH, SearchOperation.Posts.pluginName)) {
+            return searchPosts(SearchOperation.Posts, query)
+        }
+        val tab =
+            declaredSearchTabs.firstOrNull { it.kind == SearchTabKindV1.Timeline || it.kind == SearchTabKindV1.Gallery }
+                ?: return notSupported()
+        return searchPageTimelineLoader(tab, query, tab.filter?.defaultOptionId)
+    }
+
+    override fun searchUser(query: String): RemoteLoader<UiProfile> {
+        if (capabilities.hasOperation(PluginAbiV1.Capabilities.SEARCH, SearchOperation.Profiles.pluginName)) {
+            return searchProfiles(SearchOperation.Profiles, query)
+        }
+        val tab =
+            declaredSearchTabs.firstOrNull { it.kind == SearchTabKindV1.Users }
+                ?: return notSupported()
+        return searchPageProfileLoader(tab, query, tab.filter?.defaultOptionId)
+    }
 
     override fun discoverUsers(): RemoteLoader<UiProfile> = searchProfiles(SearchOperation.DiscoverProfiles, "")
 
@@ -770,6 +901,98 @@ internal class PluginDataSourceV1 private constructor(
             map = mapper::profile,
         )
     }
+
+    private fun resolveSearchFilterId(
+        tab: SearchTabManifestV1,
+        optionId: String?,
+    ): String? {
+        val filter =
+            tab.filter ?: run {
+                require(optionId == null) { "Search tab ${tab.id} does not declare a filter" }
+                return null
+            }
+        val resolved = optionId ?: filter.defaultOptionId
+        require(filter.options.any { it.id == resolved }) { "Unknown search tab filter option: $resolved" }
+        return resolved
+    }
+
+    private fun searchPageTimelineLoader(
+        tab: SearchTabManifestV1,
+        query: String,
+        filterId: String?,
+    ): RemoteLoader<UiTimelineV2> =
+        timelinePageLoader(
+            PluginAbiV1.Capabilities.SEARCH,
+            "searchPage",
+            listOf(query, tab.id) + listOfNotNull(filterId) + tab.parameters.toPagingIdentity(),
+        ) { pageSize, request ->
+            invoker.invoke(
+                capabilityId = PluginAbiV1.Capabilities.SEARCH,
+                operation = "searchPage",
+                request =
+                    SearchPageRequestV1(
+                        query = query,
+                        tabId = tab.id,
+                        page = request.toWire(pageSize, tab.parameters),
+                        filterId = filterId,
+                    ).also(SearchPageRequestV1::requireValid),
+                requestSerializer = SearchPageRequestV1.serializer(),
+                responseSerializer = PageV1.serializer(TimelineItemV1.serializer()),
+                validate = { page -> page.requireValid { it.requireValid() } },
+            )
+        }
+
+    private fun searchPageProfileLoader(
+        tab: SearchTabManifestV1,
+        query: String,
+        filterId: String?,
+    ): RemoteLoader<UiProfile> =
+        pluginRemoteLoader(
+            directions = capabilities.directions(PluginAbiV1.Capabilities.SEARCH, "searchPage"),
+            load = { pageSize, request ->
+                invoker.invoke(
+                    capabilityId = PluginAbiV1.Capabilities.SEARCH,
+                    operation = "searchPage",
+                    request =
+                        SearchPageRequestV1(
+                            query = query,
+                            tabId = tab.id,
+                            page = request.toWire(pageSize, tab.parameters),
+                            filterId = filterId,
+                        ).also(SearchPageRequestV1::requireValid),
+                    requestSerializer = SearchPageRequestV1.serializer(),
+                    responseSerializer = PageV1.serializer(ProfileV1.serializer()),
+                    validate = { page -> page.requireValid(ProfileV1::requireValid) },
+                )
+            },
+            map = mapper::profile,
+        )
+
+    private fun searchPageHashtagLoader(
+        tab: SearchTabManifestV1,
+        query: String,
+        filterId: String?,
+    ): RemoteLoader<UiHashtag> =
+        pluginRemoteLoader(
+            directions = capabilities.directions(PluginAbiV1.Capabilities.SEARCH, "searchPage"),
+            load = { pageSize, request ->
+                invoker.invoke(
+                    capabilityId = PluginAbiV1.Capabilities.SEARCH,
+                    operation = "searchPage",
+                    request =
+                        SearchPageRequestV1(
+                            query = query,
+                            tabId = tab.id,
+                            page = request.toWire(pageSize, tab.parameters),
+                            filterId = filterId,
+                        ).also(SearchPageRequestV1::requireValid),
+                    requestSerializer = SearchPageRequestV1.serializer(),
+                    responseSerializer = PageV1.serializer(HashtagV1.serializer()),
+                    validate = { page -> page.requireValid(HashtagV1::requireValid) },
+                )
+            },
+            map = mapper::hashtag,
+        )
 
     private fun searchPosts(
         searchOperation: SearchOperation,
@@ -1143,6 +1366,9 @@ internal class PluginDataSourceV1 private constructor(
                         originHost = Url(origin).accountHost(),
                         capabilities = capabilities,
                         supportedComposeTypes = composeConfig?.supportedTypes.orEmpty(),
+                        defaultMediaLayout =
+                            plugin.installed.manifest.socialPlatform.mediaLayout
+                                ?.toHost() ?: PostMediaLayout.Grid,
                     ),
                 timelineSpecs = timelineSpecs,
                 dynamicTimelineSpec = dynamicTimelineSpec,
@@ -1406,5 +1632,7 @@ internal fun dev.dimension.flare.feature.plugin.wire.HostIconV1.toUiIcon(): dev.
         dev.dimension.flare.feature.plugin.wire.HostIconV1.Info -> dev.dimension.flare.ui.model.UiIcon.Info
         dev.dimension.flare.feature.plugin.wire.HostIconV1.Settings -> dev.dimension.flare.ui.model.UiIcon.Settings
     }
+
+private const val SEARCH_SUGGEST_LIMIT = 5
 
 private fun Map<String, String>.toPagingIdentity(): List<String> = entries.sortedBy { it.key }.flatMap { listOf(it.key, it.value) }

@@ -24,6 +24,7 @@ import dev.dimension.flare.data.datasource.microblog.PostDetailTabs
 import dev.dimension.flare.data.datasource.microblog.PostEvent
 import dev.dimension.flare.data.datasource.microblog.ProfileTab
 import dev.dimension.flare.data.datasource.microblog.SearchOperation
+import dev.dimension.flare.data.datasource.microblog.SearchTab
 import dev.dimension.flare.data.datasource.microblog.datasource.NotificationDataSource
 import dev.dimension.flare.data.datasource.microblog.datasource.PinnableTimelineTabDataSource
 import dev.dimension.flare.data.datasource.microblog.datasource.PinnableTimelineTabSection
@@ -531,6 +532,38 @@ internal class VVODataSource(
         }
 
     override val searchOperations: Set<SearchOperation> = SearchOperation.entries.toSet() - SearchOperation.DiscoverProfiles
+
+    override val supportsRemoteSearchSuggestions: Boolean = false
+
+    override fun searchTabs(query: String): ImmutableList<SearchTab> =
+        persistentListOf(
+            SearchTab.timeline(
+                id = "all",
+                title = UiStrings.Top.asText(),
+            ) {
+                SearchStatusRemoteMediator(
+                    service = service,
+                    accountKey = accountKey,
+                    query = query,
+                    searchType = "1",
+                )
+            },
+            SearchTab.timeline(
+                id = "realtime",
+                title = UiStrings.Realtime.asText(),
+            ) {
+                SearchStatusRemoteMediator(
+                    service = service,
+                    accountKey = accountKey,
+                    query = query,
+                    searchType = "61",
+                )
+            },
+            SearchTab.users(
+                id = "users",
+                title = UiStrings.Users.asText(),
+            ) { searchUser(query) },
+        )
 
     override fun searchStatus(query: String) =
         SearchStatusRemoteMediator(

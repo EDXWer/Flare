@@ -568,6 +568,12 @@
   "statusDetailLikedBy": "좋아요를 누른 사용자",
   "statusDetailReactions": "반응",
   "statusDetailAllReactions": "모든 반응",
+  "searchTabUsers": "사용자",
+  "searchTabHashtags": "해시태그",
+  "searchFilterTop": "인기",
+  "searchFilterLatest": "최신",
+  "searchTabCreators": "크리에이터",
+  "searchFilterRealtime": "실시간",
   "statusDetailFilterEmpty": "이 필터와 일치하는 결과가 없습니다",
   "statusDetailTabs": "게시물 상세 탭",
   "statusDetailFilter": "정렬 및 필터",
@@ -602,5 +608,11 @@
   "settingsAiUseSharedDescription": "끄면 에이전트를 위한 별도의 서버, 모델 및 추론 설정을 구성할 수 있습니다.",
   "settingsAiAgentEnabled": "AI 에이전트 사용",
   "settingsAiAgentDescription": "호환되는 모델이 구성된 경우 AI 에이전트 진입점을 표시합니다.",
-  "settingsAiModelLoadError": "모델 로드 실패"
+  "settingsAiModelLoadError": "모델 로드 실패",
+  "searchRecentAccounts": "Recent accounts",
+  "searchRecentKeywords": "Recent searches",
+  "searchClearAll": "Clear",
+  "searchTabsAriaLabel": "Search result tabs",
+  "searchFilterAriaLabel": "Filter",
+  "searchSuggestionsLoading": "Loading suggestions"
 }

@@ -292,6 +292,15 @@
           },
           "default": []
         },
+        "searchTabs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/searchTab"
+          },
+          "default": [],
+          "maxItems": 16,
+          "description": "API v2 static search tab definitions (max 16). Must be paired with flare.datasource.search/v1 searchPage."
+        },
         "deepLinks": {
           "type": "array",
           "items": {
@@ -360,6 +369,22 @@
           "type": "boolean",
           "default": true,
           "description": "Whether users may connect custom origins beyond recommendedOrigins (API v2 only when false; requires nonempty recommendedOrigins)."
+        },
+        "mediaLayout": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "grid",
+                "carousel"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Default post media layout for this platform (API v2 only). Individual posts may override it via PostV1.preferredMediaLayout."
         }
       },
       "required": [
@@ -549,6 +574,98 @@
                     }
                   }
                 }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "searchTabs"
+            ],
+            "properties": {
+              "searchTabs": {
+                "type": "array",
+                "minItems": 1
+              }
+            }
+          },
+          "then": {
+            "type": "object",
+            "required": [
+              "capabilities"
+            ],
+            "properties": {
+              "capabilities": {
+                "type": "object",
+                "required": [
+                  "flare.datasource.search/v1"
+                ],
+                "properties": {
+                  "flare.datasource.search/v1": {
+                    "type": "object",
+                    "required": [
+                      "operations"
+                    ],
+                    "properties": {
+                      "operations": {
+                        "type": "object",
+                        "properties": {
+                          "searchPage": true
+                        },
+                        "required": [
+                          "searchPage"
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "type": "object",
+            "required": [
+              "capabilities"
+            ],
+            "properties": {
+              "capabilities": {
+                "type": "object",
+                "required": [
+                  "flare.datasource.search/v1"
+                ],
+                "properties": {
+                  "flare.datasource.search/v1": {
+                    "type": "object",
+                    "required": [
+                      "operations"
+                    ],
+                    "properties": {
+                      "operations": {
+                        "type": "object",
+                        "required": [
+                          "searchPage"
+                        ],
+                        "properties": {
+                          "searchPage": true
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "searchTabs"
+            ],
+            "properties": {
+              "searchTabs": {
+                "type": "array",
+                "minItems": 1
               }
             }
           }
@@ -1254,6 +1371,14 @@
                 },
                 "discoverHashtags": {
                   "$ref": "#/definitions/operation"
+                },
+                "searchPage": {
+                  "$ref": "#/definitions/operation",
+                  "description": "API v2 paginated search results for declared platform.searchTabs."
+                },
+                "suggest": {
+                  "$ref": "#/definitions/operation",
+                  "description": "API v2 lightweight user and hashtag search suggestions (max 5 each)."
                 }
               }
             },
@@ -2154,6 +2279,86 @@
       "required": [
         "id",
         "title"
+      ]
+    },
+    "searchTabKind": {
+      "type": "string",
+      "enum": [
+        "timeline",
+        "gallery",
+        "users",
+        "hashtags"
+      ]
+    },
+    "searchTabFilterOption": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/identifier"
+        },
+        "title": {
+          "$ref": "#/definitions/text"
+        }
+      },
+      "required": [
+        "id",
+        "title"
+      ]
+    },
+    "searchTabFilter": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "options": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/searchTabFilterOption"
+          },
+          "minItems": 1,
+          "maxItems": 32
+        },
+        "defaultOptionId": {
+          "$ref": "#/definitions/identifier"
+        }
+      },
+      "required": [
+        "options",
+        "defaultOptionId"
+      ]
+    },
+    "searchTab": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/identifier"
+        },
+        "title": {
+          "$ref": "#/definitions/text"
+        },
+        "kind": {
+          "$ref": "#/definitions/searchTabKind"
+        },
+        "filter": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/searchTabFilter"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "parameters": {
+          "$ref": "#/definitions/parameters"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "kind"
       ]
     },
     "deepLinkSegment": {
@@ -3205,8 +3410,15 @@
                 "type": "array",
                 "maxItems": 0
               },
+              "searchTabs": {
+                "type": "array",
+                "maxItems": 0
+              },
               "allowCustomOrigin": {
                 "const": true
+              },
+              "mediaLayout": {
+                "type": "null"
               },
               "loginMethods": {
                 "type": "array",
@@ -3228,6 +3440,18 @@
                   "flare.datasource.account-edit/v1": false,
                   "flare.datasource.session-challenge/v1": false,
                   "flare.datasource.manga/v1": false,
+                  "flare.datasource.search/v1": {
+                    "type": "object",
+                    "properties": {
+                      "operations": {
+                        "type": "object",
+                        "properties": {
+                          "searchPage": false,
+                          "suggest": false
+                        }
+                      }
+                    }
+                  },
                   "flare.datasource.post/v1": {
                     "type": "object",
                     "properties": {

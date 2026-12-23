@@ -67,6 +67,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.launch
@@ -290,7 +291,7 @@ public class ComposePresenter(
                         )
                     }
                 } ?: flowOf(UiState.Error(Exception("No emoji config")))
-            }
+            }.flowOn(Dispatchers.Default)
     }
 
     private val textFlow by lazy {

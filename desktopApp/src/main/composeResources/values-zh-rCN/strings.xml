@@ -313,6 +313,7 @@
     <string name="settings_appearance_limit_single_media_height_description">展开媒体时，等比缩小过高的单附件，减少屏幕占用。</string>
     <string name="settings_appearance_media_layout">媒体布局</string>
     <string name="settings_appearance_media_layout_description">选择时间轴动态中多个媒体项目的排列方式</string>
+    <string name="settings_appearance_media_layout_auto">自动</string>
     <string name="settings_appearance_media_layout_grid">网格</string>
     <string name="settings_appearance_media_layout_carousel">平铺</string>
     <string name="settings_appearance_limit_media_grid_to_nine">媒体网格最多显示 9 项</string>
@@ -403,6 +404,10 @@
     <string name="statues">动态</string>
     <string name="search_unavailable">此账号暂不支持搜索</string>
     <string name="search_empty">没有搜索结果</string>
+    <string name="search_recent_accounts">最近搜索的账号</string>
+    <string name="search_recent_keywords">最近搜索</string>
+    <string name="search_clear_all">清空</string>
+    <string name="search_for_query">搜索“%1$s”</string>
     <string name="compose_title">发布</string>
     <string name="compose_hint">在想些什么？</string>
     <string name="compose_poll_option_hint">选项 %1$s</string>

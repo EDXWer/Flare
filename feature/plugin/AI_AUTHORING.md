@@ -15,7 +15,8 @@ with the same display name. Tools list and manage only editable local plugins;
 imported and GitHub-installed plugins are outside their scope.
 
 The Agent uses the SDK bundled with the running Flare build. In a build with
-Host API v2, ask for social services, text translation, offline settings or
+Host API v2, ask for social services (including custom `searchTabs` with
+`searchPage` and `suggest`), text translation, offline settings or
 actions for existing accounts. A build with
 [timeline processing](sdk/skill/flare-plugin/ABI.md#timeline-post-processing)
 lets the assistant create widgets for matching posts. A settings-only plugin can

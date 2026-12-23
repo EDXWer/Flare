@@ -256,6 +256,8 @@ private val UiStrings.androidStringRes: Int
             UiStrings.Comments, UiStrings.ByPopularity, UiStrings.ByTime, UiStrings.Replies,
             UiStrings.Quotes, UiStrings.Relevance, UiStrings.Recency, UiStrings.Likes, UiStrings.Oldest,
             UiStrings.RepostedBy, UiStrings.LikedBy, UiStrings.Reactions, UiStrings.AllReactions,
+            UiStrings.Users, UiStrings.Hashtags, UiStrings.Top, UiStrings.Latest,
+            UiStrings.Creators, UiStrings.Realtime,
             UiStrings.QrLoginNewCode, UiStrings.QrLoginRetrySave,
             UiStrings.AccountEditTitle, UiStrings.AccountSettingsTitle, UiStrings.AccountEditProfile,
             UiStrings.AccountEditSave, UiStrings.AccountEditDiscardTitle, UiStrings.AccountEditDiscardMessage,

@@ -557,13 +557,14 @@ private struct MediaAppearanceOverrideGroup: View {
                         value: value
                     )
                 })) {
+                    Text("appearance_media_layout_auto").tag(TimelineMediaLayout.auto)
                     Text("appearance_media_layout_grid").tag(TimelineMediaLayout.grid)
                     Text("appearance_media_layout_carousel").tag(TimelineMediaLayout.carousel)
                 } label: {
                     Text("appearance_media_layout")
                     Text("appearance_media_layout_description")
                 }
-                if timelineAppearance.mediaLayout == .grid {
+                if timelineAppearance.mediaLayout.allowsGrid {
                     Toggle(isOn: Binding(get: {
                         timelineAppearance.limitMediaGridToNine
                     }, set: { value in

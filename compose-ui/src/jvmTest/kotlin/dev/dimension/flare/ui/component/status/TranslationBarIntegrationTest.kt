@@ -141,7 +141,7 @@ class TranslationBarIntegrationTest {
 
         fun assertPosition(expectWarning: Boolean) {
             val replyBounds = compose.onNodeWithText("@origin", substring = true, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
-            val barBounds = compose.onNodeWithText("Translated from Japanese", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            val barBounds = compose.onNodeWithText("Translated from Japanese · Show original", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
             val bodyBounds = compose.onNodeWithText(longBody, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
             assertTrue(barBounds.top >= replyBounds.bottom - 0.1f, "TranslationBar should sit below replyToHandle")
             if (expectWarning) {
@@ -182,7 +182,7 @@ class TranslationBarIntegrationTest {
 
         // Detail mode with showTranslateButton = false hides TranslationBar but keeps Summarize (TLDR)
         compose.runOnIdle { showTranslateButton = false }
-        compose.onNodeWithText("Translated from Japanese", useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithText("Translated from Japanese · Show original", useUnmergedTree = true).assertDoesNotExist()
         compose.onNodeWithText("Summarize", useUnmergedTree = true).assertIsDisplayed()
 
         // Detail mode with aiConfig.tldr = false hides Summarize (TLDR)
@@ -297,12 +297,15 @@ class TranslationBarIntegrationTest {
         // FeedComponent: no header badge, TranslationBar below source row and above bilingual title/description
         compose.onNodeWithContentDescription("Translated", useUnmergedTree = true).assertDoesNotExist()
         val sourceBounds = compose.onNodeWithText("Example Feed", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
-        val feedBarNode = compose.onNodeWithText("Translated from Japanese", useUnmergedTree = true)
+        val feedBarNode = compose.onNodeWithText("Translated from Japanese · Show original", useUnmergedTree = true)
         val feedBarBounds = feedBarNode.fetchSemanticsNode().boundsInRoot
-        val titleBounds = compose.onNodeWithText("Feed title\nTranslated title", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
-        compose.onNodeWithText("Feed description\nTranslated description", useUnmergedTree = true).assertIsDisplayed()
+        val originalTitleBounds = compose.onNodeWithText("Feed title", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val translatedTitleBounds = compose.onNodeWithText("Translated title", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        compose.onNodeWithText("Feed description", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("Translated description", useUnmergedTree = true).assertIsDisplayed()
         assertTrue(feedBarBounds.top >= sourceBounds.bottom - 0.1f, "Feed TranslationBar should sit below source header")
-        assertTrue(feedBarBounds.bottom <= titleBounds.top + 0.1f, "Feed TranslationBar should sit above title")
+        assertTrue(feedBarBounds.bottom <= originalTitleBounds.top + 0.1f, "Feed TranslationBar should sit above title")
+        assertTrue(originalTitleBounds.bottom <= translatedTitleBounds.top + 0.1f, "Original title should precede translation")
         feedBarNode.performClick()
         compose.runOnIdle {
             assertEquals(listOf("flare://translate/feed/1"), opened)
@@ -523,7 +526,7 @@ class TranslationBarIntegrationTest {
         // No handle-row badge
         compose.onNodeWithContentDescription("Translated", useUnmergedTree = true).assertDoesNotExist()
         val handleBounds = compose.onNodeWithText("@kenji", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
-        val barNode = compose.onNodeWithText("Translated from Japanese", useUnmergedTree = true)
+        val barNode = compose.onNodeWithText("Translated from Japanese · Show original", useUnmergedTree = true)
         val barBounds = barNode.fetchSemanticsNode().boundsInRoot
         val originalBounds = compose.onNodeWithText("日本語の自己紹介", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         val translatedBounds = compose.onNodeWithText("Japanese bio translation", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
@@ -540,6 +543,61 @@ class TranslationBarIntegrationTest {
         compose.onNodeWithText("Japanese bio translation", useUnmergedTree = true).assertIsDisplayed()
 
         compose.runOnIdle { showTranslateButton = false }
-        compose.onNodeWithText("Translated from Japanese", useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithText("Translated from Japanese · Show original", useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun bilingualStatusStepsDownOriginalAndBindsBarCloserToBody() {
+        val user = createSampleUser().copy(nameInternal = "Alice".toUiPlainText(), avatar = null)
+        val post =
+            createSampleStatus(user).copy(
+                content =
+                    UiTranslatableText(
+                        original = "元の日本語テキスト".toUiPlainText(),
+                        translation = "Translated English text".toUiPlainText(),
+                    ),
+                translationDisplayState = TranslationDisplayState.Translated,
+                translationBar =
+                    TranslationBarState(
+                        status = TranslationBarState.Status.Translated,
+                        sourceLanguageCode = "ja",
+                        sourceLanguageDisplayName = "Japanese",
+                    ),
+                actions = persistentListOf(),
+            )
+        compose.setContent {
+            FluentTheme {
+                CompositionLocalProvider(
+                    LocalTimelineAppearance provides
+                        TimelineAppearance(
+                            showTranslateButton = true,
+                            aiConfig = TimelineAppearance.AiConfig(showOriginalWithTranslation = true),
+                        ),
+                    LocalDensity provides Density(1f),
+                ) {
+                    Box(Modifier.width(400.dp)) {
+                        CommonStatusComponent(item = post)
+                    }
+                }
+            }
+        }
+
+        val authorBounds = compose.onNodeWithText("Alice", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val barBounds = compose.onNodeWithText("Translated from Japanese · Show original", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val originalNode = compose.onNodeWithText("元の日本語テキスト", useUnmergedTree = true)
+        val translatedNode = compose.onNodeWithText("Translated English text", useUnmergedTree = true)
+        val originalBounds = originalNode.fetchSemanticsNode().boundsInRoot
+        val translatedBounds = translatedNode.fetchSemanticsNode().boundsInRoot
+
+        val gapAboveBar = barBounds.top - authorBounds.bottom
+        val gapBelowBar = originalBounds.top - barBounds.bottom
+        assertTrue(
+            gapAboveBar > gapBelowBar,
+            "Expected TranslationBar closer to body (below=$gapBelowBar) than author header (above=$gapAboveBar)",
+        )
+        assertTrue(
+            translatedBounds.top - originalBounds.bottom >= 12f,
+            "Expected bilingual divider + spacing between original and translation",
+        )
     }
 }

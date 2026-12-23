@@ -37,7 +37,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
-import kotlinx.datetime.TimeZone
+import kotlinx.datetime.TimeZoneContext
 import kotlinx.datetime.toLocalDateTime
 import kotlinx.io.readByteArray
 import org.koin.core.context.startKoin
@@ -160,7 +160,7 @@ class VVODirectMessageTest {
             val currentYear =
                 Clock.System
                     .now()
-                    .toLocalDateTime(TimeZone.of("Asia/Shanghai"))
+                    .toLocalDateTime(TimeZoneContext.System.get("Asia/Shanghai"))
                     .year
             assertEquals(
                 listOf(
