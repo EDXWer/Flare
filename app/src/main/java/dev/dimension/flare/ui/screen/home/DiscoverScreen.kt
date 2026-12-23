@@ -13,13 +13,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExtendedFloatingActionButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
@@ -57,6 +55,7 @@ import dev.dimension.flare.ui.component.FlareDropdownMenu
 import dev.dimension.flare.ui.component.FlareScaffold
 import dev.dimension.flare.ui.component.LocalTimelineAppearance
 import dev.dimension.flare.ui.component.RefreshContainer
+import dev.dimension.flare.ui.component.SearchAccountChipsRow
 import dev.dimension.flare.ui.component.SearchBar
 import dev.dimension.flare.ui.component.SearchBarState
 import dev.dimension.flare.ui.component.SearchTabBar
@@ -67,6 +66,7 @@ import dev.dimension.flare.ui.component.platform.isBigScreen
 import dev.dimension.flare.ui.component.searchBarPresenter
 import dev.dimension.flare.ui.component.searchContent
 import dev.dimension.flare.ui.component.searchTabBarContainerColor
+import dev.dimension.flare.ui.component.shouldShowSearchAccountChipsInTopBar
 import dev.dimension.flare.ui.component.shouldShowSearchTabBar
 import dev.dimension.flare.ui.component.status.AdaptiveOutlinedCard
 import dev.dimension.flare.ui.component.status.CommonStatusHeaderComponent
@@ -105,6 +105,11 @@ internal fun DiscoverScreen(onAskAiClick: (String?) -> Unit) {
     }
     FlareScaffold(
         topBar = {
+            val showAccountChips =
+                shouldShowSearchAccountChipsInTopBar(
+                    isBigScreen = isBigScreen,
+                    canSwitchAccount = state.canSwitchAccount,
+                )
             val showSearchTabBar =
                 state.isInSearchMode &&
                     shouldShowSearchTabBar(
@@ -117,11 +122,15 @@ internal fun DiscoverScreen(onAskAiClick: (String?) -> Unit) {
                     Modifier
                         .fillMaxWidth()
                         .let {
-                            if (showSearchTabBar) it.background(topBarContainerColor) else it
+                            if (showSearchTabBar || showAccountChips) it.background(topBarContainerColor) else it
                         },
             ) {
                 SearchBar(
                     state = state,
+                    committedQuery = state.searchState.query,
+                    onClearSearch = {
+                        state.clearSearch()
+                    },
                     canSearch = state.canSearch,
                     accountType = state.selectedAccountType,
                     onSearch = {
@@ -199,6 +208,14 @@ internal fun DiscoverScreen(onAskAiClick: (String?) -> Unit) {
                             null
                         },
                 )
+                if (showAccountChips) {
+                    SearchAccountChipsRow(
+                        accounts = state.accounts,
+                        selectedAccountKey = state.selectedAccountKey,
+                        onSelectAccount = state::setAccount,
+                        bottomPadding = if (showSearchTabBar) 0.dp else 4.dp,
+                    )
+                }
                 if (state.isInSearchMode) {
                     SearchTabBar(state = state.searchState)
                 }
@@ -229,9 +246,6 @@ internal fun DiscoverScreen(onAskAiClick: (String?) -> Unit) {
                         verticalItemSpacing = 8.dp,
                         modifier = Modifier.fillMaxSize(),
                     ) {
-                        if (isBigScreen) {
-                            discoverAccountChips(state)
-                        }
                         searchContent(
                             state = state.searchState,
                             showControls = false,
@@ -244,9 +258,6 @@ internal fun DiscoverScreen(onAskAiClick: (String?) -> Unit) {
                         state = lazyListState,
                         contentPadding = contentPadding,
                     ) {
-                        if (isBigScreen) {
-                            discoverAccountChips(state)
-                        }
                         if (state.isInSearchMode) {
                             searchContent(
                                 state = state.searchState,
@@ -428,41 +439,6 @@ internal fun DiscoverScreen(onAskAiClick: (String?) -> Unit) {
                 }
             },
         )
-    }
-}
-
-private fun androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridScope.discoverAccountChips(state: DiscoverScreenState) {
-    state.accounts.onSuccess { accounts ->
-        if (state.canSwitchAccount) {
-            item(
-                span = StaggeredGridItemSpan.FullLine,
-            ) {
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier =
-                        Modifier
-                            .padding(bottom = 8.dp),
-                ) {
-                    items(accounts) { profile ->
-                        FilterChip(
-                            selected = state.selectedAccountKey == profile.key,
-                            onClick = {
-                                state.setAccount(profile)
-                            },
-                            label = {
-                                Text(profile.handle.display)
-                            },
-                            leadingIcon = {
-                                AvatarComponent(
-                                    data = profile.avatar,
-                                    size = 18.dp,
-                                )
-                            },
-                        )
-                    }
-                }
-            }
-        }
     }
 }
 

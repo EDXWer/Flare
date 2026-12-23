@@ -1,6 +1,7 @@
 package dev.dimension.flare.ui.screen.home
 
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.material3.SearchBarValue
 import dev.dimension.flare.common.PagingState
 import dev.dimension.flare.data.datasource.microblog.SearchTabFilterOption
 import dev.dimension.flare.data.datasource.microblog.SearchTabKind
@@ -9,11 +10,16 @@ import dev.dimension.flare.model.AccountType
 import dev.dimension.flare.model.MicroBlogKey
 import dev.dimension.flare.ui.component.createSearchBarState
 import dev.dimension.flare.ui.component.formatHashtagSubtitle
+import dev.dimension.flare.ui.component.resolveQueryAfterSearchBarCollapse
 import dev.dimension.flare.ui.component.resolveSelectedSearchFilter
+import dev.dimension.flare.ui.component.shouldShowClearSearchButton
 import dev.dimension.flare.ui.component.shouldShowRecentSuggestions
+import dev.dimension.flare.ui.component.shouldShowSearchAccountChipsInTopBar
 import dev.dimension.flare.ui.component.shouldShowSearchFilterMenu
 import dev.dimension.flare.ui.component.shouldShowSearchTabBar
 import dev.dimension.flare.ui.component.shouldShowSearchTabStrip
+import dev.dimension.flare.ui.component.shouldSyncCollapsedSearchQuery
+import dev.dimension.flare.ui.component.shouldUseDockedSearchBar
 import dev.dimension.flare.ui.component.shouldUseSurfaceForSearchTabBar
 import dev.dimension.flare.ui.model.ClickEvent
 import dev.dimension.flare.ui.model.UiHandle
@@ -209,6 +215,48 @@ class SearchTabsAndroidPresenterTest {
         assertTrue(shouldShowRecentSuggestions(hasDraft = false, hasRemoteSuggestions = true))
         assertTrue(shouldShowRecentSuggestions(hasDraft = true, hasRemoteSuggestions = false))
         assertFalse(shouldShowRecentSuggestions(hasDraft = true, hasRemoteSuggestions = true))
+    }
+
+    @Test
+    fun wideScreenDockedSearchCollapseSyncClearButtonAndTopBarChipsRules() {
+        assertFalse(shouldUseDockedSearchBar(isCompactScreen = true))
+        assertTrue(shouldUseDockedSearchBar(isCompactScreen = false))
+
+        assertTrue(
+            shouldSyncCollapsedSearchQuery(
+                currentValue = SearchBarValue.Collapsed,
+                targetValue = SearchBarValue.Collapsed,
+            ),
+        )
+        assertFalse(
+            shouldSyncCollapsedSearchQuery(
+                currentValue = SearchBarValue.Expanded,
+                targetValue = SearchBarValue.Collapsed,
+            ),
+        )
+        assertFalse(
+            shouldSyncCollapsedSearchQuery(
+                currentValue = SearchBarValue.Collapsed,
+                targetValue = SearchBarValue.Expanded,
+            ),
+        )
+        assertFalse(
+            shouldSyncCollapsedSearchQuery(
+                currentValue = SearchBarValue.Expanded,
+                targetValue = SearchBarValue.Expanded,
+            ),
+        )
+
+        assertEquals("miku", resolveQueryAfterSearchBarCollapse("  miku  "))
+        assertEquals("", resolveQueryAfterSearchBarCollapse("   "))
+
+        assertFalse(shouldShowClearSearchButton(""))
+        assertTrue(shouldShowClearSearchButton(" "))
+        assertTrue(shouldShowClearSearchButton("miku"))
+
+        assertTrue(shouldShowSearchAccountChipsInTopBar(isBigScreen = true, canSwitchAccount = true))
+        assertFalse(shouldShowSearchAccountChipsInTopBar(isBigScreen = true, canSwitchAccount = false))
+        assertFalse(shouldShowSearchAccountChipsInTopBar(isBigScreen = false, canSwitchAccount = true))
     }
 
     private class FakeSearchSuggestionsState : SearchSuggestionsState {

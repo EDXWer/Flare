@@ -6,6 +6,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -14,12 +15,15 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridScope
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
@@ -28,8 +32,10 @@ import androidx.compose.foundation.text.input.delete
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExpandedDockedSearchBar
 import androidx.compose.material3.ExpandedFullScreenSearchBar
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
@@ -46,6 +52,7 @@ import androidx.compose.material3.rememberSearchBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -54,11 +61,14 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import compose.icons.FontAwesomeIcons
 import compose.icons.fontawesomeicons.Solid
@@ -76,6 +86,7 @@ import dev.dimension.flare.data.datasource.microblog.SearchTabFilterOption
 import dev.dimension.flare.data.datasource.microblog.SearchTabKind
 import dev.dimension.flare.data.model.TimelineDisplayMode
 import dev.dimension.flare.model.AccountType
+import dev.dimension.flare.model.MicroBlogKey
 import dev.dimension.flare.ui.component.platform.isCompatScreen
 import dev.dimension.flare.ui.component.status.AdaptiveCard
 import dev.dimension.flare.ui.component.status.CommonStatusHeaderComponent
@@ -88,17 +99,38 @@ import dev.dimension.flare.ui.component.status.status
 import dev.dimension.flare.ui.model.ClickContext
 import dev.dimension.flare.ui.model.UiHashtag
 import dev.dimension.flare.ui.model.UiProfile
+import dev.dimension.flare.ui.model.UiState
 import dev.dimension.flare.ui.model.UiTimelineV2
+import dev.dimension.flare.ui.model.onSuccess
 import dev.dimension.flare.ui.presenter.home.SearchState
 import dev.dimension.flare.ui.presenter.home.SearchSuggestionsPresenter
 import dev.dimension.flare.ui.presenter.home.SearchSuggestionsState
 import dev.dimension.flare.ui.presenter.invoke
 import dev.dimension.flare.ui.theme.isLightTheme
 import dev.dimension.flare.ui.theme.screenHorizontalPadding
+import kotlinx.collections.immutable.ImmutableList
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import androidx.compose.material3.SearchBarState as MaterialSearchBarState
 import dev.dimension.flare.ui.component.Text as FlareText
+
+internal val DockedSearchBarMaxWidth: Dp = 720.dp
+
+internal fun shouldUseDockedSearchBar(isCompactScreen: Boolean): Boolean = !isCompactScreen
+
+internal fun shouldSyncCollapsedSearchQuery(
+    currentValue: SearchBarValue,
+    targetValue: SearchBarValue,
+): Boolean = currentValue == SearchBarValue.Collapsed && targetValue == SearchBarValue.Collapsed
+
+internal fun resolveQueryAfterSearchBarCollapse(committedQuery: String): String = normalizeSearchQuery(committedQuery)
+
+internal fun shouldShowClearSearchButton(draftQuery: CharSequence): Boolean = draftQuery.isNotEmpty()
+
+internal fun shouldShowSearchAccountChipsInTopBar(
+    isBigScreen: Boolean,
+    canSwitchAccount: Boolean,
+): Boolean = isBigScreen && canSwitchAccount
 
 internal fun shouldShowRecentSuggestions(
     hasDraft: Boolean,
@@ -151,6 +183,8 @@ internal fun SearchBar(
     state: SearchBarState,
     onSearch: (String) -> Unit,
     modifier: Modifier = Modifier,
+    committedQuery: String = "",
+    onClearSearch: (() -> Unit)? = null,
     canSearch: Boolean = true,
     accountType: AccountType? = null,
     trailingIcon: @Composable (() -> Unit)? = null,
@@ -165,13 +199,30 @@ internal fun SearchBar(
             state.updateAccountType(accountType)
         }
     }
+    LaunchedEffect(searchBarState.currentValue, searchBarState.targetValue, committedQuery) {
+        if (
+            shouldSyncCollapsedSearchQuery(
+                currentValue = searchBarState.currentValue,
+                targetValue = searchBarState.targetValue,
+            )
+        ) {
+            state.setQuery(resolveQueryAfterSearchBarCollapse(committedQuery))
+        }
+    }
     SearchContent(
         state = state,
         canSearch = canSearch,
         onSearch = { rawQuery ->
-            if (!canSearch) return@SearchContent
             val normalized = normalizeSearchQuery(rawQuery)
-            if (normalized.isEmpty()) return@SearchContent
+            if (normalized.isEmpty()) {
+                if (onClearSearch != null && resolveQueryAfterSearchBarCollapse(committedQuery).isNotEmpty()) {
+                    onClearSearch()
+                    scope.launch { searchBarState.animateToCollapsed() }
+                    keyboardController?.hide()
+                }
+                return@SearchContent
+            }
+            if (!canSearch) return@SearchContent
             onSearch.invoke(normalized)
             state.setQuery(normalized)
             scope.launch { searchBarState.animateToCollapsed() }
@@ -185,7 +236,22 @@ internal fun SearchBar(
         },
         searchBarState = searchBarState,
         onBack = {
+            state.setQuery(resolveQueryAfterSearchBarCollapse(committedQuery))
             scope.launch { searchBarState.animateToCollapsed() }
+            keyboardController?.hide()
+        },
+        onClearClick = {
+            val isExpanded =
+                searchBarState.currentValue == SearchBarValue.Expanded ||
+                    searchBarState.targetValue == SearchBarValue.Expanded
+            if (isExpanded) {
+                state.setQuery("")
+            } else if (onClearSearch != null) {
+                onClearSearch()
+            } else {
+                state.setQuery("")
+                scope.launch { searchBarState.animateToExpanded() }
+            }
         },
         modifier = modifier,
         trailingIcon = trailingIcon,
@@ -193,6 +259,7 @@ internal fun SearchBar(
     )
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SearchContent(
     state: SearchBarState,
@@ -201,18 +268,41 @@ private fun SearchContent(
     onUserClick: (UiProfile) -> Unit,
     searchBarState: MaterialSearchBarState,
     onBack: () -> Unit,
+    onClearClick: () -> Unit,
     modifier: Modifier = Modifier,
     trailingIcon: @Composable (() -> Unit)? = null,
     historyFloatingActionButton: @Composable (() -> Unit)? = null,
 ) {
     val queryTextState = state.queryTextState
     val trimmedQuery = normalizeSearchQuery(queryTextState.text)
+    val useDocked = shouldUseDockedSearchBar(isCompactScreen = isCompatScreen())
+    val showClearButton = shouldShowClearSearchButton(queryTextState.text)
+    val resolvedTrailingIcon: (@Composable () -> Unit)? =
+        if (showClearButton || trailingIcon != null) {
+            {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (showClearButton) {
+                        IconButton(onClick = onClearClick) {
+                            FAIcon(
+                                imageVector = FontAwesomeIcons.Solid.Xmark,
+                                contentDescription = stringResource(R.string.clear_search),
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    }
+                    trailingIcon?.invoke()
+                }
+            }
+        } else {
+            null
+        }
     val inputField =
         @Composable {
             SearchBarDefaults.InputField(
                 searchBarState = searchBarState,
                 textFieldState = queryTextState,
                 onSearch = onSearch,
+                modifier = Modifier.fillMaxWidth(),
                 placeholder = {
                     Text(text = stringResource(R.string.discover_search_placeholder))
                 },
@@ -233,157 +323,151 @@ private fun SearchContent(
                         }
                     }
                 },
-                trailingIcon = trailingIcon,
+                trailingIcon = resolvedTrailingIcon,
             )
         }
-    androidx.compose.material3.SearchBar(
-        state = searchBarState,
-        inputField = inputField,
-        modifier =
-            modifier
-                .windowInsetsPadding(SearchBarDefaults.windowInsets)
-                .padding(vertical = 8.dp),
-    )
-    ExpandedFullScreenSearchBar(
-        state = searchBarState,
-        inputField = inputField,
-    ) {
+    if (useDocked) {
+        val density = LocalDensity.current
+        var collapsedWidthPx by remember { mutableIntStateOf(0) }
         Box(
             modifier =
+                modifier
+                    .windowInsetsPadding(SearchBarDefaults.windowInsets)
+                    .padding(horizontal = screenHorizontalPadding, vertical = 8.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            androidx.compose.material3.SearchBar(
+                state = searchBarState,
+                inputField = inputField,
+                modifier =
+                    Modifier
+                        .widthIn(max = DockedSearchBarMaxWidth)
+                        .fillMaxWidth()
+                        .onSizeChanged { size ->
+                            if (size.width > 0) {
+                                collapsedWidthPx = size.width
+                            }
+                        },
+            )
+        }
+        ExpandedDockedSearchBar(
+            state = searchBarState,
+            inputField = inputField,
+            modifier =
+                if (collapsedWidthPx > 0) {
+                    Modifier.width(with(density) { collapsedWidthPx.toDp() })
+                } else {
+                    Modifier
+                        .widthIn(max = DockedSearchBarMaxWidth)
+                        .fillMaxWidth()
+                },
+            shadowElevation = 6.dp,
+        ) {
+            SearchSuggestionsBody(
+                state = state,
+                canSearch = canSearch,
+                trimmedQuery = trimmedQuery,
+                isDocked = true,
+                onSearch = onSearch,
+                onUserClick = onUserClick,
+                historyFloatingActionButton = historyFloatingActionButton,
+            )
+        }
+    } else {
+        androidx.compose.material3.SearchBar(
+            state = searchBarState,
+            inputField = inputField,
+            modifier =
+                modifier
+                    .windowInsetsPadding(SearchBarDefaults.windowInsets)
+                    .padding(vertical = 8.dp),
+        )
+        ExpandedFullScreenSearchBar(
+            state = searchBarState,
+            inputField = inputField,
+        ) {
+            SearchSuggestionsBody(
+                state = state,
+                canSearch = canSearch,
+                trimmedQuery = trimmedQuery,
+                isDocked = false,
+                onSearch = onSearch,
+                onUserClick = onUserClick,
+                historyFloatingActionButton = historyFloatingActionButton,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SearchSuggestionsBody(
+    state: SearchBarState,
+    canSearch: Boolean,
+    trimmedQuery: String,
+    isDocked: Boolean,
+    onSearch: (String) -> Unit,
+    onUserClick: (UiProfile) -> Unit,
+    historyFloatingActionButton: @Composable (() -> Unit)? = null,
+) {
+    Box(
+        modifier =
+            if (isDocked) {
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = if (historyFloatingActionButton != null) 160.dp else 0.dp)
+            } else {
                 Modifier
                     .fillMaxSize()
-                    .imePadding(),
+                    .imePadding()
+            },
+    ) {
+        LazyColumn(
+            modifier = if (isDocked) Modifier.fillMaxWidth() else Modifier.fillMaxSize(),
+            contentPadding =
+                PaddingValues(
+                    bottom =
+                        when {
+                            historyFloatingActionButton != null -> 88.dp
+                            isDocked -> 12.dp
+                            else -> 16.dp
+                        },
+                ),
         ) {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding =
-                    PaddingValues(
-                        bottom = if (historyFloatingActionButton != null) 88.dp else 16.dp,
-                    ),
-            ) {
-                if (trimmedQuery.isEmpty()) {
-                    if (state.recentProfiles.isEmpty() && state.recentKeywords.isEmpty()) {
-                        item(key = "empty_history") {
-                            ListEmptyView(
-                                modifier = Modifier.fillParentMaxSize(),
-                                text =
-                                    stringResource(
-                                        if (canSearch) R.string.empty_search_history else R.string.search_unavailable,
-                                    ),
-                                icon =
-                                    if (canSearch) {
-                                        FontAwesomeIcons.Solid.ClockRotateLeft
-                                    } else {
-                                        FontAwesomeIcons.Solid.MagnifyingGlass
-                                    },
-                            )
-                        }
-                    } else {
-                        if (state.recentProfiles.isNotEmpty()) {
-                            item(key = "recent_profiles_header") {
-                                SuggestionSectionHeader(
-                                    title = stringResource(R.string.search_recent_accounts),
-                                    onClearClick = state::clearSearchedProfiles,
-                                )
-                            }
-                            items(
-                                items = state.recentProfiles,
-                                key = { "recent_profile:${it.key}" },
-                            ) { profile ->
-                                SearchSuggestionUserListItem(
-                                    user = profile,
-                                    onClick = { onUserClick(profile) },
-                                    onDelete = { state.deleteSearchedProfile(profile.key) },
-                                )
-                            }
-                        }
-                        if (state.recentKeywords.isNotEmpty()) {
-                            item(key = "recent_keywords_header") {
-                                SuggestionSectionHeader(
-                                    title = stringResource(R.string.search_recent_keywords),
-                                    onClearClick = state::clearKeywords,
-                                )
-                            }
-                            items(
-                                items = state.recentKeywords,
-                                key = { "keyword:${it.keyword}" },
-                            ) { item ->
-                                ListItem(
-                                    modifier =
-                                        Modifier.clickable(enabled = canSearch) {
-                                            onSearch(item.keyword)
-                                        },
-                                    leadingContent = {
-                                        FAIcon(
-                                            imageVector = FontAwesomeIcons.Solid.ClockRotateLeft,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(16.dp),
-                                        )
-                                    },
-                                    trailingContent = {
-                                        IconButton(onClick = { state.deleteKeyword(item.keyword) }) {
-                                            FAIcon(
-                                                imageVector = FontAwesomeIcons.Solid.Xmark,
-                                                contentDescription = stringResource(R.string.delete),
-                                            )
-                                        }
-                                    },
-                                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                                    elevation = ListItemDefaults.elevation(),
-                                    content = {
-                                        Text(
-                                            text = item.keyword,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    },
-                                )
-                            }
-                        }
+            if (trimmedQuery.isEmpty()) {
+                if (state.recentProfiles.isEmpty() && state.recentKeywords.isEmpty()) {
+                    item(key = "empty_history") {
+                        ListEmptyView(
+                            modifier =
+                                if (isDocked) {
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 48.dp)
+                                } else {
+                                    Modifier.fillParentMaxSize()
+                                },
+                            text =
+                                stringResource(
+                                    if (canSearch) R.string.empty_search_history else R.string.search_unavailable,
+                                ),
+                            icon =
+                                if (canSearch) {
+                                    FontAwesomeIcons.Solid.ClockRotateLeft
+                                } else {
+                                    FontAwesomeIcons.Solid.MagnifyingGlass
+                                },
+                        )
                     }
                 } else {
-                    item(key = "quick_search_action") {
-                        ListItem(
-                            modifier =
-                                Modifier.clickable(enabled = canSearch) {
-                                    onSearch(trimmedQuery)
-                                },
-                            leadingContent = {
-                                FAIcon(
-                                    imageVector = FontAwesomeIcons.Solid.MagnifyingGlass,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                            },
-                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                            elevation = ListItemDefaults.elevation(),
-                            content = {
-                                Text(
-                                    text =
-                                        if (canSearch) {
-                                            stringResource(R.string.search_for_query, trimmedQuery)
-                                        } else {
-                                            stringResource(R.string.search_unavailable)
-                                        },
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            },
-                        )
-                    }
-                    val hasRemoteSuggestions = state.suggestedHashtags.isNotEmpty() || state.suggestedUsers.isNotEmpty()
-                    val showRecentSections =
-                        shouldShowRecentSuggestions(
-                            hasDraft = true,
-                            hasRemoteSuggestions = hasRemoteSuggestions,
-                        )
-                    if (showRecentSections && state.recentProfiles.isNotEmpty()) {
-                        item(key = "matched_profiles_header") {
-                            SuggestionSectionHeader(title = stringResource(R.string.search_recent_accounts))
+                    if (state.recentProfiles.isNotEmpty()) {
+                        item(key = "recent_profiles_header") {
+                            SuggestionSectionHeader(
+                                title = stringResource(R.string.search_recent_accounts),
+                                onClearClick = state::clearSearchedProfiles,
+                            )
                         }
                         items(
                             items = state.recentProfiles,
-                            key = { "matched_profile:${it.key}" },
+                            key = { "recent_profile:${it.key}" },
                         ) { profile ->
                             SearchSuggestionUserListItem(
                                 user = profile,
@@ -392,13 +476,16 @@ private fun SearchContent(
                             )
                         }
                     }
-                    if (showRecentSections && state.recentKeywords.isNotEmpty()) {
-                        item(key = "matched_keywords_header") {
-                            SuggestionSectionHeader(title = stringResource(R.string.search_recent_keywords))
+                    if (state.recentKeywords.isNotEmpty()) {
+                        item(key = "recent_keywords_header") {
+                            SuggestionSectionHeader(
+                                title = stringResource(R.string.search_recent_keywords),
+                                onClearClick = state::clearKeywords,
+                            )
                         }
                         items(
                             items = state.recentKeywords,
-                            key = { "matched_keyword:${it.keyword}" },
+                            key = { "keyword:${it.keyword}" },
                         ) { item ->
                             ListItem(
                                 modifier =
@@ -432,76 +519,208 @@ private fun SearchContent(
                             )
                         }
                     }
-                    if (state.suggestedHashtags.isNotEmpty() || (state.isLoadingSuggestions && state.canSuggest)) {
-                        item(key = "suggested_hashtags_header") {
-                            SuggestionSectionHeader(
-                                title = stringResource(R.string.search_hashtags),
-                                isLoading = state.isLoadingSuggestions,
+                }
+            } else {
+                item(key = "quick_search_action") {
+                    ListItem(
+                        modifier =
+                            Modifier.clickable(enabled = canSearch) {
+                                onSearch(trimmedQuery)
+                            },
+                        leadingContent = {
+                            FAIcon(
+                                imageVector = FontAwesomeIcons.Solid.MagnifyingGlass,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
                             )
-                        }
-                        items(
-                            items = state.suggestedHashtags,
-                            key = { "suggested_hashtag:${it.hashtag}" },
-                        ) { hashtag ->
-                            val subtitle = formatHashtagSubtitle(hashtag)
-                            ListItem(
-                                modifier =
-                                    Modifier.clickable(enabled = canSearch) {
-                                        onSearch(hashtag.searchContent.ifBlank { hashtag.hashtag })
+                        },
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                        elevation = ListItemDefaults.elevation(),
+                        content = {
+                            Text(
+                                text =
+                                    if (canSearch) {
+                                        stringResource(R.string.search_for_query, trimmedQuery)
+                                    } else {
+                                        stringResource(R.string.search_unavailable)
                                     },
-                                leadingContent = {
-                                    FAIcon(
-                                        imageVector = FontAwesomeIcons.Solid.Hashtag,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp),
-                                    )
-                                },
-                                supportingContent =
-                                    subtitle?.let {
-                                        {
-                                            Text(
-                                                text = it,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                        }
-                                    },
-                                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                                elevation = ListItemDefaults.elevation(),
-                                content = {
-                                    Text(
-                                        text = hashtag.hashtag,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
-                        }
+                        },
+                    )
+                }
+                val hasRemoteSuggestions = state.suggestedHashtags.isNotEmpty() || state.suggestedUsers.isNotEmpty()
+                val showRecentSections =
+                    shouldShowRecentSuggestions(
+                        hasDraft = true,
+                        hasRemoteSuggestions = hasRemoteSuggestions,
+                    )
+                if (showRecentSections && state.recentProfiles.isNotEmpty()) {
+                    item(key = "matched_profiles_header") {
+                        SuggestionSectionHeader(title = stringResource(R.string.search_recent_accounts))
                     }
-                    if (state.suggestedUsers.isNotEmpty()) {
-                        item(key = "suggested_users_header") {
-                            SuggestionSectionHeader(title = stringResource(R.string.search_users))
-                        }
-                        items(
-                            items = state.suggestedUsers,
-                            key = { "suggested_user:${it.key}" },
-                        ) { user ->
-                            SearchSuggestionUserListItem(
-                                user = user,
-                                onClick = { onUserClick(user) },
-                            )
-                        }
+                    items(
+                        items = state.recentProfiles,
+                        key = { "matched_profile:${it.key}" },
+                    ) { profile ->
+                        SearchSuggestionUserListItem(
+                            user = profile,
+                            onClick = { onUserClick(profile) },
+                            onDelete = { state.deleteSearchedProfile(profile.key) },
+                        )
+                    }
+                }
+                if (showRecentSections && state.recentKeywords.isNotEmpty()) {
+                    item(key = "matched_keywords_header") {
+                        SuggestionSectionHeader(title = stringResource(R.string.search_recent_keywords))
+                    }
+                    items(
+                        items = state.recentKeywords,
+                        key = { "matched_keyword:${it.keyword}" },
+                    ) { item ->
+                        ListItem(
+                            modifier =
+                                Modifier.clickable(enabled = canSearch) {
+                                    onSearch(item.keyword)
+                                },
+                            leadingContent = {
+                                FAIcon(
+                                    imageVector = FontAwesomeIcons.Solid.ClockRotateLeft,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            },
+                            trailingContent = {
+                                IconButton(onClick = { state.deleteKeyword(item.keyword) }) {
+                                    FAIcon(
+                                        imageVector = FontAwesomeIcons.Solid.Xmark,
+                                        contentDescription = stringResource(R.string.delete),
+                                    )
+                                }
+                            },
+                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                            elevation = ListItemDefaults.elevation(),
+                            content = {
+                                Text(
+                                    text = item.keyword,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            },
+                        )
+                    }
+                }
+                if (state.suggestedHashtags.isNotEmpty() || (state.isLoadingSuggestions && state.canSuggest)) {
+                    item(key = "suggested_hashtags_header") {
+                        SuggestionSectionHeader(
+                            title = stringResource(R.string.search_hashtags),
+                            isLoading = state.isLoadingSuggestions,
+                        )
+                    }
+                    items(
+                        items = state.suggestedHashtags,
+                        key = { "suggested_hashtag:${it.hashtag}" },
+                    ) { hashtag ->
+                        val subtitle = formatHashtagSubtitle(hashtag)
+                        ListItem(
+                            modifier =
+                                Modifier.clickable(enabled = canSearch) {
+                                    onSearch(hashtag.searchContent.ifBlank { hashtag.hashtag })
+                                },
+                            leadingContent = {
+                                FAIcon(
+                                    imageVector = FontAwesomeIcons.Solid.Hashtag,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            },
+                            supportingContent =
+                                subtitle?.let {
+                                    {
+                                        Text(
+                                            text = it,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                },
+                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                            elevation = ListItemDefaults.elevation(),
+                            content = {
+                                Text(
+                                    text = hashtag.hashtag,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            },
+                        )
+                    }
+                }
+                if (state.suggestedUsers.isNotEmpty()) {
+                    item(key = "suggested_users_header") {
+                        SuggestionSectionHeader(title = stringResource(R.string.search_users))
+                    }
+                    items(
+                        items = state.suggestedUsers,
+                        key = { "suggested_user:${it.key}" },
+                    ) { user ->
+                        SearchSuggestionUserListItem(
+                            user = user,
+                            onClick = { onUserClick(user) },
+                        )
                     }
                 }
             }
-            historyFloatingActionButton?.let { fab ->
-                Box(
-                    modifier =
-                        Modifier
-                            .align(Alignment.BottomCenter)
-                            .padding(bottom = 16.dp),
-                ) {
-                    fab()
+        }
+        historyFloatingActionButton?.let { fab ->
+            Box(
+                modifier =
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 16.dp),
+            ) {
+                fab()
+            }
+        }
+    }
+}
+
+@Composable
+internal fun SearchAccountChipsRow(
+    accounts: UiState<ImmutableList<UiProfile>>,
+    selectedAccountKey: MicroBlogKey?,
+    onSelectAccount: (UiProfile) -> Unit,
+    modifier: Modifier = Modifier,
+    bottomPadding: Dp = 4.dp,
+) {
+    accounts.onSuccess { accountList ->
+        if (accountList.isNotEmpty()) {
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(horizontal = screenHorizontalPadding),
+                modifier =
+                    modifier
+                        .fillMaxWidth()
+                        .padding(bottom = bottomPadding),
+            ) {
+                items(
+                    items = accountList,
+                    key = { it.key.toString() },
+                ) { profile ->
+                    FilterChip(
+                        selected = selectedAccountKey == profile.key,
+                        onClick = { onSelectAccount(profile) },
+                        label = {
+                            Text(profile.handle.display)
+                        },
+                        leadingIcon = {
+                            AvatarComponent(
+                                data = profile.avatar,
+                                size = 18.dp,
+                            )
+                        },
+                    )
                 }
             }
         }
@@ -755,7 +974,7 @@ internal fun LazyStaggeredGridScope.searchContent(
             )
         }
 
-        null -> Unit
+        null -> {}
     }
 }
 
