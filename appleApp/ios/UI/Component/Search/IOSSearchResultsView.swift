@@ -9,7 +9,7 @@ struct IOSSearchResultsView: View {
     let onSelectUser: (UiProfile) -> Void
     let onRefresh: () async -> Void
 
-    @State private var tabBarHeight: CGFloat = 52
+    @State private var tabBarHeight: CGFloat = 56
 
     private var showsTabBar: Bool {
         SearchTabBarLayout.shouldShowBar(
@@ -64,7 +64,7 @@ struct IOSSearchResultsView: View {
                 )
                 .allowsHitTesting(false)
             }
-            .background(Color.flareSystemGroupedBackground.ignoresSafeArea())
+            .modifier(TimelineListBackground(columnPolicy: .adaptive))
             .refreshable {
                 await onRefresh()
             }
@@ -126,7 +126,7 @@ struct IOSSearchResultsView: View {
                 }
             default:
                 Color.clear
-                    .background(Color.flareSystemGroupedBackground.ignoresSafeArea())
+                    .modifier(TimelineListBackground(columnPolicy: .adaptive))
             }
         }
     }

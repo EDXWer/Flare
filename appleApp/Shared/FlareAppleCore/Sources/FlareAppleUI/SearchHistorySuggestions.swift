@@ -28,8 +28,9 @@ public nonisolated struct SearchSuggestionSections: Equatable, Sendable {
         isLoadingSuggestions: Bool
     ) -> SearchSuggestionSections {
         let hasDraft = !draftQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        let hasRecentProfiles = recentProfileCount > 0
-        let hasRecentKeywords = recentKeywordCount > 0
+        let hasRemoteSuggestions = hasDraft && (suggestedHashtagCount > 0 || suggestedUserCount > 0)
+        let hasRecentProfiles = !hasRemoteSuggestions && recentProfileCount > 0
+        let hasRecentKeywords = !hasRemoteSuggestions && recentKeywordCount > 0
         return SearchSuggestionSections(
             showsRecentProfiles: hasRecentProfiles,
             showsRecentKeywords: hasRecentKeywords,
@@ -92,19 +93,13 @@ public struct SearchHistorySuggestions: View {
 
         if sections.showsRecentProfiles {
             Section {
-                ScrollView(.horizontal) {
-                    LazyHStack(alignment: .top, spacing: 10) {
-                        ForEach(recentProfiles, id: \.key) { profile in
-                            RecentSearchedProfileChip(
-                                profile: profile,
-                                onSelect: { onSelectProfile(profile) },
-                                onDelete: { onDeleteProfile(profile.key) }
-                            )
-                        }
-                    }
-                    .padding(.vertical, 4)
+                ForEach(recentProfiles, id: \.key) { profile in
+                    RecentSearchedProfileRow(
+                        profile: profile,
+                        onSelect: { onSelectProfile(profile) },
+                        onDelete: { onDeleteProfile(profile.key) }
+                    )
                 }
-                .scrollIndicators(.hidden)
             } header: {
                 suggestionSectionHeader(
                     titleKey: "search_recent_accounts",
@@ -190,24 +185,30 @@ public struct SearchHistorySuggestions: View {
     }
 }
 
-private struct RecentSearchedProfileChip: View {
+private struct RecentSearchedProfileRow: View {
     let profile: UiProfile
     let onSelect: () -> Void
     let onDelete: () -> Void
 
     var body: some View {
-        Button(action: onSelect) {
-            VStack(spacing: 4) {
-                AvatarView(data: profile.avatar)
-                    .frame(width: 34, height: 34)
-                RichText(text: profile.name, usesDisplayNameFont: true)
-                    .font(.caption)
-                    .lineLimit(1)
-                    .frame(width: 64)
+        HStack(spacing: 8) {
+            Button(action: onSelect) {
+                UserCompatView(data: profile)
+                    .allowsHitTesting(false)
+                    .contentShape(Rectangle())
             }
-            .contentShape(Rectangle())
+            .buttonStyle(.plain)
+
+            Button(action: onDelete) {
+                Image(systemName: "xmark")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 24, height: 24)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(Text("delete", bundle: FlareAppleUILocalization.bundle))
         }
-        .buttonStyle(.plain)
         .contextMenu {
             Button(role: .destructive, action: onDelete) {
                 Label {
@@ -276,21 +277,9 @@ private struct SuggestedUserRow: View {
 
     var body: some View {
         Button(action: onSelect) {
-            HStack(spacing: 8) {
-                AvatarView(data: user.avatar)
-                    .frame(width: 28, height: 28)
-                VStack(alignment: .leading, spacing: 1) {
-                    RichText(text: user.name, usesDisplayNameFont: true)
-                        .font(.callout.weight(.medium))
-                        .lineLimit(1)
-                    Text(user.handle.display)
-                        .font(.caption)
-                        .flareSecondaryText()
-                        .lineLimit(1)
-                }
-                Spacer(minLength: 0)
-            }
-            .contentShape(Rectangle())
+            UserCompatView(data: user)
+                .allowsHitTesting(false)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }

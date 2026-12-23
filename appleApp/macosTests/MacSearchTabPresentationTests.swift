@@ -72,7 +72,7 @@ final class MacSearchTabPresentationTests: XCTestCase {
         XCTAssertFalse(sections.hasAnyContent)
     }
 
-    func testNonEmptyDraftShowsMatchedLocalAndDebouncedRemoteSectionsWithoutClearAll() {
+    func testNonEmptyDraftHidesRecentSectionsWhenLiveSuggestionsPresent() {
         let sections = SearchSuggestionSections.resolve(
             draftQuery: "flare",
             recentProfileCount: 1,
@@ -82,12 +82,32 @@ final class MacSearchTabPresentationTests: XCTestCase {
             isLoadingSuggestions: false
         )
 
-        XCTAssertTrue(sections.showsRecentProfiles)
-        XCTAssertTrue(sections.showsRecentKeywords)
+        XCTAssertFalse(sections.showsRecentProfiles)
+        XCTAssertFalse(sections.showsRecentKeywords)
         XCTAssertFalse(sections.showsClearRecentProfiles)
         XCTAssertFalse(sections.showsClearRecentKeywords)
         XCTAssertTrue(sections.showsSuggestedHashtags)
         XCTAssertTrue(sections.showsSuggestedUsers)
+        XCTAssertFalse(sections.showsLoadingSuggestions)
+        XCTAssertTrue(sections.hasAnyContent)
+    }
+
+    func testNonEmptyDraftShowsMatchedRecentsWhenNoLiveSuggestions() {
+        let sections = SearchSuggestionSections.resolve(
+            draftQuery: "flare",
+            recentProfileCount: 1,
+            recentKeywordCount: 2,
+            suggestedHashtagCount: 0,
+            suggestedUserCount: 0,
+            isLoadingSuggestions: false
+        )
+
+        XCTAssertTrue(sections.showsRecentProfiles)
+        XCTAssertTrue(sections.showsRecentKeywords)
+        XCTAssertFalse(sections.showsClearRecentProfiles)
+        XCTAssertFalse(sections.showsClearRecentKeywords)
+        XCTAssertFalse(sections.showsSuggestedHashtags)
+        XCTAssertFalse(sections.showsSuggestedUsers)
         XCTAssertFalse(sections.showsLoadingSuggestions)
         XCTAssertTrue(sections.hasAnyContent)
     }

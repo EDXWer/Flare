@@ -70,7 +70,7 @@ struct DiscoverScreen: View {
                 )
             )
             .navigationTitle(Text("discover_title", bundle: FlareAppleUILocalization.bundle))
-            .navigationBarTitleDisplayMode(phaseMachine.isShowingResults ? .inline : .automatic)
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 if phaseMachine.isShowingResults {
                     ToolbarItem(placement: .topBarLeading) {
@@ -267,16 +267,22 @@ struct DiscoverScreen: View {
         }
 
         if !state.status.isEmpty {
+            let isPlain = timelineDisplayMode == .plain
             postsHeaderAccessoryView.update(
                 AnyView(
-                    Text("discover_status", bundle: FlareAppleUILocalization.bundle)
-                        .font(.subheadline.weight(.semibold))
-                        .flareSecondaryText()
-                        .padding(.horizontal, 16)
-                        .padding(.top, 10)
-                        .padding(.bottom, 4)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .environment(\.self, environment)
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text("discover_status", bundle: FlareAppleUILocalization.bundle)
+                            .font(.subheadline.weight(.semibold))
+                            .flareSecondaryText()
+                            .padding(.horizontal, 16)
+                            .padding(.top, 10)
+                            .padding(.bottom, isPlain ? 8 : 4)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        if isPlain {
+                            Divider()
+                        }
+                    }
+                    .environment(\.self, environment)
                 ),
                 key: envKey
             )

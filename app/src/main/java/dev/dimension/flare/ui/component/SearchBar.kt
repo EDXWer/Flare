@@ -6,7 +6,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -18,15 +17,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridScope
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.delete
 import androidx.compose.foundation.text.input.rememberTextFieldState
@@ -57,14 +53,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import compose.icons.FontAwesomeIcons
@@ -107,8 +100,10 @@ import kotlinx.coroutines.launch
 import androidx.compose.material3.SearchBarState as MaterialSearchBarState
 import dev.dimension.flare.ui.component.Text as FlareText
 
-internal val RecentProfileRemoveTouchTargetSize = 32.dp
-internal val RecentProfileRemoveBadgeSize = 20.dp
+internal fun shouldShowRecentSuggestions(
+    hasDraft: Boolean,
+    hasRemoteSuggestions: Boolean,
+): Boolean = !hasDraft || !hasRemoteSuggestions
 
 internal fun shouldUseSurfaceForSearchTabBar(
     displayMode: TimelineDisplayMode,
@@ -291,11 +286,14 @@ private fun SearchContent(
                                     onClearClick = state::clearSearchedProfiles,
                                 )
                             }
-                            item(key = "recent_profiles_row") {
-                                RecentProfilesRow(
-                                    profiles = state.recentProfiles,
-                                    onUserClick = onUserClick,
-                                    onDeleteProfile = { state.deleteSearchedProfile(it.key) },
+                            items(
+                                items = state.recentProfiles,
+                                key = { "recent_profile:${it.key}" },
+                            ) { profile ->
+                                SearchSuggestionUserListItem(
+                                    user = profile,
+                                    onClick = { onUserClick(profile) },
+                                    onDelete = { state.deleteSearchedProfile(profile.key) },
                                 )
                             }
                         }
@@ -373,19 +371,28 @@ private fun SearchContent(
                             },
                         )
                     }
-                    if (state.recentProfiles.isNotEmpty()) {
+                    val hasRemoteSuggestions = state.suggestedHashtags.isNotEmpty() || state.suggestedUsers.isNotEmpty()
+                    val showRecentSections =
+                        shouldShowRecentSuggestions(
+                            hasDraft = true,
+                            hasRemoteSuggestions = hasRemoteSuggestions,
+                        )
+                    if (showRecentSections && state.recentProfiles.isNotEmpty()) {
                         item(key = "matched_profiles_header") {
                             SuggestionSectionHeader(title = stringResource(R.string.search_recent_accounts))
                         }
-                        item(key = "matched_profiles_row") {
-                            RecentProfilesRow(
-                                profiles = state.recentProfiles,
-                                onUserClick = onUserClick,
-                                onDeleteProfile = { state.deleteSearchedProfile(it.key) },
+                        items(
+                            items = state.recentProfiles,
+                            key = { "matched_profile:${it.key}" },
+                        ) { profile ->
+                            SearchSuggestionUserListItem(
+                                user = profile,
+                                onClick = { onUserClick(profile) },
+                                onDelete = { state.deleteSearchedProfile(profile.key) },
                             )
                         }
                     }
-                    if (state.recentKeywords.isNotEmpty()) {
+                    if (showRecentSections && state.recentKeywords.isNotEmpty()) {
                         item(key = "matched_keywords_header") {
                             SuggestionSectionHeader(title = stringResource(R.string.search_recent_keywords))
                         }
@@ -479,33 +486,9 @@ private fun SearchContent(
                             items = state.suggestedUsers,
                             key = { "suggested_user:${it.key}" },
                         ) { user ->
-                            ListItem(
-                                modifier =
-                                    Modifier.clickable {
-                                        onUserClick(user)
-                                    },
-                                leadingContent = {
-                                    AvatarComponent(
-                                        data = user.avatar,
-                                        size = 40.dp,
-                                    )
-                                },
-                                supportingContent = {
-                                    Text(
-                                        text = user.handle.display,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                },
-                                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                                elevation = ListItemDefaults.elevation(),
-                                content = {
-                                    RichText(
-                                        text = user.name,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                },
+                            SearchSuggestionUserListItem(
+                                user = user,
+                                onClick = { onUserClick(user) },
                             )
                         }
                     }
@@ -562,69 +545,47 @@ private fun SuggestionSectionHeader(
 }
 
 @Composable
-private fun RecentProfilesRow(
-    profiles: List<UiProfile>,
-    onUserClick: (UiProfile) -> Unit,
-    onDeleteProfile: (UiProfile) -> Unit,
+private fun SearchSuggestionUserListItem(
+    user: UiProfile,
+    onClick: () -> Unit,
+    onDelete: (() -> Unit)? = null,
 ) {
-    LazyRow(
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        items(
-            items = profiles,
-            key = { "recent_profile:${it.key}" },
-        ) { profile ->
-            Box(modifier = Modifier.width(80.dp)) {
-                Column(
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .clip(MaterialTheme.shapes.medium)
-                            .clickable { onUserClick(profile) }
-                            .padding(top = 8.dp, bottom = 4.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    AvatarComponent(
-                        data = profile.avatar,
-                        size = 48.dp,
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = profile.name.raw,
-                        style = MaterialTheme.typography.bodySmall,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.Center,
-                    )
-                }
-                Box(
-                    modifier =
-                        Modifier
-                            .align(Alignment.TopEnd)
-                            .size(RecentProfileRemoveTouchTargetSize)
-                            .clip(CircleShape)
-                            .clickable(role = Role.Button) { onDeleteProfile(profile) },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Box(
-                        modifier =
-                            Modifier
-                                .size(RecentProfileRemoveBadgeSize)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-                        contentAlignment = Alignment.Center,
-                    ) {
+    ListItem(
+        modifier = Modifier.clickable(onClick = onClick),
+        leadingContent = {
+            AvatarComponent(
+                data = user.avatar,
+                size = 40.dp,
+            )
+        },
+        supportingContent = {
+            Text(
+                text = user.handle.display,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        },
+        trailingContent =
+            onDelete?.let { delete ->
+                {
+                    IconButton(onClick = delete) {
                         FAIcon(
                             imageVector = FontAwesomeIcons.Solid.Xmark,
                             contentDescription = stringResource(R.string.delete),
-                            modifier = Modifier.size(10.dp),
                         )
                     }
                 }
-            }
-        }
-    }
+            },
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+        elevation = ListItemDefaults.elevation(),
+        content = {
+            RichText(
+                text = user.name,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        },
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

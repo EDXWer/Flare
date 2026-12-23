@@ -4,8 +4,14 @@ import FlareAppleUI
 import SwiftUI
 
 struct IOSSearchHashtagListView: View {
+    @Environment(\.timelineAppearance.timelineDisplayMode) private var timelineDisplayMode
+
     let data: PagingState<UiHashtag>
     let onSelect: (String) -> Void
+
+    private var isPlainMode: Bool {
+        timelineDisplayMode == .plain
+    }
 
     var body: some View {
         ScrollView {
@@ -15,17 +21,7 @@ struct IOSSearchHashtagListView: View {
                     .frame(maxWidth: .infinity, minHeight: 280)
                     .padding(.horizontal, 16)
             case .loading:
-                VStack(spacing: 0) {
-                    ForEach(0..<6, id: \.self) { index in
-                        if index > 0 {
-                            Divider()
-                                .padding(.leading, 50)
-                        }
-                        SearchHashtagLoadingRow()
-                    }
-                }
-                .modifier(SearchCardSurface(cornerRadius: 18))
-                .padding(16)
+                loadingList
             case .error(let error):
                 ListErrorView(error: error.error) {
                     _ = error.onRetry()
@@ -34,56 +30,8 @@ struct IOSSearchHashtagListView: View {
                 .padding(.horizontal, 16)
                 .padding(.vertical, 24)
             case .success(let success):
-                VStack(spacing: 12) {
-                    LazyVStack(spacing: 0) {
-                        ForEach(0..<Int(success.itemCount), id: \.self) { index in
-                            if index > 0 {
-                                Divider()
-                                    .padding(.leading, 50)
-                            }
-                            if let item = success.peek(index: Int32(index)) {
-                                Button {
-                                    onSelect(item.searchContent)
-                                } label: {
-                                    HStack(spacing: 12) {
-                                        Image(systemName: "number")
-                                            .font(.subheadline.weight(.medium))
-                                            .foregroundStyle(.secondary)
-                                            .frame(width: 22)
-                                        VStack(alignment: .leading, spacing: 2) {
-                                            Text(item.hashtag)
-                                                .font(.body.weight(.medium))
-                                                .flarePrimaryText()
-                                                .lineLimit(1)
-                                            if let description = distinctHashtagDescription(item) {
-                                                Text(description)
-                                                    .font(.caption)
-                                                    .flareSecondaryText()
-                                                    .lineLimit(2)
-                                            }
-                                        }
-                                        Spacer(minLength: 0)
-                                        Image(systemName: "chevron.right")
-                                            .font(.caption.weight(.semibold))
-                                            .foregroundStyle(.tertiary)
-                                    }
-                                    .padding(.horizontal, 16)
-                                    .padding(.vertical, 12)
-                                    .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
-                                .onAppear {
-                                    _ = success.get(index: Int32(index))
-                                }
-                            } else {
-                                SearchHashtagLoadingRow()
-                                    .onAppear {
-                                        _ = success.get(index: Int32(index))
-                                    }
-                            }
-                        }
-                    }
-                    .modifier(SearchCardSurface(cornerRadius: 18))
+                VStack(spacing: isPlainMode ? 0 : 12) {
+                    hashtagRows(success: success)
 
                     switch onEnum(of: success.appendState) {
                     case .loading:
@@ -98,11 +46,95 @@ struct IOSSearchHashtagListView: View {
                         EmptyView()
                     }
                 }
-                .padding(16)
+                .padding(isPlainMode ? 0 : 16)
             }
         }
         .scrollDismissesKeyboard(.interactively)
-        .background(Color.flareSystemGroupedBackground.ignoresSafeArea())
+        .background(
+            (isPlainMode ? Color.flareSystemBackground : Color.flareSystemGroupedBackground)
+                .ignoresSafeArea()
+        )
+    }
+
+    @ViewBuilder
+    private var loadingList: some View {
+        let rows = VStack(spacing: 0) {
+            ForEach(0..<6, id: \.self) { index in
+                if index > 0 {
+                    Divider()
+                        .padding(.leading, 50)
+                }
+                SearchHashtagLoadingRow()
+            }
+        }
+        if isPlainMode {
+            rows
+        } else {
+            rows
+                .modifier(SearchCardSurface(cornerRadius: 18))
+                .padding(16)
+        }
+    }
+
+    @ViewBuilder
+    private func hashtagRows(success: PagingStateSuccess<UiHashtag>) -> some View {
+        let list = LazyVStack(spacing: 0) {
+            ForEach(0..<Int(success.itemCount), id: \.self) { index in
+                if index > 0 {
+                    Divider()
+                        .padding(.leading, 50)
+                }
+                if let item = success.peek(index: Int32(index)) {
+                    Button {
+                        onSelect(item.searchContent)
+                    } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: "number")
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(.secondary)
+                                .frame(width: 22)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(item.hashtag)
+                                    .font(.body.weight(.medium))
+                                    .flarePrimaryText()
+                                    .lineLimit(1)
+                                if let description = distinctHashtagDescription(item) {
+                                    Text(description)
+                                        .font(.caption)
+                                        .flareSecondaryText()
+                                        .lineLimit(2)
+                                }
+                            }
+                            Spacer(minLength: 0)
+                            Image(systemName: "chevron.right")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.tertiary)
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 12)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .onAppear {
+                        _ = success.get(index: Int32(index))
+                    }
+                } else {
+                    SearchHashtagLoadingRow()
+                        .onAppear {
+                            _ = success.get(index: Int32(index))
+                        }
+                }
+            }
+        }
+
+        if isPlainMode {
+            VStack(spacing: 0) {
+                list
+                Divider()
+            }
+        } else {
+            list.modifier(SearchCardSurface(cornerRadius: 18))
+        }
     }
 }
 

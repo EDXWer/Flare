@@ -1,18 +1,16 @@
 package dev.dimension.flare.ui.screen.home
 
 import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.ui.unit.dp
 import dev.dimension.flare.common.PagingState
 import dev.dimension.flare.data.datasource.microblog.SearchTabFilterOption
 import dev.dimension.flare.data.datasource.microblog.SearchTabKind
 import dev.dimension.flare.data.model.TimelineDisplayMode
 import dev.dimension.flare.model.AccountType
 import dev.dimension.flare.model.MicroBlogKey
-import dev.dimension.flare.ui.component.RecentProfileRemoveBadgeSize
-import dev.dimension.flare.ui.component.RecentProfileRemoveTouchTargetSize
 import dev.dimension.flare.ui.component.createSearchBarState
 import dev.dimension.flare.ui.component.formatHashtagSubtitle
 import dev.dimension.flare.ui.component.resolveSelectedSearchFilter
+import dev.dimension.flare.ui.component.shouldShowRecentSuggestions
 import dev.dimension.flare.ui.component.shouldShowSearchFilterMenu
 import dev.dimension.flare.ui.component.shouldShowSearchTabBar
 import dev.dimension.flare.ui.component.shouldShowSearchTabStrip
@@ -200,15 +198,17 @@ class SearchTabsAndroidPresenterTest {
     }
 
     @Test
-    fun searchTabBarSurfaceMatchesFlareTopAppBarAndRemoveTargetIsEnlarged() {
+    fun searchTabBarSurfaceAndRecentSuggestionsVisibility() {
         assertTrue(shouldUseSurfaceForSearchTabBar(TimelineDisplayMode.Plain, isLightTheme = true, isCompactScreen = true))
         assertFalse(shouldUseSurfaceForSearchTabBar(TimelineDisplayMode.Plain, isLightTheme = false, isCompactScreen = true))
         assertFalse(shouldUseSurfaceForSearchTabBar(TimelineDisplayMode.Plain, isLightTheme = true, isCompactScreen = false))
         assertFalse(shouldUseSurfaceForSearchTabBar(TimelineDisplayMode.Card, isLightTheme = true, isCompactScreen = true))
         assertFalse(shouldUseSurfaceForSearchTabBar(TimelineDisplayMode.Gallery, isLightTheme = true, isCompactScreen = true))
 
-        assertTrue(RecentProfileRemoveTouchTargetSize >= 32.dp)
-        assertTrue(RecentProfileRemoveTouchTargetSize > RecentProfileRemoveBadgeSize)
+        assertTrue(shouldShowRecentSuggestions(hasDraft = false, hasRemoteSuggestions = false))
+        assertTrue(shouldShowRecentSuggestions(hasDraft = false, hasRemoteSuggestions = true))
+        assertTrue(shouldShowRecentSuggestions(hasDraft = true, hasRemoteSuggestions = false))
+        assertFalse(shouldShowRecentSuggestions(hasDraft = true, hasRemoteSuggestions = true))
     }
 
     private class FakeSearchSuggestionsState : SearchSuggestionsState {

@@ -2115,7 +2115,7 @@ final class UITimelineCollectionViewController: UIViewController, UICollectionVi
         minimumInteritemSpacingForSectionAt section: Int
     ) -> CGFloat {
         guard contentKind == .profileMedia else {
-            if contentKind == .timeline && appearance.isPlainTimelineDisplayMode { return 0 }
+            if appearance.isPlainTimelineDisplayMode { return 0 }
             return columnCount == 1 ? TimelineUIKitLayoutMetrics.rowSpacing : 0
         }
         switch sectionIdentifier(at: section) {

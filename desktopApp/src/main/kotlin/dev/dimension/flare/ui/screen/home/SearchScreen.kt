@@ -205,14 +205,15 @@ internal fun buildSearchSuggestionSections(
             }
         }
     } else {
+        val hasRemoteSuggestions = suggestedHashtagsCount > 0 || suggestedUsersCount > 0
         buildList {
             if (canSearch) {
                 add(SearchSuggestionSection(SearchSuggestionSectionKind.SearchAction, showClearAll = false))
             }
-            if (recentProfilesCount > 0) {
+            if (!hasRemoteSuggestions && recentProfilesCount > 0) {
                 add(SearchSuggestionSection(SearchSuggestionSectionKind.RecentProfiles, showClearAll = false))
             }
-            if (recentKeywordsCount > 0) {
+            if (!hasRemoteSuggestions && recentKeywordsCount > 0) {
                 add(SearchSuggestionSection(SearchSuggestionSectionKind.RecentKeywords, showClearAll = false))
             }
             val showLoading = canSuggest && isLoadingSuggestions

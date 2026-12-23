@@ -165,11 +165,14 @@ struct SearchCardSurface: ViewModifier {
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        let fillColor: Color = timelineDisplayMode == .plain
+            ? Color(.secondarySystemBackground)
+            : Color.flareSecondarySystemGroupedBackground
         content
-            .background(Color.flareSecondarySystemGroupedBackground, in: shape)
+            .background(fillColor, in: shape)
             .overlay {
                 if timelineDisplayMode == .plain {
-                    shape.strokeBorder(Color.flareSeparator.opacity(0.45), lineWidth: 0.5)
+                    shape.strokeBorder(Color.flareSeparator.opacity(0.35), lineWidth: 0.5)
                 }
             }
     }

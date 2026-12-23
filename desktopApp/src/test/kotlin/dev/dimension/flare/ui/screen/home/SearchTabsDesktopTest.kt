@@ -160,12 +160,10 @@ class SearchTabsDesktopTest {
     }
 
     @Test
-    fun suggestionSectionsForNonEmptyQueryOrderSectionsAndHideClearAll() {
+    fun suggestionSectionsForNonEmptyQueryHideRecentsWhenLiveSuggestionsExist() {
         assertEquals(
             listOf(
                 SearchSuggestionSection(SearchSuggestionSectionKind.SearchAction, showClearAll = false),
-                SearchSuggestionSection(SearchSuggestionSectionKind.RecentProfiles, showClearAll = false),
-                SearchSuggestionSection(SearchSuggestionSectionKind.RecentKeywords, showClearAll = false),
                 SearchSuggestionSection(SearchSuggestionSectionKind.SuggestedHashtags, showClearAll = false, showLoading = true),
                 SearchSuggestionSection(SearchSuggestionSectionKind.SuggestedUsers, showClearAll = false),
             ),
@@ -184,12 +182,31 @@ class SearchTabsDesktopTest {
         assertEquals(
             listOf(
                 SearchSuggestionSection(SearchSuggestionSectionKind.SearchAction, showClearAll = false),
+                SearchSuggestionSection(SearchSuggestionSectionKind.SuggestedUsers, showClearAll = false),
+            ),
+            buildSearchSuggestionSections(
+                draftQuery = "cat",
+                recentProfilesCount = 1,
+                recentKeywordsCount = 2,
+                suggestedHashtagsCount = 0,
+                suggestedUsersCount = 1,
+                isLoadingSuggestions = false,
+                canSuggest = true,
+                canSearch = true,
+            ),
+        )
+
+        assertEquals(
+            listOf(
+                SearchSuggestionSection(SearchSuggestionSectionKind.SearchAction, showClearAll = false),
+                SearchSuggestionSection(SearchSuggestionSectionKind.RecentProfiles, showClearAll = false),
+                SearchSuggestionSection(SearchSuggestionSectionKind.RecentKeywords, showClearAll = false),
                 SearchSuggestionSection(SearchSuggestionSectionKind.SuggestedHashtags, showClearAll = false, showLoading = true),
             ),
             buildSearchSuggestionSections(
                 draftQuery = "cat",
-                recentProfilesCount = 0,
-                recentKeywordsCount = 0,
+                recentProfilesCount = 1,
+                recentKeywordsCount = 2,
                 suggestedHashtagsCount = 0,
                 suggestedUsersCount = 0,
                 isLoadingSuggestions = true,

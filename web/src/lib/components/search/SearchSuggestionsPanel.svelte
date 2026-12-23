@@ -83,8 +83,12 @@
 
 	const trimmedQuery = $derived(query.trim());
 	const isFiltering = $derived(trimmedQuery.length > 0);
-	const showRecentProfiles = $derived(suggestions.recentProfiles.length > 0);
-	const showRecentKeywords = $derived(suggestions.recentKeywords.length > 0);
+	const hasRemoteSuggestions = $derived(
+		isFiltering &&
+			(suggestions.suggestedHashtags.length > 0 || suggestions.suggestedUsers.length > 0),
+	);
+	const showRecentProfiles = $derived(!hasRemoteSuggestions && suggestions.recentProfiles.length > 0);
+	const showRecentKeywords = $derived(!hasRemoteSuggestions && suggestions.recentKeywords.length > 0);
 	const showSuggestedHashtags = $derived(isFiltering && suggestions.suggestedHashtags.length > 0);
 	const showSuggestedUsers = $derived(isFiltering && suggestions.suggestedUsers.length > 0);
 	const showLoading = $derived(isFiltering && suggestions.canSuggest && suggestions.isLoadingSuggestions);
@@ -154,26 +158,31 @@
 						</button>
 					{/if}
 				</div>
-				<div class="recent-profiles-strip">
+				<ul class="suggestion-list">
 					{#each suggestions.recentProfiles as user (profileKey(user))}
 						{@const label = user.name.innerText || user.handle.display || user.handle.raw}
-						<div class="recent-profile-item">
+						<li class="suggestion-row">
 							<button
-								class="recent-profile-btn"
+								class="suggestion-main"
 								type="button"
 								onclick={() => handleSelectProfile(user)}
 							>
-								<span class="recent-avatar">
+								<span class="suggested-avatar">
 									{#if user.avatar?.url}
 										<img src={user.avatar.url} alt="" loading="lazy" />
 									{:else}
 										<span>{initials(label)}</span>
 									{/if}
 								</span>
-								<span class="recent-profile-name">{label}</span>
+								<span class="suggestion-copy">
+									<span class="suggested-user-name">
+										<RichText text={user.name} className="suggestion-rich-name" maxLines={1} />
+									</span>
+									<span class="suggestion-subtitle">{user.handle.display || user.handle.raw}</span>
+								</span>
 							</button>
 							<button
-								class="btn btn-circle btn-ghost btn-xs remove-profile-btn"
+								class="btn btn-ghost btn-square btn-xs"
 								type="button"
 								aria-label={m.actionDelete()}
 								title={m.actionDelete()}
@@ -182,11 +191,11 @@
 									suggestions.deleteSearchedProfile(user.key);
 								}}
 							>
-								<FaIcon name="Close" size={10} />
+								<FaIcon name="Close" size={12} />
 							</button>
-						</div>
+						</li>
 					{/each}
-				</div>
+				</ul>
 			</section>
 		{/if}
 
@@ -352,45 +361,6 @@
 		font-weight: 600;
 	}
 
-	.recent-profiles-strip {
-		display: flex;
-		min-width: 0;
-		gap: 0.5rem;
-		overflow-x: auto;
-		padding: 0.2rem 0.25rem 0.35rem;
-		scrollbar-width: none;
-	}
-
-	.recent-profiles-strip::-webkit-scrollbar {
-		display: none;
-	}
-
-	.recent-profile-item {
-		position: relative;
-		flex: 0 0 auto;
-		width: 4.5rem;
-	}
-
-	.recent-profile-btn {
-		display: grid;
-		width: 100%;
-		justify-items: center;
-		gap: 0.25rem;
-		border: 0;
-		border-radius: var(--radius-box);
-		background: transparent;
-		color: var(--color-base-content);
-		cursor: pointer;
-		padding: 0.25rem 0.15rem;
-	}
-
-	.recent-profile-btn:hover,
-	.recent-profile-btn:focus-visible {
-		background: var(--color-base-200);
-		outline: none;
-	}
-
-	.recent-avatar,
 	.suggested-avatar {
 		display: grid;
 		place-items: center;
@@ -399,47 +369,16 @@
 		background: color-mix(in oklab, var(--color-primary) 14%, var(--color-base-200));
 		color: color-mix(in oklab, var(--color-base-content) 75%, transparent);
 		font-weight: 700;
-	}
-
-	.recent-avatar {
-		width: 2.6rem;
-		height: 2.6rem;
-		font-size: 0.75rem;
-	}
-
-	.suggested-avatar {
 		width: 2rem;
 		height: 2rem;
 		flex: 0 0 auto;
 		font-size: 0.7rem;
 	}
 
-	.recent-avatar img,
 	.suggested-avatar img {
 		width: 100%;
 		height: 100%;
 		object-fit: cover;
-	}
-
-	.recent-profile-name {
-		width: 100%;
-		overflow: hidden;
-		text-align: center;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-		font-size: 0.72rem;
-		line-height: 1.2;
-	}
-
-	.remove-profile-btn {
-		position: absolute;
-		top: 0;
-		right: 0;
-		width: 1.2rem;
-		height: 1.2rem;
-		min-height: 0;
-		background: var(--color-base-100);
-		border: 1px solid var(--color-base-300);
 	}
 
 	.suggestion-list {
