@@ -4,7 +4,7 @@ import SwiftUI
 
 nonisolated enum SearchTabBarLayout {
     static func shouldShowBar(tabCount: Int, filterCount: Int) -> Bool {
-        tabCount > 1 || filterCount > 0
+        tabCount > 1 || filterCount > 1
     }
 
     static func shouldShowTabStrip(tabCount: Int) -> Bool {
@@ -12,7 +12,7 @@ nonisolated enum SearchTabBarLayout {
     }
 
     static func shouldShowFilterPicker(filterCount: Int) -> Bool {
-        filterCount > 0
+        filterCount > 1
     }
 }
 

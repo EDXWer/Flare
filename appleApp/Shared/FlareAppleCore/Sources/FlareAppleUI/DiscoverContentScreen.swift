@@ -106,7 +106,7 @@ public struct DiscoverContentScreen<AskAiOverlay: View>: View {
                 search(query: committedSearchText, recreatePresenter: true)
             }
             .onChange(of: presenter.state.isAccountReady) { _, ready in
-                if ready {
+                if ready && presenter.state.selectedAccountKey == nil {
                     search(query: committedSearchText, recreatePresenter: true)
                 }
             }

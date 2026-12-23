@@ -5,24 +5,25 @@ final class MacSearchTabPresentationTests: XCTestCase {
     func testTabBarHiddenWhenAtMostOneTabAndNoFilters() {
         XCTAssertFalse(SearchTabBarLayout.shouldShowBar(tabCount: 0, filterCount: 0))
         XCTAssertFalse(SearchTabBarLayout.shouldShowBar(tabCount: 1, filterCount: 0))
+        XCTAssertFalse(SearchTabBarLayout.shouldShowBar(tabCount: 0, filterCount: 1))
+        XCTAssertFalse(SearchTabBarLayout.shouldShowBar(tabCount: 1, filterCount: 1))
         XCTAssertFalse(SearchTabBarLayout.shouldShowTabStrip(tabCount: 0))
         XCTAssertFalse(SearchTabBarLayout.shouldShowTabStrip(tabCount: 1))
         XCTAssertFalse(SearchTabBarLayout.shouldShowFilterPicker(filterCount: 0))
+        XCTAssertFalse(SearchTabBarLayout.shouldShowFilterPicker(filterCount: 1))
     }
 
     func testTabBarShownWhenMultipleTabsWithoutFilters() {
         XCTAssertTrue(SearchTabBarLayout.shouldShowBar(tabCount: 2, filterCount: 0))
         XCTAssertTrue(SearchTabBarLayout.shouldShowTabStrip(tabCount: 2))
         XCTAssertFalse(SearchTabBarLayout.shouldShowFilterPicker(filterCount: 0))
+        XCTAssertFalse(SearchTabBarLayout.shouldShowFilterPicker(filterCount: 1))
     }
 
     func testTabBarShownWhenSingleTabHasFilters() {
         XCTAssertTrue(SearchTabBarLayout.shouldShowBar(tabCount: 1, filterCount: 2))
         XCTAssertFalse(SearchTabBarLayout.shouldShowTabStrip(tabCount: 1))
         XCTAssertTrue(SearchTabBarLayout.shouldShowFilterPicker(filterCount: 2))
-
-        XCTAssertTrue(SearchTabBarLayout.shouldShowBar(tabCount: 1, filterCount: 1))
-        XCTAssertTrue(SearchTabBarLayout.shouldShowFilterPicker(filterCount: 1))
     }
 
     func testTabBarShownWhenMultipleTabsAndFiltersPresent() {
