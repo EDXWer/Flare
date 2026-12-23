@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridScope
 import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
 import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
+import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
@@ -30,6 +31,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -118,6 +120,19 @@ internal enum class SearchEmptyMessage {
     Unavailable,
     Empty,
 }
+
+internal enum class SearchResultGridKind {
+    Timeline,
+    Gallery,
+    Cards,
+}
+
+internal fun resolveSearchResultGridKind(kind: SearchTabKind?): SearchResultGridKind =
+    when (kind) {
+        SearchTabKind.Gallery -> SearchResultGridKind.Gallery
+        SearchTabKind.Users, SearchTabKind.Hashtags -> SearchResultGridKind.Cards
+        SearchTabKind.Timeline, null -> SearchResultGridKind.Timeline
+    }
 
 internal enum class SearchSuggestionSectionKind {
     SearchAction,
@@ -322,35 +337,58 @@ fun SearchScreen(
                 SearchTabBar(state = state)
             }
 
-            if (state.selectedTabKind == SearchTabKind.Gallery) {
-                FlareScrollBar(lazyListState) {
-                    LazyVerticalStaggeredGrid(
-                        columns = ProfileGalleryGridCells,
-                        state = lazyListState,
-                        contentPadding = galleryContentPadding,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalItemSpacing = 8.dp,
-                        modifier = Modifier.fillMaxWidth().weight(1f),
-                    ) {
-                        searchResultContent(
-                            state = state,
-                            onSelectHashtag = state::commitSearch,
-                            onUserClick = { user -> state.recordSelectedUserByKey(user.key) },
-                        )
+            FlareScrollBar(
+                state = lazyListState,
+                modifier = Modifier.fillMaxWidth().weight(1f),
+                applyWindowTopPadding = false,
+            ) {
+                when (resolveSearchResultGridKind(state.selectedTabKind)) {
+                    SearchResultGridKind.Gallery -> {
+                        LazyVerticalStaggeredGrid(
+                            columns = ProfileGalleryGridCells,
+                            state = lazyListState,
+                            contentPadding = galleryContentPadding,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalItemSpacing = 8.dp,
+                            modifier = Modifier.fillMaxSize(),
+                        ) {
+                            searchResultContent(
+                                state = state,
+                                onSelectHashtag = state::commitSearch,
+                                onUserClick = { user -> state.recordSelectedUserByKey(user.key) },
+                            )
+                        }
                     }
-                }
-            } else {
-                FlareScrollBar(lazyListState) {
-                    LazyStatusVerticalStaggeredGrid(
-                        modifier = Modifier.fillMaxWidth().weight(1f),
-                        state = lazyListState,
-                        contentPadding = contentPadding,
-                    ) {
-                        searchResultContent(
-                            state = state,
-                            onSelectHashtag = state::commitSearch,
-                            onUserClick = { user -> state.recordSelectedUserByKey(user.key) },
-                        )
+
+                    SearchResultGridKind.Cards -> {
+                        LazyVerticalStaggeredGrid(
+                            columns = StaggeredGridCells.Adaptive(320.dp),
+                            state = lazyListState,
+                            contentPadding = galleryContentPadding,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalItemSpacing = 8.dp,
+                            modifier = Modifier.fillMaxSize(),
+                        ) {
+                            searchResultContent(
+                                state = state,
+                                onSelectHashtag = state::commitSearch,
+                                onUserClick = { user -> state.recordSelectedUserByKey(user.key) },
+                            )
+                        }
+                    }
+
+                    SearchResultGridKind.Timeline -> {
+                        LazyStatusVerticalStaggeredGrid(
+                            modifier = Modifier.fillMaxSize(),
+                            state = lazyListState,
+                            contentPadding = contentPadding,
+                        ) {
+                            searchResultContent(
+                                state = state,
+                                onSelectHashtag = state::commitSearch,
+                                onUserClick = { user -> state.recordSelectedUserByKey(user.key) },
+                            )
+                        }
                     }
                 }
             }
@@ -380,13 +418,14 @@ internal fun SearchAutoSuggestionField(
     modifier: Modifier = Modifier,
 ) {
     val uriHandler = LocalUriHandler.current
-    LaunchedEffect(accountType, suggestions) {
-        suggestions.updateAccountType(accountType)
+    val currentSuggestions by rememberUpdatedState(suggestions)
+    LaunchedEffect(accountType) {
+        currentSuggestions.updateAccountType(accountType)
     }
-    LaunchedEffect(textState, suggestions) {
+    LaunchedEffect(textState) {
         snapshotFlow { textState.text.toString() }
             .distinctUntilChanged()
-            .collect(suggestions::updateDraftQuery)
+            .collect { query -> currentSuggestions.updateDraftQuery(query) }
     }
     val trimmedQuery = normalizeSearchQuery(textState.text)
     val sections =
