@@ -80,6 +80,9 @@
     <string name="compose_close_confirm_message">You have unsaved changes. Save this as a draft before closing?</string>
     <string name="compose_save_draft">Save</string>
     <string name="compose_close_discard">Discard</string>
+    <string name="compose_post">Post</string>
+    <string name="compose_alt_add">+ ALT</string>
+    <string name="compose_language_fallback">Lang</string>
     <string name="status_insight_title">Post insight</string>
     <string name="profile_insight_title">Profile insight</string>
     <string name="profile_blocked_gate_title">Blocked profile</string>
@@ -700,6 +703,8 @@
 
     <string name="emoji_picker_recent">Recent</string>
     <string name="emoji_picker_search">Search</string>
+    <string name="emoji_picker_category_all">All</string>
+    <string name="emoji_picker_category_other">Other</string>
 
     <string name="podcast_host">Host</string>
     <string name="podcast_title">Podcast</string>

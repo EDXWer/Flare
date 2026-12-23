@@ -43,12 +43,12 @@ struct ComposeScreen: View {
     let draftGroupId: String?
     let prefill: ComposePrefill?
     @FocusState private var keyboardFocused: Bool
-    @FocusState private var cwKeyboardFocused: Bool
     @State private var presenter: KotlinPresenter<ComposeState>
     @State private var viewModel = ComposeContentViewModel()
     @State private var mediaViewModel = MediaViewModel()
     @State private var imageInput = ComposeImageInput()
     @State private var uiTextView: UITextView?
+    @State private var cwTextFieldRef = ComposeTextFieldBox()
     @State private var pendingCursor: Int?
     @State private var initialTextApplied = false
     @State private var prefillApplied = false
@@ -56,28 +56,19 @@ struct ComposeScreen: View {
     @State private var showDraftSheet = false
     @State private var showDraftConfirmation = false
     @State private var showAccountPicker = false
+    @State private var shouldFocusFirstPollChoice = false
+    @State private var shouldFocusCW = false
+    @State private var maxTextLength: Int?
 
     var body: some View {
-        VStack(
-            spacing: 8
-        ) {
-            accountSelectionView
-            ScrollView {
-                VStack(
-                    spacing: 8
-                ) {
-                    if viewModel.enableContentWarning {
-                        TextField(text: $viewModel.contentWarning) {
-                            Text("compose_cw_placeholder")
-                        }
-                        .foregroundStyle(FlarePrimaryTextStyle())
-                        .textFieldStyle(.plain)
-                        .textInputAutocapitalization(.sentences)
-                        .keyboardType(.twitter)
-                        .focused($cwKeyboardFocused)
-                        Divider()
-                    }
-                    
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                ComposeCollapsibleBanner(isExpanded: viewModel.enableContentWarning) {
+                    contentWarningBanner
+                        .padding(.bottom, 12)
+                }
+
+                VStack(alignment: .leading, spacing: 14) {
                     TextEditor(text: $viewModel.text)
                         .foregroundStyle(FlarePrimaryTextStyle())
                         .font(.body)
@@ -90,7 +81,7 @@ struct ComposeScreen: View {
                             imageInput.install(on: textView)
                             applyCursorIfPossible()
                         }
-                        .frame(minHeight: 120)
+                        .frame(minHeight: 140)
                         .focused($keyboardFocused)
                         .overlay(alignment: .topLeading) {
                             if viewModel.text.isEmpty {
@@ -104,57 +95,81 @@ struct ComposeScreen: View {
                         .onAppear {
                             requestDefaultFocus()
                         }
-                    Spacer()
-                    if mediaViewModel.items.count > 0 {
-                        ScrollView(.horizontal) {
-                            HStack {
-                                ForEach(mediaViewModel.items) { item in
-                                    ComposeMediaItemView(item: item, mediaViewModel: mediaViewModel)
-                                }
-                            }
-                        }
-                        .onDrop(of: [.image, .text], isTargeted: nil) { providers in
-                            mediaViewModel.importDrop(providers, insert: insertDroppedText)
-                            return true
-                        }
-                        StateView(state: presenter.state.composeConfig) { config in
-                            if let media = config.media, media.canSensitive {
-                                Toggle(isOn: $mediaViewModel.sensitive, label: {
-                                    Text("compose_media_mark_sensitive")
-                                })
-                            }
-                        }
+
+                    if !mediaViewModel.items.isEmpty {
+                        mediaSection
                     }
+
                     if viewModel.pollViewModel.enabled {
                         ComposePollSection(
                             viewModel: viewModel.pollViewModel,
-                            config: presenter.state.pollConfig
+                            config: presenter.state.pollConfig,
+                            autoFocusFirstChoice: shouldFocusFirstPollChoice,
+                            onDidAutoFocusFirstChoice: {
+                                shouldFocusFirstPollChoice = false
+                            },
+                            onReturnToContent: {
+                                uiTextView?.becomeFirstResponder()
+                                keyboardFocused = true
+                            }
                         )
+                        .transition(.opacity)
                     }
+
                     if let replyState = presenter.state.replyState,
                        case .success(let reply) = onEnum(of: replyState),
                        let content = reply.data.timelineContentPost {
                         ComposeReferenceStatusPreview(data: content)
                     }
                 }
-                .padding(.horizontal)
+                .animation(.smooth(duration: 0.22), value: viewModel.pollViewModel.enabled)
             }
-            .scrollIndicators(.hidden)
-            .safeAreaInset(edge: .bottom) {
-                composeActionBar
-                    .flareTextBackground(nil)
-                    .padding()
-                    .backport
-                    .glassEffect(.regular, in: .capsule, fallbackBackground: .regularMaterial)
-                    .padding()
-            }
-            
+            .padding(.horizontal, 16)
+            .padding(.top, 8)
+            .padding(.bottom, 16)
+        }
+        .scrollIndicators(.hidden)
+        .scrollDismissesKeyboard(.interactively)
+        .onDrop(of: [.image, .text], isTargeted: nil) { providers in
+            mediaViewModel.importDrop(providers, insert: insertDroppedText)
+            return true
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            composeActionBar
+                .flareTextBackground(nil)
+                .padding(.horizontal, 16)
+                .padding(.top, 6)
+                .padding(.bottom, 8)
         }
         .flareTextBackground(.flareSystemBackground)
+        .interactiveDismissDisabled(hasDraftContent)
+        .task(id: composeConfigTaskID) {
+            guard case .success(let config) = onEnum(of: presenter.state.composeConfig),
+                  let textConfig = config.data.text else {
+                maxTextLength = nil
+                return
+            }
+            for await length in textConfig.maxLength {
+                maxTextLength = Int(truncating: length)
+            }
+        }
+        .task(id: shouldFocusCW) {
+            guard shouldFocusCW, viewModel.enableContentWarning else { return }
+            try? await Task.sleep(for: .milliseconds(250))
+            guard !Task.isCancelled, shouldFocusCW, viewModel.enableContentWarning else { return }
+            shouldFocusCW = false
+            cwTextFieldRef.value?.becomeFirstResponder()
+        }
         .onAppear {
             let currentPresenter = presenter
             let content = viewModel
-            mediaViewModel.imagesAllowed = { currentPresenter.state.mediaEnabled && !content.pollViewModel.enabled }
+            let mediaVM = mediaViewModel
+            mediaViewModel.imagesAllowed = { [weak mediaVM] in
+                guard let mediaVM else { return false }
+                return currentPresenter.state.mediaEnabled &&
+                    !content.pollViewModel.enabled &&
+                    mediaVM.items.count < Int(currentPresenter.state.mediaMaxCount)
+            }
             mediaViewModel.onError = { error in
                 SwiftInAppNotification.shared.onError(message: .compose, throwable: KotlinThrowable(message: error.localizedDescription))
             }
@@ -194,7 +209,7 @@ struct ComposeScreen: View {
         .onChange(of: viewModel.enableContentWarning ? viewModel.contentWarning : nil, initial: true) { _, newValue in
             presenter.state.setSpoilerText(value: newValue)
         }
-        .onChange(of: viewModel.text) { oldValue, newValue in
+        .onChange(of: viewModel.text) { _, newValue in
             presenter.state.setText(value: newValue)
         }
         .onChange(of: keyboardFocused) { _, isFocused in
@@ -211,14 +226,7 @@ struct ComposeScreen: View {
         .toolbarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) {
-                switch onEnum(of: presenter.state.composeStatus) {
-                case .none:
-                    Text("compose_title_new")
-                case .quote:
-                    Text("compose_title_quote")
-                case .reply:
-                    Text("compose_title_reply")
-                }
+                headerIdentityControl
             }
             ToolbarItem(placement: .cancellationAction) {
                 Button {
@@ -244,11 +252,12 @@ struct ComposeScreen: View {
                             saveDraft(shouldDismiss: true)
                         }
                     }
-                    Button("Cancel", role: .cancel) {
+                    Button("compose_discard_draft", role: .destructive) {
                         dismiss()
                     }
+                    Button("Cancel", role: .cancel) {}
                 } message: {
-                    Text("Save your current content as a draft before leaving?")
+                    Text("compose_save_draft_prompt")
                 }
             }
             if presenter.state.showDraft {
@@ -279,11 +288,215 @@ struct ComposeScreen: View {
         }
     }
 
+    private var composeTitleKey: LocalizedStringKey {
+        switch onEnum(of: presenter.state.composeStatus) {
+        case .none:
+            "compose_title_new"
+        case .quote:
+            "compose_title_quote"
+        case .reply:
+            "compose_title_reply"
+        }
+    }
+
+    private var headerIdentityControl: some View {
+        let selected = successProfiles(from: presenter.state.selectedUsers)
+        let accounts = successProfiles(from: presenter.state.accountUsers)
+        let canSwitch = accounts.count > 1 || (!accounts.isEmpty && selected.isEmpty)
+
+        return Group {
+            if accounts.isEmpty {
+                Text(composeTitleKey)
+                    .font(.headline)
+            } else {
+                Button {
+                    guard canSwitch else { return }
+                    showAccountPicker.toggle()
+                } label: {
+                    VStack(spacing: 1) {
+                        Text(composeTitleKey)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+
+                        HStack(spacing: 4) {
+                            if !selected.isEmpty {
+                                ComposeHeaderAvatarStack(users: selected)
+                            }
+                            Text(headerAccountSummary(selected: selected))
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                            if canSwitch {
+                                Image(systemName: "chevron.down")
+                                    .font(.system(size: 8.5, weight: .bold))
+                                    .foregroundStyle(.tertiary)
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(!canSwitch)
+                .accessibilityElement(children: .combine)
+                .if(canSwitch) { view in
+                    view
+                        .accessibilityLabel(
+                            Text(
+                                String(
+                                    localized: "compose_select_accounts",
+                                    defaultValue: "Select posting accounts"
+                                )
+                            )
+                        )
+                        .accessibilityValue(Text(selected.map { $0.handle.display }.joined(separator: ", ")))
+                }
+                .popover(isPresented: $showAccountPicker, arrowEdge: .top) {
+                    ComposeAccountPickerSheet(
+                        accounts: accounts,
+                        selected: selected,
+                        onToggleAccount: { user in
+                            presenter.state.selectAccount(accountKey: user.key)
+                        },
+                        onDone: {
+                            showAccountPicker = false
+                        }
+                    )
+                }
+            }
+        }
+    }
+
+    private func headerAccountSummary(selected: [UiProfile]) -> String {
+        guard let first = selected.first else {
+            return String(
+                localized: "compose_select_accounts",
+                defaultValue: "Select posting accounts"
+            )
+        }
+        if selected.count == 1 {
+            return first.handle.display
+        }
+        return "\(first.handle.display) +\(selected.count - 1)"
+    }
+
+    private var contentWarningBanner: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.subheadline)
+                .foregroundStyle(.orange)
+
+            ComposeSingleLineTextField(
+                text: $viewModel.contentWarning,
+                placeholder: String(localized: "compose_cw_placeholder"),
+                textStyle: .subheadline,
+                returnKeyType: .next,
+                onBind: { field in
+                    cwTextFieldRef.value = field
+                },
+                onUnbind: { field in
+                    if cwTextFieldRef.value === field {
+                        cwTextFieldRef.value = nil
+                    }
+                },
+                onSubmit: {
+                    uiTextView?.becomeFirstResponder()
+                    keyboardFocused = true
+                }
+            )
+
+            Button {
+                shouldFocusCW = false
+                uiTextView?.becomeFirstResponder()
+                keyboardFocused = true
+                viewModel.contentWarning = ""
+                viewModel.enableContentWarning = false
+            } label: {
+                Image(systemName: "xmark.circle.fill")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .frame(width: 28, height: 28)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(Text("Cancel"))
+        }
+        .padding(.leading, 12)
+        .padding(.trailing, 8)
+        .padding(.vertical, 9)
+        .background(
+            Color.orange.opacity(0.10),
+            in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+        )
+        .overlay {
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(Color.orange.opacity(0.24), lineWidth: 0.5)
+        }
+    }
+
+    private var mediaSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 10) {
+                    ForEach(mediaViewModel.items) { item in
+                        ComposeMediaItemView(item: item, mediaViewModel: mediaViewModel)
+                    }
+                }
+            }
+            .scrollClipDisabled()
+
+            StateView(state: presenter.state.composeConfig) { config in
+                if let media = config.media, media.canSensitive {
+                    Toggle(isOn: $mediaViewModel.sensitive) {
+                        Label {
+                            Text("compose_media_mark_sensitive")
+                                .font(.subheadline)
+                        } icon: {
+                            Image(systemName: "eye.slash")
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(
+                        Color(.secondarySystemBackground),
+                        in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    )
+                }
+            }
+        }
+    }
+
+    private var supportsMedia: Bool {
+        presenter.state.mediaEnabled
+    }
+
+    private var canAcceptMedia: Bool {
+        supportsMedia &&
+        !viewModel.pollViewModel.enabled &&
+        mediaViewModel.items.count < Int(presenter.state.mediaMaxCount)
+    }
+
+    private var supportsPoll: Bool {
+        presenter.state.pollMaxOptions != nil || viewModel.pollViewModel.enabled
+    }
+
+    private var canTogglePoll: Bool {
+        viewModel.pollViewModel.enabled ||
+        (presenter.state.pollMaxOptions != nil && mediaViewModel.items.isEmpty)
+    }
+
     private var composeActionBar: some View {
         ComposeActionBarContent(
             isPollEnabled: viewModel.pollViewModel.enabled,
-            hasMedia: !mediaViewModel.items.isEmpty,
-            canAddPoll: presenter.state.pollMaxOptions != nil,
+            isContentWarningEnabled: viewModel.enableContentWarning,
+            showMediaControl: supportsMedia,
+            isMediaEnabled: canAcceptMedia,
+            showPollControl: supportsPoll,
+            isPollActionEnabled: canTogglePoll,
             canUseContentWarning: presenter.state.contentWarningEnabled,
             visibility: composeVisibility,
             allVisibilities: composeVisibilities,
@@ -294,19 +507,31 @@ struct ComposeScreen: View {
             selectedLanguages: $viewModel.languages,
             maxLanguageSelectionCount: languageMaxCount,
             remainingTextLength: remainingTextLength,
+            maxTextLength: maxTextLength,
+            style: .floatingGlass,
             onTogglePoll: {
-                withAnimation {
-                    viewModel.togglePoll()
-                }
-            },
-            onToggleContentWarning: {
-                withAnimation {
-                    viewModel.toggleContentWarning()
-                    if viewModel.enableContentWarning {
-                        cwKeyboardFocused = true
-                    } else {
+                shouldFocusCW = false
+                if viewModel.pollViewModel.enabled {
+                    shouldFocusFirstPollChoice = false
+                    if cwTextFieldRef.value?.isFirstResponder != true {
+                        uiTextView?.becomeFirstResponder()
                         keyboardFocused = true
                     }
+                } else {
+                    shouldFocusFirstPollChoice = true
+                }
+                viewModel.togglePoll()
+            },
+            onToggleContentWarning: {
+                if viewModel.enableContentWarning {
+                    shouldFocusCW = false
+                    uiTextView?.becomeFirstResponder()
+                    keyboardFocused = true
+                    viewModel.enableContentWarning = false
+                } else {
+                    shouldFocusFirstPollChoice = false
+                    shouldFocusCW = true
+                    viewModel.enableContentWarning = true
                 }
             },
             onSelectVisibility: setVisibility,
@@ -322,122 +547,58 @@ struct ComposeScreen: View {
 
     @ViewBuilder
     private var composeMediaPicker: some View {
-        if presenter.state.mediaEnabled {
-            PhotosPicker(
-                selection: Binding(get: {
-                    mediaViewModel.selectedItems
-                }, set: { value in
-                    mediaViewModel.selectedItems = value
-                    mediaViewModel.update()
-                }),
-                maxSelectionCount: mediaViewModel.maxSize,
-                matching: .any(of: [.images, .videos, .livePhotos]),
-                // Preserve original GIFs and videos; destination validation rejects unsupported formats.
-                preferredItemEncoding: .current
-            ) {
-                Image(fontAwesome: .image)
-            }
-            .accessibilityLabel(
-                Text(
-                    String(
-                        localized: "compose_add_media",
-                        defaultValue: "Add image or video"
-                    )
-                )
-            )
-        }
-    }
-
-    private var accountSelectionView: some View {
-        let selected = successProfiles(from: presenter.state.selectedUsers)
-        let accounts = successProfiles(from: presenter.state.accountUsers)
-
-        return HStack {
-            if !accounts.isEmpty {
-                Button {
-                    showAccountPicker.toggle()
-                } label: {
-                    HStack(spacing: 8) {
-                        if !selected.isEmpty {
-                            accountAvatarStack(users: selected)
-                        }
-                        Image(fontAwesome: .plus)
-                            .resizable()
-                            .scaledToFit()
-                            .frame(width: 14, height: 14)
-                            .padding(8)
-                            .background(Circle().fill(Color(.tertiarySystemBackground)))
-                    }
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 4)
-                    .flareTextBackground(.flareSecondarySystemBackground)
-                    .background(Color(.secondarySystemBackground))
-                    .clipShape(Capsule())
+        if supportsMedia {
+            if canAcceptMedia {
+                PhotosPicker(
+                    selection: Binding(get: {
+                        mediaViewModel.selectedItems
+                    }, set: { value in
+                        mediaViewModel.selectedItems = value
+                        mediaViewModel.update()
+                    }),
+                    maxSelectionCount: mediaViewModel.maxSize,
+                    matching: .any(of: [.images, .videos, .livePhotos]),
+                    // Preserve original GIFs and videos; destination validation rejects unsupported formats.
+                    preferredItemEncoding: .current
+                ) {
+                    Image(systemName: "photo")
+                        .foregroundStyle(Color.primary)
+                        .frame(width: 36, height: 36)
+                        .contentShape(Circle())
                 }
-                .buttonStyle(.plain)
                 .accessibilityLabel(
                     Text(
                         String(
-                            localized: "compose_select_accounts",
-                            defaultValue: "Select posting accounts"
+                            localized: "compose_add_media",
+                            defaultValue: "Add image or video"
                         )
                     )
                 )
-                .popover(isPresented: $showAccountPicker, arrowEdge: .top) {
-                    accountPickerPopover(selected: selected, accounts: accounts)
+            } else {
+                Button {} label: {
+                    Image(systemName: "photo")
+                        .foregroundStyle(Color.primary.opacity(0.35))
+                        .frame(width: 36, height: 36)
+                        .contentShape(Circle())
                 }
-            }
-            Spacer()
-        }
-        .padding(.horizontal)
-    }
-
-    private func accountPickerPopover(
-        selected: [UiProfile],
-        accounts: [UiProfile]
-    ) -> some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 4) {
-                ForEach(accounts, id: \.accountPickerKey) { user in
-                    accountPickerButton(
-                        user: user,
-                        isSelected: selected.containsAccount(user)
+                .disabled(true)
+                .accessibilityLabel(
+                    Text(
+                        String(
+                            localized: "compose_add_media",
+                            defaultValue: "Add image or video"
+                        )
                     )
-                }
+                )
             }
-            .padding(8)
         }
-        .frame(idealWidth: 340, idealHeight: 420)
-        .presentationDetents([.medium, .large])
     }
 
-    private func accountPickerButton(
-        user: UiProfile,
-        isSelected: Bool
-    ) -> some View {
-        Button {
-            presenter.state.selectAccount(accountKey: user.key)
-        } label: {
-            HStack(spacing: 10) {
-                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                    .font(.title3)
-                    .foregroundStyle(isSelected ? Color.accentColor : Color.secondary)
-                    .frame(width: 24)
-                accountPickerRow(user: user)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 8)
-            .background(
-                isSelected ? Color.accentColor.opacity(0.12) : Color.clear,
-                in: RoundedRectangle(cornerRadius: 8, style: .continuous)
-            )
-            .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+    private var composeConfigTaskID: ObjectIdentifier? {
+        guard case .success(let config) = onEnum(of: presenter.state.composeConfig) else {
+            return nil
         }
-        .buttonStyle(.plain)
-        .accessibilityValue(
-            Text(isSelected ? String(localized: "selected") : String(localized: "not_selected"))
-        )
+        return ObjectIdentifier(config.data)
     }
 
     private func successProfiles<T>(from state: UiState<T>) -> [UiProfile] {
@@ -453,43 +614,6 @@ struct ComposeScreen: View {
         }
     }
 
-    private func accountAvatarStack(users: [UiProfile]) -> some View {
-        HStack(spacing: -8) {
-            ForEach(Array(users.enumerated()), id: \.element.accountPickerKey) { _, user in
-                accountAvatar(user: user, size: 34)
-            }
-        }
-    }
-
-    private func accountAvatar(user: UiProfile, size: CGFloat) -> some View {
-        ZStack(alignment: .bottomTrailing) {
-            AvatarView(data: user.avatar)
-                .scaledToFit()
-                .frame(width: size, height: size)
-                .clipShape(Circle())
-                .overlay(Circle().stroke(Color(.systemBackground), lineWidth: 2))
-            TabIcon(icon: user.platformIcon, size: size * 0.34)
-                .padding(3)
-                .background(Color(.systemBackground))
-                .clipShape(Circle())
-                .shadow(color: Color.black.opacity(0.16), radius: 1, x: 0, y: 1)
-        }
-        .frame(width: size, height: size)
-    }
-
-    private func accountPickerRow(user: UiProfile) -> some View {
-        Label {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(user.handle.display)
-                Text(user.key.host)
-                    .font(.caption)
-                    .flareSecondaryText()
-            }
-        } icon: {
-            accountAvatar(user: user, size: 24)
-        }
-    }
-    
     private func applyCursorIfPossible() {
         guard uiTextView != nil, pendingCursor != nil else { return }
         DispatchQueue.main.async {
@@ -533,9 +657,12 @@ struct ComposeScreen: View {
             applyCursorIfPossible()
         }
     }
-    
+
     private func insert(_ s: String) {
-        guard let textView = uiTextView else { return }
+        guard let textView = uiTextView else {
+            viewModel.text += s
+            return
+        }
 
         if textView.markedTextRange != nil { return }
 
@@ -551,7 +678,7 @@ struct ComposeScreen: View {
         textView.selectedRange = NSRange(location: newLocation, length: 0)
         textView.scrollRangeToVisible(NSRange(location: max(0, newLocation - 1), length: 1))
     }
-    
+
     private func insertDroppedText(_ text: String) {
         guard let textView = uiTextView else {
             viewModel.text += text
@@ -577,7 +704,7 @@ struct ComposeScreen: View {
         viewModel.hasDraftContent ||
         !mediaViewModel.items.isEmpty || mediaViewModel.hasPendingImports
     }
-    
+
     private func send() {
         mediaViewModel.dispatchWhenReady({ completed in
             presenter.state.send(data: getComposeData()) { completed($0.boolValue) }
@@ -595,12 +722,14 @@ struct ComposeScreen: View {
     }
 
     private func applyDraft(_ draft: UiDraft) {
+        shouldFocusCW = false
+        shouldFocusFirstPollChoice = false
         viewModel.applyDraft(draft)
         mediaViewModel.sensitive = draft.data.sensitive
         mediaViewModel.restore(draftMedias: draft.medias)
         requestComposerFocus()
     }
-    
+
     private func getMedia() -> [ComposeData.Media] {
         return mediaViewModel.items.compactMap { item in
             let file: FileItem
@@ -614,6 +743,7 @@ struct ComposeScreen: View {
             return .init(file: file, altText: item.altText.isEmpty ? nil : item.altText)
         }
     }
+
     private func getVisibility() -> UiTimelineV2.PostVisibility? {
         presenter.state.visibility
     }
@@ -657,9 +787,206 @@ struct ComposeScreen: View {
         }
         .presentationDetents([.medium, .large])
     }
-
 }
 
+@MainActor
+private final class ComposeTextFieldBox {
+    weak var value: ComposeFocusableTextField?
+}
+
+private struct ComposeCollapsibleBanner<Content: View>: View {
+    let isExpanded: Bool
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        CollapsibleBannerLayout(progress: isExpanded ? 1 : 0) {
+            content()
+                .opacity(isExpanded ? 1 : 0)
+                .accessibilityHidden(!isExpanded)
+        }
+        .clipped()
+        .allowsHitTesting(isExpanded)
+        .animation(.smooth(duration: 0.24), value: isExpanded)
+    }
+}
+
+private struct CollapsibleBannerLayout: Layout {
+    var progress: CGFloat
+
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let child = subviews.first else { return .zero }
+        let size = child.sizeThatFits(proposal)
+        return CGSize(width: size.width, height: max(0, size.height * progress))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let child = subviews.first else { return }
+        let size = child.sizeThatFits(proposal)
+        let y = bounds.minY - size.height * (1 - progress)
+        child.place(
+            at: CGPoint(x: bounds.minX, y: y),
+            anchor: .topLeading,
+            proposal: ProposedViewSize(width: bounds.width, height: size.height)
+        )
+    }
+}
+
+private struct ComposeHeaderAvatarStack: View {
+    let users: [UiProfile]
+
+    private var visibleUsers: [UiProfile] {
+        Array(users.prefix(3))
+    }
+
+    private var overflowCount: Int {
+        max(0, users.count - visibleUsers.count)
+    }
+
+    var body: some View {
+        HStack(spacing: -5) {
+            ForEach(visibleUsers, id: \.accountPickerKey) { user in
+                AvatarView(data: user.avatar)
+                    .scaledToFill()
+                    .frame(width: 16, height: 16)
+                    .clipShape(Circle())
+                    .overlay(Circle().stroke(Color(.systemBackground), lineWidth: 1.5))
+            }
+            if overflowCount > 0 {
+                Text("+\(overflowCount)")
+                    .font(.system(size: 8.5, weight: .bold))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 4)
+                    .frame(height: 16)
+                    .background(Color(.tertiarySystemFill), in: Capsule())
+                    .overlay(Capsule().stroke(Color(.systemBackground), lineWidth: 1.5))
+            }
+        }
+    }
+}
+
+private struct ComposeAccountPickerSheet: View {
+    let accounts: [UiProfile]
+    let selected: [UiProfile]
+    let onToggleAccount: (UiProfile) -> Void
+    let onDone: () -> Void
+
+    @State private var orderedKeys: [String]
+
+    init(
+        accounts: [UiProfile],
+        selected: [UiProfile],
+        onToggleAccount: @escaping (UiProfile) -> Void,
+        onDone: @escaping () -> Void
+    ) {
+        self.accounts = accounts
+        self.selected = selected
+        self.onToggleAccount = onToggleAccount
+        self.onDone = onDone
+        let selectedList = accounts.filter { selected.containsAccount($0) }
+        let unselectedList = accounts.filter { !selected.containsAccount($0) }
+        _orderedKeys = State(initialValue: (selectedList + unselectedList).map(\.accountPickerKey))
+    }
+
+    private var orderedAccounts: [UiProfile] {
+        guard !orderedKeys.isEmpty else { return accounts }
+        let byKey = Dictionary(
+            accounts.map { ($0.accountPickerKey, $0) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        let known = orderedKeys.compactMap { byKey[$0] }
+        let knownSet = Set(orderedKeys)
+        let extras = accounts.filter { !knownSet.contains($0.accountPickerKey) }
+        return known + extras
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    ForEach(orderedAccounts, id: \.accountPickerKey) { user in
+                        let isSelected = selected.containsAccount(user)
+                        Button {
+                            onToggleAccount(user)
+                        } label: {
+                            HStack(spacing: 12) {
+                                ComposeAccountAvatar(user: user, size: 36)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(user.handle.display)
+                                        .font(.body)
+                                        .foregroundStyle(.primary)
+                                        .lineLimit(1)
+                                    Text(user.key.host)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                }
+                                Spacer(minLength: 8)
+                                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                                    .font(.title3)
+                                    .foregroundStyle(isSelected ? Color.accentColor : Color(.tertiaryLabel))
+                                    .contentTransition(.symbolEffect(.replace))
+                                    .animation(.snappy(duration: 0.24), value: isSelected)
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .tint(.primary)
+                        .accessibilityLabel(Text(user.handle.display))
+                        .accessibilityValue(
+                            Text(isSelected ? String(localized: "selected") : String(localized: "not_selected"))
+                        )
+                        .listRowInsets(EdgeInsets(top: 8, leading: 14, bottom: 8, trailing: 14))
+                    }
+                }
+            }
+            .listStyle(.insetGrouped)
+            .navigationTitle(
+                Text(
+                    String(
+                        localized: "compose_select_accounts",
+                        defaultValue: "Select posting accounts"
+                    )
+                )
+            )
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("done") {
+                        onDone()
+                    }
+                }
+            }
+        }
+        .frame(idealWidth: 340, idealHeight: 420)
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+    }
+}
+
+private struct ComposeAccountAvatar: View {
+    let user: UiProfile
+    let size: CGFloat
+
+    var body: some View {
+        ZStack(alignment: .bottomTrailing) {
+            AvatarView(data: user.avatar)
+                .scaledToFill()
+                .frame(width: size, height: size)
+                .clipShape(Circle())
+                .overlay(Circle().stroke(Color(.systemBackground), lineWidth: 1.5))
+            TabIcon(icon: user.platformIcon, size: size * 0.36)
+                .foregroundStyle(.primary)
+                .padding(2.5)
+                .background(Color(.systemBackground), in: Circle())
+                .shadow(color: Color.black.opacity(0.14), radius: 1, x: 0, y: 0.5)
+        }
+        .frame(width: size, height: size)
+    }
+}
 
 extension UiDraftStatus {
     fileprivate var title: String {
@@ -688,7 +1015,6 @@ extension UiDraftStatus {
         }
     }
 }
-
 
 extension ComposeScreen {
     init(
@@ -725,33 +1051,82 @@ struct ComposeMediaItemView: View {
     @State private var showAltTextEditor = false
 
     var body: some View {
-        Group {
+        ZStack {
             if let image = item.image {
-                Image(uiImage: image).resizable().scaledToFill()
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
             } else if let error = item.loadError {
-                VStack {
+                VStack(spacing: 4) {
                     Image(systemName: "exclamationmark.triangle")
-                    Text(verbatim: error).font(.caption).lineLimit(3)
+                        .foregroundStyle(.orange)
+                    Text(verbatim: error)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(3)
+                        .multilineTextAlignment(.center)
                 }
+                .padding(8)
             } else if item.isReady {
-                Image(systemName: item.type == .video ? "video.fill" : "photo").font(.largeTitle)
+                Image(systemName: item.type == .video ? "video.fill" : "photo")
+                    .font(.title2)
+                    .foregroundStyle(.secondary)
             } else {
                 ProgressView()
             }
         }
-        .frame(width: 128, height: 128)
-        .cornerRadius(8)
+        .frame(width: 116, height: 116)
+        .background(Color(.secondarySystemBackground))
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .accessibilityLabel(Text(verbatim: mediaDescription))
+        .overlay {
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
+        }
+        .overlay(alignment: .topTrailing) {
+            Button {
+                withAnimation(.snappy) {
+                    mediaViewModel.remove(item: item)
+                }
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 22, height: 22)
+                    .background(Color.black.opacity(0.62), in: Circle())
+                    .padding(6)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(Text("delete"))
+        }
         .overlay(alignment: .bottomLeading) {
-            if mediaViewModel.enableAltText && !item.altText.isEmpty {
-                Text("ALT")
-                    .font(.caption2)
-                    .bold()
-                    .foregroundStyle(.black)
-                    .padding(.horizontal, 4)
-                    .padding(.vertical, 2)
-                    .background(.white.opacity(0.8))
-                    .clipShape(RoundedRectangle(cornerRadius: 4))
-                    .padding(4)
+            if mediaViewModel.enableAltText {
+                let hasAlt = !item.altText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                Button {
+                    showAltTextEditor = true
+                } label: {
+                    HStack(spacing: 3) {
+                        if hasAlt {
+                            Text(verbatim: "ALT")
+                            Image(systemName: "checkmark")
+                                .font(.system(size: 8.5, weight: .bold))
+                        } else {
+                            Text(verbatim: "+ ALT")
+                        }
+                    }
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(hasAlt ? Color.white : Color.white.opacity(0.92))
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 3)
+                    .background(
+                        hasAlt ? Color.accentColor.opacity(0.92) : Color.black.opacity(0.58),
+                        in: Capsule()
+                    )
+                    .padding(6)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text("Edit Description"))
             }
         }
         .onTapGesture {
@@ -760,18 +1135,6 @@ struct ComposeMediaItemView: View {
             }
         }
         .contextMenu {
-            Button(action: {
-                withAnimation {
-                    mediaViewModel.remove(item: item)
-                }
-            }, label: {
-                Label {
-                    Text("delete")
-                } icon: {
-                    Image(fontAwesome: .trash)
-                }
-            })
-
             if mediaViewModel.enableAltText {
                 Button {
                     showAltTextEditor = true
@@ -779,11 +1142,18 @@ struct ComposeMediaItemView: View {
                     Label("Edit Description", systemImage: "pencil")
                 }
             }
+
+            Button(role: .destructive) {
+                withAnimation(.snappy) {
+                    mediaViewModel.remove(item: item)
+                }
+            } label: {
+                Label("delete", systemImage: "trash")
+            }
         }
         .sheet(isPresented: $showAltTextEditor) {
             AltTextEditSheet(item: item, maxLength: mediaViewModel.altTextMaxLength)
         }
-        .accessibilityLabel(Text(verbatim: mediaDescription))
     }
 
     private var mediaDescription: String {

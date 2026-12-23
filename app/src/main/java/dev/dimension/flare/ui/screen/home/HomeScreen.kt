@@ -65,8 +65,11 @@ import dev.dimension.flare.model.AccountType
 import dev.dimension.flare.ui.common.OnNewIntent
 import dev.dimension.flare.ui.common.isLoginCallbackDeepLink
 import dev.dimension.flare.ui.component.AvatarComponent
+import dev.dimension.flare.ui.component.COMPOSE_FAB_SHARED_KEY
 import dev.dimension.flare.ui.component.FAIcon
+import dev.dimension.flare.ui.component.FullScreenDialogOverlayHost
 import dev.dimension.flare.ui.component.InAppNotificationComponent
+import dev.dimension.flare.ui.component.LocalFullScreenDialogOverlayHost
 import dev.dimension.flare.ui.component.NavigationSuiteScaffold2
 import dev.dimension.flare.ui.component.RichText
 import dev.dimension.flare.ui.component.TabIcon
@@ -152,264 +155,293 @@ internal fun HomeScreen(afterInit: () -> Unit) {
                 NavigationSuiteScaffoldDefaults.calculateFromAdaptiveInfo(
                     currentWindowAdaptiveInfoV2(),
                 )
-            Box {
-                NavigationSuiteScaffold2(
-                    wideNavigationRailState = state.wideNavigationRailState,
-                    modifier = Modifier.fillMaxSize(),
-                    layoutType = layoutType,
-                    showFab =
-                        state.canComposeState.takeSuccess() == true &&
-                            state.topLevelBackStack.takeSuccess()?.currentKey is Route.Home,
-                    onFabClicked = {
-                        state.navigate(Route.Compose.New)
-                    },
-                    navigationSuiteColors =
-                        NavigationSuiteDefaults.colors(
-                            navigationBarContainerColor = MaterialTheme.colorScheme.surface,
-                        ),
-                    railHeader = {
-                        if (layoutType == NavigationSuiteType.NavigationRail) {
-                            IconButton(
-                                onClick = {
-                                    state.openDrawer()
-                                },
-                                modifier =
-                                    Modifier
-                                        .padding(
-                                            horizontal = 24.dp,
-                                        ).padding(top = 12.dp, bottom = 4.dp),
-                            ) {
-                                FAIcon(
-                                    imageVector = FontAwesomeIcons.Solid.Bars,
-                                    contentDescription = stringResource(R.string.open_navigation_menu),
-                                )
-                            }
+            val topLevelBackStack = state.topLevelBackStack.takeSuccess()
+            val currentBackStackKey = topLevelBackStack?.currentKey
+            val underlyingBackStackKey =
+                topLevelBackStack?.backStack?.let { stack ->
+                    stack.getOrNull(stack.lastIndex - 1)
+                }
+            val fullScreenDialogOverlayHost = remember { FullScreenDialogOverlayHost() }
+            val isComposeFabTargetVisible =
+                fullScreenDialogOverlayHost.isSharedBoundsTargetVisible(COMPOSE_FAB_SHARED_KEY)
+            val useSharedFabTransform =
+                fullScreenDialogOverlayHost.isSharedBoundsActive(COMPOSE_FAB_SHARED_KEY)
+            val isOpeningComposeFromHome =
+                currentBackStackKey == Route.Compose.New && underlyingBackStackKey is Route.Home
+            val showPhoneFab =
+                state.canComposeState.takeSuccess() == true &&
+                    (currentBackStackKey is Route.Home || isOpeningComposeFromHome) &&
+                    !isComposeFabTargetVisible
+            val homeUriHandler =
+                remember {
+                    object : UriHandler {
+                        override fun openUri(uri: String) {
+                            state.deeplinkPresenter.handle(uri)
+                        }
+                    }
+                }
+            CompositionLocalProvider(
+                LocalFullScreenDialogOverlayHost provides fullScreenDialogOverlayHost,
+                LocalUriHandler provides homeUriHandler,
+                LocalScrollToTopRegistry provides state.scrollToTopRegistry,
+            ) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    NavigationSuiteScaffold2(
+                        wideNavigationRailState = state.wideNavigationRailState,
+                        modifier = Modifier.fillMaxSize(),
+                        layoutType = layoutType,
+                        showFab = showPhoneFab,
+                        useSharedFabTransform = useSharedFabTransform,
+                        onFabClicked = {
+                            state.navigate(Route.Compose.New)
+                        },
+                        navigationSuiteColors =
+                            NavigationSuiteDefaults.colors(
+                                navigationBarContainerColor = MaterialTheme.colorScheme.surface,
+                            ),
+                        railHeader = {
+                            if (layoutType == NavigationSuiteType.NavigationRail) {
+                                IconButton(
+                                    onClick = {
+                                        state.openDrawer()
+                                    },
+                                    modifier =
+                                        Modifier
+                                            .padding(
+                                                horizontal = 24.dp,
+                                            ).padding(top = 12.dp, bottom = 4.dp),
+                                ) {
+                                    FAIcon(
+                                        imageVector = FontAwesomeIcons.Solid.Bars,
+                                        contentDescription = stringResource(R.string.open_navigation_menu),
+                                    )
+                                }
 
-                            if (layoutType == NavigationSuiteType.NavigationRail &&
-                                state.canComposeState.takeSuccess() == true
-                            ) {
-                                SharedTransitionLayout {
-                                    AnimatedContent(
-                                        state.wideNavigationRailState.currentValue,
-                                        modifier = Modifier.padding(horizontal = 20.dp),
-                                    ) { railState ->
-                                        when (railState) {
-                                            WideNavigationRailValue.Collapsed -> {
-                                                FloatingActionButton(
-                                                    onClick = {
-                                                        state.navigate(Route.Compose.New)
-                                                    },
-                                                    elevation =
-                                                        FloatingActionButtonDefaults.elevation(
-                                                            defaultElevation = 0.dp,
-                                                        ),
-                                                    modifier =
-                                                        Modifier
-                                                            .sharedElement(
-                                                                rememberSharedContentState(key = "compose"),
-                                                                animatedVisibilityScope = this@AnimatedContent,
+                                if (layoutType == NavigationSuiteType.NavigationRail &&
+                                    state.canComposeState.takeSuccess() == true
+                                ) {
+                                    SharedTransitionLayout {
+                                        AnimatedContent(
+                                            state.wideNavigationRailState.currentValue,
+                                            modifier = Modifier.padding(horizontal = 20.dp),
+                                        ) { railState ->
+                                            when (railState) {
+                                                WideNavigationRailValue.Collapsed -> {
+                                                    FloatingActionButton(
+                                                        onClick = {
+                                                            state.navigate(Route.Compose.New)
+                                                        },
+                                                        elevation =
+                                                            FloatingActionButtonDefaults.elevation(
+                                                                defaultElevation = 0.dp,
                                                             ),
-                                                ) {
-                                                    FAIcon(
-                                                        imageVector = FontAwesomeIcons.Solid.Pen,
-                                                        contentDescription = stringResource(id = R.string.compose_title),
-                                                    )
-                                                }
-                                            }
-
-                                            WideNavigationRailValue.Expanded -> {
-                                                ExtendedFloatingActionButton(
-                                                    onClick = {
-                                                        state.navigate(Route.Compose.New)
-                                                    },
-                                                    icon = {
+                                                        modifier =
+                                                            Modifier
+                                                                .sharedElement(
+                                                                    rememberSharedContentState(key = "compose"),
+                                                                    animatedVisibilityScope = this@AnimatedContent,
+                                                                ),
+                                                    ) {
                                                         FAIcon(
                                                             imageVector = FontAwesomeIcons.Solid.Pen,
-                                                            contentDescription =
-                                                                stringResource(
-                                                                    id = R.string.compose_title,
-                                                                ),
+                                                            contentDescription = stringResource(id = R.string.compose_title),
                                                         )
-                                                    },
-                                                    text = {
-                                                        Text(text = stringResource(id = R.string.compose_title))
-                                                    },
-                                                    elevation =
-                                                        FloatingActionButtonDefaults.elevation(
-                                                            defaultElevation = 0.dp,
-                                                        ),
-                                                    modifier =
-                                                        Modifier
-                                                            .fillMaxWidth()
-                                                            .sharedElement(
-                                                                rememberSharedContentState(key = "compose"),
-                                                                animatedVisibilityScope = this@AnimatedContent,
+                                                    }
+                                                }
+
+                                                WideNavigationRailValue.Expanded -> {
+                                                    ExtendedFloatingActionButton(
+                                                        onClick = {
+                                                            state.navigate(Route.Compose.New)
+                                                        },
+                                                        icon = {
+                                                            FAIcon(
+                                                                imageVector = FontAwesomeIcons.Solid.Pen,
+                                                                contentDescription =
+                                                                    stringResource(
+                                                                        id = R.string.compose_title,
+                                                                    ),
+                                                            )
+                                                        },
+                                                        text = {
+                                                            Text(text = stringResource(id = R.string.compose_title))
+                                                        },
+                                                        elevation =
+                                                            FloatingActionButtonDefaults.elevation(
+                                                                defaultElevation = 0.dp,
                                                             ),
-                                                )
+                                                        modifier =
+                                                            Modifier
+                                                                .fillMaxWidth()
+                                                                .sharedElement(
+                                                                    rememberSharedContentState(key = "compose"),
+                                                                    animatedVisibilityScope = this@AnimatedContent,
+                                                                ),
+                                                    )
+                                                }
                                             }
                                         }
                                     }
                                 }
                             }
-                        }
-                    },
-                    navigationSuiteItems = {
-                        tabs.forEach { tab ->
-                            item(
-                                selected = currentRoute == tab.route,
-                                onClick = {
-                                    if (currentRoute == tab.route) {
-                                        state.scrollToTopRegistry.scrollToTop()
-                                    } else {
-                                        state.navigate(tab.route)
-                                    }
-                                },
-                                icon = {
-                                    FAIcon(
-                                        imageVector = tab.icon,
-                                        contentDescription = stringResource(id = tab.title),
-                                    )
-                                },
-                                label = {
-                                    Text(
-                                        text = stringResource(id = tab.title),
-                                    )
-                                },
-                                badge =
-                                    if (tab == HomeTabsPresenter.State.HomeTabs.Notifications) {
-                                        {
-                                            if (state.notificationState.count > 0) {
-                                                Badge {
-                                                    Text(text = state.notificationState.count.toString())
-                                                }
-                                            }
-                                        }
-                                    } else {
-                                        null
-                                    },
-                                onLongClick =
-                                    if (tab == HomeTabsPresenter.State.HomeTabs.Home) {
-                                        {
-                                            hapticFeedback.performHapticFeedback(
-                                                HapticFeedbackType.LongPress,
-                                            )
-                                            state.navigate(Route.AccountSelection)
-                                        }
-                                    } else {
-                                        null
-                                    },
-                            )
-                        }
-                    },
-                    secondaryItems = {
-                        if (layoutType != NavigationSuiteType.NavigationBar) {
-                            item(
-                                selected = currentRoute is Route.DraftBox,
-                                onClick = {
-                                    state.navigate(Route.DraftBox)
-                                },
-                                icon = {
-                                    FAIcon(
-                                        imageVector = FontAwesomeIcons.Solid.PenToSquare,
-                                        contentDescription = stringResource(id = R.string.draft_box_title),
-                                    )
-                                },
-                                label = {
-                                    Text(text = stringResource(id = R.string.draft_box_title))
-                                },
-                            )
-                            item(
-                                selected = currentRoute is Route.Rss.Sources,
-                                onClick = {
-                                    state.navigate(Route.Rss.Sources)
-                                },
-                                icon = {
-                                    FAIcon(
-                                        imageVector = FontAwesomeIcons.Solid.SquareRss,
-                                        contentDescription = stringResource(id = R.string.settings_rss_management_title),
-                                    )
-                                },
-                                label = {
-                                    Text(text = stringResource(id = R.string.settings_rss_management_title))
-                                },
-                            )
-                            item(
-                                selected = currentRoute is Route.Settings.LocalHistory,
-                                onClick = {
-                                    state.navigate(Route.Settings.LocalHistory)
-                                },
-                                icon = {
-                                    FAIcon(
-                                        imageVector = FontAwesomeIcons.Solid.ClockRotateLeft,
-                                        contentDescription = stringResource(id = R.string.settings_local_history_title),
-                                    )
-                                },
-                                label = {
-                                    Text(text = stringResource(id = R.string.settings_local_history_title))
-                                },
-                            )
-                            if (state.aiAgentEnabled) {
+                        },
+                        navigationSuiteItems = {
+                            tabs.forEach { tab ->
                                 item(
-                                    selected = currentRoute is Route.Settings.AgentHistory,
+                                    selected = currentRoute == tab.route,
                                     onClick = {
-                                        state.navigate(Route.Settings.AgentHistory)
+                                        if (currentRoute == tab.route) {
+                                            state.scrollToTopRegistry.scrollToTop()
+                                        } else {
+                                            state.navigate(tab.route)
+                                        }
                                     },
                                     icon = {
                                         FAIcon(
-                                            imageVector = FontAwesomeIcons.Solid.Robot,
-                                            contentDescription = stringResource(id = R.string.agent_history_title),
+                                            imageVector = tab.icon,
+                                            contentDescription = stringResource(id = tab.title),
                                         )
                                     },
                                     label = {
-                                        Text(text = stringResource(id = R.string.agent_history_title))
+                                        Text(
+                                            text = stringResource(id = tab.title),
+                                        )
                                     },
+                                    badge =
+                                        if (tab == HomeTabsPresenter.State.HomeTabs.Notifications) {
+                                            {
+                                                if (state.notificationState.count > 0) {
+                                                    Badge {
+                                                        Text(text = state.notificationState.count.toString())
+                                                    }
+                                                }
+                                            }
+                                        } else {
+                                            null
+                                        },
+                                    onLongClick =
+                                        if (tab == HomeTabsPresenter.State.HomeTabs.Home) {
+                                            {
+                                                hapticFeedback.performHapticFeedback(
+                                                    HapticFeedbackType.LongPress,
+                                                )
+                                                state.navigate(Route.AccountSelection)
+                                            }
+                                        } else {
+                                            null
+                                        },
                                 )
                             }
-                        }
-                        state.secondaryTabsState.onSuccess { secondaryTabs ->
-                            secondaryTabs.forEach { item ->
-                                expandableItem(
+                        },
+                        secondaryItems = {
+                            if (layoutType != NavigationSuiteType.NavigationBar) {
+                                item(
+                                    selected = currentRoute is Route.DraftBox,
+                                    onClick = {
+                                        state.navigate(Route.DraftBox)
+                                    },
                                     icon = {
-                                        item.user.onSuccess {
-                                            AvatarComponent(it.avatar)
-                                        }
+                                        FAIcon(
+                                            imageVector = FontAwesomeIcons.Solid.PenToSquare,
+                                            contentDescription = stringResource(id = R.string.draft_box_title),
+                                        )
                                     },
                                     label = {
-                                        Column {
-                                            item.user.onSuccess {
-                                                RichText(it.name)
-                                                Text(
-                                                    it.handle.display,
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                )
-                                            }
-                                        }
+                                        Text(text = stringResource(id = R.string.draft_box_title))
                                     },
-                                    children = {
-                                        item.tabs.forEach {
-                                            val direction = getDirection(it)
-                                            if (direction != null) {
-                                                item(
-                                                    selected = currentRoute == direction,
-                                                    onClick = {
-                                                        if (currentRoute == direction) {
-                                                            state.scrollToTopRegistry.scrollToTop()
-                                                        } else {
-                                                            state.navigate(direction)
-                                                        }
-                                                    },
-                                                    icon = {
-                                                        TabIcon(
-                                                            icon = it.icon.asType(),
-                                                            title = it.title.asText(),
-                                                            iconOnly = true,
-                                                        )
-                                                    },
-                                                    label = {
-                                                        dev.dimension.flare.ui.component.Text(
-                                                            text = it.title.asText(),
-                                                        )
-                                                    },
+                                )
+                                item(
+                                    selected = currentRoute is Route.Rss.Sources,
+                                    onClick = {
+                                        state.navigate(Route.Rss.Sources)
+                                    },
+                                    icon = {
+                                        FAIcon(
+                                            imageVector = FontAwesomeIcons.Solid.SquareRss,
+                                            contentDescription = stringResource(id = R.string.settings_rss_management_title),
+                                        )
+                                    },
+                                    label = {
+                                        Text(text = stringResource(id = R.string.settings_rss_management_title))
+                                    },
+                                )
+                                item(
+                                    selected = currentRoute is Route.Settings.LocalHistory,
+                                    onClick = {
+                                        state.navigate(Route.Settings.LocalHistory)
+                                    },
+                                    icon = {
+                                        FAIcon(
+                                            imageVector = FontAwesomeIcons.Solid.ClockRotateLeft,
+                                            contentDescription = stringResource(id = R.string.settings_local_history_title),
+                                        )
+                                    },
+                                    label = {
+                                        Text(text = stringResource(id = R.string.settings_local_history_title))
+                                    },
+                                )
+                                if (state.aiAgentEnabled) {
+                                    item(
+                                        selected = currentRoute is Route.Settings.AgentHistory,
+                                        onClick = {
+                                            state.navigate(Route.Settings.AgentHistory)
+                                        },
+                                        icon = {
+                                            FAIcon(
+                                                imageVector = FontAwesomeIcons.Solid.Robot,
+                                                contentDescription = stringResource(id = R.string.agent_history_title),
+                                            )
+                                        },
+                                        label = {
+                                            Text(text = stringResource(id = R.string.agent_history_title))
+                                        },
+                                    )
+                                }
+                            }
+                            state.secondaryTabsState.onSuccess { secondaryTabs ->
+                                secondaryTabs.forEach { item ->
+                                    expandableItem(
+                                        icon = {
+                                            item.user.onSuccess {
+                                                AvatarComponent(it.avatar)
+                                            }
+                                        },
+                                        label = {
+                                            Column {
+                                                item.user.onSuccess {
+                                                    RichText(it.name)
+                                                    Text(
+                                                        it.handle.display,
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                    )
+                                                }
+                                            }
+                                        },
+                                        children = {
+                                            item.tabs.forEach {
+                                                val direction = getDirection(it)
+                                                if (direction != null) {
+                                                    item(
+                                                        selected = currentRoute == direction,
+                                                        onClick = {
+                                                            if (currentRoute == direction) {
+                                                                state.scrollToTopRegistry.scrollToTop()
+                                                            } else {
+                                                                state.navigate(direction)
+                                                            }
+                                                        },
+                                                        icon = {
+                                                            TabIcon(
+                                                                icon = it.icon.asType(),
+                                                                title = it.title.asText(),
+                                                                iconOnly = true,
+                                                            )
+                                                        },
+                                                        label = {
+                                                            dev.dimension.flare.ui.component.Text(
+                                                                text = it.title.asText(),
+                                                            )
+                                                        },
 //                                                badge =
 //                                                    if (it is AllNotificationTabItem) {
 //                                                        {
@@ -422,106 +454,95 @@ internal fun HomeScreen(afterInit: () -> Unit) {
 //                                                    } else {
 //                                                        null
 //                                                    },
-                                                )
+                                                    )
+                                                }
                                             }
-                                        }
-                                    },
-                                )
+                                        },
+                                    )
+                                }
                             }
-                        }
-                    },
-                    footerItems = {
-                        if (layoutType == NavigationSuiteType.NavigationBar) {
-                            item(
-                                selected = currentRoute is Route.DraftBox,
-                                onClick = {
-                                    state.navigate(Route.DraftBox)
-                                },
-                                icon = {
-                                    FAIcon(
-                                        imageVector = FontAwesomeIcons.Solid.PenToSquare,
-                                        contentDescription = stringResource(id = R.string.draft_box_title),
-                                    )
-                                },
-                                label = {
-                                    Text(text = stringResource(id = R.string.draft_box_title))
-                                },
-                            )
-                            item(
-                                selected = currentRoute is Route.Rss.Sources,
-                                onClick = {
-                                    state.navigate(Route.Rss.Sources)
-                                },
-                                icon = {
-                                    FAIcon(
-                                        imageVector = FontAwesomeIcons.Solid.SquareRss,
-                                        contentDescription = stringResource(id = R.string.settings_rss_management_title),
-                                    )
-                                },
-                                label = {
-                                    Text(text = stringResource(id = R.string.settings_rss_management_title))
-                                },
-                            )
-                            item(
-                                selected = currentRoute is Route.Settings.LocalHistory,
-                                onClick = {
-                                    state.navigate(Route.Settings.LocalHistory)
-                                },
-                                icon = {
-                                    FAIcon(
-                                        imageVector = FontAwesomeIcons.Solid.ClockRotateLeft,
-                                        contentDescription = stringResource(id = R.string.settings_local_history_title),
-                                    )
-                                },
-                                label = {
-                                    Text(text = stringResource(id = R.string.settings_local_history_title))
-                                },
-                            )
-                            if (state.aiAgentEnabled) {
+                        },
+                        footerItems = {
+                            if (layoutType == NavigationSuiteType.NavigationBar) {
                                 item(
-                                    selected = currentRoute is Route.Settings.AgentHistory,
+                                    selected = currentRoute is Route.DraftBox,
                                     onClick = {
-                                        state.navigate(Route.Settings.AgentHistory)
+                                        state.navigate(Route.DraftBox)
                                     },
                                     icon = {
                                         FAIcon(
-                                            imageVector = FontAwesomeIcons.Solid.Robot,
-                                            contentDescription = stringResource(id = R.string.agent_history_title),
+                                            imageVector = FontAwesomeIcons.Solid.PenToSquare,
+                                            contentDescription = stringResource(id = R.string.draft_box_title),
                                         )
                                     },
                                     label = {
-                                        Text(text = stringResource(id = R.string.agent_history_title))
+                                        Text(text = stringResource(id = R.string.draft_box_title))
                                     },
                                 )
-                            }
-                        }
-                        item(
-                            selected = currentRoute is Route.Settings.Main,
-                            onClick = {
-                                state.navigate(Route.Settings.Main)
-                            },
-                            icon = {
-                                FAIcon(
-                                    imageVector = FontAwesomeIcons.Solid.Gear,
-                                    contentDescription = stringResource(id = R.string.settings_title),
+                                item(
+                                    selected = currentRoute is Route.Rss.Sources,
+                                    onClick = {
+                                        state.navigate(Route.Rss.Sources)
+                                    },
+                                    icon = {
+                                        FAIcon(
+                                            imageVector = FontAwesomeIcons.Solid.SquareRss,
+                                            contentDescription = stringResource(id = R.string.settings_rss_management_title),
+                                        )
+                                    },
+                                    label = {
+                                        Text(text = stringResource(id = R.string.settings_rss_management_title))
+                                    },
                                 )
-                            },
-                            label = {
-                                Text(text = stringResource(id = R.string.settings_title))
-                            },
-                        )
-                    },
-                ) {
-                    CompositionLocalProvider(
-                        LocalUriHandler provides
-                            remember {
-                                object : UriHandler {
-                                    override fun openUri(uri: String) {
-                                        state.deeplinkPresenter.handle(uri)
-                                    }
+                                item(
+                                    selected = currentRoute is Route.Settings.LocalHistory,
+                                    onClick = {
+                                        state.navigate(Route.Settings.LocalHistory)
+                                    },
+                                    icon = {
+                                        FAIcon(
+                                            imageVector = FontAwesomeIcons.Solid.ClockRotateLeft,
+                                            contentDescription = stringResource(id = R.string.settings_local_history_title),
+                                        )
+                                    },
+                                    label = {
+                                        Text(text = stringResource(id = R.string.settings_local_history_title))
+                                    },
+                                )
+                                if (state.aiAgentEnabled) {
+                                    item(
+                                        selected = currentRoute is Route.Settings.AgentHistory,
+                                        onClick = {
+                                            state.navigate(Route.Settings.AgentHistory)
+                                        },
+                                        icon = {
+                                            FAIcon(
+                                                imageVector = FontAwesomeIcons.Solid.Robot,
+                                                contentDescription = stringResource(id = R.string.agent_history_title),
+                                            )
+                                        },
+                                        label = {
+                                            Text(text = stringResource(id = R.string.agent_history_title))
+                                        },
+                                    )
                                 }
-                            },
-                        LocalScrollToTopRegistry provides state.scrollToTopRegistry,
+                            }
+                            item(
+                                selected = currentRoute is Route.Settings.Main,
+                                onClick = {
+                                    state.navigate(Route.Settings.Main)
+                                },
+                                icon = {
+                                    FAIcon(
+                                        imageVector = FontAwesomeIcons.Solid.Gear,
+                                        contentDescription = stringResource(id = R.string.settings_title),
+                                    )
+                                },
+                                label = {
+                                    Text(text = stringResource(id = R.string.settings_title))
+                                },
+                            )
+                        },
                     ) {
                         Router(
                             backStack =
@@ -538,13 +559,14 @@ internal fun HomeScreen(afterInit: () -> Unit) {
                             onBack = state::goBack,
                         )
                     }
+                    fullScreenDialogOverlayHost.overlayContent?.invoke()
+                    InAppNotificationComponent(
+                        modifier = Modifier.align(Alignment.TopCenter),
+                        onRelogin = {
+                            state.navigate(Route.ServiceSelect.Relogin(it))
+                        },
+                    )
                 }
-                InAppNotificationComponent(
-                    modifier = Modifier.align(Alignment.TopCenter),
-                    onRelogin = {
-                        state.navigate(Route.ServiceSelect.Relogin(it))
-                    },
-                )
             }
         }.onLoading {
             SplashScreen()

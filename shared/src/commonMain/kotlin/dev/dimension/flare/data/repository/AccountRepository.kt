@@ -521,6 +521,7 @@ internal class AccountRepository internal constructor(
         cacheDatabase.emojiDao().clearHistoryByAccountType(
             AccountType.Specific(accountKey),
         )
+        cacheDatabase.emojiHistoryCache.clear(AccountType.Specific(accountKey))
         cacheDatabase.messageDao().clearMessageTimeline(
             AccountType.Specific(accountKey),
         )
