@@ -115,7 +115,7 @@ internal suspend fun PagingTimelineDao.getTimelineItemsInCurrentTransaction(
     return hydrateTimelineRows(pagingKey, orderedRoots)
 }
 
-private suspend fun PagingTimelineDao.hydrateTimelineRows(
+internal suspend fun PagingTimelineDao.hydrateTimelineRows(
     pagingKey: String,
     roots: List<DbTimelineRootRow>,
 ): List<DbPagingTimelineWithStatus> {
@@ -240,6 +240,25 @@ private suspend fun PagingTimelineDao.hydrateTimelineRows(
     }
 }
 
+internal suspend fun PagingTimelineDao.getHydratedItemInCurrentTransaction(
+    pagingKey: String,
+    accountType: DbAccountType,
+): DbPagingTimelineWithStatus? {
+    val root = getTimelineRootRow(pagingKey, accountType) ?: return null
+    return hydrateTimelineRows(pagingKey, listOf(root)).firstOrNull()
+}
+
+internal data class DbTimelineRootMeta(
+    val timelineId: String,
+    val statusId: String,
+    val sortId: Long,
+    val isGap: Boolean,
+    val messageRenderHash: Int?,
+    val semanticReferenceSignature: Long,
+    val presentationReferenceSignature: Long,
+    val contentRevision: Long,
+)
+
 @Dao
 @DaoReturnTypeConverters(ReaderFirstPagingSourceDaoReturnTypeConverter::class)
 internal interface PagingTimelineDao {
@@ -265,7 +284,7 @@ internal interface PagingTimelineDao {
     @Query(
         TIMELINE_WITH_STATUS_QUERY +
             "WHERE DbPagingTimeline.pagingKey = :pagingKey " +
-            "ORDER BY DbPagingTimeline.sortId " +
+            "ORDER BY DbPagingTimeline.sortId, DbPagingTimeline._id " +
             "LIMIT :limit OFFSET :offset",
     )
     suspend fun getTimelineRootRows(
@@ -273,6 +292,53 @@ internal interface PagingTimelineDao {
         offset: Int,
         limit: Int,
     ): List<DbTimelineRootRow>
+
+    @Query(
+        TIMELINE_WITH_STATUS_QUERY +
+            "WHERE DbPagingTimeline.pagingKey = :pagingKey " +
+            "AND DbPagingTimeline.sortId >= :afterSortId " +
+            "AND (DbPagingTimeline.sortId > :afterSortId OR DbPagingTimeline._id > :afterTimelineId) " +
+            "ORDER BY DbPagingTimeline.sortId, DbPagingTimeline._id " +
+            "LIMIT :limit",
+    )
+    suspend fun getTimelineRootRowsAfter(
+        pagingKey: String,
+        afterSortId: Long,
+        afterTimelineId: String,
+        limit: Int,
+    ): List<DbTimelineRootRow>
+
+    @Query(
+        TIMELINE_WITH_STATUS_QUERY +
+            "WHERE DbPagingTimeline.pagingKey = :pagingKey " +
+            "AND DbStatus.accountType = :accountType " +
+            "LIMIT 1",
+    )
+    suspend fun getTimelineRootRow(
+        pagingKey: String,
+        accountType: DbAccountType,
+    ): DbTimelineRootRow?
+
+    @Query(
+        "SELECT " +
+            "DbPagingTimeline._id AS timelineId, " +
+            "DbPagingTimeline.statusId AS statusId, " +
+            "DbPagingTimeline.sortId AS sortId, " +
+            "DbPagingTimeline.isGap AS isGap, " +
+            "DbPagingTimeline.messageRenderHash AS messageRenderHash, " +
+            "DbPagingTimeline.semanticReferenceSignature AS semanticReferenceSignature, " +
+            "DbPagingTimeline.presentationReferenceSignature AS presentationReferenceSignature, " +
+            "DbPagingTimeline.contentRevision AS contentRevision " +
+            "FROM DbPagingTimeline " +
+            "INNER JOIN DbStatus ON DbStatus.id = DbPagingTimeline.statusId " +
+            "WHERE DbPagingTimeline.pagingKey = :pagingKey " +
+            "AND DbStatus.accountType = :accountType " +
+            "LIMIT 1",
+    )
+    suspend fun getTimelineRootMeta(
+        pagingKey: String,
+        accountType: DbAccountType,
+    ): DbTimelineRootMeta?
 
     // An additional pagingKey predicate can make SQLite scan the whole timeline instead of seeking its primary keys.
     @Query(TIMELINE_WITH_STATUS_QUERY + "WHERE DbPagingTimeline._id IN (:timelineIds)")
@@ -324,12 +390,34 @@ internal interface PagingTimelineDao {
             "FROM DbPagingTimeline " +
             "INNER JOIN DbStatus ON DbStatus.id = DbPagingTimeline.statusId " +
             "WHERE DbPagingTimeline.pagingKey = :pagingKey " +
-            "ORDER BY DbPagingTimeline.sortId " +
+            "ORDER BY DbPagingTimeline.sortId, DbPagingTimeline._id " +
             "LIMIT :limit OFFSET :offset",
     )
     suspend fun getTimelinePageIdentities(
         pagingKey: String,
         offset: Int,
+        limit: Int,
+    ): List<DbTimelinePageIdentity>
+
+    @Query(
+        "SELECT " +
+            "DbPagingTimeline.statusId AS statusId, " +
+            "DbPagingTimeline._id AS timelineId, " +
+            "DbPagingTimeline.sortId AS sortId, " +
+            "DbPagingTimeline.messageRenderHash AS messageRenderHash, " +
+            "DbPagingTimeline.contentRevision AS contentRevision " +
+            "FROM DbPagingTimeline " +
+            "INNER JOIN DbStatus ON DbStatus.id = DbPagingTimeline.statusId " +
+            "WHERE DbPagingTimeline.pagingKey = :pagingKey " +
+            "AND DbPagingTimeline.sortId >= :afterSortId " +
+            "AND (DbPagingTimeline.sortId > :afterSortId OR DbPagingTimeline._id > :afterTimelineId) " +
+            "ORDER BY DbPagingTimeline.sortId, DbPagingTimeline._id " +
+            "LIMIT :limit",
+    )
+    suspend fun getTimelinePageIdentitiesAfter(
+        pagingKey: String,
+        afterSortId: Long,
+        afterTimelineId: String,
         limit: Int,
     ): List<DbTimelinePageIdentity>
 
@@ -339,10 +427,17 @@ internal interface PagingTimelineDao {
     @Query(
         "SELECT COUNT(*) FROM DbPagingTimeline " +
             "INNER JOIN DbStatus ON DbStatus.id = DbPagingTimeline.statusId " +
-            "WHERE DbPagingTimeline.pagingKey = :pagingKey AND DbPagingTimeline.sortId <= (" +
+            "WHERE DbPagingTimeline.pagingKey = :pagingKey " +
+            "AND DbPagingTimeline.sortId <= (" +
             "SELECT anchor.sortId FROM DbPagingTimeline AS anchor " +
             "INNER JOIN DbStatus AS status ON status.id = anchor.statusId " +
-            "WHERE anchor.pagingKey = :pagingKey AND anchor._id = :timelineId)",
+            "WHERE anchor.pagingKey = :pagingKey AND anchor._id = :timelineId) " +
+            "AND (" +
+            "DbPagingTimeline.sortId < (" +
+            "SELECT anchor.sortId FROM DbPagingTimeline AS anchor " +
+            "INNER JOIN DbStatus AS status ON status.id = anchor.statusId " +
+            "WHERE anchor.pagingKey = :pagingKey AND anchor._id = :timelineId) " +
+            "OR DbPagingTimeline._id <= :timelineId)",
     )
     suspend fun getTimelineSizeThrough(
         pagingKey: String,

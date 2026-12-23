@@ -72,6 +72,12 @@ internal interface StatusDao {
     @Query("SELECT id, contentFingerprint, renderHash FROM DbStatus WHERE id IN (:ids)")
     suspend fun getVersions(ids: List<String>): List<DbStatusVersion>
 
+    @Query("SELECT id, contentFingerprint, renderHash FROM DbStatus WHERE statusKey = :statusKey AND accountType = :accountType LIMIT 1")
+    suspend fun getVersionByKey(
+        statusKey: MicroBlogKey,
+        accountType: DbAccountType,
+    ): DbStatusVersion?
+
     @Query("SELECT id FROM DbStatus WHERE statusKey = :statusKey AND accountType = :accountType LIMIT 1")
     suspend fun getIdByKey(
         statusKey: MicroBlogKey,
