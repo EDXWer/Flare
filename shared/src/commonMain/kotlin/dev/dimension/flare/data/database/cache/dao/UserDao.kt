@@ -10,6 +10,7 @@ import androidx.room3.Transaction
 import dev.dimension.flare.data.database.ReaderFirstPagingSourceDaoReturnTypeConverter
 import dev.dimension.flare.data.database.cache.model.DbProfileTabs
 import dev.dimension.flare.data.database.cache.model.DbUser
+import dev.dimension.flare.data.database.cache.model.DbUserContent
 import dev.dimension.flare.data.database.cache.model.DbUserHistory
 import dev.dimension.flare.data.database.cache.model.DbUserHistoryWithUser
 import dev.dimension.flare.data.database.cache.model.DbUserRelation
@@ -27,11 +28,24 @@ internal interface UserDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAll(users: List<DbUser>)
 
-    @Query("UPDATE DbUser SET content = :content WHERE userKey = :userKey")
+    @Query("UPDATE DbUser SET content = :content, contentFingerprint = :contentFingerprint WHERE userKey = :userKey")
+    suspend fun updateStoredContent(
+        userKey: MicroBlogKey,
+        content: DbUserContent,
+        contentFingerprint: Long,
+    )
+
     suspend fun update(
         userKey: MicroBlogKey,
         content: UiProfile,
-    )
+    ) {
+        val storedContent = DbUserContent.encode(content)
+        updateStoredContent(
+            userKey = userKey,
+            content = storedContent,
+            contentFingerprint = storedContent.fingerprint,
+        )
+    }
 
     @Query("SELECT * FROM DbUser WHERE userKey IN (:userKeys)")
     fun findByKeys(userKeys: List<MicroBlogKey>): Flow<List<DbUser>>

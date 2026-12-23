@@ -49,7 +49,8 @@ internal suspend fun CacheDatabase.upsertUsers(users: List<DbUser>) {
 private const val USER_QUERY_BATCH_SIZE = 500
 
 private fun DbUser.mergeWith(existing: DbUser): DbUser =
-    copy(
+    DbUser(
+        userKey = userKey,
         name = name.ifBlank { existing.name },
         canonicalHandle = canonicalHandle.ifBlank { existing.canonicalHandle },
         host = host.ifBlank { existing.host },

@@ -44,8 +44,8 @@ internal data class DbPagingTimelineVersion(
     val statusId: String,
     val sortId: Long,
     val messageRenderHash: Int?,
-    val semanticReferenceSignature: String,
-    val presentationReferenceSignature: String,
+    val semanticReferenceSignature: Long,
+    val presentationReferenceSignature: Long,
     val contentRevision: Long,
     val _id: String,
 )
@@ -64,21 +64,23 @@ private const val TIMELINE_WITH_STATUS_QUERY =
         "DbPagingTimeline.statusId AS statusId, " +
         "DbPagingTimeline.sortId AS sortId, " +
         "DbPagingTimeline.isGap AS isGap, " +
-        "DbPagingTimeline.message AS message, " +
-        "DbPagingTimeline.notificationKey AS notificationKey, " +
-        "DbPagingTimeline.replyPreview AS replyPreview, " +
         "DbPagingTimeline.messageRenderHash AS messageRenderHash, " +
         "DbPagingTimeline.semanticReferenceSignature AS semanticReferenceSignature, " +
         "DbPagingTimeline.presentationReferenceSignature AS presentationReferenceSignature, " +
         "DbPagingTimeline.contentRevision AS contentRevision, " +
+        "DbPagingTimeline.notificationKey AS notificationKey, " +
+        "DbPagingTimeline.messageUserKey AS messageUserKey, " +
         "DbPagingTimeline._id AS _id, " +
+        "DbPagingTimeline.message AS message, " +
+        "DbPagingTimeline.replyPreview AS replyPreview, " +
+        "DbStatus.id AS status_id, " +
         "DbStatus.statusKey AS status_statusKey, " +
         "DbStatus.accountType AS status_accountType, " +
-        "DbStatus.content AS status_content, " +
         "DbStatus.contentFingerprint AS status_contentFingerprint, " +
         "DbStatus.renderHash AS status_renderHash, " +
-        "DbStatus.text AS status_text, " +
-        "DbStatus.id AS status_id " +
+        "DbStatus.authorUserKey AS status_authorUserKey, " +
+        "DbStatus.hasMultiUser AS status_hasMultiUser, " +
+        "DbStatus.content AS status_content " +
         "FROM DbPagingTimeline " +
         "INNER JOIN DbStatus ON DbStatus.id = DbPagingTimeline.statusId "
 
@@ -344,16 +346,18 @@ internal interface PagingTimelineDao {
     @Transaction
     @RewriteQueriesToDropUnusedColumns
     @Query(
-        "SELECT * FROM DbStatus " +
-            "WHERE DbStatus.text like :query",
+        "SELECT DbStatus.* FROM DbStatus " +
+            "INNER JOIN DbStatusSearch ON DbStatusSearch.statusId = DbStatus.id " +
+            "WHERE DbStatusSearch.text LIKE :query",
     )
     fun searchHistoryPagingSource(query: String): PagingSource<Int, DbStatusWithReference>
 
     @Transaction
     @RewriteQueriesToDropUnusedColumns
     @Query(
-        "SELECT * FROM DbStatus " +
-            "WHERE DbStatus.text LIKE :query ESCAPE '\\' " +
+        "SELECT DbStatus.* FROM DbStatus " +
+            "INNER JOIN DbStatusSearch ON DbStatusSearch.statusId = DbStatus.id " +
+            "WHERE DbStatusSearch.text LIKE :query ESCAPE '\\' " +
             "LIMIT :limit",
     )
     suspend fun searchCachedStatuses(
@@ -525,8 +529,17 @@ internal interface PagingTimelineDao {
     @Query("SELECT accountKeys FROM DbPagingKey WHERE pagingKey = :pagingKey")
     suspend fun getAccountKeys(pagingKey: String): String?
 
+    @Query("DELETE FROM DbStatusSearch WHERE statusId IN (SELECT statusId FROM DbPagingTimeline WHERE pagingKey = :pagingKey AND isGap = 1)")
+    suspend fun deleteGapSearch(pagingKey: String)
+
     @Query("DELETE FROM DbStatus WHERE id IN (SELECT statusId FROM DbPagingTimeline WHERE pagingKey = :pagingKey AND isGap = 1)")
-    suspend fun deleteGaps(pagingKey: String)
+    suspend fun deleteGapStatuses(pagingKey: String)
+
+    @Transaction
+    suspend fun deleteGaps(pagingKey: String) {
+        deleteGapSearch(pagingKey)
+        deleteGapStatuses(pagingKey)
+    }
 
     @Transaction
     suspend fun clearHomeTimeline(pagingKey: String) {

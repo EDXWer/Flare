@@ -195,7 +195,6 @@ class PluginPostWidgetDaoTest {
                         accountType = AccountType.Guest,
                         content = content,
                         renderHash = content.renderHash,
-                        text = null,
                     )
                 database.statusDao().insertNew(listOf(status))
                 database

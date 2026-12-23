@@ -7,6 +7,7 @@ import dev.dimension.flare.data.database.cache.model.DbPagingTimeline
 import dev.dimension.flare.data.database.cache.model.DbPagingTimelineWithStatus
 import dev.dimension.flare.data.database.cache.model.DbStatus
 import dev.dimension.flare.data.database.cache.model.DbStatusReference
+import dev.dimension.flare.data.database.cache.model.DbStatusSearch
 import dev.dimension.flare.data.database.cache.model.DbStatusWithReference
 import dev.dimension.flare.data.database.cache.model.DbTimelineItemPresentationReference
 import dev.dimension.flare.data.database.cache.model.DbTimelineItemPresentationType
@@ -30,6 +31,7 @@ internal suspend fun saveMissingStatuses(
         val ids = missing.mapTo(mutableSetOf()) { it.id }
         database.upsertStatusUsers(missing)
         database.statusDao().insertNew(missing)
+        syncStatusSearch(database, missing, deleteBlank = false)
         syncStatusReferences(
             database = database,
             rootStatusIds = ids.toList(),
@@ -51,9 +53,11 @@ private suspend fun saveToDatabaseInTransaction(
     val statusChanges = loadChangedStatuses(database, statuses)
     if (statusChanges.inserted.isNotEmpty()) {
         database.statusDao().insertNew(statusChanges.inserted)
+        syncStatusSearch(database, statusChanges.inserted, deleteBlank = false)
     }
     if (statusChanges.updated.isNotEmpty()) {
         database.statusDao().updateExisting(statusChanges.updated)
+        syncStatusSearch(database, statusChanges.updated, deleteBlank = true)
     }
 
     val timelines =
@@ -114,6 +118,25 @@ private suspend fun saveToDatabaseInTransaction(
 }
 
 private const val SQL_IN_BATCH_SIZE = 500
+
+private suspend fun syncStatusSearch(
+    database: CacheDatabase,
+    statuses: List<DbStatus>,
+    deleteBlank: Boolean,
+) {
+    val upserts = ArrayList<DbStatusSearch>(statuses.size)
+    val deletes = if (deleteBlank) ArrayList<String>() else null
+    statuses.forEach { status ->
+        val searchText = status.content.searchText
+        if (!searchText.isNullOrBlank()) {
+            upserts += DbStatusSearch(statusId = status.id, text = searchText)
+        } else {
+            deletes?.add(status.id)
+        }
+    }
+    upserts.chunked(SQL_IN_BATCH_SIZE).forEach { database.statusDao().upsertSearchAll(it) }
+    deletes?.chunked(SQL_IN_BATCH_SIZE)?.forEach { database.statusDao().deleteSearchByIds(it) }
+}
 
 private suspend fun CacheDatabase.upsertStatusUsers(statuses: List<DbStatus>) {
     val users = statuses.flatMap { it.content.usersInContent() }.distinctBy { it.key }

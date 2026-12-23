@@ -206,8 +206,11 @@ internal fun DbUser.applyOptimisticSubmission(
             bottomContent = updatedBottomContent,
         )
     if (updatedProfile == profile) return this
-    return copy(
+    return DbUser(
+        userKey = userKey,
         name = updatedProfile.name.raw,
+        canonicalHandle = canonicalHandle,
+        host = host,
         content = updatedProfile,
     )
 }

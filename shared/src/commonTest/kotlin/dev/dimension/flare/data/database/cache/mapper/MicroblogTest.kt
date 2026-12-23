@@ -4,6 +4,8 @@ import androidx.paging.PagingConfig
 import androidx.paging.PagingSource
 import androidx.paging.testing.TestPager
 import androidx.room3.Room
+import androidx.room3.useReaderConnection
+import androidx.sqlite.async.step
 import dev.dimension.flare.RobolectricTest
 import dev.dimension.flare.common.Locale
 import dev.dimension.flare.common.TestFormatter
@@ -141,8 +143,9 @@ class MicroblogTest : RobolectricTest() {
             assertNotNull(savedStatus)
             assertEquals(post.statusKey, savedStatus.content.statusKey)
             assertEquals("发布于 北京", assertIs<UiTimelineV2.Post>(savedStatus.content).authorSubtitle)
-            requireNotNull(savedStatus.text)
-            kotlin.test.assertTrue(savedStatus.text.contains("status text"))
+            val savedSearchText = db.statusSearchText(savedStatus.id)
+            requireNotNull(savedSearchText)
+            kotlin.test.assertTrue(savedSearchText.contains("status text"))
         }
 
     @Test
@@ -233,8 +236,9 @@ class MicroblogTest : RobolectricTest() {
             val savedStatus =
                 db.statusDao().get(statusKey, AccountType.Specific(accountKey)).first()
             assertNotNull(savedStatus)
-            requireNotNull(savedStatus.text)
-            assertTrue(savedStatus.text.contains("new status text"))
+            val savedSearchText = db.statusSearchText(savedStatus.id)
+            requireNotNull(savedSearchText)
+            assertTrue(savedSearchText.contains("new status text"))
         }
 
     @Test
@@ -2578,4 +2582,12 @@ class MicroblogTest : RobolectricTest() {
                 ),
         )
     }
+
+    private suspend fun CacheDatabase.statusSearchText(statusId: String): String? =
+        useReaderConnection { transactor ->
+            transactor.usePrepared("SELECT text FROM DbStatusSearch WHERE statusId = ?") { statement ->
+                statement.bindText(1, statusId)
+                if (statement.step()) statement.getText(0) else null
+            }
+        }
 }
