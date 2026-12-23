@@ -694,6 +694,401 @@ class BlueskyAccountProfileEditorTest {
             assertEquals(0, refreshCalls)
         }
 
+    @Test
+    fun queuedSavesWithSameInitialCidReconcileRecordAndSwapCid() =
+        runTest {
+            val pinnedPost =
+                buildJsonObject {
+                    put("uri", JsonPrimitive("at://$did/app.bsky.feed.post/123"))
+                    put("cid", JsonPrimitive("bafy-post"))
+                }
+            val existingAvatar =
+                buildJsonObject {
+                    put("\$type", JsonPrimitive("blob"))
+                    put("ref", buildJsonObject { put("\$link", JsonPrimitive("bafy-avatar-old")) })
+                    put("mimeType", JsonPrimitive("image/jpeg"))
+                    put("size", JsonPrimitive(111))
+                }
+            val rawRecord =
+                buildJsonObject {
+                    put("\$type", JsonPrimitive("app.bsky.actor.profile"))
+                    put("displayName", JsonPrimitive("Old Name"))
+                    put("description", JsonPrimitive("Old Bio"))
+                    put("avatar", existingAvatar)
+                    put("pinnedPost", pinnedPost)
+                }
+
+            val putBodies = mutableListOf<JsonObject>()
+            var currentServerCid = "bafy-c0"
+            var nextCidCounter = 1
+            var refreshCalls = 0
+            val engine =
+                MockEngine { request ->
+                    when (request.url.encodedPath) {
+                        "/xrpc/com.atproto.repo.getRecord" -> {
+                            respondJson(
+                                """
+                                {
+                                  "uri": "at://$did/app.bsky.actor.profile/self",
+                                  "cid": "$currentServerCid",
+                                  "value": $rawRecord
+                                }
+                                """.trimIndent(),
+                            )
+                        }
+
+                        "/xrpc/app.bsky.actor.getProfile" -> {
+                            respondJson(
+                                profileJson(
+                                    displayName = "Old Name",
+                                    description = "Old Bio",
+                                    avatar = "https://cdn.bsky.app/avatar.jpg",
+                                    banner = null,
+                                ),
+                            )
+                        }
+
+                        "/xrpc/com.atproto.repo.putRecord" -> {
+                            val body = request.jsonBody()
+                            putBodies += body
+                            val swap = body["swapRecord"]?.jsonPrimitive?.content
+                            if (swap != currentServerCid) {
+                                respondJson(
+                                    body = """{"error":"InvalidSwap","message":"Expected $currentServerCid got $swap"}""",
+                                    status = HttpStatusCode.BadRequest,
+                                )
+                            } else {
+                                currentServerCid = "bafy-c${nextCidCounter++}"
+                                respondJson("""{"uri":"at://$did/app.bsky.actor.profile/self","cid":"$currentServerCid"}""")
+                            }
+                        }
+
+                        else -> {
+                            error("Unexpected request: ${request.url.encodedPath}")
+                        }
+                    }
+                }
+
+            val editor = createEditor(engine, onProfileUpdated = { refreshCalls += 1 })
+            // Both drafts loaded while server is still at bafy-c0 (simulating reopening editor while save #1 is in flight).
+            val draft1 = editor.loadDraft()
+            val draft2 = editor.loadDraft()
+
+            // Save #1 updates bio and removes avatar.
+            editor.saveProfile(
+                draft = draft1,
+                submission =
+                    AccountProfileSubmission(
+                        displayName = "Old Name",
+                        bio = "Bio From Save 1",
+                        avatar = ProfileImageChange.Remove,
+                    ),
+            )
+            // Save #2 (from stale draft2) only updates displayName; bio stays "Old Bio" and avatar stays Unchanged.
+            editor.saveProfile(
+                draft = draft2,
+                submission =
+                    AccountProfileSubmission(
+                        displayName = "Name From Save 2",
+                        bio = "Old Bio",
+                        avatar = ProfileImageChange.Unchanged,
+                    ),
+            )
+
+            assertEquals(2, putBodies.size)
+            assertEquals("bafy-c0", putBodies[0].getValue("swapRecord").jsonPrimitive.content)
+            assertEquals("bafy-c1", putBodies[1].getValue("swapRecord").jsonPrimitive.content)
+
+            val secondRecord = putBodies[1].getValue("record").jsonObject
+            assertEquals("Name From Save 2", secondRecord.getValue("displayName").jsonPrimitive.content)
+            assertEquals("Bio From Save 1", secondRecord.getValue("description").jsonPrimitive.content)
+            assertFalse(secondRecord.containsKey("avatar"))
+            assertEquals(pinnedPost, secondRecord["pinnedPost"])
+            assertEquals(2, refreshCalls)
+        }
+
+    @Test
+    fun consecutiveSavesFromAfterSaveChainReconcileAcrossMultipleRevisions() =
+        runTest {
+            val rawRecord =
+                buildJsonObject {
+                    put("\$type", JsonPrimitive("app.bsky.actor.profile"))
+                    put("displayName", JsonPrimitive("Old"))
+                    put("description", JsonPrimitive("Old Bio"))
+                }
+
+            val putBodies = mutableListOf<JsonObject>()
+            var currentServerCid = "bafy-c0"
+            var nextCidCounter = 1
+            val engine =
+                MockEngine { request ->
+                    when (request.url.encodedPath) {
+                        "/xrpc/com.atproto.repo.getRecord" -> {
+                            respondJson(
+                                """
+                                {
+                                  "uri": "at://$did/app.bsky.actor.profile/self",
+                                  "cid": "$currentServerCid",
+                                  "value": $rawRecord
+                                }
+                                """.trimIndent(),
+                            )
+                        }
+
+                        "/xrpc/app.bsky.actor.getProfile" -> {
+                            respondJson(profileJson(displayName = "Old", description = "Old Bio", avatar = null, banner = null))
+                        }
+
+                        "/xrpc/com.atproto.repo.putRecord" -> {
+                            val body = request.jsonBody()
+                            putBodies += body
+                            val swap = body["swapRecord"]?.jsonPrimitive?.content
+                            assertEquals(currentServerCid, swap)
+                            currentServerCid = "bafy-c${nextCidCounter++}"
+                            respondJson("""{"uri":"at://$did/app.bsky.actor.profile/self","cid":"$currentServerCid"}""")
+                        }
+
+                        else -> {
+                            error("Unexpected request: ${request.url.encodedPath}")
+                        }
+                    }
+                }
+
+            val editor = createEditor(engine)
+            val draft0 = editor.loadDraft()
+
+            // Save #1: displayName "Old" -> "Name 1"
+            editor.saveProfile(
+                draft = draft0,
+                submission = AccountProfileSubmission(displayName = "Name 1", bio = "Old Bio"),
+            )
+
+            // Simulates AccountEditFormSession.afterSave(): updated slot values, original opaqueState (bafy-c0).
+            val draft1 =
+                draft0.copy(
+                    displayName = draft0.displayName?.copy(value = "Name 1"),
+                )
+            // Save #2: bio "Old Bio" -> "Bio 2"
+            editor.saveProfile(
+                draft = draft1,
+                submission = AccountProfileSubmission(displayName = "Name 1", bio = "Bio 2"),
+            )
+
+            // Save #3: displayName reverted "Name 1" -> "Old", still carrying original opaqueState (bafy-c0).
+            val draft2 =
+                draft1.copy(
+                    bio = draft1.bio?.copy(value = "Bio 2"),
+                )
+            editor.saveProfile(
+                draft = draft2,
+                submission = AccountProfileSubmission(displayName = "Old", bio = "Bio 2"),
+            )
+
+            assertEquals(3, putBodies.size)
+            assertEquals("bafy-c0", putBodies[0].getValue("swapRecord").jsonPrimitive.content)
+            assertEquals("bafy-c1", putBodies[1].getValue("swapRecord").jsonPrimitive.content)
+            assertEquals("bafy-c2", putBodies[2].getValue("swapRecord").jsonPrimitive.content)
+
+            val record2 = putBodies[1].getValue("record").jsonObject
+            assertEquals("Name 1", record2.getValue("displayName").jsonPrimitive.content)
+            assertEquals("Bio 2", record2.getValue("description").jsonPrimitive.content)
+
+            val record3 = putBodies[2].getValue("record").jsonObject
+            assertEquals("Old", record3.getValue("displayName").jsonPrimitive.content)
+            assertEquals("Bio 2", record3.getValue("description").jsonPrimitive.content)
+        }
+
+    @Test
+    fun brandNewAccountConsecutiveSavesReconcileFromNullSwapCidToCreatedCid() =
+        runTest {
+            val putBodies = mutableListOf<JsonObject>()
+            var currentServerCid: String? = null
+            var nextCidCounter = 1
+            val engine =
+                MockEngine { request ->
+                    when (request.url.encodedPath) {
+                        "/xrpc/com.atproto.repo.getRecord" -> {
+                            respondJson(
+                                body = """{"error":"RecordNotFound","message":"Could not locate record"}""",
+                                status = HttpStatusCode.BadRequest,
+                            )
+                        }
+
+                        "/xrpc/app.bsky.actor.getProfile" -> {
+                            respondJson(profileJson(displayName = null, description = null, avatar = null, banner = null))
+                        }
+
+                        "/xrpc/com.atproto.repo.putRecord" -> {
+                            val body = request.jsonBody()
+                            putBodies += body
+                            assertEquals(currentServerCid, body["swapRecord"]?.jsonPrimitive?.content)
+                            currentServerCid = "bafy-new-${nextCidCounter++}"
+                            respondJson("""{"uri":"at://$did/app.bsky.actor.profile/self","cid":"$currentServerCid"}""")
+                        }
+
+                        else -> {
+                            error("Unexpected request: ${request.url.encodedPath}")
+                        }
+                    }
+                }
+
+            val editor = createEditor(engine)
+            val draft1 = editor.loadDraft()
+            val draft2 = editor.loadDraft()
+
+            editor.saveProfile(
+                draft = draft1,
+                submission = AccountProfileSubmission(displayName = "Alice", bio = ""),
+            )
+            editor.saveProfile(
+                draft = draft2,
+                submission = AccountProfileSubmission(displayName = "", bio = "Hello Bluesky"),
+            )
+
+            assertEquals(2, putBodies.size)
+            assertNull(putBodies[0]["swapRecord"])
+            assertEquals("bafy-new-1", putBodies[1].getValue("swapRecord").jsonPrimitive.content)
+            val secondRecord = putBodies[1].getValue("record").jsonObject
+            assertEquals("Alice", secondRecord.getValue("displayName").jsonPrimitive.content)
+            assertEquals("Hello Bluesky", secondRecord.getValue("description").jsonPrimitive.content)
+        }
+
+    @Test
+    fun externalEditAfterLocalSaveStillFailsWithInvalidSwapAndClearsLineage() =
+        runTest {
+            val putSwapCids = mutableListOf<String?>()
+            var currentServerCid = "bafy-c0"
+            var refreshCalls = 0
+            val engine =
+                MockEngine { request ->
+                    when (request.url.encodedPath) {
+                        "/xrpc/com.atproto.repo.getRecord" -> {
+                            respondJson(
+                                """
+                                {
+                                  "uri": "at://$did/app.bsky.actor.profile/self",
+                                  "cid": "$currentServerCid",
+                                  "value": {"${'$'}type": "app.bsky.actor.profile", "displayName": "Old"}
+                                }
+                                """.trimIndent(),
+                            )
+                        }
+
+                        "/xrpc/app.bsky.actor.getProfile" -> {
+                            respondJson(profileJson(displayName = "Old", description = null, avatar = null, banner = null))
+                        }
+
+                        "/xrpc/com.atproto.repo.putRecord" -> {
+                            val body = request.jsonBody()
+                            val swap = body["swapRecord"]?.jsonPrimitive?.content
+                            putSwapCids += swap
+                            if (swap != currentServerCid) {
+                                respondJson(
+                                    body = """{"error":"InvalidSwap","message":"Concurrent external edit"}""",
+                                    status = HttpStatusCode.BadRequest,
+                                )
+                            } else {
+                                currentServerCid = "bafy-c1"
+                                respondJson("""{"uri":"at://$did/app.bsky.actor.profile/self","cid":"$currentServerCid"}""")
+                            }
+                        }
+
+                        else -> {
+                            error("Unexpected request: ${request.url.encodedPath}")
+                        }
+                    }
+                }
+
+            val editor = createEditor(engine, onProfileUpdated = { refreshCalls += 1 })
+            val draft1 = editor.loadDraft()
+            val draft2 = editor.loadDraft()
+
+            // Save #1 succeeds locally: bafy-c0 -> bafy-c1
+            editor.saveProfile(draft1, AccountProfileSubmission(displayName = "Local 1"))
+            assertEquals(1, refreshCalls)
+
+            // Genuinely external client edits the record on the server: bafy-c1 -> bafy-external
+            currentServerCid = "bafy-external"
+
+            // Save #2 reconciles to bafy-c1, sends swapRecord=bafy-c1, and MUST fail with InvalidSwap.
+            val error =
+                assertFailsWith<AtpException> {
+                    editor.saveProfile(draft2, AccountProfileSubmission(displayName = "Local 2"))
+                }
+            assertEquals("InvalidSwap", error.error?.error)
+            assertEquals(listOf<String?>("bafy-c0", "bafy-c1"), putSwapCids)
+            assertEquals(1, refreshCalls)
+
+            // Lineage was cleared after InvalidSwap, so another stale draft2 save does not keep trying bafy-c1.
+            assertFailsWith<AtpException> {
+                editor.saveProfile(draft2, AccountProfileSubmission(displayName = "Local 3"))
+            }
+            assertEquals(listOf<String?>("bafy-c0", "bafy-c1", "bafy-c0"), putSwapCids)
+        }
+
+    @Test
+    fun loadDraftObservingExternalRevisionClearsStaleLineage() =
+        runTest {
+            val putSwapCids = mutableListOf<String?>()
+            var currentServerCid = "bafy-c0"
+            val engine =
+                MockEngine { request ->
+                    when (request.url.encodedPath) {
+                        "/xrpc/com.atproto.repo.getRecord" -> {
+                            respondJson(
+                                """
+                                {
+                                  "uri": "at://$did/app.bsky.actor.profile/self",
+                                  "cid": "$currentServerCid",
+                                  "value": {"${'$'}type": "app.bsky.actor.profile", "displayName": "Old"}
+                                }
+                                """.trimIndent(),
+                            )
+                        }
+
+                        "/xrpc/app.bsky.actor.getProfile" -> {
+                            respondJson(profileJson(displayName = "Old", description = null, avatar = null, banner = null))
+                        }
+
+                        "/xrpc/com.atproto.repo.putRecord" -> {
+                            val body = request.jsonBody()
+                            val swap = body["swapRecord"]?.jsonPrimitive?.content
+                            putSwapCids += swap
+                            if (swap != currentServerCid) {
+                                respondJson(
+                                    body = """{"error":"InvalidSwap","message":"Stale swap"}""",
+                                    status = HttpStatusCode.BadRequest,
+                                )
+                            } else {
+                                currentServerCid = "bafy-c1"
+                                respondJson("""{"uri":"at://$did/app.bsky.actor.profile/self","cid":"$currentServerCid"}""")
+                            }
+                        }
+
+                        else -> {
+                            error("Unexpected request: ${request.url.encodedPath}")
+                        }
+                    }
+                }
+
+            val editor = createEditor(engine)
+            val draft1 = editor.loadDraft()
+            val staleDraft = editor.loadDraft()
+
+            editor.saveProfile(draft1, AccountProfileSubmission(displayName = "Local 1"))
+
+            // External edit happens, and a fresh loadDraft observes it.
+            currentServerCid = "bafy-external"
+            val freshDraft = editor.loadDraft()
+            assertEquals("bafy-external", freshDraft.revision)
+
+            // Stale draft from bafy-c0 must no longer reconcile to bafy-c1.
+            assertFailsWith<AtpException> {
+                editor.saveProfile(staleDraft, AccountProfileSubmission(displayName = "Stale Edit"))
+            }
+            assertEquals(listOf<String?>("bafy-c0", "bafy-c0"), putSwapCids)
+        }
+
     private fun createEditor(
         engine: MockEngine,
         imageCompressor: ImageCompressor = noOpCompressor,

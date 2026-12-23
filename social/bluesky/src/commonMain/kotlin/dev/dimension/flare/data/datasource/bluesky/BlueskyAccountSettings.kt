@@ -24,6 +24,8 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -38,11 +40,13 @@ import sh.christian.ozone.api.Did
 import sh.christian.ozone.api.Nsid
 import sh.christian.ozone.api.RKey
 import sh.christian.ozone.api.model.Blob
+import sh.christian.ozone.api.response.AtpException
 import sh.christian.ozone.api.response.AtpResponse
 
 private const val PROFILE_COLLECTION = "app.bsky.actor.profile"
 private const val PROFILE_RKEY = "self"
 private const val RECORD_NOT_FOUND_ERROR = "RecordNotFound"
+private const val INVALID_SWAP_ERROR = "InvalidSwap"
 private const val MAX_DISPLAY_NAME_GRAPHEMES = 64
 private const val MAX_DESCRIPTION_GRAPHEMES = 256
 
@@ -88,6 +92,16 @@ internal class BlueskyAccountProfileEditor(
     private val imageCompressor: ImageCompressor,
     private val onProfileUpdated: suspend () -> Unit,
 ) : AccountProfileEditor {
+    private data class SavedRevisionLineage(
+        val ancestorCids: Set<Cid?>,
+        val latestRecord: JsonObject,
+        val latestCid: Cid,
+    )
+
+    private val revisionMutex = Mutex()
+    private val writeMutex = Mutex()
+    private var savedLineage: SavedRevisionLineage? = null
+
     override suspend fun loadDraft(): AccountProfileDraft {
         val service = getService()
         val did = Did(did = accountKey.id)
@@ -125,6 +139,12 @@ internal class BlueskyAccountProfileEditor(
             recordResponse?.value?.decodeAs<JsonObject>()
                 ?: JsonObject(mapOf("\$type" to JsonPrimitive(PROFILE_COLLECTION)))
         val existingCid = recordResponse?.cid
+        revisionMutex.withLock {
+            val lineage = savedLineage
+            if (lineage != null && existingCid != lineage.latestCid && existingCid !in lineage.ancestorCids) {
+                savedLineage = null
+            }
+        }
         val proxyRef = ProxyRef.forAccount(accountKey)
 
         return AccountProfileDraft(
@@ -194,28 +214,74 @@ internal class BlueskyAccountProfileEditor(
         val uploadedAvatar = preparedAvatar?.let { uploadBlobJson(service, it) }
         val uploadedBanner = preparedBanner?.let { uploadBlobJson(service, it) }
 
-        val updatedRecord =
-            mergeProfileRecord(
-                base = state.record,
-                submission = submission,
-                uploadedAvatar = uploadedAvatar,
-                uploadedBanner = uploadedBanner,
-            )
-        if (state.existingCid != null && updatedRecord == state.record) {
-            return
-        }
+        val didWrite =
+            writeMutex.withLock {
+                val (baseRecord, swapCid, reconciled) =
+                    revisionMutex.withLock {
+                        val lineage = savedLineage
+                        if (lineage != null && state.existingCid != lineage.latestCid && state.existingCid in lineage.ancestorCids) {
+                            Triple(lineage.latestRecord, lineage.latestCid, true)
+                        } else {
+                            Triple(state.record, state.existingCid, false)
+                        }
+                    }
 
-        service
-            .putRecord(
-                PutRecordRequest(
-                    repo = Did(did = accountKey.id),
-                    collection = Nsid(PROFILE_COLLECTION),
-                    rkey = RKey(PROFILE_RKEY),
-                    record = updatedRecord.bskyJson(),
-                    swapRecord = state.existingCid,
-                ),
-            ).requireOrThrowAtp()
-        onProfileUpdated()
+                val updatedRecord =
+                    mergeProfileRecord(
+                        base = baseRecord,
+                        draft = draft,
+                        submission = submission,
+                        reconciled = reconciled,
+                        uploadedAvatar = uploadedAvatar,
+                        uploadedBanner = uploadedBanner,
+                    )
+                if (swapCid != null && updatedRecord == baseRecord) {
+                    return@withLock false
+                }
+
+                val response =
+                    try {
+                        service
+                            .putRecord(
+                                PutRecordRequest(
+                                    repo = Did(did = accountKey.id),
+                                    collection = Nsid(PROFILE_COLLECTION),
+                                    rkey = RKey(PROFILE_RKEY),
+                                    record = updatedRecord.bskyJson(),
+                                    swapRecord = swapCid,
+                                ),
+                            ).requireOrThrowAtp()
+                    } catch (error: AtpException) {
+                        if (error.error?.error == INVALID_SWAP_ERROR) {
+                            revisionMutex.withLock {
+                                if (savedLineage?.latestCid == swapCid) {
+                                    savedLineage = null
+                                }
+                            }
+                        }
+                        throw error
+                    }
+
+                revisionMutex.withLock {
+                    val previous = savedLineage
+                    val nextAncestors =
+                        if (previous != null && previous.latestCid == swapCid) {
+                            (previous.ancestorCids + swapCid) - response.cid
+                        } else {
+                            setOf(swapCid) - response.cid
+                        }
+                    savedLineage =
+                        SavedRevisionLineage(
+                            ancestorCids = nextAncestors,
+                            latestRecord = updatedRecord,
+                            latestCid = response.cid,
+                        )
+                }
+                true
+            }
+        if (didWrite) {
+            onProfileUpdated()
+        }
     }
 
     private suspend fun uploadBlobJson(
@@ -232,7 +298,9 @@ internal class BlueskyAccountProfileEditor(
 
     private fun mergeProfileRecord(
         base: JsonObject,
+        draft: AccountProfileDraft,
         submission: AccountProfileSubmission,
+        reconciled: Boolean,
         uploadedAvatar: JsonObject?,
         uploadedBanner: JsonObject?,
     ): JsonObject =
@@ -240,17 +308,23 @@ internal class BlueskyAccountProfileEditor(
             base.toMutableMap().apply {
                 put("\$type", JsonPrimitive(PROFILE_COLLECTION))
                 submission.displayName?.let { displayName ->
-                    if (displayName.isBlank()) {
-                        remove("displayName")
-                    } else {
-                        put("displayName", JsonPrimitive(displayName))
+                    val draftDisplayName = draft.displayName
+                    if (!reconciled || draftDisplayName == null || displayName != draftDisplayName.value) {
+                        if (displayName.isBlank()) {
+                            remove("displayName")
+                        } else {
+                            put("displayName", JsonPrimitive(displayName))
+                        }
                     }
                 }
                 submission.bio?.let { bio ->
-                    if (bio.isBlank()) {
-                        remove("description")
-                    } else {
-                        put("description", JsonPrimitive(bio))
+                    val draftBio = draft.bio
+                    if (!reconciled || draftBio == null || bio != draftBio.value) {
+                        if (bio.isBlank()) {
+                            remove("description")
+                        } else {
+                            put("description", JsonPrimitive(bio))
+                        }
                     }
                 }
                 when (submission.avatar) {
