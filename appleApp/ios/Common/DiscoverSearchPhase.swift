@@ -36,6 +36,8 @@ struct DiscoverSearchPhaseMachine: Equatable {
     }
 
     mutating func updateDraftText(_ text: String) {
+        // Ignore empty writes delivered while .results is active (e.g. post-commit UIKit dismissal).
+        guard !(text.isEmpty && isShowingResults) else { return }
         searchText = text
     }
 
@@ -66,9 +68,7 @@ struct DiscoverSearchPhaseMachine: Equatable {
     }
 
     mutating func cancelSearch() {
-        committedQuery = ""
-        searchText = ""
-        phase = .discover
+        clearSearch()
     }
 
     mutating func clearSearch() {

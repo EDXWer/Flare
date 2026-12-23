@@ -50,7 +50,7 @@ struct DiscoverScreen: View {
         Binding(
             get: { phaseMachine.searchText },
             set: { newValue in
-                if newValue.isEmpty && !isSearchPresented && phaseMachine.isShowingResults {
+                if newValue.isEmpty && phaseMachine.isShowingResults {
                     return
                 }
                 phaseMachine.updateDraftText(newValue)

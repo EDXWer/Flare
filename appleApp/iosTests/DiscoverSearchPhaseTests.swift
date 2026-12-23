@@ -130,4 +130,26 @@ final class DiscoverSearchPhaseTests: XCTestCase {
         XCTAssertEqual(emptyDiscover.phase, .discover)
         XCTAssertFalse(emptyDiscover.isShowingResults)
     }
+
+    func testEmptyDraftUpdateInResultsDoesNotClobberSearchText() {
+        var machine = DiscoverSearchPhaseMachine()
+        machine.commitSearch("mika")
+
+        // Simulates UIKit delivering "" while .results is active (even before isSearchPresented flips false).
+        machine.updateDraftText("")
+        XCTAssertEqual(machine.phase, .results("mika"))
+        XCTAssertEqual(machine.committedQuery, "mika")
+        XCTAssertEqual(machine.searchText, "mika")
+
+        // Clearing inside .suggestions remains allowed and does not drop committedQuery.
+        machine.beginEditing()
+        machine.updateDraftText("")
+        XCTAssertEqual(machine.phase, .suggestions)
+        XCTAssertEqual(machine.searchText, "")
+        XCTAssertEqual(machine.committedQuery, "mika")
+
+        machine.endEditingWithoutCommit()
+        XCTAssertEqual(machine.phase, .results("mika"))
+        XCTAssertEqual(machine.searchText, "mika")
+    }
 }
