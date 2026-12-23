@@ -115,7 +115,7 @@ class XQTAccountProfileEditorTest {
                 assertFalse(avatar.canRemove)
                 assertEquals(2L * 1024 * 1024, avatar.maxSizeBytes)
                 assertEquals(XQT_AVATAR_COMPRESSION, avatar.compression)
-                assertEquals(XQT_PROFILE_IMAGE_MIME_TYPES, avatar.supportedMimeTypes)
+                assertEquals(XQT_SUPPORTED_IMAGE_INPUT_MIME_TYPES, avatar.supportedMimeTypes)
                 assertEquals("https://pbs.twimg.com/profile_images/1/avatar.jpg", avatar.currentUrl)
 
                 val banner = assertNotNull(draft.banner)
@@ -124,7 +124,7 @@ class XQTAccountProfileEditorTest {
                 assertTrue(banner.canRemove)
                 assertEquals(5L * 1024 * 1024, banner.maxSizeBytes)
                 assertEquals(XQT_BANNER_COMPRESSION, banner.compression)
-                assertEquals(XQT_PROFILE_IMAGE_MIME_TYPES, banner.supportedMimeTypes)
+                assertEquals(XQT_SUPPORTED_IMAGE_INPUT_MIME_TYPES, banner.supportedMimeTypes)
                 assertEquals("https://pbs.twimg.com/profile_banners/1/123", banner.currentUrl)
 
                 val profileInfoSection = draft.sections.first { it.id == "profile_info" }

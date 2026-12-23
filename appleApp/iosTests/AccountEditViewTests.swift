@@ -120,8 +120,8 @@ final class AccountEditViewTests: XCTestCase {
             rootView: AccountEditHeaderPreview(
                 banner: formSuccess.data.banner,
                 avatar: formSuccess.data.avatar,
-                bannerLocalFile: nil,
-                avatarLocalFile: nil,
+                bannerLocalPreview: nil,
+                avatarLocalPreview: nil,
                 onChooseImage: { _ in },
                 onEnterUrl: { _, _ in },
                 onRemove: { _ in },
@@ -185,8 +185,8 @@ final class AccountEditViewTests: XCTestCase {
     ) -> AccountEditFormContentView {
         AccountEditFormContentView(
             state: state,
-            bannerLocalFile: nil,
-            avatarLocalFile: nil,
+            bannerLocalPreview: nil,
+            avatarLocalPreview: nil,
             imageImportError: nil,
             displayedSettingEntries: presentation.displayedSettingEntries,
             onClearImageImportError: {},

@@ -41,6 +41,9 @@ import okio.buffer
 import okio.use
 import kotlin.io.encoding.Base64
 
+internal val XQT_SUPPORTED_IMAGE_INPUT_MIME_TYPES =
+    setOf("image/jpeg", "image/png", "image/gif", "image/webp", "image/heic", "image/heif")
+
 internal val XQT_PROFILE_IMAGE_MIME_TYPES = setOf("image/jpeg", "image/png", "image/gif")
 
 internal val XQT_AVATAR_COMPRESSION =
@@ -125,7 +128,7 @@ internal class XQTAccountProfileEditor(
                     supportsUpload = true,
                     supportsUrlInput = false,
                     canRemove = true,
-                    supportedMimeTypes = XQT_PROFILE_IMAGE_MIME_TYPES,
+                    supportedMimeTypes = XQT_SUPPORTED_IMAGE_INPUT_MIME_TYPES,
                     maxSizeBytes = XQT_BANNER_COMPRESSION.maxSizeBytes,
                     compression = XQT_BANNER_COMPRESSION,
                 ),
@@ -135,7 +138,7 @@ internal class XQTAccountProfileEditor(
                     supportsUpload = true,
                     supportsUrlInput = false,
                     canRemove = false,
-                    supportedMimeTypes = XQT_PROFILE_IMAGE_MIME_TYPES,
+                    supportedMimeTypes = XQT_SUPPORTED_IMAGE_INPUT_MIME_TYPES,
                     maxSizeBytes = XQT_AVATAR_COMPRESSION.maxSizeBytes,
                     compression = XQT_AVATAR_COMPRESSION,
                 ),
@@ -341,9 +344,12 @@ private suspend fun UploadMedia.prepareProfileImage(
     imageCompressor: ImageCompressor,
     compression: ComposeConfig.Media.Compression,
 ): UploadMedia {
-    require(!isVideo) { "X profile images do not support $mimeType: $name" }
-    require(size > 0 && mimeType in XQT_PROFILE_IMAGE_MIME_TYPES) {
-        "X profile images require a non-empty JPEG, PNG, or GIF file: $name"
+    val normalizedInputMime = mimeType.substringBefore(';').trim().lowercase()
+    require(!isVideo && normalizedInputMime in XQT_SUPPORTED_IMAGE_INPUT_MIME_TYPES) {
+        "X profile images do not support $mimeType: $name"
+    }
+    require(size > 0) {
+        "X profile images require a non-empty image file: $name"
     }
     return compressImage(imageCompressor, compression).also {
         it.validate("X", acceptedTypes = XQT_PROFILE_IMAGE_MIME_TYPES, maxBytes = compression.maxSizeBytes)

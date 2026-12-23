@@ -248,55 +248,70 @@ internal class MastodonAccountProfileEditor(
         var clearAvatarFallback = false
         var clearHeaderFallback = false
 
-        if (submission.avatar is ProfileImageChange.Remove) {
-            try {
-                updatedAccount = resources.deleteAvatar()
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: Throwable) {
-                if (error.isMissingDeleteEndpoint()) {
-                    clearAvatarFallback = true
-                } else {
-                    throw error
-                }
-            }
-        }
-
-        if (submission.banner is ProfileImageChange.Remove) {
-            try {
-                updatedAccount = resources.deleteHeader()
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: Throwable) {
-                if (error.isMissingDeleteEndpoint()) {
-                    clearHeaderFallback = true
-                } else {
-                    throw error
-                }
-            }
-        }
-
-        val credentialsUpdate =
-            MastodonCredentialsUpdate(
-                displayName = submission.displayName,
-                note = submission.bio,
-                locked = submission.fieldValues.toggleValue(FIELD_LOCKED),
-                bot = submission.fieldValues.toggleValue(FIELD_BOT),
-                discoverable = submission.fieldValues.toggleValue(FIELD_DISCOVERABLE),
-                privacy = submission.fieldValues.singleSelectValue(FIELD_DEFAULT_PRIVACY),
-                sensitive = submission.fieldValues.toggleValue(FIELD_DEFAULT_SENSITIVE),
-                fields = resolveFieldsForSubmission(draft, submission),
-                avatar = avatarUpload,
-                header = headerUpload,
-                clearAvatar = clearAvatarFallback,
-                clearHeader = clearHeaderFallback,
-            )
-
         val finalAccount =
-            if (credentialsUpdate.hasChanges || updatedAccount == null) {
-                resources.updateCredentialsMultipart(credentialsUpdate)
-            } else {
-                updatedAccount
+            try {
+                if (submission.avatar is ProfileImageChange.Remove) {
+                    try {
+                        updatedAccount = resources.deleteAvatar()
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (error: Throwable) {
+                        if (error.isMissingDeleteEndpoint()) {
+                            clearAvatarFallback = true
+                        } else {
+                            throw error
+                        }
+                    }
+                }
+
+                if (submission.banner is ProfileImageChange.Remove) {
+                    try {
+                        updatedAccount = resources.deleteHeader()
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (error: Throwable) {
+                        if (error.isMissingDeleteEndpoint()) {
+                            clearHeaderFallback = true
+                        } else {
+                            throw error
+                        }
+                    }
+                }
+
+                val credentialsUpdate =
+                    MastodonCredentialsUpdate(
+                        displayName = submission.displayName,
+                        note = submission.bio,
+                        locked = submission.fieldValues.toggleValue(FIELD_LOCKED),
+                        bot = submission.fieldValues.toggleValue(FIELD_BOT),
+                        discoverable = submission.fieldValues.toggleValue(FIELD_DISCOVERABLE),
+                        privacy = submission.fieldValues.singleSelectValue(FIELD_DEFAULT_PRIVACY),
+                        sensitive = submission.fieldValues.toggleValue(FIELD_DEFAULT_SENSITIVE),
+                        fields = resolveFieldsForSubmission(draft, submission),
+                        avatar = avatarUpload,
+                        header = headerUpload,
+                        clearAvatar = clearAvatarFallback,
+                        clearHeader = clearHeaderFallback,
+                    )
+
+                if (credentialsUpdate.hasChanges || updatedAccount == null) {
+                    resources.updateCredentialsMultipart(credentialsUpdate)
+                } else {
+                    updatedAccount
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Throwable) {
+                updatedAccount?.let { partialAccount ->
+                    try {
+                        onProfileUpdated(partialAccount.render(accountKey = accountKey, host = accountKey.host))
+                    } catch (refreshCancelled: CancellationException) {
+                        throw refreshCancelled
+                    } catch (refreshError: Throwable) {
+                        error.addSuppressed(refreshError)
+                    }
+                }
+                throw error
             }
 
         onProfileUpdated(finalAccount.render(accountKey = accountKey, host = accountKey.host))

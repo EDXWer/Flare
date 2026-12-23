@@ -152,14 +152,16 @@ internal fun dispatchDesktopAccountSettingDestination(
     onOpenExternalUrl: (String) -> Unit,
 ) {
     when (destination) {
-        is AccountSettingDestination.NostrRelays ->
+        is AccountSettingDestination.NostrRelays -> {
             onNavigate(Route.NostrRelays(destination.accountKey))
+        }
 
-        is AccountSettingDestination.ExternalUrl ->
+        is AccountSettingDestination.ExternalUrl -> {
             onOpenExternalUrl(destination.url)
+        }
 
         // Compose Desktop has no native WebView container for PluginSettingsFacadeV1.
-        is AccountSettingDestination.PluginSettingsPage -> Unit
+        is AccountSettingDestination.PluginSettingsPage -> {}
     }
 }
 
@@ -347,7 +349,8 @@ internal fun AccountEditScreenContent(
                                         state = state,
                                         onPickBanner = {
                                             when (val result = pickImage(window, draftState.data.banner?.supportedMimeTypes)) {
-                                                DesktopPickImageResult.Cancelled -> Unit
+                                                DesktopPickImageResult.Cancelled -> {}
+
                                                 is DesktopPickImageResult.Selected -> {
                                                     imagePickErrorMime = null
                                                     state.setBannerFile(result.file)
@@ -360,7 +363,8 @@ internal fun AccountEditScreenContent(
                                         },
                                         onPickAvatar = {
                                             when (val result = pickImage(window, draftState.data.avatar?.supportedMimeTypes)) {
-                                                DesktopPickImageResult.Cancelled -> Unit
+                                                DesktopPickImageResult.Cancelled -> {}
+
                                                 is DesktopPickImageResult.Selected -> {
                                                     imagePickErrorMime = null
                                                     state.setAvatarFile(result.file)
@@ -376,7 +380,7 @@ internal fun AccountEditScreenContent(
                                     )
                                 }
 
-                                null -> Unit
+                                null -> {}
                             }
                         }
 
@@ -807,14 +811,19 @@ private fun DesktopImagePlaceholder(
         if (isAvatar) {
             Modifier
                 .background(FluentTheme.colors.background.solid.base)
-                .background(FluentTheme.colors.fillAccent.default.copy(alpha = 0.12f))
+                .background(
+                    FluentTheme.colors.fillAccent.default
+                        .copy(alpha = 0.12f),
+                )
         } else {
             Modifier.background(
                 Brush.linearGradient(
                     colors =
                         listOf(
-                            FluentTheme.colors.fillAccent.default.copy(alpha = 0.15f),
-                            FluentTheme.colors.text.text.secondary.copy(alpha = 0.12f),
+                            FluentTheme.colors.fillAccent.default
+                                .copy(alpha = 0.15f),
+                            FluentTheme.colors.text.text.secondary
+                                .copy(alpha = 0.12f),
                         ),
                 ),
             )
@@ -827,7 +836,9 @@ private fun DesktopImagePlaceholder(
             imageVector = if (isAvatar) FontAwesomeIcons.Solid.User else FontAwesomeIcons.Solid.Image,
             contentDescription = null,
             modifier = Modifier.size(if (isAvatar) 32.dp else 28.dp),
-            tint = FluentTheme.colors.text.text.secondary.copy(alpha = 0.72f),
+            tint =
+                FluentTheme.colors.text.text.secondary
+                    .copy(alpha = 0.72f),
         )
     }
 }
@@ -1228,7 +1239,12 @@ private fun DesktopEditableSingleSelectField(
     val selectedIndex: Int? =
         if (field.allowNone) {
             field.selectedId
-                ?.let { id -> field.options.indexOfFirst { it.id == id }.takeIf { it >= 0 }?.plus(1) }
+                ?.let { id ->
+                    field.options
+                        .indexOfFirst { it.id == id }
+                        .takeIf { it >= 0 }
+                        ?.plus(1)
+                }
                 ?: 0
         } else {
             field.selectedId
@@ -1292,7 +1308,10 @@ private fun DesktopAccountSettingEntriesSection(
                             Modifier
                                 .size(32.dp)
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(FluentTheme.colors.fillAccent.default.copy(alpha = 0.14f)),
+                                .background(
+                                    FluentTheme.colors.fillAccent.default
+                                        .copy(alpha = 0.14f),
+                                ),
                         contentAlignment = Alignment.Center,
                     ) {
                         FAIcon(
@@ -1442,11 +1461,21 @@ internal fun FluentControlledTextField(
 @Composable
 private fun AccountEditValidationError.toDisplayText(): String =
     when (this) {
-        AccountEditValidationError.Required -> UiText.Localized(UiStrings.AccountEditErrorBlank).resolveText()
-        is AccountEditValidationError.TooLong ->
+        AccountEditValidationError.Required -> {
+            UiText.Localized(UiStrings.AccountEditErrorBlank).resolveText()
+        }
+
+        is AccountEditValidationError.TooLong -> {
             "${UiText.Localized(UiStrings.AccountEditErrorTooLong).resolveText()} ($maxLength)"
-        AccountEditValidationError.InvalidUrl -> UiText.Localized(UiStrings.AccountEditErrorInvalidUrl).resolveText()
-        AccountEditValidationError.InvalidDate -> UiText.Localized(UiStrings.AccountEditErrorInvalidDate).resolveText()
+        }
+
+        AccountEditValidationError.InvalidUrl -> {
+            UiText.Localized(UiStrings.AccountEditErrorInvalidUrl).resolveText()
+        }
+
+        AccountEditValidationError.InvalidDate -> {
+            UiText.Localized(UiStrings.AccountEditErrorInvalidDate).resolveText()
+        }
     }
 
 internal fun isMimeTypeAllowed(

@@ -453,6 +453,8 @@ private struct MacAccountManagementSettingsPane: View {
                         moveUp: { move(item: item, by: -1) },
                         moveDown: { move(item: item, by: 1) }
                     )
+
+                    accountActionMenuButton(item: item, accountName: user.handle.display)
                 }
             }
             .contentShape(Rectangle())
@@ -465,16 +467,20 @@ private struct MacAccountManagementSettingsPane: View {
         } errorContent: { error in
             Group {
                 if item.account.platformAvailable {
-                    if let target = loginTarget(for: error) {
-                        Button {
-                            reloginTarget = target
-                            isLoginSheetPresented = true
-                        } label: {
+                    HStack(spacing: 8) {
+                        if let target = loginTarget(for: error) {
+                            Button {
+                                reloginTarget = target
+                                isLoginSheetPresented = true
+                            } label: {
+                                UserErrorView(error: error)
+                            }
+                            .buttonStyle(.plain)
+                        } else {
                             UserErrorView(error: error)
                         }
-                        .buttonStyle(.plain)
-                    } else {
-                        UserErrorView(error: error)
+                        Spacer(minLength: 0)
+                        accountActionMenuButton(item: item, accountName: item.account.accountKey.id)
                     }
                 } else {
                     unavailableAccountRow(item.account)
@@ -486,6 +492,19 @@ private struct MacAccountManagementSettingsPane: View {
         } loadingContent: {
             UserLoadingView()
         }
+    }
+
+    private func accountActionMenuButton(item: AccountsStateAccountItem, accountName: String?) -> some View {
+        Menu {
+            accountMenu(item: item, accountName: accountName)
+        } label: {
+            Image(systemName: "ellipsis.circle")
+                .foregroundStyle(.secondary)
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help(AccountEditEntryPolicy.accountManagementMenuAction(item: item)?.title.text ?? "Account actions")
     }
 
     private func unavailableAccountRow(_ account: UiAccount) -> some View {

@@ -13,6 +13,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -54,16 +55,17 @@ internal class AccountProfileSaveUseCase(
         editor: AccountProfileEditor,
         initialDraft: AccountProfileDraft,
         submission: AccountProfileSubmission,
-    ) {
-        if (!scope.isActive) return
-        dispatchChannel.trySend(
-            SaveRequest(
-                accountKey = accountKey,
-                editor = editor,
-                initialDraft = initialDraft,
-                submission = submission,
-            ),
-        )
+    ): Boolean {
+        if (!scope.isActive) return false
+        return dispatchChannel
+            .trySend(
+                SaveRequest(
+                    accountKey = accountKey,
+                    editor = editor,
+                    initialDraft = initialDraft,
+                    submission = submission,
+                ),
+            ).isSuccess
     }
 
     private suspend fun executeSave(request: SaveRequest) {
@@ -71,6 +73,9 @@ internal class AccountProfileSaveUseCase(
             notifySafely { inAppNotification.onProgress(Message.AccountEdit, 0, 1) }
             request.editor.saveProfile(request.initialDraft, request.submission)
             notifySafely { inAppNotification.onSuccess(Message.AccountEdit) }
+        } catch (timeout: TimeoutCancellationException) {
+            DebugRepository.error(timeout)
+            notifySafely { inAppNotification.onError(Message.AccountEdit, timeout) }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Throwable) {

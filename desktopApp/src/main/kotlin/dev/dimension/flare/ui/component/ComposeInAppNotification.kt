@@ -18,11 +18,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import dev.dimension.flare.LocalWindowPadding
 import dev.dimension.flare.Res
+import dev.dimension.flare.account_edit_notification_error
+import dev.dimension.flare.account_edit_notification_success
 import dev.dimension.flare.common.Event
 import dev.dimension.flare.common.InAppNotification
 import dev.dimension.flare.common.Message
-import dev.dimension.flare.account_edit_notification_error
-import dev.dimension.flare.account_edit_notification_success
 import dev.dimension.flare.compose_notification_error
 import dev.dimension.flare.compose_notification_success
 import dev.dimension.flare.data.repository.LoginExpiredException

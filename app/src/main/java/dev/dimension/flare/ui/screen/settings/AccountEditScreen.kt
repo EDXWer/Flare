@@ -350,7 +350,7 @@ internal fun AccountEditScreenContent(
                         )
                     }
 
-                    null -> Unit
+                    null -> {}
                 }
             }
 
@@ -362,14 +362,17 @@ internal fun AccountEditScreenContent(
                         when (entry) {
                             is AccountSettingEntry.Navigation -> {
                                 when (val destination = entry.destination) {
-                                    is AccountSettingDestination.NostrRelays ->
+                                    is AccountSettingDestination.NostrRelays -> {
                                         onOpenNostrRelays(destination.accountKey)
+                                    }
 
-                                    is AccountSettingDestination.PluginSettingsPage ->
+                                    is AccountSettingDestination.PluginSettingsPage -> {
                                         onOpenPluginSettings(destination.pluginId)
+                                    }
 
-                                    is AccountSettingDestination.ExternalUrl ->
+                                    is AccountSettingDestination.ExternalUrl -> {
                                         runCatching { uriHandler.openUri(destination.url) }
+                                    }
                                 }
                             }
                         }
@@ -1294,7 +1297,7 @@ private fun EditableSectionBlock(
                                     )
                                 }
 
-                                is EditableFieldState.KeyValueList -> Unit
+                                is EditableFieldState.KeyValueList -> {}
                             }
                         }
                     }
@@ -1622,7 +1625,10 @@ private fun EditableSingleSelectField(
                     ) {
                         choices.forEachIndexed { index, choice ->
                             val isSelected = field.selectedId == choice.id
-                            val weight = choice.label.length.coerceIn(7, 16).toFloat()
+                            val weight =
+                                choice.label.length
+                                    .coerceIn(7, 16)
+                                    .toFloat()
                             ToggleButton(
                                 checked = isSelected,
                                 onCheckedChange = { checked ->
@@ -1676,7 +1682,12 @@ private fun EditableSingleSelectField(
         var expanded by remember { mutableStateOf(false) }
         val selectedOptionLabel =
             field.selectedId
-                ?.let { id -> field.options.firstOrNull { it.id == id }?.label?.resolveText() }
+                ?.let { id ->
+                    field.options
+                        .firstOrNull { it.id == id }
+                        ?.label
+                        ?.resolveText()
+                }
                 ?: noneLabel
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             SegmentedListItem(
@@ -1806,9 +1817,19 @@ private fun AccountSettingEntriesSection(
 @Composable
 private fun AccountEditValidationError.toDisplayText(): String =
     when (this) {
-        AccountEditValidationError.Required -> UiText.Localized(UiStrings.AccountEditErrorBlank).resolveText()
-        is AccountEditValidationError.TooLong ->
+        AccountEditValidationError.Required -> {
+            UiText.Localized(UiStrings.AccountEditErrorBlank).resolveText()
+        }
+
+        is AccountEditValidationError.TooLong -> {
             "${UiText.Localized(UiStrings.AccountEditErrorTooLong).resolveText()} ($maxLength)"
-        AccountEditValidationError.InvalidUrl -> UiText.Localized(UiStrings.AccountEditErrorInvalidUrl).resolveText()
-        AccountEditValidationError.InvalidDate -> UiText.Localized(UiStrings.AccountEditErrorInvalidDate).resolveText()
+        }
+
+        AccountEditValidationError.InvalidUrl -> {
+            UiText.Localized(UiStrings.AccountEditErrorInvalidUrl).resolveText()
+        }
+
+        AccountEditValidationError.InvalidDate -> {
+            UiText.Localized(UiStrings.AccountEditErrorInvalidDate).resolveText()
+        }
     }

@@ -68,6 +68,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.isActive
@@ -758,6 +759,72 @@ class AccountEditPresenterTest : RobolectricTest() {
                     recorded,
                 )
                 states.cancel()
+            }
+        }
+
+    @Test
+    fun saveTimeoutReportsInAppNotificationErrorWithoutHangingOrCancellingScope() =
+        runTest {
+            withContext(Dispatchers.Default) {
+                val initialDraft = sampleDraft()
+                val editor =
+                    FakeProfileEditor(
+                        onLoad = { initialDraft },
+                        onSave = { _, _ ->
+                            withTimeout(1) {
+                                CompletableDeferred<Unit>().await()
+                            }
+                        },
+                    )
+                val capability =
+                    FakeAccountSettingsCapability(
+                        availability = AccountSettingsAvailability(canEditProfile = true, hasAccountSettings = false),
+                        entries = persistentListOf(),
+                        profileEditor = editor,
+                    )
+                attachAccount(capability)
+
+                val states = observePresenter()
+                val loaded = states.await { it.profileDraftState is UiState.Success }
+                loaded.updateDisplayName("Alice T")
+                val edited = states.await { it.canSave }
+                assertTrue(edited.save())
+
+                val recorded =
+                    withTimeout(5_000) {
+                        notifications.events.first { events ->
+                            events.any { it is NotificationEvent.Error && it.message == Message.AccountEdit }
+                        }
+                    }
+                val errorEvent = recorded.filterIsInstance<NotificationEvent.Error>().single()
+                assertTrue(errorEvent.throwable is TimeoutCancellationException)
+                assertTrue(scope.isActive)
+                states.cancel()
+            }
+        }
+
+    @Test
+    fun saveReturnsFalseWhenBackgroundScopeIsInactive() =
+        runTest {
+            withContext(Dispatchers.Default) {
+                val initialDraft = sampleDraft()
+                val editor = FakeProfileEditor(onLoad = { initialDraft })
+                val capability =
+                    FakeAccountSettingsCapability(
+                        availability = AccountSettingsAvailability(canEditProfile = true, hasAccountSettings = false),
+                        entries = persistentListOf(),
+                        profileEditor = editor,
+                    )
+                attachAccount(capability)
+
+                val states = observePresenter()
+                val loaded = states.await { it.profileDraftState is UiState.Success }
+                loaded.updateDisplayName("Alice X")
+                val edited = states.await { it.canSave }
+
+                scope.cancel()
+                assertFalse(edited.save())
+                assertTrue(edited.hasUnsavedChanges)
             }
         }
 

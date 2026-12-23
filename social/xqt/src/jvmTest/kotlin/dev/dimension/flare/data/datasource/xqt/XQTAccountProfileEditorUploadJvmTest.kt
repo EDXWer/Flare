@@ -426,6 +426,52 @@ class XQTAccountProfileEditorUploadJvmTest {
             }
         }
 
+    @Test
+    fun saveProfileCompressesHeicAvatarToJpegBeforeUpload() =
+        runTest {
+            val heicBytes = byteArrayOf(0, 0, 0, 24) + "ftypheic".encodeToByteArray() + byteArrayOf(1, 2, 3, 4)
+            val jpegOutput = byteArrayOf(0xff.toByte(), 0xd8.toByte(), 0xff.toByte(), 0xe0.toByte(), 1, 2, 3, 4)
+            val heicFile = createTempFile("avatar-", ".heic", heicBytes)
+            var avatarParams: Parameters? = null
+            val client =
+                newClient(
+                    MockEngine { request ->
+                        assertEquals("/1.1/account/update_profile_image.json", request.url.encodedPath)
+                        avatarParams = request.formParams()
+                        respondJson("""{"id_str":"44196397"}""")
+                    },
+                )
+
+            try {
+                createEditor(
+                    client = client,
+                    imageCompressor =
+                        object : ImageCompressor {
+                            override suspend fun compress(
+                                imageBytes: ByteArray,
+                                maxSize: Long,
+                                maxDimensions: Pair<Int, Int>,
+                            ): ByteArray = jpegOutput
+                        },
+                ).saveProfile(
+                    draft = AccountProfileDraft(),
+                    submission =
+                        AccountProfileSubmission(
+                            avatar =
+                                ProfileImageChange.Upload(
+                                    FileItem(heicFile, name = "photo.heic", type = FileType.Image, mimeType = "image/heic"),
+                                ),
+                        ),
+                )
+
+                val encoded = assertNotNull(avatarParams?.get("image"))
+                assertContentEquals(jpegOutput, Base64.decode(encoded))
+            } finally {
+                client.close()
+                heicFile.delete()
+            }
+        }
+
     private fun createTempFile(
         prefix: String,
         suffix: String,

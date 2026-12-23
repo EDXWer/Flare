@@ -73,8 +73,8 @@ struct AccountEditContentView: View {
     @State private var showDiscardAlert = false
     @State private var activeUrlTarget: AccountEditImageTarget?
     @State private var urlDraft = ""
-    @State private var bannerLocalFile: ComposeMediaFile?
-    @State private var avatarLocalFile: ComposeMediaFile?
+    @State private var bannerLocalPreview: Image?
+    @State private var avatarLocalPreview: Image?
     @State private var imageImportError: String?
     @State private var bannerImportTask: Task<Void, Never>?
     @State private var avatarImportTask: Task<Void, Never>?
@@ -106,8 +106,8 @@ struct AccountEditContentView: View {
     var formContent: some View {
         AccountEditFormContentView(
             state: state,
-            bannerLocalFile: bannerLocalFile,
-            avatarLocalFile: avatarLocalFile,
+            bannerLocalPreview: bannerLocalPreview,
+            avatarLocalPreview: avatarLocalPreview,
             imageImportError: imageImportError,
             displayedSettingEntries: displayedSettingEntries,
             onClearImageImportError: { imageImportError = nil },
@@ -120,10 +120,10 @@ struct AccountEditContentView: View {
                 cancelImageImport(for: target)
                 switch target {
                 case .banner:
-                    bannerLocalFile = nil
+                    bannerLocalPreview = nil
                     state.removeBanner()
                 case .avatar:
-                    avatarLocalFile = nil
+                    avatarLocalPreview = nil
                     state.removeAvatar()
                 }
             },
@@ -131,10 +131,10 @@ struct AccountEditContentView: View {
                 cancelImageImport(for: target)
                 switch target {
                 case .banner:
-                    bannerLocalFile = nil
+                    bannerLocalPreview = nil
                     state.resetBanner()
                 case .avatar:
-                    avatarLocalFile = nil
+                    avatarLocalPreview = nil
                     state.resetAvatar()
                 }
             },
@@ -270,10 +270,10 @@ struct AccountEditContentView: View {
                 cancelImageImport(for: target)
                 switch target {
                 case .banner:
-                    bannerLocalFile = nil
+                    bannerLocalPreview = nil
                     state.setBannerUrl(url: trimmed)
                 case .avatar:
-                    avatarLocalFile = nil
+                    avatarLocalPreview = nil
                     state.setAvatarUrl(url: trimmed)
                 }
             }
@@ -405,7 +405,12 @@ struct AccountEditContentView: View {
                 imageImportError = FlareAppleUILocalization.string("import_error", fallback: "Failed to import image")
                 return
             }
-            applyImportedImage(file: picked.file, mimeType: picked.mimeType, for: target)
+            applyImportedImage(
+                file: picked.file,
+                mimeType: picked.mimeType,
+                preview: picked.previewCGImage.map { Image(decorative: $0, scale: 1) },
+                for: target
+            )
         } catch is CancellationError {
             return
         } catch {
@@ -432,7 +437,12 @@ struct AccountEditContentView: View {
         do {
             let copied = try await Self.copyImage(from: url)
             guard !Task.isCancelled, currentImportGeneration(for: target) == generation else { return }
-            applyImportedImage(file: copied.file, mimeType: copied.mimeType, for: target)
+            applyImportedImage(
+                file: copied.file,
+                mimeType: copied.mimeType,
+                preview: copied.previewCGImage.map { Image(decorative: $0, scale: 1) },
+                for: target
+            )
         } catch is CancellationError {
             return
         } catch {
@@ -442,17 +452,23 @@ struct AccountEditContentView: View {
     }
 
     @concurrent
-    private static func copyImage(from url: URL) async throws -> (file: ComposeMediaFile, mimeType: String?) {
+    private static func copyImage(from url: URL) async throws -> (file: ComposeMediaFile, mimeType: String?, previewCGImage: CGImage?) {
         let file = try ComposeMediaFile(copying: url)
         guard let source = CGImageSourceCreateWithURL(file.url as CFURL, nil),
               let identifier = CGImageSourceGetType(source) else {
             throw CocoaError(.fileReadCorruptFile)
         }
-        return (file, UTType(identifier as String)?.preferredMIMEType)
+        let preview = decodeAccountEditPreviewCGImage(from: source)
+        return (file, UTType(identifier as String)?.preferredMIMEType, preview)
     }
     #endif
 
-    private func applyImportedImage(file: ComposeMediaFile, mimeType: String?, for target: AccountEditImageTarget) {
+    private func applyImportedImage(
+        file: ComposeMediaFile,
+        mimeType: String?,
+        preview: Image?,
+        for target: AccountEditImageTarget
+    ) {
         let fileItem = FileItem(
             name: file.url.lastPathComponent,
             pathProvider: { @Sendable [file] in file.url.path },
@@ -461,10 +477,10 @@ struct AccountEditContentView: View {
         )
         switch target {
         case .banner:
-            bannerLocalFile = file
+            bannerLocalPreview = preview
             state.setBannerFile(file: fileItem)
         case .avatar:
-            avatarLocalFile = file
+            avatarLocalPreview = preview
             state.setAvatarFile(file: fileItem)
         }
     }
@@ -472,8 +488,8 @@ struct AccountEditContentView: View {
 
 struct AccountEditFormContentView: View {
     let state: AccountEditState
-    let bannerLocalFile: ComposeMediaFile?
-    let avatarLocalFile: ComposeMediaFile?
+    let bannerLocalPreview: Image?
+    let avatarLocalPreview: Image?
     let imageImportError: String?
     let displayedSettingEntries: [AccountSettingEntry]
     let onClearImageImportError: () -> Void
@@ -530,8 +546,8 @@ struct AccountEditFormContentView: View {
                     AccountEditHeaderPreview(
                         banner: form.banner,
                         avatar: form.avatar,
-                        bannerLocalFile: bannerLocalFile,
-                        avatarLocalFile: avatarLocalFile,
+                        bannerLocalPreview: bannerLocalPreview,
+                        avatarLocalPreview: avatarLocalPreview,
                         onChooseImage: onChooseImage,
                         onEnterUrl: onEnterUrl,
                         onRemove: onRemoveImage,
@@ -656,6 +672,10 @@ struct AccountEditFormContentView: View {
 
             ForEach(form.sections, id: \.id) { section in
                 let chunks = partitionAppleSectionFields(section.fields)
+                let firstStandardRunIndex = chunks.firstIndex {
+                    if case .standardRun = $0 { return true }
+                    return false
+                }
                 ForEach(Array(chunks.enumerated()), id: \.element.id) { chunkIndex, chunk in
                     switch chunk {
                     case .standardRun(_, let fields):
@@ -664,7 +684,7 @@ struct AccountEditFormContentView: View {
                                 declarativeFieldRow(field)
                             }
                         } header: {
-                            if chunkIndex == 0, let title = section.title {
+                            if chunkIndex == firstStandardRunIndex, let title = section.title {
                                 Text(title.text)
                             }
                         }
@@ -1031,121 +1051,9 @@ struct AccountEditFormContentView: View {
                 }
             }
 
-        case .keyValueList(let kvField):
-            VStack(alignment: .leading, spacing: 10) {
-                Text(kvField.label.text)
-                    .font(.subheadline.weight(.medium))
-                if let description = kvField.description_ {
-                    Text(description.text)
-                        .font(.caption)
-                        .flareSecondaryText()
-                }
-                ForEach(kvField.items, id: \.id) { entry in
-                    #if os(iOS)
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack(alignment: .center, spacing: 8) {
-                            AccountEditControlledTextField(
-                                value: entry.key,
-                                placeholder: kvField.keyPlaceholder?.text ?? UiStrings.accountEditFieldKeyPlaceholder.text,
-                                singleLine: true,
-                                inputKind: .plain,
-                                onValueChange: { newKey in
-                                    state.updateKeyValueKey(
-                                        fieldId: kvField.id,
-                                        rowId: entry.id,
-                                        key: newKey
-                                    )
-                                }
-                            )
-                            .font(.subheadline.weight(.medium))
-                            .frame(maxWidth: .infinity)
-                            Button(role: .destructive) {
-                                state.removeKeyValueItem(fieldId: kvField.id, rowId: entry.id)
-                            } label: {
-                                Image(systemName: "xmark.circle.fill")
-                                    .foregroundStyle(.secondary)
-                            }
-                            .buttonStyle(.borderless)
-                            .accessibilityLabel(Text(FlareAppleUILocalization.string("delete", fallback: "Delete")))
-                        }
-                        Divider()
-                        AccountEditControlledTextField(
-                            value: entry.value,
-                            placeholder: kvField.valuePlaceholder?.text ?? UiStrings.accountEditFieldValuePlaceholder.text,
-                            singleLine: true,
-                            inputKind: .plain,
-                            onValueChange: { newValue in
-                                state.updateKeyValueValue(
-                                    fieldId: kvField.id,
-                                    rowId: entry.id,
-                                    value: newValue
-                                )
-                            }
-                        )
-                        .font(.subheadline)
-                        .frame(maxWidth: .infinity)
-                    }
-                    .padding(10)
-                    .background(
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .fill(Color.secondary.opacity(0.08))
-                    )
-                    #else
-                    HStack(alignment: .center, spacing: 8) {
-                        AccountEditControlledTextField(
-                            value: entry.key,
-                            placeholder: kvField.keyPlaceholder?.text ?? UiStrings.accountEditFieldKeyPlaceholder.text,
-                            singleLine: true,
-                            inputKind: .plain,
-                            onValueChange: { newKey in
-                                state.updateKeyValueKey(
-                                    fieldId: kvField.id,
-                                    rowId: entry.id,
-                                    key: newKey
-                                )
-                            }
-                        )
-                        .frame(width: 150)
-                        AccountEditControlledTextField(
-                            value: entry.value,
-                            placeholder: kvField.valuePlaceholder?.text ?? UiStrings.accountEditFieldValuePlaceholder.text,
-                            singleLine: true,
-                            inputKind: .plain,
-                            onValueChange: { newValue in
-                                state.updateKeyValueValue(
-                                    fieldId: kvField.id,
-                                    rowId: entry.id,
-                                    value: newValue
-                                )
-                            }
-                        )
-                        .frame(maxWidth: .infinity)
-                        Button(role: .destructive) {
-                            state.removeKeyValueItem(fieldId: kvField.id, rowId: entry.id)
-                        } label: {
-                            Image(systemName: "minus.circle.fill")
-                                .foregroundStyle(.secondary)
-                        }
-                        .buttonStyle(.borderless)
-                        .accessibilityLabel(Text(FlareAppleUILocalization.string("delete", fallback: "Delete")))
-                    }
-                    #endif
-                }
-                if kvField.items.count < Int(kvField.maxItems) {
-                    Button {
-                        state.addKeyValueItem(fieldId: kvField.id)
-                    } label: {
-                        Label(UiStrings.accountEditAddField.text, systemImage: "plus")
-                    }
-                    .buttonStyle(.borderless)
-                }
-                if let error = kvField.error {
-                    Text(validationErrorMessage(error))
-                        .font(.caption)
-                        .foregroundStyle(.red)
-                }
-            }
-            .padding(.vertical, 2)
+        case .keyValueList:
+            // Key-value list fields are partitioned into dedicated sections by partitionAppleSectionFields.
+            EmptyView()
 
         case .singleSelect(let selectField):
             let selectionBinding = Binding<String>(
@@ -1385,8 +1293,8 @@ enum AccountEditImageTarget: Identifiable {
 struct AccountEditHeaderPreview: View {
     let banner: EditableImageState?
     let avatar: EditableImageState?
-    let bannerLocalFile: ComposeMediaFile?
-    let avatarLocalFile: ComposeMediaFile?
+    let bannerLocalPreview: Image?
+    let avatarLocalPreview: Image?
     let onChooseImage: (AccountEditImageTarget) -> Void
     let onEnterUrl: (AccountEditImageTarget, String?) -> Void
     let onRemove: (AccountEditImageTarget) -> Void
@@ -1416,7 +1324,7 @@ struct AccountEditHeaderPreview: View {
                     ZStack(alignment: .bottomTrailing) {
                         slotImageView(
                             slot: banner,
-                            localFile: bannerLocalFile,
+                            localPreview: bannerLocalPreview,
                             isAvatar: false
                         )
                         .frame(maxWidth: .infinity)
@@ -1448,7 +1356,7 @@ struct AccountEditHeaderPreview: View {
                     #else
                     slotImageView(
                         slot: banner,
-                        localFile: bannerLocalFile,
+                        localPreview: bannerLocalPreview,
                         isAvatar: false
                     )
                     .frame(maxWidth: .infinity)
@@ -1489,7 +1397,7 @@ struct AccountEditHeaderPreview: View {
                 #if os(macOS)
                 slotImageView(
                     slot: avatar,
-                    localFile: avatarLocalFile,
+                    localPreview: avatarLocalPreview,
                     isAvatar: true
                 )
                 .frame(width: avatarSize, height: avatarSize)
@@ -1508,7 +1416,7 @@ struct AccountEditHeaderPreview: View {
                     ZStack(alignment: .bottomTrailing) {
                         slotImageView(
                             slot: avatar,
-                            localFile: avatarLocalFile,
+                            localPreview: avatarLocalPreview,
                             isAvatar: true
                         )
                         .frame(width: avatarSize, height: avatarSize)
@@ -1572,15 +1480,15 @@ struct AccountEditHeaderPreview: View {
     @ViewBuilder
     private func slotImageView(
         slot: EditableImageState,
-        localFile: ComposeMediaFile?,
+        localPreview: Image?,
         isAvatar: Bool
     ) -> some View {
         switch onEnum(of: slot.change) {
         case .remove:
             placeholderView(isAvatar: isAvatar, isRemoved: true)
         case .upload:
-            if let localFile, let localImage = localImageView(from: localFile.url) {
-                localImage
+            if let localPreview {
+                localPreview
                     .resizable()
                     .scaledToFill()
             } else {
@@ -1628,16 +1536,6 @@ struct AccountEditHeaderPreview: View {
                 .font(.system(size: isAvatar ? 32 : 24, weight: .medium))
                 .foregroundStyle(.secondary)
         }
-    }
-
-    private func localImageView(from url: URL) -> Image? {
-        #if os(iOS)
-        guard let image = UIImage(contentsOfFile: url.path) else { return nil }
-        return Image(uiImage: image)
-        #elseif os(macOS)
-        guard let image = NSImage(contentsOf: url) else { return nil }
-        return Image(nsImage: image)
-        #endif
     }
 
     @ViewBuilder
@@ -1829,10 +1727,22 @@ private struct MacTextFieldStyleModifier: ViewModifier {
 }
 #endif
 
+private nonisolated func decodeAccountEditPreviewCGImage(from source: CGImageSource) -> CGImage? {
+    let options: [CFString: Any] = [
+        kCGImageSourceCreateThumbnailFromImageAlways: true,
+        kCGImageSourceCreateThumbnailWithTransform: true,
+        kCGImageSourceShouldCacheImmediately: true,
+        kCGImageSourceThumbnailMaxPixelSize: 1200,
+    ]
+    return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+        ?? CGImageSourceCreateImageAtIndex(source, 0, nil)
+}
+
 #if os(iOS)
 private nonisolated struct PickedAccountImage: Transferable {
     let file: ComposeMediaFile
     let mimeType: String?
+    let previewCGImage: CGImage?
 
     static var transferRepresentation: some TransferRepresentation {
         FileRepresentation(importedContentType: .image) { received in
@@ -1843,7 +1753,8 @@ private nonisolated struct PickedAccountImage: Transferable {
             }
             return PickedAccountImage(
                 file: file,
-                mimeType: UTType(identifier as String)?.preferredMIMEType
+                mimeType: UTType(identifier as String)?.preferredMIMEType,
+                previewCGImage: decodeAccountEditPreviewCGImage(from: source)
             )
         }
     }

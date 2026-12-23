@@ -258,13 +258,15 @@ public class AccountEditPresenter(
                 if (!currentSession.hasUnsavedChanges || formState.hasValidationErrors()) return false
 
                 val submission = currentSession.toSubmission()
+                val dispatched =
+                    accountProfileSaveUseCase(
+                        accountKey = accountKey,
+                        editor = editor,
+                        initialDraft = currentSession.initialDraft,
+                        submission = submission,
+                    )
+                if (!dispatched) return false
                 formSession = currentSession.afterSave(submission)
-                accountProfileSaveUseCase(
-                    accountKey = accountKey,
-                    editor = editor,
-                    initialDraft = currentSession.initialDraft,
-                    submission = submission,
-                )
                 return true
             }
         }
