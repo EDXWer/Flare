@@ -4,14 +4,101 @@ import FlareAppleUI
 import SwiftUI
 
 struct IOSSearchResultsView: View {
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+
     let state: SearchState
     let onSelectHashtag: (String) -> Void
     let onSelectUser: (UiProfile) -> Void
     let onRefresh: () async -> Void
 
+    @State private var scopeBarHeight: CGFloat = 44
+
+    private var showsScopeBar: Bool {
+        SearchTabBarLayout.shouldShowTabStrip(tabCount: state.tabs.count)
+    }
+
+    private var effectiveTopInset: CGFloat {
+        showsScopeBar ? scopeBarHeight : 0
+    }
+
+    private var selectedTabBinding: Binding<String> {
+        Binding(
+            get: {
+                state.selectedTabId
+                    ?? state.tabs.first?.id
+                    ?? ""
+            },
+            set: { newTabId in
+                guard !newTabId.isEmpty, newTabId != state.selectedTabId else { return }
+                state.selectTab(tabId: newTabId)
+            }
+        )
+    }
+
     var body: some View {
         contentArea
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if showsScopeBar {
+                    searchScopeBar
+                        .background {
+                            GeometryReader { proxy in
+                                Color.clear
+                                    .onAppear {
+                                        scopeBarHeight = proxy.size.height
+                                    }
+                                    .onChange(of: proxy.size.height) { _, height in
+                                        scopeBarHeight = height
+                                    }
+                            }
+                        }
+                }
+            }
+    }
+
+    @ViewBuilder
+    private var searchScopeBar: some View {
+        Group {
+            if state.tabs.count <= 4 {
+                Picker("", selection: selectedTabBinding) {
+                    ForEach(state.tabs, id: \.id) { tab in
+                        Text(tab.title.text)
+                            .tag(tab.id)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .frame(maxWidth: horizontalSizeClass == .regular ? 440 : .infinity)
+                .padding(.horizontal, 16)
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(state.tabs, id: \.id) { tab in
+                            let isSelected = tab.id == selectedTabBinding.wrappedValue
+                            Button {
+                                selectedTabBinding.wrappedValue = tab.id
+                            } label: {
+                                Text(tab.title.text)
+                                    .font(.subheadline.weight(isSelected ? .semibold : .medium))
+                                    .foregroundStyle(isSelected ? Color.primary : Color.secondary)
+                                    .padding(.horizontal, 14)
+                                    .padding(.vertical, 7)
+                                    .background(
+                                        Capsule(style: .continuous)
+                                            .fill(isSelected ? Color.primary.opacity(0.12) : Color.secondary.opacity(0.08))
+                                    )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                }
+            }
+        }
+        .padding(.top, 4)
+        .padding(.bottom, 8)
+        .frame(maxWidth: .infinity)
+        .modifier(SearchScopeBarBackgroundModifier())
     }
 
     @ViewBuilder
@@ -33,7 +120,7 @@ struct IOSSearchResultsView: View {
                 await onRefresh()
             }
         } else {
-            let viewId = "\(state.query):\(state.selectedTabId ?? ""):\(state.selectedFilterId ?? "")"
+            let viewId = "\(searchAccountIdentity(state.selectedAccountType)):\(state.query):\(state.selectedTabId ?? ""):\(state.selectedFilterId ?? "")"
             switch state.selectedTabKind {
             case .timeline:
                 GeometryReader { proxy in
@@ -41,6 +128,7 @@ struct IOSSearchResultsView: View {
                     UITimelineCollectionView(
                         data: state.selectedTimeline,
                         detailStatusKey: nil,
+                        topContentInset: effectiveTopInset,
                         columnCount: columnCount
                     )
                     .id("timeline:\(viewId)")
@@ -52,7 +140,8 @@ struct IOSSearchResultsView: View {
                 }
             case .gallery:
                 UIGalleryTimelinePagingView(
-                    data: state.selectedTimeline
+                    data: state.selectedTimeline,
+                    topContentInset: effectiveTopInset
                 )
                 .id("gallery:\(viewId)")
                 .ignoresSafeArea(edges: .vertical)
@@ -66,6 +155,7 @@ struct IOSSearchResultsView: View {
                     UITimelineCollectionView(
                         detailStatusKey: nil,
                         userData: state.selectedUsers,
+                        topContentInset: effectiveTopInset,
                         columnCount: columnCount,
                         onUserSelected: onSelectUser
                     )
@@ -90,5 +180,12 @@ struct IOSSearchResultsView: View {
                     .modifier(TimelineListBackground(columnPolicy: .adaptive))
             }
         }
+    }
+}
+
+private struct SearchScopeBarBackgroundModifier: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .background(.bar)
     }
 }

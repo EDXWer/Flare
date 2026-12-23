@@ -56,26 +56,6 @@ struct SearchScreen: View {
             : .navigationBarDrawer(displayMode: .always)
     }
 
-    private var selectedSearchScopeBinding: Binding<String> {
-        Binding(
-            get: {
-                searchPresenter.state.selectedTabId
-                    ?? searchPresenter.state.tabs.first?.id
-                    ?? ""
-            },
-            set: { newTabId in
-                guard !newTabId.isEmpty else { return }
-                if newTabId != searchPresenter.state.selectedTabId {
-                    searchPresenter.state.selectTab(tabId: newTabId)
-                }
-                if phaseMachine.phase == .suggestions,
-                   !searchBarText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    commitSearch(searchBarText)
-                }
-            }
-        )
-    }
-
     var body: some View {
         phaseContent
             .navigationTitle(Text("search", bundle: FlareAppleUILocalization.bundle))
@@ -99,14 +79,6 @@ struct SearchScreen: View {
                         onSelectProfile: openSuggestedProfile,
                         onAskAi: askAi
                     )
-                }
-            }
-            .searchScopes(selectedSearchScopeBinding, activation: .onTextEntry) {
-                if SearchTabBarLayout.shouldShowTabStrip(tabCount: searchPresenter.state.tabs.count) {
-                    ForEach(searchPresenter.state.tabs, id: \.id) { tab in
-                        Text(tab.title.text)
-                            .tag(tab.id)
-                    }
                 }
             }
             .onSubmit(of: .search) {
@@ -157,7 +129,7 @@ struct SearchScreen: View {
                     didRecordInitialQuery = true
                     if !phaseMachine.committedQuery.isEmpty {
                         searchSuggestionsPresenter.state.recordKeyword(keyword: phaseMachine.committedQuery)
-                        dismissSearchKeyboard()
+                        dismissSearchKeyboard(deferForPresentation: true)
                     }
                 }
             }
@@ -165,20 +137,23 @@ struct SearchScreen: View {
 
     @ViewBuilder
     private var phaseContent: some View {
-        if phaseMachine.isShowingResults {
-            IOSSearchResultsView(
-                state: searchPresenter.state,
-                onSelectHashtag: commitSearch,
-                onSelectUser: openSearchResultUser,
-                onRefresh: {
-                    try? await searchPresenter.state.refreshSuspend()
-                }
-            )
-            .id("results:\(searchAccountId)")
-        } else {
+        ZStack {
             ListEmptyView("search", icon: .magnifyingGlass)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .modifier(TimelineListBackground(columnPolicy: .adaptive))
+                .opacity(phaseMachine.isShowingResults ? 0 : 1)
+                .allowsHitTesting(!phaseMachine.isShowingResults)
+                .accessibilityHidden(phaseMachine.isShowingResults)
+            if phaseMachine.isShowingResults {
+                IOSSearchResultsView(
+                    state: searchPresenter.state,
+                    onSelectHashtag: commitSearch,
+                    onSelectUser: openSearchResultUser,
+                    onRefresh: {
+                        try? await searchPresenter.state.refreshSuspend()
+                    }
+                )
+            }
         }
     }
 
@@ -253,11 +228,12 @@ struct SearchScreen: View {
         searchSuggestionsPresenter.state.recordKeyword(keyword: query)
         searchSuggestionsPresenter.state.updateDraftQuery(query: query)
         searchPresenter.state.search(query: query)
+        let wasPresented = isSearchPresented
         searchBarText = query
-        if !isSearchPresented {
+        if !wasPresented {
             isSearchPresented = true
         }
-        dismissSearchKeyboard()
+        dismissSearchKeyboard(deferForPresentation: !wasPresented)
     }
 
     private func openSuggestedProfile(_ profile: UiProfile) {

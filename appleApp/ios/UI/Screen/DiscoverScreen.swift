@@ -44,10 +44,6 @@ struct DiscoverScreen: View {
         searchAccountIdentity(presenter.state.selectedAccountType)
     }
 
-    private var searchAccountId: String {
-        searchAccountIdentity(searchPresenter.state.selectedAccountType)
-    }
-
     private var isDiscoverRefreshing: Bool {
         if case .success(let state) = onEnum(of: presenter.state.status), state.isRefreshing {
             return true
@@ -65,26 +61,6 @@ struct DiscoverScreen: View {
         horizontalSizeClass == .regular
             ? .automatic
             : .navigationBarDrawer(displayMode: .always)
-    }
-
-    private var selectedSearchScopeBinding: Binding<String> {
-        Binding(
-            get: {
-                searchPresenter.state.selectedTabId
-                    ?? searchPresenter.state.tabs.first?.id
-                    ?? ""
-            },
-            set: { newTabId in
-                guard !newTabId.isEmpty else { return }
-                if newTabId != searchPresenter.state.selectedTabId {
-                    searchPresenter.state.selectTab(tabId: newTabId)
-                }
-                if phaseMachine.phase == .suggestions,
-                   !searchBarText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    commitSearch(searchBarText)
-                }
-            }
-        )
     }
 
     var body: some View {
@@ -110,14 +86,6 @@ struct DiscoverScreen: View {
                         onSelectProfile: openSuggestedProfile,
                         onAskAi: askAi
                     )
-                }
-            }
-            .searchScopes(selectedSearchScopeBinding, activation: .onTextEntry) {
-                if SearchTabBarLayout.shouldShowTabStrip(tabCount: searchPresenter.state.tabs.count) {
-                    ForEach(searchPresenter.state.tabs, id: \.id) { tab in
-                        Text(tab.title.text)
-                            .tag(tab.id)
-                    }
                 }
             }
             .onSubmit(of: .search) {
@@ -180,18 +148,21 @@ struct DiscoverScreen: View {
 
     @ViewBuilder
     private var phaseContent: some View {
-        if phaseMachine.isShowingResults {
-            IOSSearchResultsView(
-                state: searchPresenter.state,
-                onSelectHashtag: commitSearch,
-                onSelectUser: openSearchResultUser,
-                onRefresh: {
-                    try? await searchPresenter.state.refreshSuspend()
-                }
-            )
-            .id("results:\(searchAccountId)")
-        } else {
+        ZStack {
             discoverContent
+                .opacity(phaseMachine.isShowingResults ? 0 : 1)
+                .allowsHitTesting(!phaseMachine.isShowingResults)
+                .accessibilityHidden(phaseMachine.isShowingResults)
+            if phaseMachine.isShowingResults {
+                IOSSearchResultsView(
+                    state: searchPresenter.state,
+                    onSelectHashtag: commitSearch,
+                    onSelectUser: openSearchResultUser,
+                    onRefresh: {
+                        try? await searchPresenter.state.refreshSuspend()
+                    }
+                )
+            }
         }
     }
 
@@ -205,9 +176,9 @@ struct DiscoverScreen: View {
                 detailStatusKey: nil,
                 columnCount: columnCount,
                 accessoryItems: accessories,
+                contentKey: "discover:\(presenterAccountIdentity)",
                 onIsAtTopChanged: { isAtTop = $0 }
             )
-            .id("discover:\(presenterAccountIdentity)")
             .ignoresSafeArea(edges: .vertical)
         }
         .modifier(TimelineListBackground(columnPolicy: .adaptive))
@@ -406,11 +377,12 @@ struct DiscoverScreen: View {
         if presenter.state.isAccountReady {
             searchPresenter.state.search(query: query)
         }
+        let wasPresented = isSearchPresented
         searchBarText = query
-        if !isSearchPresented {
+        if !wasPresented {
             isSearchPresented = true
         }
-        dismissSearchKeyboard()
+        dismissSearchKeyboard(deferForPresentation: !wasPresented)
     }
 
     private func cancelSearch() {
@@ -483,11 +455,17 @@ struct SearchFilterToolbarMenu: View {
 }
 
 @MainActor
-func dismissSearchKeyboard() {
+func dismissSearchKeyboard(deferForPresentation: Bool = false) {
     UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
     Task { @MainActor in
         await Task.yield()
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        if deferForPresentation {
+            try? await Task.sleep(for: .milliseconds(150))
+            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+            try? await Task.sleep(for: .milliseconds(250))
+            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        }
     }
 }
 
