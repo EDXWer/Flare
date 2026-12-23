@@ -10,6 +10,7 @@ import dev.dimension.flare.data.network.pixiv.PIXIV_IMAGE_REFERER
 import dev.dimension.flare.data.network.pixiv.model.PixivComment
 import dev.dimension.flare.data.network.pixiv.model.PixivCommentStamp
 import dev.dimension.flare.data.network.pixiv.model.PixivIllust
+import dev.dimension.flare.data.network.pixiv.model.PixivTag
 import dev.dimension.flare.data.network.pixiv.model.PixivTrendTag
 import dev.dimension.flare.data.network.pixiv.model.PixivUser
 import dev.dimension.flare.data.network.pixiv.model.PixivUserDetailResponse
@@ -253,6 +254,13 @@ internal fun PixivTrendTag.toUiHashtag(): UiHashtag =
         hashtag = tag,
         description = translatedName,
         searchContent = tag,
+    )
+
+internal fun PixivTag.toUiHashtag(): UiHashtag =
+    UiHashtag(
+        hashtag = name,
+        description = translatedName,
+        searchContent = name,
     )
 
 internal fun pixivIllustKey(id: Long): MicroBlogKey = MicroBlogKey(id.toString(), PIXIV_HOST)
