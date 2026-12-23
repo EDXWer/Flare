@@ -38,6 +38,7 @@ import java.nio.file.Files
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import kotlin.time.Instant
@@ -148,6 +149,78 @@ class LocalCacheFtsSearchTest {
                 assertEquals(listOf("ai"), repository.searchUsers("AI", 10).map { it.key.id })
                 assertEquals(listOf("cat"), repository.searchUsers("猫", 10).map { it.key.id })
                 assertEquals(listOf("test"), repository.searchUsers("测试", 10).map { it.key.id })
+            }
+        }
+
+    @Test
+    fun supplementaryPlaneQueriesRouteByUnicodeCodePointCount() =
+        runTest {
+            assertFalse(CacheSearchQuerySupport.supportsFts5TrigramQuery("a😀"))
+            assertFalse(CacheSearchQuerySupport.supportsFts5TrigramQuery("😀😀"))
+            assertFalse(CacheSearchQuerySupport.supportsFts5TrigramQuery("𠀀𠀁"))
+            assertTrue(CacheSearchQuerySupport.supportsFts5TrigramQuery("a😀b"))
+            assertTrue(CacheSearchQuerySupport.supportsFts5TrigramQuery("𠀀𠀁𠀂"))
+
+            withTempDatabase { db, _ ->
+                val repository = DatabaseLocalCacheRepository(db)
+                val emoji2User = createUser(id = "u-emoji-2", name = "Tag a😀 user", handle = "emoji_two")
+                val cjkExt2User = createUser(id = "u-ext-2", name = "词𠀀𠀁作者", handle = "ext_two")
+                val emoji3User = createUser(id = "u-emoji-3", name = "Tag a😀b user", handle = "emoji_three")
+                val cjkExt3User = createUser(id = "u-ext-3", name = "词𠀀𠀁𠀂作者", handle = "ext_three")
+
+                saveToDatabase(
+                    db,
+                    listOf(
+                        createPost(id = "p-emoji-2", text = "hello a😀 world", user = emoji2User),
+                        createPost(id = "p-ext-2", text = "prefix 𠀀𠀁 suffix", user = cjkExt2User),
+                        createPost(id = "p-emoji-3", text = "hello a😀b world", user = emoji3User),
+                        createPost(id = "p-ext-3", text = "prefix 𠀀𠀁𠀂 suffix", user = cjkExt3User),
+                    ).mapIndexed { index, post ->
+                        TimelinePagingMapper.toDb(post, pagingKey = "supp", sortId = index.toLong())
+                    },
+                )
+
+                // 2-codepoint supplementary-plane queries fall back to LIKE and match both posts and users.
+                // (Note: "a😀b" also contains "a😀" as a substring, so both posts/users match "a😀".)
+                assertEquals(
+                    setOf("p-emoji-2", "p-emoji-3"),
+                    repository.searchPosts("a😀", 10).map { it.statusKey.id }.toSet(),
+                )
+                assertEquals(
+                    setOf("u-emoji-2", "u-emoji-3"),
+                    repository.searchUsers("a😀", 10).map { it.key.id }.toSet(),
+                )
+                assertEquals(
+                    setOf("p-ext-2", "p-ext-3"),
+                    repository.searchPosts("𠀀𠀁", 10).map { it.statusKey.id }.toSet(),
+                )
+                assertEquals(
+                    setOf("u-ext-2", "u-ext-3"),
+                    repository.searchUsers("𠀀𠀁", 10).map { it.key.id }.toSet(),
+                )
+
+                // 3-codepoint supplementary-plane queries route to FTS5 trigram and match via both repository and FTS DAO.
+                assertEquals(listOf("p-emoji-3"), repository.searchPosts("a😀b", 10).map { it.statusKey.id })
+                assertEquals(listOf("u-emoji-3"), repository.searchUsers("a😀b", 10).map { it.key.id })
+                assertEquals(listOf("p-ext-3"), repository.searchPosts("𠀀𠀁𠀂", 10).map { it.statusKey.id })
+                assertEquals(listOf("u-ext-3"), repository.searchUsers("𠀀𠀁𠀂", 10).map { it.key.id })
+
+                assertEquals(
+                    listOf("p-emoji-3"),
+                    db.pagingTimelineDao().searchCachedStatusesFts(
+                        ftsPhrase = CacheSearchQuerySupport.toFts5Phrase("a😀b"),
+                        likePattern = CacheSearchQuerySupport.toLikePattern("a😀b"),
+                        limit = 10,
+                    ).map { it.status.data.statusKey.id },
+                )
+                assertEquals(
+                    listOf("u-ext-3"),
+                    db.userDao().searchUserFts(
+                        ftsPhrase = CacheSearchQuerySupport.toFts5Phrase("𠀀𠀁𠀂"),
+                        likePattern = CacheSearchQuerySupport.toLikePattern("𠀀𠀁𠀂"),
+                        limit = 10,
+                    ).map { it.userKey.id },
+                )
             }
         }
 

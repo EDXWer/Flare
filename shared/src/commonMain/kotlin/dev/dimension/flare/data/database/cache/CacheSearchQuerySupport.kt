@@ -23,5 +23,26 @@ internal object CacheSearchQuerySupport {
 
     fun toFts5Phrase(query: String): String = "\"${query.replace("\"", "\"\"")}\""
 
-    fun supportsFts5TrigramQuery(trimmedQuery: String): Boolean = trimmedQuery.length >= MIN_FTS5_TRIGRAM_LENGTH
+    fun supportsFts5TrigramQuery(trimmedQuery: String): Boolean {
+        // SQLite FTS5's trigram tokenizer counts Unicode code points, not UTF-16 code units.
+        var codePointCount = 0
+        var index = 0
+        while (index < trimmedQuery.length) {
+            val current = trimmedQuery[index]
+            index +=
+                if (current.isHighSurrogate() &&
+                    index + 1 < trimmedQuery.length &&
+                    trimmedQuery[index + 1].isLowSurrogate()
+                ) {
+                    2
+                } else {
+                    1
+                }
+            codePointCount++
+            if (codePointCount >= MIN_FTS5_TRIGRAM_LENGTH) {
+                return true
+            }
+        }
+        return false
+    }
 }
