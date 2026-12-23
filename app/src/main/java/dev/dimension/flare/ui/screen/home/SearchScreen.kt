@@ -1,5 +1,6 @@
 package dev.dimension.flare.ui.screen.home
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -45,6 +46,8 @@ import dev.dimension.flare.ui.component.normalizeSearchQuery
 import dev.dimension.flare.ui.component.platform.isBigScreen
 import dev.dimension.flare.ui.component.searchBarPresenter
 import dev.dimension.flare.ui.component.searchContent
+import dev.dimension.flare.ui.component.searchTabBarContainerColor
+import dev.dimension.flare.ui.component.shouldShowSearchTabBar
 import dev.dimension.flare.ui.component.status.CompactGalleryRecommendationGridCells
 import dev.dimension.flare.ui.component.status.LazyStatusVerticalStaggeredGrid
 import dev.dimension.flare.ui.model.onSuccess
@@ -79,8 +82,19 @@ internal fun SearchScreen(
     )
     FlareScaffold(
         topBar = {
+            val showSearchTabBar =
+                shouldShowSearchTabBar(
+                    tabCount = state.searchState.tabs.size,
+                    filterCount = state.searchState.selectedTabFilters.size,
+                )
+            val topBarContainerColor = searchTabBarContainerColor()
             Column(
-                modifier = Modifier.fillMaxWidth(),
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .let {
+                            if (showSearchTabBar) it.background(topBarContainerColor) else it
+                        },
             ) {
                 SearchBar(
                     state = state,

@@ -62,6 +62,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -82,6 +83,7 @@ import dev.dimension.flare.data.datasource.microblog.SearchTabFilterOption
 import dev.dimension.flare.data.datasource.microblog.SearchTabKind
 import dev.dimension.flare.data.model.TimelineDisplayMode
 import dev.dimension.flare.model.AccountType
+import dev.dimension.flare.ui.component.platform.isCompatScreen
 import dev.dimension.flare.ui.component.status.AdaptiveCard
 import dev.dimension.flare.ui.component.status.CommonStatusHeaderComponent
 import dev.dimension.flare.ui.component.status.GalleryTimelineItem
@@ -98,11 +100,35 @@ import dev.dimension.flare.ui.presenter.home.SearchState
 import dev.dimension.flare.ui.presenter.home.SearchSuggestionsPresenter
 import dev.dimension.flare.ui.presenter.home.SearchSuggestionsState
 import dev.dimension.flare.ui.presenter.invoke
+import dev.dimension.flare.ui.theme.isLightTheme
 import dev.dimension.flare.ui.theme.screenHorizontalPadding
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import androidx.compose.material3.SearchBarState as MaterialSearchBarState
 import dev.dimension.flare.ui.component.Text as FlareText
+
+internal val RecentProfileRemoveTouchTargetSize = 32.dp
+internal val RecentProfileRemoveBadgeSize = 20.dp
+
+internal fun shouldUseSurfaceForSearchTabBar(
+    displayMode: TimelineDisplayMode,
+    isLightTheme: Boolean,
+    isCompactScreen: Boolean,
+): Boolean = displayMode == TimelineDisplayMode.Plain && isLightTheme && isCompactScreen
+
+@Composable
+internal fun searchTabBarContainerColor(): Color =
+    if (
+        shouldUseSurfaceForSearchTabBar(
+            displayMode = LocalTimelineAppearance.current.timelineDisplayMode,
+            isLightTheme = isLightTheme(),
+            isCompactScreen = isCompatScreen(),
+        )
+    ) {
+        MaterialTheme.colorScheme.surface
+    } else {
+        MaterialTheme.colorScheme.background
+    }
 
 internal fun shouldShowSearchTabStrip(tabCount: Int): Boolean = tabCount > 1
 
@@ -549,29 +575,44 @@ private fun RecentProfilesRow(
             items = profiles,
             key = { "recent_profile:${it.key}" },
         ) { profile ->
-            Column(
-                modifier =
-                    Modifier
-                        .width(72.dp)
-                        .clip(MaterialTheme.shapes.medium)
-                        .clickable { onUserClick(profile) }
-                        .padding(vertical = 4.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Box(modifier = Modifier.size(56.dp)) {
+            Box(modifier = Modifier.width(80.dp)) {
+                Column(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(MaterialTheme.shapes.medium)
+                            .clickable { onUserClick(profile) }
+                            .padding(top = 8.dp, bottom = 4.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
                     AvatarComponent(
                         data = profile.avatar,
                         size = 48.dp,
-                        modifier = Modifier.align(Alignment.Center),
                     )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = profile.name.raw,
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+                Box(
+                    modifier =
+                        Modifier
+                            .align(Alignment.TopEnd)
+                            .size(RecentProfileRemoveTouchTargetSize)
+                            .clip(CircleShape)
+                            .clickable(role = Role.Button) { onDeleteProfile(profile) },
+                    contentAlignment = Alignment.Center,
+                ) {
                     Box(
                         modifier =
                             Modifier
-                                .align(Alignment.TopEnd)
-                                .size(20.dp)
+                                .size(RecentProfileRemoveBadgeSize)
                                 .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                                .clickable { onDeleteProfile(profile) },
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
                         contentAlignment = Alignment.Center,
                     ) {
                         FAIcon(
@@ -581,14 +622,6 @@ private fun RecentProfilesRow(
                         )
                     }
                 }
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = profile.name.raw,
-                    style = MaterialTheme.typography.bodySmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center,
-                )
             }
         }
     }
@@ -606,7 +639,13 @@ internal fun SearchTabBar(
     val showsFilter = shouldShowSearchFilterMenu(state.selectedTabFilters.size)
     val selectedIndex = state.tabs.indexOfFirst { it.id == state.selectedTabId }
     val selectedFilter = resolveSelectedSearchFilter(state.selectedTabFilters, state.selectedFilterId)
-    Column(modifier = modifier.fillMaxWidth()) {
+    val containerColor = searchTabBarContainerColor()
+    Column(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .background(containerColor),
+    ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,

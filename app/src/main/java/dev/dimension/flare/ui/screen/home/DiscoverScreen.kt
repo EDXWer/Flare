@@ -1,6 +1,7 @@
 package dev.dimension.flare.ui.screen.home
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -65,6 +66,8 @@ import dev.dimension.flare.ui.component.placeholder
 import dev.dimension.flare.ui.component.platform.isBigScreen
 import dev.dimension.flare.ui.component.searchBarPresenter
 import dev.dimension.flare.ui.component.searchContent
+import dev.dimension.flare.ui.component.searchTabBarContainerColor
+import dev.dimension.flare.ui.component.shouldShowSearchTabBar
 import dev.dimension.flare.ui.component.status.AdaptiveOutlinedCard
 import dev.dimension.flare.ui.component.status.CommonStatusHeaderComponent
 import dev.dimension.flare.ui.component.status.CompactGalleryRecommendationGridCells
@@ -102,8 +105,20 @@ internal fun DiscoverScreen(onAskAiClick: (String?) -> Unit) {
     }
     FlareScaffold(
         topBar = {
+            val showSearchTabBar =
+                state.isInSearchMode &&
+                    shouldShowSearchTabBar(
+                        tabCount = state.searchState.tabs.size,
+                        filterCount = state.searchState.selectedTabFilters.size,
+                    )
+            val topBarContainerColor = searchTabBarContainerColor()
             Column(
-                modifier = Modifier.fillMaxWidth(),
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .let {
+                            if (showSearchTabBar) it.background(topBarContainerColor) else it
+                        },
             ) {
                 SearchBar(
                     state = state,
