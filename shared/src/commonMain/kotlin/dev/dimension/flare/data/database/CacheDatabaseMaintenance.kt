@@ -41,10 +41,19 @@ internal class RoomCacheDatabaseMaintenance(
             return
         }
         coroutineScope.launch {
-            if (optimizeDelay > Duration.ZERO) {
-                delay(optimizeDelay)
+            try {
+                if (optimizeDelay > Duration.ZERO) {
+                    delay(optimizeDelay)
+                }
+                if (!cacheDatabase.hasBeenOpened()) {
+                    optimizeScheduled.store(false)
+                    return@launch
+                }
+                optimizeIfNeeded()
+            } catch (error: CancellationException) {
+                optimizeScheduled.store(false)
+                throw error
             }
-            optimizeIfNeeded()
         }
     }
 

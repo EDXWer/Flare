@@ -56,6 +56,7 @@ class App :
                     maintenance.shrinkMemory()
                 }
             }
+
             level >= TRIM_MEMORY_RUNNING_LOW -> {
                 koinGet<CoroutineScope>().launch {
                     koinGet<CacheDatabaseMaintenance>().shrinkMemory()

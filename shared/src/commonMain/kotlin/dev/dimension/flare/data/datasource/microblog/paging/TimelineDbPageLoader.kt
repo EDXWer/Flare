@@ -32,7 +32,7 @@ internal class TimelineDbPageCache {
                 return@withLock true
             }
             val currentRevision = dao.getTimelineRevision(pagingKey)
-            if (currentRevision != null && currentRevision == snapshot.timelineRevision) {
+            if (currentRevision == snapshot.timelineRevision && (currentRevision != null || snapshot.size == 0)) {
                 return@withLock false
             }
             val identities =

@@ -23,7 +23,6 @@ import dev.dimension.flare.data.database.cache.model.DbPagingKey
 import dev.dimension.flare.data.database.cache.model.DbPagingTimeline
 import dev.dimension.flare.data.database.cache.model.DbStatus
 import dev.dimension.flare.data.database.cache.model.DbStatusReference
-import dev.dimension.flare.model.ReferenceType
 import dev.dimension.flare.data.database.createDatabaseDriver
 import dev.dimension.flare.data.datasource.microblog.handler.PostHandler
 import dev.dimension.flare.data.datasource.microblog.loader.PostLoader
@@ -43,6 +42,7 @@ import dev.dimension.flare.memoryDatabaseBuilder
 import dev.dimension.flare.model.AccountType
 import dev.dimension.flare.model.MicroBlogKey
 import dev.dimension.flare.model.PlatformRegistry
+import dev.dimension.flare.model.ReferenceType
 import dev.dimension.flare.testPlatformRegistry
 import dev.dimension.flare.testPlatformRuntimeData
 import dev.dimension.flare.ui.humanizer.PlatformFormatter
