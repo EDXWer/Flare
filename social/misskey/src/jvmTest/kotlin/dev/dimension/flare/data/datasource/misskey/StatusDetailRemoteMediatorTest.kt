@@ -14,10 +14,10 @@ import dev.dimension.flare.ui.model.UiStrings
 import dev.dimension.flare.ui.model.UiText
 import dev.dimension.flare.ui.model.UiTimelineV2
 import dev.dimension.flare.ui.model.asText
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.contentOrNull
@@ -148,20 +148,20 @@ class StatusDetailRemoteMediatorTest {
     @Test
     fun repliesFinishWhileParentsAreStillPending() =
         runTest(timeout = 10.seconds) {
-            val started = CountDownLatch(1)
+            val started = CompletableDeferred<Unit>()
             val release = CountDownLatch(1)
             server.removeContext("/api/notes/conversation")
             server.createContext("/api/notes/conversation") {
                 conversationCalls.incrementAndGet()
-                started.countDown()
+                started.complete(Unit)
                 release.await(10, TimeUnit.SECONDS)
                 it.respond("[$PARENT_JSON,$GRANDPARENT_JSON]")
             }
             val refresh = mediator.load(20, PagingRequest.Refresh)
             val parents = async { mediator.load(20, PagingRequest.Prepend(assertNotNull(refresh.previousKey))) }
             try {
+                started.await()
                 val replies = mediator.load(20, PagingRequest.Append(assertNotNull(refresh.nextKey)))
-                assertTrue(started.await(5, TimeUnit.SECONDS))
                 assertEquals(listOf("child", "grandchild"), replies.data.map { it.statusKey.id })
                 assertTrue(!parents.isCompleted)
             } finally {
@@ -367,16 +367,15 @@ class StatusDetailRemoteMediatorTest {
             assertEquals(1, showCalls.get())
         }
 
-    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     @Test
     fun aLateRefreshCannotReplaceTheLatestEmbeddedParentFallback() =
         runTest(timeout = 10.seconds) {
-            val firstStarted = CountDownLatch(1)
+            val firstStarted = CompletableDeferred<Unit>()
             val releaseFirst = CountDownLatch(1)
             server.removeContext("/api/notes/show")
             server.createContext("/api/notes/show") {
                 if (showCalls.incrementAndGet() == 1) {
-                    firstStarted.countDown()
+                    firstStarted.complete(Unit)
                     releaseFirst.await(10, TimeUnit.SECONDS)
                     it.respond(DETAIL_JSON.replace("\"parent\"", "\"old-parent\""))
                 } else {
@@ -387,8 +386,7 @@ class StatusDetailRemoteMediatorTest {
             server.createContext("/api/notes/conversation") { it.respond("[]") }
             val first = async { mediator.load(20, PagingRequest.Refresh) }
             try {
-                runCurrent()
-                assertTrue(firstStarted.await(5, TimeUnit.SECONDS))
+                firstStarted.await()
                 val latest = mediator.load(20, PagingRequest.Refresh)
                 releaseFirst.countDown()
                 first.await()
