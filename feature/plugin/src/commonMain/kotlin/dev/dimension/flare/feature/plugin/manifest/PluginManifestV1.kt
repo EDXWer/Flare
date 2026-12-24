@@ -62,6 +62,7 @@ public data class PluginPlatformManifestV1(
     val recommendedOrigins: List<RecommendedOriginManifestV1> = emptyList(),
     val allowCustomOrigin: Boolean = true,
     val mediaLayout: MediaLayoutV1? = null,
+    val showGalleryContent: Boolean? = null,
 )
 
 @Serializable

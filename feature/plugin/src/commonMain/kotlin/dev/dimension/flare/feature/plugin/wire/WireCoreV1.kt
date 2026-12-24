@@ -196,6 +196,7 @@ public data class PostV1(
     val mediaClickPolicy: MediaClickPolicyV1? = null,
     val extendedVisibility: VisibilityV1? = null,
     val preferredMediaLayout: MediaLayoutV1? = null,
+    val showGalleryContent: Boolean? = null,
 )
 
 @Serializable

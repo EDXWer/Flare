@@ -241,6 +241,14 @@ public fun PluginManifestV1.validate(methodTable: PluginMethodTableV1? = null): 
                 "Default media layout requires Host API v2",
             )
         }
+        if (platform.showGalleryContent != null) {
+            check(
+                apiVersion >= 2,
+                "showGalleryContent.version",
+                "platform.showGalleryContent",
+                "Default gallery content visibility requires Host API v2",
+            )
+        }
         check(
             platform.recommendedOrigins.size <= 8,
             "recommendedOrigins.count",
