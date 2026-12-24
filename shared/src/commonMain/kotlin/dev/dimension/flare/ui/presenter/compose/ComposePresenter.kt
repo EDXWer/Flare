@@ -1,7 +1,6 @@
 package dev.dimension.flare.ui.presenter.compose
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -55,6 +54,7 @@ import dev.dimension.flare.web.shared.WebPresenter
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -71,6 +71,7 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -93,6 +94,8 @@ public class ComposePresenter(
     private val platformRegistry: PlatformRegistry by koinInject()
     private val shouldPersistSelectedAccounts: Boolean =
         accountType == null && status == null && draftGroupId == null
+    private val usesRememberedSelection: Boolean =
+        draftGroupId == null && accountType !is AccountType.Specific
 
     private val showDraftFlow by lazy {
         combine(draftRepository.visibleDrafts, draftRepository.sendingDrafts) { visible, sending ->
@@ -104,6 +107,29 @@ public class ComposePresenter(
 
     private val selectedAccountsKeyFlow by lazy {
         MutableStateFlow<ImmutableList<MicroBlogKey>>(persistentListOf())
+    }
+
+    private var manualSpecificSelection = false
+
+    private val rememberedAccountSelection by lazy {
+        RememberedComposeAccountSelection(
+            preferences = appDataStore.composeConfigData,
+            appScope = ioScope,
+            accountMutationMutex = accountRepository.accountMutationMutex,
+            accountExists = { key -> accountRepository.find(key) != null },
+            persistByDefault = shouldPersistSelectedAccounts,
+        )
+    }
+
+    private val canPersistLastAccounts: Boolean
+        get() = shouldPersistSelectedAccounts && rememberedAccountSelection.isPersistenceEnabled
+
+    private val effectiveSelectedAccountsKeyFlow: Flow<ImmutableList<MicroBlogKey>> by lazy {
+        if (usesRememberedSelection) {
+            rememberedAccountSelection.selectedAccountKeys
+        } else {
+            selectedAccountsKeyFlow
+        }
     }
 
     private val allAccountsFlow by lazy {
@@ -129,7 +155,7 @@ public class ComposePresenter(
     private val selectedComposeAccountKeysFlow by lazy {
         observeSelectedComposeAccountKeys(
             allAccountsFlow = allAccountsFlow,
-            selectedAccountsKeyFlow = selectedAccountsKeyFlow,
+            selectedAccountsKeyFlow = effectiveSelectedAccountsKeyFlow,
         )
     }
 
@@ -450,66 +476,40 @@ public class ComposePresenter(
             }
         } else if (accountType != null && accountType is AccountType.Specific) {
             LaunchedEffect(accountType) {
-                val composeAccounts = allAccountsFlow.firstOrNull().orEmpty()
-                selectedAccountsKeyFlow.value =
+                var initializedSpecific = false
+                allAccountsFlow.collect { composeAccounts ->
+                    if (manualSpecificSelection) return@collect
                     if (composeAccounts.containsKey(accountType.accountKey)) {
-                        listOf(accountType.accountKey).toImmutableList()
-                    } else {
-                        if (status == null) {
-                            composeAccounts
-                                .keys
-                                .firstOrNull()
-                                ?.let { persistentListOf(it) }
-                                ?: persistentListOf()
-                        } else {
-                            persistentListOf()
-                        }
+                        selectedAccountsKeyFlow.value = persistentListOf(accountType.accountKey)
+                        initializedSpecific = true
+                    } else if (!initializedSpecific) {
+                        selectedAccountsKeyFlow.value =
+                            if (status == null) {
+                                composeAccounts
+                                    .keys
+                                    .firstOrNull()
+                                    ?.let { persistentListOf(it) }
+                                    ?: persistentListOf()
+                            } else {
+                                persistentListOf()
+                            }
                     }
+                }
             }
         } else {
-            // load last used accounts or active account
             LaunchedEffect(Unit) {
-                val composeAccounts = allAccountsFlow.firstOrNull().orEmpty()
-                val lastAccounts =
-                    appDataStore
-                        .composeConfigData
-                        .data
-                        .firstOrNull()
-                        ?.lastAccounts
-                        .orEmpty()
-                        .filter { accountKey -> composeAccounts.containsKey(accountKey) }
-                selectedAccountsKeyFlow.value = lastAccounts
-                    .takeIf { it.isNotEmpty() }
-                    ?.toImmutableList() ?: composeAccounts
-                    .keys
-                    .firstOrNull()
-                    ?.let { persistentListOf(it) }
-                    ?: persistentListOf()
+                rememberedAccountSelection.restore()
+            }
+            LaunchedEffect(Unit) {
+                allAccountsFlow
+                    .map { it.keys.toList() }
+                    .distinctUntilChanged()
+                    .collect(rememberedAccountSelection::updateAccounts)
             }
         }
         LaunchedEffect(draftGroupId) {
             draftGroupId?.let {
                 loadDraftInternal(it)
-            }
-        }
-
-        DisposableEffect(Unit) {
-            onDispose {
-                if (shouldPersistSelectedAccounts) {
-                    ioScope.launch {
-                        val composeAccounts = allAccountsFlow.firstOrNull().orEmpty()
-                        val accounts =
-                            selectedAccountsKeyFlow.value
-                                .filter { accountKey -> composeAccounts.containsKey(accountKey) }
-                        if (accounts.isNotEmpty()) {
-                            appDataStore.composeConfigData.updateData {
-                                it.copy(
-                                    lastAccounts = accounts,
-                                )
-                            }
-                        }
-                    }
-                }
             }
         }
 
@@ -635,6 +635,7 @@ public class ComposePresenter(
                         accounts = selectedAccounts,
                         data = data,
                         groupId = editingDraftGroupIdFlow.value ?: newDraftGroupId(),
+                        persistLastAccounts = canPersistLastAccounts && data.referenceStatus == null,
                         onPrepared = {
                             withContext(Dispatchers.Main) {
                                 onDispatched(true)
@@ -710,16 +711,22 @@ public class ComposePresenter(
                     var current = 0
                     directSendState = ComposeDirectSendState.sending(current = current, max = max)
                     runCatching {
-                        appDataStore.composeConfigData.updateData {
-                            it.copy(
-                                visibility = data.visibility,
-                                lastAccounts =
-                                    if (data.referenceStatus == null) {
-                                        selectedAccounts.map { account -> account.accountKey }
-                                    } else {
-                                        it.lastAccounts
-                                    },
-                            )
+                        val persistLastAccounts = canPersistLastAccounts && data.referenceStatus == null
+                        accountRepository.accountMutationMutex.withLock {
+                            appDataStore.composeConfigData.updateData {
+                                it.copy(
+                                    visibility = data.visibility,
+                                    lastAccounts =
+                                        if (persistLastAccounts) {
+                                            selectedAccounts
+                                                .map { account -> account.accountKey }
+                                                .filter { key -> accountRepository.find(key) != null }
+                                                .ifEmpty { it.lastAccounts }
+                                        } else {
+                                            it.lastAccounts
+                                        },
+                                )
+                            }
                         }
                         selectedAccounts.forEach { account ->
                             accountRepository.publish(account, data) {
@@ -731,6 +738,7 @@ public class ComposePresenter(
                     }.onSuccess {
                         directSendState = ComposeDirectSendState.success(max = max)
                     }.onFailure { throwable ->
+                        if (throwable is CancellationException) throw throwable
                         directSendState =
                             ComposeDirectSendState.error(
                                 message = throwable.message ?: "Send failed.",
@@ -746,15 +754,21 @@ public class ComposePresenter(
             }
 
             override fun selectAccount(accountKey: MicroBlogKey) {
-                if (selectedAccountsKeyFlow.value.contains(accountKey)) {
-                    if (selectedAccountsKeyFlow.value.size == 1) {
-                        return
-                    }
-                    selectedAccountsKeyFlow.value =
-                        (selectedAccountsKeyFlow.value - accountKey).toImmutableList()
+                if (usesRememberedSelection) {
+                    rememberedAccountSelection.toggleAccount(accountKey)
                 } else {
-                    selectedAccountsKeyFlow.value =
-                        (selectedAccountsKeyFlow.value + accountKey).toImmutableList()
+                    val current = selectedAccountsKeyFlow.value
+                    val next =
+                        if (current.contains(accountKey)) {
+                            if (current.size <= 1) {
+                                return
+                            }
+                            (current - accountKey).toImmutableList()
+                        } else {
+                            (current + accountKey).toImmutableList()
+                        }
+                    manualSpecificSelection = true
+                    selectedAccountsKeyFlow.value = next
                 }
             }
 
@@ -830,8 +844,13 @@ public class ComposePresenter(
             }
             editingDraftGroupIdFlow.value = draft.groupId
             activeStatusFlow.value = draft.data.referenceStatus?.composeStatus
-            selectedAccountsKeyFlow.value =
-                draft.accounts.map { it.account.accountKey }.toImmutableList()
+            val draftAccountKeys = draft.accounts.map { it.account.accountKey }.toImmutableList()
+            if (usesRememberedSelection) {
+                rememberedAccountSelection.overrideSelection(draftAccountKeys, persist = false)
+            } else {
+                manualSpecificSelection = true
+                selectedAccountsKeyFlow.value = draftAccountKeys
+            }
             textFlow.value = draft.data.content
             replyRestrictionFlow.value = draft.data.replyRestriction ?: ComposeReplyRestriction.Everyone
             mediaMimeTypesFlow.value = List(draft.medias.size) { "" }
