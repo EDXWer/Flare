@@ -34,7 +34,9 @@ import dev.dimension.flare.data.database.cache.model.profileTranslationEntityKey
 import dev.dimension.flare.data.database.cache.model.sourceHash
 import dev.dimension.flare.data.database.cache.model.translationPayload
 import dev.dimension.flare.data.datasource.microblog.MixedRemoteMediator
+import dev.dimension.flare.data.datasource.microblog.handler.PostHandler
 import dev.dimension.flare.data.datasource.microblog.handler.RelationHandler
+import dev.dimension.flare.data.datasource.microblog.loader.PostLoader
 import dev.dimension.flare.data.datasource.microblog.loader.RelationActionType
 import dev.dimension.flare.data.datasource.microblog.loader.RelationLoader
 import dev.dimension.flare.data.datasource.microblog.paging.CacheableRemoteLoader
@@ -52,6 +54,7 @@ import dev.dimension.flare.data.network.ai.OpenAIService
 import dev.dimension.flare.data.translation.OnlinePreTranslationService
 import dev.dimension.flare.data.translation.PreTranslationBatchDocument
 import dev.dimension.flare.data.translation.PreTranslationBatchPayload
+import dev.dimension.flare.data.translation.PreTranslationService
 import dev.dimension.flare.data.translation.PreTranslationStoreSupport
 import dev.dimension.flare.data.translation.aiPreTranslateConfig
 import dev.dimension.flare.data.translation.cacheKey
@@ -1026,6 +1029,182 @@ class WritePathOptimizationTest {
                     fullTimelineBlobReads,
                     "Refresh stale detection must not load full DbPagingTimeline BLOB rows: $refreshQueries",
                 )
+            }
+        }
+
+    @Test
+    fun firstHomeTimelineRefreshGapAndPostFetchEnqueuePreTranslationAfterCommit(): Unit =
+        runBlocking {
+            val root = createTestRootPath()
+            val appDataStore = AppDataStore(OkioFileStorage(createTestFileSystem(), root))
+            try {
+                appDataStore.appSettingsStore.updateData {
+                    it.copy(
+                        language = Locale.language,
+                        translateConfig = aiPreTranslateConfig().copy(preTranslate = true),
+                    )
+                }
+                withTempDatabaseAndScope { db, _, scope ->
+                    val foreign = if (canonicalTranslationLanguage(Locale.language) == "ja") "fr" else "ja"
+                    val translatedKeys = Collections.synchronizedList(mutableListOf<String>())
+                    val realService =
+                        OnlinePreTranslationService(
+                            database = db,
+                            appDataStore = appDataStore,
+                            aiCompletionService = AiCompletionService(OpenAIService(), unusedAI()),
+                            coroutineScope = scope,
+                            batchTranslator = { _, _, _, document, _, _ ->
+                                translatedKeys.addAll(document.items.map { it.entityKey })
+                                translatedJson(document)
+                            },
+                        )
+
+                    val visibleCountsAtEnqueue = Collections.synchronizedList(mutableListOf<Pair<String, Int>>())
+                    val checkingService =
+                        object : PreTranslationService by realService {
+                            override fun enqueueStatuses(
+                                statuses: List<DbStatus>,
+                                allowLongText: Boolean,
+                            ) {
+                                val ids = statuses.map { it.id }
+                                // Query via a separate WAL reader at the exact instant enqueueStatuses is called.
+                                val visibleCount =
+                                    runBlocking(Dispatchers.IO) {
+                                        db.pagingTimelineDao().getPageStatuses(ids).size
+                                    }
+                                visibleCountsAtEnqueue += ids.joinToString(",") to visibleCount
+                                realService.enqueueStatuses(statuses, allowLongText)
+                            }
+                        }
+
+                    // 1. First refresh on retained home timeline (brand-new uncommitted statuses).
+                    val pagingKey = "home-first-refresh"
+                    val firstRefreshPost =
+                        createPost(
+                            id = "first-refresh-1",
+                            text = "Bonjour le monde depuis la premiere actualisation",
+                            sourceLanguages = listOf(foreign),
+                        )
+                    var response = PagingResult<UiTimelineV2>(data = listOf(firstRefreshPost), nextKey = "cursor-1")
+                    val mediator =
+                        TimelineRemoteMediator(
+                            loader =
+                                object : CacheableRemoteLoader<UiTimelineV2> {
+                                    override val pagingKey = pagingKey
+
+                                    override suspend fun load(
+                                        pageSize: Int,
+                                        request: PagingRequest,
+                                    ): PagingResult<UiTimelineV2> = response
+                                },
+                            database = db,
+                            allowLongText = false,
+                            preTranslationService = checkingService,
+                            retainHistory = true,
+                        )
+                    val firstResult =
+                        mediator.load(
+                            loadType = LoadType.REFRESH,
+                            state = PagingState<OffsetFromStartPagingKey, TimelinePageItem>(emptyList(), null, PagingConfig(20), 0),
+                        )
+                    assertIs<RemoteMediator.MediatorResult.Success>(firstResult)
+
+                    val firstStatusId = DbStatus.createId(AccountType.Guest, firstRefreshPost.statusKey)
+                    assertEquals(
+                        listOf(firstStatusId to 1),
+                        visibleCountsAtEnqueue.toList(),
+                        "First refresh must commit DbStatus before calling enqueueStatuses so WAL readers see it",
+                    )
+                    val firstTranslation = awaitTranslation(db, firstStatusId) { it.status == TranslationStatus.Completed }
+                    assertEquals(TranslationStatus.Completed, firstTranslation.status)
+                    assertTrue(firstStatusId in translatedKeys)
+
+                    // 2. Gap load on retained home timeline.
+                    val newerPost =
+                        createPost(
+                            id = "second-refresh-head",
+                            text = "Salut tout le monde",
+                            sourceLanguages = listOf(foreign),
+                        ).copy(createdAt = Instant.fromEpochMilliseconds(2_000L).toUi())
+                    response = PagingResult(data = listOf(newerPost), nextKey = "gap-cursor")
+                    assertIs<RemoteMediator.MediatorResult.Success>(
+                        mediator.load(
+                            loadType = LoadType.REFRESH,
+                            state = PagingState<OffsetFromStartPagingKey, TimelinePageItem>(emptyList(), null, PagingConfig(20), 0),
+                        ),
+                    )
+                    val gapItem =
+                        db.pagingTimelineDao().getTimelinePage(pagingKey, 0, 10)
+                            .map { it.status.status.data.content }
+                            .filterIsInstance<UiTimelineV2.Gap>()
+                            .single()
+                    val gapPost =
+                        createPost(
+                            id = "gap-post-1",
+                            text = "Message dans le trou de la chronologie",
+                            sourceLanguages = listOf(foreign),
+                        ).copy(createdAt = Instant.fromEpochMilliseconds(1_500L).toUi())
+                    response = PagingResult(data = listOf(gapPost), nextKey = null)
+                    visibleCountsAtEnqueue.clear()
+                    mediator.loadGap(gapItem)
+
+                    val gapStatusId = DbStatus.createId(AccountType.Guest, gapPost.statusKey)
+                    assertEquals(
+                        listOf(gapStatusId to 1),
+                        visibleCountsAtEnqueue.toList(),
+                        "loadGap must commit DbStatus before calling enqueueStatuses so WAL readers see it",
+                    )
+                    val gapTranslation = awaitTranslation(db, gapStatusId) { it.status == TranslationStatus.Completed }
+                    assertEquals(TranslationStatus.Completed, gapTranslation.status)
+
+                    // 3. Single post detail fetch via PostHandler.post().
+                    val detailPost =
+                        createPost(
+                            id = "detail-post-1",
+                            text = "Details de publication",
+                            sourceLanguages = listOf(foreign),
+                        )
+                    val detailStatusId = DbStatus.createId(AccountType.Guest, detailPost.statusKey)
+                    startKoin {
+                        modules(
+                            org.koin.dsl.module {
+                                testSingle { db }
+                                testSingle { appDataStore }
+                                testSingle<CoroutineScope> { scope }
+                                testSingle<PreTranslationService> { checkingService }
+                                testSingle<PlatformFormatter> { TestFormatter() }
+                            },
+                        )
+                    }
+                    try {
+                        visibleCountsAtEnqueue.clear()
+                        val handler =
+                            PostHandler(
+                                loader =
+                                    object : PostLoader {
+                                        override suspend fun status(statusKey: MicroBlogKey): UiTimelineV2 = detailPost
+
+                                        override suspend fun deleteStatus(statusKey: MicroBlogKey) = Unit
+                                    },
+                                accountType = AccountType.Guest,
+                            )
+                        handler
+                            .post(detailPost.statusKey)
+                            .refreshState
+                            .first { it is androidx.paging.LoadState.NotLoading }
+                        assertEquals(
+                            listOf(detailStatusId to 1),
+                            visibleCountsAtEnqueue.toList(),
+                            "PostHandler.post must commit DbStatus before calling enqueueStatuses so WAL readers see it",
+                        )
+                        val detailTranslation = awaitTranslation(db, detailStatusId) { it.status == TranslationStatus.Completed }
+                        assertEquals(TranslationStatus.Completed, detailTranslation.status)
+                    } finally {
+                        org.koin.core.context.stopKoin()
+                    }
+                }
+            } finally {
+                deleteTestRootPath(root)
             }
         }
 

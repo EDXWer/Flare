@@ -68,18 +68,18 @@ public class PostHandler(
         return Cacheable(
             fetchSource = {
                 val result = loader.status(postKey)
-                database.connect {
-                    val item =
-                        TimelinePagingMapper.toDb(
-                            result,
-                            pagingKey,
-                        )
-                    saveToDatabase(database, listOf(item))
-                    preTranslationService.enqueueStatuses(
-                        item.preTranslationStatuses().distinctBy { it.id },
-                        allowLongText = true,
+                val item =
+                    TimelinePagingMapper.toDb(
+                        result,
+                        pagingKey,
                     )
+                database.connect {
+                    saveToDatabase(database, listOf(item))
                 }
+                preTranslationService.enqueueStatuses(
+                    item.preTranslationStatuses().distinctBy { it.id },
+                    allowLongText = true,
+                )
             },
             cacheSource = {
                 val dbAccountType = accountType as DbAccountType
