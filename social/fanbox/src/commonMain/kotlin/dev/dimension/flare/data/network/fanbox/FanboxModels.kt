@@ -145,8 +145,14 @@ internal data class FanboxCreatorPostListResponse(
 @Serializable
 internal data class FanboxPlanListResponse(
     @SerialName("body")
-    val body: List<FanboxPlanEntity> = emptyList(),
-)
+    val body: Body = Body(),
+) {
+    @Serializable
+    internal data class Body(
+        @SerialName("plans")
+        val plans: List<FanboxPlanEntity> = emptyList(),
+    )
+}
 
 @Serializable
 internal data class FanboxPlanEntity(
@@ -161,7 +167,7 @@ internal data class FanboxPlanEntity(
     @SerialName("coverImageUrl")
     val coverImageUrl: String? = null,
     @SerialName("creatorId")
-    val creatorId: String = "",
+    val creatorId: String? = null,
     @SerialName("hasAdultContent")
     val hasAdultContent: Boolean = false,
     @SerialName("paymentMethod")

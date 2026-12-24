@@ -286,7 +286,11 @@ internal class FanboxDataSource(
                 if (creatorId == null) {
                     false
                 } else {
-                    service.listCreatorPlans(creatorId = creatorId).body.isNotEmpty()
+                    service
+                        .listCreatorPlans(creatorId = creatorId)
+                        .body
+                        .plans
+                        .isNotEmpty()
                 }
             } catch (error: CancellationException) {
                 throw error
