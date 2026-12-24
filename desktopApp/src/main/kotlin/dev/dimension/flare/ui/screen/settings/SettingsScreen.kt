@@ -61,6 +61,7 @@ import dev.dimension.flare.data.datastore.model.AgentOpenAIApi
 import dev.dimension.flare.data.datastore.model.AppSettings
 import dev.dimension.flare.data.datastore.model.TimelineAutoRefreshInterval
 import dev.dimension.flare.data.model.AvatarShape
+import dev.dimension.flare.data.model.GalleryContentDisplay
 import dev.dimension.flare.data.model.PostActionStyle
 import dev.dimension.flare.data.model.Theme
 import dev.dimension.flare.data.model.TimelineDisplayMode
@@ -175,6 +176,11 @@ import dev.dimension.flare.settings_appearance_expand_media
 import dev.dimension.flare.settings_appearance_expand_media_description
 import dev.dimension.flare.settings_appearance_full_width_post
 import dev.dimension.flare.settings_appearance_full_width_post_description
+import dev.dimension.flare.settings_appearance_gallery_content_display
+import dev.dimension.flare.settings_appearance_gallery_content_display_auto
+import dev.dimension.flare.settings_appearance_gallery_content_display_description
+import dev.dimension.flare.settings_appearance_gallery_content_display_hide
+import dev.dimension.flare.settings_appearance_gallery_content_display_show
 import dev.dimension.flare.settings_appearance_layout_group_subtitle
 import dev.dimension.flare.settings_appearance_layout_group_title
 import dev.dimension.flare.settings_appearance_limit_media_grid_to_nine
@@ -955,6 +961,50 @@ internal fun SettingsScreen(
                                     onClick = { isFlyoutVisible = !isFlyoutVisible },
                                     content = {
                                         items[LocalTimelineAppearance.current.timelineDisplayMode]?.let {
+                                            Text(stringResource(it))
+                                        }
+                                    },
+                                )
+                            },
+                            adaptivePlacement = true,
+                            placement = FlyoutPlacement.BottomAlignedEnd,
+                        )
+                    },
+                )
+                ExpanderItemSeparator()
+                ExpanderItem(
+                    heading = {
+                        Text(stringResource(Res.string.settings_appearance_gallery_content_display))
+                    },
+                    caption = {
+                        Text(stringResource(Res.string.settings_appearance_gallery_content_display_description))
+                    },
+                    trailing = {
+                        val items =
+                            remember {
+                                persistentMapOf(
+                                    GalleryContentDisplay.Auto to Res.string.settings_appearance_gallery_content_display_auto,
+                                    GalleryContentDisplay.Show to Res.string.settings_appearance_gallery_content_display_show,
+                                    GalleryContentDisplay.Hide to Res.string.settings_appearance_gallery_content_display_hide,
+                                )
+                            }
+                        MenuFlyoutContainer(
+                            flyout = {
+                                items.forEach { (key, value) ->
+                                    MenuFlyoutItem(
+                                        onClick = {
+                                            state.appearanceState.update(AppearanceKeys.GalleryContentDisplay, key)
+                                            isFlyoutVisible = false
+                                        },
+                                        text = { Text(stringResource(value)) },
+                                    )
+                                }
+                            },
+                            content = {
+                                DropDownButton(
+                                    onClick = { isFlyoutVisible = !isFlyoutVisible },
+                                    content = {
+                                        items[LocalTimelineAppearance.current.galleryContentDisplay]?.let {
                                             Text(stringResource(it))
                                         }
                                     },

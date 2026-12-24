@@ -400,6 +400,11 @@
     <string name="settings_appearance_timeline_display_mode_card">Card</string>
     <string name="settings_appearance_timeline_display_mode_plain">Plain (single column only)</string>
     <string name="settings_appearance_timeline_display_mode_gallery">Gallery (home timeline only)</string>
+    <string name="settings_appearance_gallery_content_display">Gallery text content</string>
+    <string name="settings_appearance_gallery_content_display_description">Choose whether to show post text under media in gallery mode</string>
+    <string name="settings_appearance_gallery_content_display_auto">Auto</string>
+    <string name="settings_appearance_gallery_content_display_show">Show</string>
+    <string name="settings_appearance_gallery_content_display_hide">Hide</string>
     <string name="settings_appearance_theme">Theme</string>
     <string name="settings_appearance_theme_description">Choose the app theme</string>
     <string name="settings_appearance_theme_light">Light</string>

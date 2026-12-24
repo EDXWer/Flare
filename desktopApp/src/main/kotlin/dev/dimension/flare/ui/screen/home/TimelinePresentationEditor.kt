@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import dev.dimension.flare.Res
 import dev.dimension.flare.cancel
 import dev.dimension.flare.data.model.AvatarShape
+import dev.dimension.flare.data.model.GalleryContentDisplay
 import dev.dimension.flare.data.model.IconType
 import dev.dimension.flare.data.model.PostActionStyle
 import dev.dimension.flare.data.model.TimelineDisplayMode
@@ -60,6 +61,11 @@ import dev.dimension.flare.settings_appearance_expand_media
 import dev.dimension.flare.settings_appearance_expand_media_description
 import dev.dimension.flare.settings_appearance_full_width_post
 import dev.dimension.flare.settings_appearance_full_width_post_description
+import dev.dimension.flare.settings_appearance_gallery_content_display
+import dev.dimension.flare.settings_appearance_gallery_content_display_auto
+import dev.dimension.flare.settings_appearance_gallery_content_display_description
+import dev.dimension.flare.settings_appearance_gallery_content_display_hide
+import dev.dimension.flare.settings_appearance_gallery_content_display_show
 import dev.dimension.flare.settings_appearance_layout_group_subtitle
 import dev.dimension.flare.settings_appearance_layout_group_title
 import dev.dimension.flare.settings_appearance_limit_media_grid_to_nine
@@ -164,6 +170,7 @@ internal fun TimelinePresentationEditor(
 ) {
     val layoutOverridesEnabled =
         appearancePatch.contains(AppearanceKeys.TimelineDisplayMode) ||
+            appearancePatch.contains(AppearanceKeys.GalleryContentDisplay) ||
             appearancePatch.contains(AppearanceKeys.FullWidthPost) ||
             appearancePatch.contains(AppearanceKeys.PostActionStyle) ||
             appearancePatch.contains(AppearanceKeys.PostActionFixedWidth) ||
@@ -242,6 +249,9 @@ internal fun TimelinePresentationEditor(
                                         AppearanceKeys.TimelineDisplayMode,
                                         timelineAppearance.timelineDisplayMode,
                                     ).set(
+                                        AppearanceKeys.GalleryContentDisplay,
+                                        timelineAppearance.galleryContentDisplay,
+                                    ).set(
                                         AppearanceKeys.FullWidthPost,
                                         timelineAppearance.fullWidthPost,
                                     ).set(
@@ -255,6 +265,7 @@ internal fun TimelinePresentationEditor(
                             } else {
                                 appearancePatch.clearAll(
                                     AppearanceKeys.TimelineDisplayMode,
+                                    AppearanceKeys.GalleryContentDisplay,
                                     AppearanceKeys.FullWidthPost,
                                     AppearanceKeys.PostActionStyle,
                                     AppearanceKeys.PostActionFixedWidth,
@@ -283,6 +294,30 @@ internal fun TimelinePresentationEditor(
                             )
                         },
                     )
+                    AnimatedVisibility(timelineAppearance.timelineDisplayMode == TimelineDisplayMode.Gallery) {
+                        Column {
+                            ExpanderItemSeparator()
+                            ChoiceItem(
+                                title = stringResource(Res.string.settings_appearance_gallery_content_display),
+                                caption = stringResource(Res.string.settings_appearance_gallery_content_display_description),
+                                items =
+                                    persistentMapOf(
+                                        GalleryContentDisplay.Auto to Res.string.settings_appearance_gallery_content_display_auto,
+                                        GalleryContentDisplay.Show to Res.string.settings_appearance_gallery_content_display_show,
+                                        GalleryContentDisplay.Hide to Res.string.settings_appearance_gallery_content_display_hide,
+                                    ),
+                                selected = timelineAppearance.galleryContentDisplay,
+                                onSelected = {
+                                    onAppearancePatchChange(
+                                        appearancePatch.set(
+                                            AppearanceKeys.GalleryContentDisplay,
+                                            it,
+                                        ),
+                                    )
+                                },
+                            )
+                        }
+                    }
                     ExpanderItemSeparator()
                     SwitchItem(
                         title = stringResource(Res.string.settings_appearance_full_width_post),
