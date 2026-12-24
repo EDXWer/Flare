@@ -12,6 +12,15 @@ import dev.dimension.flare.data.database.cache.model.TranslationStatus
 import dev.dimension.flare.model.DbAccountType
 import kotlinx.coroutines.flow.Flow
 
+internal data class DbTranslationVersion(
+    val id: String,
+    val status: TranslationStatus,
+    val displayMode: TranslationDisplayMode,
+    val sourceHash: String,
+    val statusReason: String?,
+    val updatedAt: Long,
+)
+
 @Dao
 internal interface TranslationDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -69,6 +78,16 @@ internal interface TranslationDao {
         entityKeys: List<String>,
         targetLanguage: String,
     ): List<DbTranslation>
+
+    @Query(
+        "SELECT id, status, displayMode, sourceHash, statusReason, updatedAt FROM DbTranslation " +
+            "WHERE entityType = :entityType AND entityKey IN (:entityKeys) " +
+            "ORDER BY id",
+    )
+    suspend fun getVersionsByEntityKeys(
+        entityType: TranslationEntityType,
+        entityKeys: List<String>,
+    ): List<DbTranslationVersion>
 
     @Query(
         "UPDATE DbTranslation SET " +

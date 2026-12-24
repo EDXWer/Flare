@@ -23,7 +23,9 @@ import coil3.annotation.ExperimentalCoilApi
 import coil3.compose.setSingletonImageLoaderFactory
 import coil3.request.crossfade
 import dev.dimension.flare.common.DeeplinkHandler
+import dev.dimension.flare.data.database.CacheDatabaseMaintenance
 import dev.dimension.flare.di.DesktopKoinApplication
+import dev.dimension.flare.di.koinGet
 import dev.dimension.flare.feature.plugin.management.ProvidePluginTextResolverV1
 import dev.dimension.flare.ui.component.PlatformTitleBar
 import dev.dimension.flare.ui.component.PlatformWindow
@@ -42,6 +44,8 @@ import io.github.kdroidfilter.nucleus.core.runtime.DeepLinkHandler
 import io.github.kdroidfilter.nucleus.core.runtime.SingleInstanceManager
 import io.sentry.Sentry
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import org.apache.commons.lang3.SystemUtils
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
@@ -89,6 +93,17 @@ fun main(args: Array<String>) {
         return
     }
     startKoin<DesktopKoinApplication>()
+    val cacheDatabaseMaintenance = koinGet<CacheDatabaseMaintenance>()
+    cacheDatabaseMaintenance.scheduleIdleOptimize()
+    Runtime.getRuntime().addShutdownHook(
+        Thread {
+            runBlocking {
+                withTimeoutOrNull(2.seconds) {
+                    cacheDatabaseMaintenance.checkpointPassive()
+                }
+            }
+        },
+    )
     application {
         setSingletonImageLoaderFactory { context ->
             ImageLoader

@@ -185,7 +185,6 @@ class PostHandlerTest : RobolectricTest() {
                     accountType = accountType,
                     content = local,
                     renderHash = local.renderHash,
-                    text = local.searchText,
                 ),
             )
 
@@ -308,7 +307,6 @@ class PostHandlerTest : RobolectricTest() {
                     accountType = accountType,
                     content = cachedPost,
                     renderHash = cachedPost.renderHash,
-                    text = cachedPost.searchText,
                 ),
             )
             fakeLoader.nextStatus =
@@ -586,7 +584,6 @@ class PostHandlerTest : RobolectricTest() {
                     accountType = accountType,
                     content = original,
                     renderHash = original.renderHash,
-                    text = original.searchText,
                 ),
             )
 
@@ -662,7 +659,6 @@ class PostHandlerTest : RobolectricTest() {
                     accountType = accountType,
                     content = localWithParents,
                     renderHash = localWithParents.renderHash,
-                    text = localWithParents.searchText,
                 ),
             )
             fakeLoader.nextStatus = createPost(statusKey = postKey, parents = persistentListOf())
@@ -701,7 +697,6 @@ class PostHandlerTest : RobolectricTest() {
                     accountType = accountType,
                     content = local,
                     renderHash = local.renderHash,
-                    text = local.searchText,
                 ),
             )
             fakeLoader.nextStatus = createPost(statusKey = postKey, parents = persistentListOf(createPost(statusKey = remoteParentKey)))
@@ -730,7 +725,6 @@ class PostHandlerTest : RobolectricTest() {
                     accountType = accountType,
                     content = local,
                     renderHash = local.renderHash,
-                    text = local.searchText,
                 ),
             )
             db.pagingTimelineDao().insertAll(
@@ -781,7 +775,6 @@ class PostHandlerTest : RobolectricTest() {
                     accountType = accountType,
                     content = local,
                     renderHash = local.renderHash,
-                    text = local.searchText,
                 ),
             )
             db.pagingTimelineDao().insertAll(

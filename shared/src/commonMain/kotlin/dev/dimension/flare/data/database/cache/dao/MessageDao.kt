@@ -77,7 +77,7 @@ internal interface MessageDao {
     @Query("SELECT * FROM DbMessageItem WHERE messageKey = :messageKey")
     suspend fun getMessage(messageKey: MicroBlogKey): DbMessageItem?
 
-    @Query("SELECT * FROM DbMessageItem WHERE roomKey = :roomKey AND isLocal = 0 ORDER BY timestamp DESC")
+    @Query("SELECT * FROM DbMessageItem WHERE roomKey = :roomKey AND isLocal = 0 ORDER BY timestamp DESC LIMIT 1")
     suspend fun getLatestMessage(roomKey: MicroBlogKey): DbMessageItem?
 
     @Query(

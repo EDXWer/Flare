@@ -12,7 +12,14 @@ import dev.dimension.flare.common.PagingState
 import dev.dimension.flare.common.collectAsPagingItems
 import dev.dimension.flare.common.toPagingState
 import dev.dimension.flare.data.database.cache.CacheDatabase
+import dev.dimension.flare.data.database.cache.CacheSearchQuerySupport
+import dev.dimension.flare.data.database.cache.TimelineRevisionCallback
+import dev.dimension.flare.data.database.cache.model.DbStatusWithReference
+import dev.dimension.flare.data.database.cache.model.DbUser
 import dev.dimension.flare.data.database.cache.model.TranslationDisplayOptions
+import dev.dimension.flare.data.datasource.microblog.offsetPagingConfig
+import dev.dimension.flare.data.datasource.microblog.paging.OffsetFromStartPagingSource
+import dev.dimension.flare.data.datasource.microblog.paging.ReaderFirstTableDbPageLoader
 import dev.dimension.flare.data.datasource.microblog.paging.TimelinePagingMapper
 import dev.dimension.flare.data.datasource.microblog.pagingConfig
 import dev.dimension.flare.data.model.ProxyRef
@@ -50,15 +57,21 @@ public class LocalCacheSearchPresenter : PresenterBase<LocalCacheSearchPresenter
     override fun body(): State {
         var query by remember { mutableStateOf("") }
         val allAccounts by accountRepository.allAccounts.collectAsUiState()
+        val normalizedQuery = query.trim()
         val paging =
-            remember(query) {
-                if (query.isEmpty()) {
+            remember(normalizedQuery) {
+                if (normalizedQuery.isBlank()) {
                     UiState.Error(Throwable("Query is empty"))
                 } else {
                     Pager(
-                        config = pagingConfig,
+                        config = offsetPagingConfig,
                     ) {
-                        database.pagingTimelineDao().searchHistoryPagingSource(query = "%$query%")
+                        OffsetFromStartPagingSource(
+                            LocalCacheStatusSearchDbPageLoader(
+                                database = database,
+                                query = normalizedQuery,
+                            ),
+                        )
                     }.flow.let {
                         UiState.Success(it)
                     }
@@ -122,15 +135,20 @@ public class LocalCacheSearchPresenter : PresenterBase<LocalCacheSearchPresenter
             }.collectAsPagingItems().toPagingState()
 
         val searchUser =
-            remember(query) {
-                if (query.isEmpty()) {
+            remember(normalizedQuery) {
+                if (normalizedQuery.isBlank()) {
                     UiState.Error(Throwable("Query is empty"))
                 } else {
                     UiState.Success(
                         Pager(
-                            config = pagingConfig,
+                            config = offsetPagingConfig,
                         ) {
-                            database.userDao().searchUser(query)
+                            OffsetFromStartPagingSource(
+                                LocalCacheUserSearchDbPageLoader(
+                                    database = database,
+                                    query = normalizedQuery,
+                                ),
+                            )
                         }.flow.map {
                             it.map { user ->
                                 user.content.withProxy(ProxyRef.Global)
@@ -163,3 +181,77 @@ private val localCacheTranslationDisplayOptions =
     )
 
 private const val LOCAL_CACHE_SEARCH_PAGING_KEY = "local_cache_search"
+
+internal class LocalCacheStatusSearchDbPageLoader(
+    database: CacheDatabase,
+    query: String,
+) : ReaderFirstTableDbPageLoader<DbStatusWithReference>(
+        database = database,
+        tableNames = arrayOf("DbStatusSearch", "DbStatus", "status_reference", "DbTranslation"),
+    ) {
+    private val normalizedQuery = query.trim()
+    private val likePattern = CacheSearchQuerySupport.toLikePattern(normalizedQuery)
+
+    override suspend fun loadPage(
+        offset: Int,
+        limit: Int,
+    ): List<DbStatusWithReference> {
+        if (normalizedQuery.isBlank()) {
+            return emptyList()
+        }
+        val dao = database.pagingTimelineDao()
+        return if (TimelineRevisionCallback.isFts5Available() &&
+            CacheSearchQuerySupport.supportsFts5TrigramQuery(normalizedQuery)
+        ) {
+            dao.searchCachedStatusesFtsPage(
+                ftsPhrase = CacheSearchQuerySupport.toFts5Phrase(normalizedQuery),
+                likePattern = likePattern,
+                offset = offset,
+                limit = limit,
+            )
+        } else {
+            dao.searchCachedStatusesLikePage(
+                likePattern = likePattern,
+                offset = offset,
+                limit = limit,
+            )
+        }
+    }
+}
+
+internal class LocalCacheUserSearchDbPageLoader(
+    database: CacheDatabase,
+    query: String,
+) : ReaderFirstTableDbPageLoader<DbUser>(
+        database = database,
+        tableNames = arrayOf("DbUser"),
+    ) {
+    private val normalizedQuery = query.trim()
+    private val likePattern = CacheSearchQuerySupport.toLikePattern(normalizedQuery)
+
+    override suspend fun loadPage(
+        offset: Int,
+        limit: Int,
+    ): List<DbUser> {
+        if (normalizedQuery.isBlank()) {
+            return emptyList()
+        }
+        val dao = database.userDao()
+        return if (TimelineRevisionCallback.isFts5Available() &&
+            CacheSearchQuerySupport.supportsFts5TrigramQuery(normalizedQuery)
+        ) {
+            dao.searchUserFtsPage(
+                ftsPhrase = CacheSearchQuerySupport.toFts5Phrase(normalizedQuery),
+                likePattern = likePattern,
+                offset = offset,
+                limit = limit,
+            )
+        } else {
+            dao.searchUserLikePage(
+                likePattern = likePattern,
+                offset = offset,
+                limit = limit,
+            )
+        }
+    }
+}

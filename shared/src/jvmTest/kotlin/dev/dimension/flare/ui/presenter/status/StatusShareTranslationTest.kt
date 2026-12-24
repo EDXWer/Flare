@@ -770,7 +770,6 @@ class StatusShareTranslationTest {
                     accountType = accountType,
                     content = post,
                     renderHash = post.renderHash,
-                    text = post.searchText,
                 )
             cache.statusDao().insert(dbStatus)
             val sourcePayload = requireNotNull(post.translationPayload())

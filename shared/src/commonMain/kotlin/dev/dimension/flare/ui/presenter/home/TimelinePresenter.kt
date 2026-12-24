@@ -67,6 +67,7 @@ import dev.dimension.flare.data.translation.TranslationSettingsSupport
 import dev.dimension.flare.di.koinInject
 import dev.dimension.flare.model.PlatformRegistry
 import dev.dimension.flare.model.ReferenceType
+import dev.dimension.flare.ui.model.TimelineReadingPosition
 import dev.dimension.flare.ui.model.UiMedia
 import dev.dimension.flare.ui.model.UiTimelineV2
 import dev.dimension.flare.ui.model.asTimelinePostItem
@@ -401,7 +402,19 @@ public open class TimelinePresenter : PresenterBase<TimelineState> {
                                 }
                             },
                         pagingSourceFactory = {
-                            OffsetFromStartPagingSource(TimelineDbPageLoader(database, loader.pagingKey, pageCache)).also {
+                            val initialRestoreTarget: (suspend () -> TimelineReadingPosition?)? =
+                                reading?.let { viewport ->
+                                    {
+                                        if (viewport.isRestorationPending) {
+                                            viewport.peekSavedPosition()
+                                        } else {
+                                            null
+                                        }
+                                    }
+                                }
+                            OffsetFromStartPagingSource(
+                                TimelineDbPageLoader(database, loader.pagingKey, pageCache, initialRestoreTarget),
+                            ).also {
                                 source.store(it)
                             }
                         },

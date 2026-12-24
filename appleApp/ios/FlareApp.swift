@@ -43,6 +43,7 @@ struct FlareApp: App {
                 MediaProxy.shared.setRelayForeground(active: true)
             }
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
+                AppleSharedHelper.shared.onCacheDatabaseMemoryWarning()
                 Task.detached {
                     try? await PluginRuntimeLifecycleFacadeV1().onMemoryPressure()
                 }
