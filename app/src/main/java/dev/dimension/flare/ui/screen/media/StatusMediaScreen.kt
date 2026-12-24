@@ -111,6 +111,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.UriHandler
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -1125,6 +1126,7 @@ private const val SEEK_END_LOOP_POSITION_MS = 500L
 private const val SEEK_SETTLE_TIMEOUT_MS = 350L
 private val SPEED_SLOT_MIN_WIDTH = 64.dp
 private val PLAYER_CONTROL_MIN_HEIGHT = 48.dp
+internal const val PLAYER_CONTROL_TEST_TAG = "video-player-control"
 internal val PLAYER_CONTROL_MIN_SINGLE_ROW_WIDTH = 460.dp
 internal val PLAYER_CONTROL_MIN_SINGLE_ROW_SLIDER_WIDTH = 180.dp
 
@@ -1409,7 +1411,7 @@ private fun PlayerControlResponsiveLayout(
     val minSingleRowSliderWidthPx = with(density) { PLAYER_CONTROL_MIN_SINGLE_ROW_SLIDER_WIDTH.roundToPx() }
 
     Layout(
-        modifier = modifier,
+        modifier = modifier.testTag(PLAYER_CONTROL_TEST_TAG),
         content = {
             Box(Modifier.layoutId("play")) { play() }
             Box(Modifier.layoutId("slider"), propagateMinConstraints = true) { slider() }

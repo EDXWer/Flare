@@ -18,7 +18,6 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.UriHandler
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -29,7 +28,6 @@ import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
@@ -208,8 +206,11 @@ class VideoPlaybackSpeedTest {
             instrumentation.runOnMainSync { manager.player.pause() }
             awaitControl(context.getString(R.string.media_play))
             compose.runOnIdle { assertEquals(false, manager.player.playWhenReady) }
-            val rootBounds = compose.onRoot().getUnclippedBoundsInRoot()
-            val isPortraitTwoRow = (rootBounds.right - rootBounds.left) < PLAYER_CONTROL_MIN_SINGLE_ROW_WIDTH
+            val playerControlBounds =
+                compose
+                    .onNodeWithTag(PLAYER_CONTROL_TEST_TAG)
+                    .getUnclippedBoundsInRoot()
+            val isTwoRow = (playerControlBounds.right - playerControlBounds.left) < PLAYER_CONTROL_MIN_SINGLE_ROW_WIDTH
             val sliderBoundsBeforeFast =
                 compose
                     .onNodeWithContentDescription(context.getString(R.string.media_playback_position))
@@ -231,7 +232,7 @@ class VideoPlaybackSpeedTest {
                     .assertIsDisplayed()
                     .getUnclippedBoundsInRoot()
             compose.onNodeWithText("16×").assertDoesNotExist()
-            if (isPortraitTwoRow) {
+            if (isTwoRow) {
                 assertTrue(
                     "Expected 2x indicator ($fastBadgeBounds) to sit below slider ($sliderBounds)",
                     fastBadgeBounds.top >= sliderBounds.bottom - 2.dp,
@@ -300,7 +301,7 @@ class VideoPlaybackSpeedTest {
                         .onNodeWithText("2×")
                         .assertIsDisplayed()
                         .getUnclippedBoundsInRoot()
-                if (isPortraitTwoRow) {
+                if (isTwoRow) {
                     assertTrue(
                         "Expected $kind 2x badge ($animatedBadgeBounds) to sit below slider ($animatedSliderBounds)",
                         animatedBadgeBounds.top >= animatedSliderBounds.bottom - 2.dp,
@@ -383,10 +384,7 @@ class VideoPlaybackSpeedTest {
                                 selectedSpeed = VideoPlaybackSpeed.NORMAL,
                                 onSpeedSelected = {},
                                 isFastPlayback = isFastPlayback,
-                                modifier =
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .testTag("player_control"),
+                                modifier = Modifier.fillMaxWidth(),
                             )
                         }
                     }
@@ -399,7 +397,7 @@ class VideoPlaybackSpeedTest {
                 compose.onAllNodesWithContentDescription(speedDescription).fetchSemanticsNodes().isNotEmpty()
             }
 
-            val compactBoundsBeforeFast = compose.onNodeWithTag("player_control").getUnclippedBoundsInRoot()
+            val compactBoundsBeforeFast = compose.onNodeWithTag(PLAYER_CONTROL_TEST_TAG).getUnclippedBoundsInRoot()
             val compactSliderBounds = compose.onNodeWithContentDescription(sliderDescription).getUnclippedBoundsInRoot()
             val compactSpeedBounds = compose.onNodeWithContentDescription(speedDescription).getUnclippedBoundsInRoot()
 
@@ -417,7 +415,7 @@ class VideoPlaybackSpeedTest {
                 compose.onAllNodesWithText(VideoPlaybackSpeed.DOUBLE.label).fetchSemanticsNodes().isNotEmpty()
             }
             compose.waitForIdle()
-            val compactBoundsDuringFast = compose.onNodeWithTag("player_control").getUnclippedBoundsInRoot()
+            val compactBoundsDuringFast = compose.onNodeWithTag(PLAYER_CONTROL_TEST_TAG).getUnclippedBoundsInRoot()
             val heightBefore = (compactBoundsBeforeFast.bottom - compactBoundsBeforeFast.top).value
             val heightDuring = (compactBoundsDuringFast.bottom - compactBoundsDuringFast.top).value
             assertTrue(
