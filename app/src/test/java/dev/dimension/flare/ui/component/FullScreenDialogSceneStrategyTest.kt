@@ -3,9 +3,11 @@ package dev.dimension.flare.ui.component
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.geometry.Size
 import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.scene.OverlayScene
 import androidx.navigation3.scene.SceneStrategyScope
+import androidx.navigationevent.NavigationEvent
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -306,5 +308,120 @@ class FullScreenDialogSceneStrategyTest {
                 detachProgress = 1f,
             )
         assertEquals(DisplayCornerRadii(topLeft = 40f, topRight = 40f, bottomRight = 0f, bottomLeft = 0f), flatDetached)
+    }
+
+    @Test
+    fun compactPredictiveBackTransformMatches90PercentScaleAnd8DpMarginSpec() {
+        val size = Size(width = 400f, height = 800f)
+        val margin = 8f
+
+        val idle =
+            computeCompactPredictiveBackTransform(
+                containerSize = size,
+                easedProgress = 0f,
+                swipeEdge = NavigationEvent.EDGE_LEFT,
+                deltaY = 0f,
+                marginPx = margin,
+            )
+        assertEquals(1f, idle.scale, 1e-4f)
+        assertEquals(0f, idle.translationX, 1e-4f)
+        assertEquals(0f, idle.translationY, 1e-4f)
+
+        // At full progress: scale = 0.90 (width = 360, 20px base inset each side).
+        // Left swipe shifts right by 20 - 8 = +12px, keeping exact 8px right margin.
+        val leftFull =
+            computeCompactPredictiveBackTransform(
+                containerSize = size,
+                easedProgress = 1f,
+                swipeEdge = NavigationEvent.EDGE_LEFT,
+                deltaY = 400f,
+                marginPx = margin,
+            )
+        assertEquals(0.90f, leftFull.scale, 1e-4f)
+        assertEquals(12f, leftFull.translationX, 1e-3f)
+        // Height = 800 * 0.90 = 720 (40px inset each side); maxShiftY = 40 - 8 = 32px.
+        assertEquals(32f, leftFull.translationY, 1e-3f)
+
+        val rightFull =
+            computeCompactPredictiveBackTransform(
+                containerSize = size,
+                easedProgress = 1f,
+                swipeEdge = NavigationEvent.EDGE_RIGHT,
+                deltaY = -400f,
+                marginPx = margin,
+            )
+        assertEquals(0.90f, rightFull.scale, 1e-4f)
+        assertEquals(-12f, rightFull.translationX, 1e-3f)
+        assertEquals(-32f, rightFull.translationY, 1e-3f)
+
+        // Slight M3 Expressive cancel-spring overshoot keeps progress & translations safely bounded.
+        val overshoot =
+            computeCompactPredictiveBackTransform(
+                containerSize = size,
+                easedProgress = -0.02f,
+                swipeEdge = NavigationEvent.EDGE_LEFT,
+                deltaY = 200f,
+                marginPx = margin,
+            )
+        assertTrue(overshoot.scale >= 1f && overshoot.scale <= 1.01f)
+        assertEquals(0f, overshoot.progress, 1e-4f)
+        assertEquals(0f, overshoot.translationX, 1e-4f)
+        assertEquals(0f, overshoot.translationY, 1e-4f)
+    }
+
+    @Test
+    fun expandedPredictiveBackTransformScalesTo92PercentAndNudgesAwayFromSwipeEdge() {
+        val left =
+            computeExpandedPredictiveBackTransform(
+                easedProgress = 1f,
+                swipeEdge = NavigationEvent.EDGE_LEFT,
+                deltaY = 300f,
+                maxShiftXPx = 12f,
+                maxShiftYPx = 12f,
+                downwardHintPx = 8f,
+                containerHeight = 600f,
+            )
+        assertEquals(0.92f, left.scale, 1e-4f)
+        assertEquals(12f, left.translationX, 1e-3f)
+        assertEquals(20f, left.translationY, 1e-3f)
+
+        val right =
+            computeExpandedPredictiveBackTransform(
+                easedProgress = 1f,
+                swipeEdge = NavigationEvent.EDGE_RIGHT,
+                deltaY = 0f,
+                maxShiftXPx = 12f,
+                maxShiftYPx = 12f,
+                downwardHintPx = 8f,
+                containerHeight = 600f,
+            )
+        assertEquals(0.92f, right.scale, 1e-4f)
+        assertEquals(-12f, right.translationX, 1e-3f)
+        assertEquals(8f, right.translationY, 1e-3f)
+    }
+
+    @Test
+    fun predictiveBackCornersPreserveDisplayCornersAndMorphOnFlatDisplay() {
+        val rounded = DisplayCornerRadii(80f, 80f, 96f, 96f)
+        assertEquals(
+            rounded,
+            computePredictiveBackCornerRadii(fallbackCornerPx = 48f, screenCorners = rounded, progress = 0.1f),
+        )
+
+        val flatPartial =
+            computePredictiveBackCornerRadii(
+                fallbackCornerPx = 48f,
+                screenCorners = DisplayCornerRadii.Zero,
+                progress = 0.125f,
+            )
+        assertEquals(DisplayCornerRadii(24f, 24f, 24f, 24f), flatPartial)
+
+        val flatDetached =
+            computePredictiveBackCornerRadii(
+                fallbackCornerPx = 48f,
+                screenCorners = DisplayCornerRadii.Zero,
+                progress = 0.5f,
+            )
+        assertEquals(DisplayCornerRadii(48f, 48f, 48f, 48f), flatDetached)
     }
 }

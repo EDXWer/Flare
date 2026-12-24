@@ -34,6 +34,7 @@ import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
 import androidx.compose.material3.rememberWideNavigationRailState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
@@ -77,6 +78,11 @@ import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.rememberDecoratedNavEntries
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
+import androidx.navigationevent.DirectNavigationEventInput
+import androidx.navigationevent.NavigationEvent
+import androidx.navigationevent.NavigationEventDispatcher
+import androidx.navigationevent.NavigationEventDispatcherOwner
+import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import dev.dimension.flare.data.datasource.microblog.ComposeReplyRestriction
 import dev.dimension.flare.data.model.appearance.GlobalAppearance
 import dev.dimension.flare.data.model.appearance.TimelineAppearance
@@ -1132,6 +1138,7 @@ class AdaptiveComposeDialogTest {
         hostTag: String? = null,
         displayCornersDp: Dp? = null,
         showFab: Boolean = true,
+        navigationEventInput: DirectNavigationEventInput? = null,
         homeContent: @Composable () -> Unit = { Box(Modifier.fillMaxSize()) },
         composeContent: @Composable (FullScreenDialogOverlayHost) -> Unit,
     ): FullScreenDialogOverlayHost {
@@ -1148,10 +1155,35 @@ class AdaptiveComposeDialogTest {
                         bottomLeft = cornerPx,
                     )
                 }
+            val customNavOwner =
+                remember(navigationEventInput) {
+                    navigationEventInput?.let {
+                        object : NavigationEventDispatcherOwner {
+                            override val navigationEventDispatcher = NavigationEventDispatcher()
+                        }
+                    }
+                }
+            if (customNavOwner != null && navigationEventInput != null) {
+                DisposableEffect(customNavOwner, navigationEventInput) {
+                    customNavOwner.navigationEventDispatcher.addInput(navigationEventInput)
+                    onDispose {
+                        customNavOwner.navigationEventDispatcher.removeInput(navigationEventInput)
+                        customNavOwner.navigationEventDispatcher.dispose()
+                    }
+                }
+            }
+            val activeNavOwner = customNavOwner ?: LocalNavigationEventDispatcherOwner.current
             MaterialExpressiveTheme {
                 CompositionLocalProvider(
                     LocalWindowSizeClass provides windowSize.value,
                     LocalDisplayCornerRadii provides displayCorners,
+                    *(
+                        if (activeNavOwner != null) {
+                            arrayOf(LocalNavigationEventDispatcherOwner provides activeNavOwner)
+                        } else {
+                            emptyArray()
+                        }
+                    ),
                 ) {
                     val isCompact = windowSize.value == WindowSizeClass.Compact
                     val strategy = rememberFullScreenDialogSceneStrategy<NavKey>()
@@ -1506,5 +1538,333 @@ class AdaptiveComposeDialogTest {
         assertEquals(ComposeReplyRestriction.Following, selectedRestriction)
         assertTrue("Expected host window focused after selecting X reply restriction", isWindowFocused)
         compose.onNodeWithTag("x_compose_text_field").assertIsFocused()
+    }
+
+    @Test
+    fun compactPredictiveBackPreviewsDetachedSurfaceSpringsBackOnCancelAndCommitsSeamlessly() {
+        val backStack = mutableStateListOf<NavKey>(HomeKey)
+        val windowSize = mutableStateOf(WindowSizeClass.Compact)
+        val navInput = DirectNavigationEventInput()
+
+        setOverlayNavContent(
+            backStack = backStack,
+            windowSize = windowSize,
+            hostSize = 240.dp,
+            hostTag = "pb_compact_host",
+            displayCornersDp = 44.dp,
+            showFab = false,
+            navigationEventInput = navInput,
+            homeContent = { Box(Modifier.fillMaxSize().background(Color.Green)) },
+        ) {
+            Box(Modifier.fillMaxSize().background(Color.Red).testTag("pb_compact_surface"))
+        }
+
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.runOnIdle { backStack.add(ModalComposeKey) }
+            compose.mainClock.advanceTimeBy(600L)
+            compose.waitForIdle()
+
+            val hostBounds = compose.onNodeWithTag("pb_compact_host").fetchSemanticsNode().boundsInRoot
+            val idleBounds = compose.onNodeWithTag("pb_compact_surface").fetchSemanticsNode().boundsInRoot
+            assertEquals(hostBounds.width, idleBounds.width, 1f)
+
+            // 1) Left-edge drag previews a detached ~90% surface shifted right and down.
+            compose.runOnIdle {
+                navInput.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT, progress = 0f, touchY = 200f))
+                navInput.backProgressed(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT, progress = 0.75f, touchY = 340f))
+            }
+            compose.mainClock.advanceTimeBy(48L)
+            compose.waitForIdle()
+
+            assertEquals(2, backStack.size)
+            val leftDragBounds = compose.onNodeWithTag("pb_compact_surface").fetchSemanticsNode().boundsInRoot
+            assertTrue(
+                "Expected surface to scale down during predictive back, idle=${idleBounds.width}, drag=${leftDragBounds.width}",
+                leftDragBounds.width < idleBounds.width * 0.96f,
+            )
+            assertTrue(
+                "Expected left-edge swipe to shift surface right, left=${leftDragBounds.left}, hostLeft=${hostBounds.left}",
+                leftDragBounds.left > hostBounds.left + 8f,
+            )
+            assertTrue(
+                "Expected downward drag to shift surface down, top=${leftDragBounds.top}, hostTop=${hostBounds.top}",
+                leftDragBounds.top > hostBounds.top + 4f,
+            )
+
+            // 2) Cancel springs back to full width and unclips when settled.
+            compose.runOnIdle { navInput.backCancelled() }
+            compose.mainClock.advanceTimeBy(800L)
+            compose.waitForIdle()
+
+            assertEquals(2, backStack.size)
+            val reboundedBounds = compose.onNodeWithTag("pb_compact_surface").fetchSemanticsNode().boundsInRoot
+            assertEquals(hostBounds.width, reboundedBounds.width, 2f)
+            val idlePixels = compose.onNodeWithTag("pb_compact_host").captureToImage().toPixelMap()
+            assertTrue("Expected rebounded idle surface unclipped (red), got ${idlePixels[2, 2]}", idlePixels[2, 2].red > 0.95f)
+
+            // 3) Right-edge drag shifts left, and commit continues seamlessly from scaled preview without snapping back.
+            compose.runOnIdle {
+                navInput.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_RIGHT, progress = 0f, touchY = 200f))
+                navInput.backProgressed(NavigationEvent(swipeEdge = NavigationEvent.EDGE_RIGHT, progress = 0.75f, touchY = 200f))
+            }
+            compose.mainClock.advanceTimeBy(48L)
+            compose.waitForIdle()
+            val rightDragBounds = compose.onNodeWithTag("pb_compact_surface").fetchSemanticsNode().boundsInRoot
+            assertTrue(
+                "Expected right-edge swipe to shift surface left, right=${rightDragBounds.right}, hostRight=${hostBounds.right}",
+                rightDragBounds.right < hostBounds.right - 8f,
+            )
+
+            compose.runOnIdle { navInput.backCompleted() }
+            compose.mainClock.advanceTimeBy(32L)
+            compose.waitForIdle()
+            val immediateCommitBounds = compose.onNodeWithTag("pb_compact_surface").fetchSemanticsNode().boundsInRoot
+            assertTrue(
+                "Expected committed exit to continue from scaled preview rather than snapping back to full width",
+                immediateCommitBounds.width < idleBounds.width * 0.96f,
+            )
+
+            compose.mainClock.advanceTimeBy(110L)
+            compose.waitForIdle()
+            val midExitBounds = compose.onNodeWithTag("pb_compact_surface").fetchSemanticsNode().boundsInRoot
+            assertTrue(
+                "Expected committed exit to remain scaled while sliding down",
+                midExitBounds.width < idleBounds.width * 0.96f,
+            )
+            assertTrue(
+                "Expected committed exit to slide downward from preview top, midTop=${midExitBounds.top}, previewTop=${rightDragBounds.top}",
+                midExitBounds.top > rightDragBounds.top + 8f,
+            )
+
+            compose.mainClock.advanceTimeBy(600L)
+            compose.waitForIdle()
+            assertEquals(1, backStack.size)
+            compose.onNodeWithTag("pb_compact_surface").assertDoesNotExist()
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
+    @Test
+    fun expandedPredictiveBackScalesDialogOnPreviewAndRestoresOnCancel() {
+        val backStack = mutableStateListOf<NavKey>(HomeKey)
+        val windowSize = mutableStateOf(WindowSizeClass.Expanded)
+        val navInput = DirectNavigationEventInput()
+
+        setOverlayNavContent(
+            backStack = backStack,
+            windowSize = windowSize,
+            showFab = false,
+            navigationEventInput = navInput,
+        ) {
+            AdaptiveFullScreenDialogScaffold(
+                title = { Text("Compose") },
+                dismissContentDescription = "Close compose",
+                onDismiss = { backStack.removeLastOrNull() },
+                primaryAction = { Button(onClick = {}) { Text("Post") } },
+            ) {
+                Text("Expanded predictive back body")
+            }
+        }
+
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.runOnIdle { backStack.add(ModalComposeKey) }
+            compose.mainClock.advanceTimeBy(600L)
+            compose.waitForIdle()
+
+            val idleBounds = compose.onNodeWithTag(AdaptiveFullScreenDialogTags.CONTAINER).fetchSemanticsNode().boundsInRoot
+            compose.runOnIdle {
+                navInput.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT, progress = 0f, touchY = 300f))
+                navInput.backProgressed(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT, progress = 0.8f, touchY = 300f))
+            }
+            compose.mainClock.advanceTimeBy(48L)
+            compose.waitForIdle()
+            val dragBounds = compose.onNodeWithTag(AdaptiveFullScreenDialogTags.CONTAINER).fetchSemanticsNode().boundsInRoot
+            assertTrue(
+                "Expected Expanded dialog to scale down during predictive back, idle=${idleBounds.width}, drag=${dragBounds.width}",
+                dragBounds.width < idleBounds.width * 0.97f,
+            )
+
+            compose.runOnIdle { navInput.backCancelled() }
+            compose.mainClock.advanceTimeBy(800L)
+            compose.waitForIdle()
+            val reboundedBounds = compose.onNodeWithTag(AdaptiveFullScreenDialogTags.CONTAINER).fetchSemanticsNode().boundsInRoot
+            assertEquals(idleBounds.width, reboundedBounds.width, 2f)
+
+            // Same-frame fast flick (start + progress + commit in one runOnIdle) must synchronously
+            // capture the committed snapshot so Expanded continues scaled out without snapping back
+            // to 100% width.
+            compose.runOnIdle {
+                navInput.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT, progress = 0f, touchY = 300f))
+                navInput.backProgressed(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT, progress = 0.8f, touchY = 300f))
+                navInput.backCompleted()
+            }
+            compose.mainClock.advanceTimeBy(48L)
+            compose.waitForIdle()
+            val committedExitBounds =
+                compose.onNodeWithTag(AdaptiveFullScreenDialogTags.CONTAINER).fetchSemanticsNode().boundsInRoot
+            assertTrue(
+                "Expected Expanded committed exit to remain scaled from preview, idle=${idleBounds.width}, exit=${committedExitBounds.width}",
+                committedExitBounds.width < idleBounds.width * 0.96f,
+            )
+
+            compose.mainClock.advanceTimeBy(600L)
+            compose.waitForIdle()
+            assertEquals(1, backStack.size)
+            compose.onNodeWithTag(AdaptiveFullScreenDialogTags.CONTAINER).assertDoesNotExist()
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
+    @Test
+    fun predictiveBackHandlesRedragDuringCancelSpringMidEnterAndRapidReentry() {
+        val backStack = mutableStateListOf<NavKey>(HomeKey)
+        val windowSize = mutableStateOf(WindowSizeClass.Compact)
+        val navInput = DirectNavigationEventInput()
+
+        setOverlayNavContent(
+            backStack = backStack,
+            windowSize = windowSize,
+            hostSize = 240.dp,
+            hostTag = "pb_edge_host",
+            displayCornersDp = 44.dp,
+            showFab = false,
+            navigationEventInput = navInput,
+            homeContent = { Box(Modifier.fillMaxSize().background(Color.Green)) },
+        ) {
+            Box(Modifier.fillMaxSize().background(Color.Red).testTag("pb_edge_surface"))
+        }
+
+        compose.mainClock.autoAdvance = false
+        try {
+            // 1) Mid-enter back drag must NOT preview/snap the opening surface, and committing
+            // mid-enter still dismisses cleanly without leaking to Home.
+            compose.runOnIdle { backStack.add(ModalComposeKey) }
+            compose.mainClock.advanceTimeBy(100L)
+            compose.waitForIdle()
+            val hostBounds = compose.onNodeWithTag("pb_edge_host").fetchSemanticsNode().boundsInRoot
+            compose.runOnIdle {
+                navInput.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT, progress = 0f, touchY = 200f))
+                navInput.backProgressed(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT, progress = 0.8f, touchY = 200f))
+            }
+            // Hold gesture past enter completion: surface must stay full width (no sudden snap).
+            compose.mainClock.advanceTimeBy(300L)
+            compose.waitForIdle()
+            val heldMidEnterBounds = compose.onNodeWithTag("pb_edge_surface").fetchSemanticsNode().boundsInRoot
+            assertEquals(hostBounds.width, heldMidEnterBounds.width, 1f)
+
+            compose.runOnIdle { navInput.backCompleted() }
+            compose.mainClock.advanceTimeBy(600L)
+            compose.waitForIdle()
+            assertEquals(1, backStack.size)
+            compose.onNodeWithTag("pb_edge_surface").assertDoesNotExist()
+
+            // 2) Starting a new drag while a cancel spring is still rebounding must cancel the
+            // old spring cleanly so the new drag stays scaled down.
+            compose.runOnIdle { backStack.add(ModalComposeKey) }
+            compose.mainClock.advanceTimeBy(600L)
+            compose.waitForIdle()
+            val idleBounds = compose.onNodeWithTag("pb_edge_surface").fetchSemanticsNode().boundsInRoot
+
+            compose.runOnIdle {
+                navInput.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT, progress = 0f, touchY = 200f))
+                navInput.backProgressed(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT, progress = 0.8f, touchY = 200f))
+            }
+            compose.mainClock.advanceTimeBy(32L)
+            compose.waitForIdle()
+            compose.runOnIdle { navInput.backCancelled() }
+            // Advance into the cancel spring, then immediately start a second drag.
+            compose.mainClock.advanceTimeBy(48L)
+            compose.waitForIdle()
+            compose.runOnIdle {
+                navInput.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT, progress = 0f, touchY = 200f))
+                navInput.backProgressed(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT, progress = 0.7f, touchY = 200f))
+            }
+            // Wait long enough for the cancelled spring to have finished if it hadn't been cancelled.
+            compose.mainClock.advanceTimeBy(450L)
+            compose.waitForIdle()
+            val redragBounds = compose.onNodeWithTag("pb_edge_surface").fetchSemanticsNode().boundsInRoot
+            assertTrue(
+                "Expected new drag during cancel spring to stay scaled down, idle=${idleBounds.width}, redrag=${redragBounds.width}",
+                redragBounds.width < idleBounds.width * 0.96f,
+            )
+
+            // 3) Rapid re-entry while predictive-back dismiss is still animating must NOT inherit
+            // stale committed state from the dismissing scene.
+            compose.runOnIdle { navInput.backCompleted() }
+            compose.mainClock.advanceTimeBy(48L)
+            compose.waitForIdle()
+            compose.runOnIdle { backStack.add(ModalComposeKey) }
+            compose.mainClock.advanceTimeBy(600L)
+            compose.waitForIdle()
+            assertEquals(2, backStack.size)
+            val reenteredBounds = compose.onNodeWithTag("pb_edge_surface").fetchSemanticsNode().boundsInRoot
+            assertEquals(hostBounds.width, reenteredBounds.width, 1f)
+
+            // 4) Direct 3-button / hardware back (no drag progress) uses the normal full-width dismiss.
+            compose.runOnIdle { navInput.backCompleted() }
+            compose.mainClock.advanceTimeBy(48L)
+            compose.waitForIdle()
+            val directBackBounds = compose.onNodeWithTag("pb_edge_surface").fetchSemanticsNode().boundsInRoot
+            assertEquals(hostBounds.width, directBackBounds.width, 1f)
+            compose.mainClock.advanceTimeBy(600L)
+            compose.waitForIdle()
+            assertEquals(1, backStack.size)
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
+    @Test
+    fun unsavedDraftBackHandlerSuppressesPredictiveBackPreview() {
+        val backStack = mutableStateListOf<NavKey>(HomeKey)
+        val windowSize = mutableStateOf(WindowSizeClass.Compact)
+        val navInput = DirectNavigationEventInput()
+        var draftConfirmTriggered = false
+
+        setOverlayNavContent(
+            backStack = backStack,
+            windowSize = windowSize,
+            hostSize = 240.dp,
+            hostTag = "pb_draft_host",
+            showFab = false,
+            navigationEventInput = navInput,
+        ) {
+            BackHandler(enabled = true) {
+                draftConfirmTriggered = true
+            }
+            Box(Modifier.fillMaxSize().background(Color.Red).testTag("pb_draft_surface"))
+        }
+
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.runOnIdle { backStack.add(ModalComposeKey) }
+            compose.mainClock.advanceTimeBy(600L)
+            compose.waitForIdle()
+
+            val idleBounds = compose.onNodeWithTag("pb_draft_surface").fetchSemanticsNode().boundsInRoot
+            compose.runOnIdle {
+                navInput.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT, progress = 0f, touchY = 200f))
+                navInput.backProgressed(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT, progress = 0.8f, touchY = 200f))
+            }
+            compose.mainClock.advanceTimeBy(48L)
+            compose.waitForIdle()
+
+            // Inner draft BackHandler intercepts the gesture, so Compose stays full-size without
+            // showing a misleading back-to-home preview.
+            val duringDragBounds = compose.onNodeWithTag("pb_draft_surface").fetchSemanticsNode().boundsInRoot
+            assertEquals(idleBounds.width, duringDragBounds.width, 1f)
+
+            compose.runOnIdle { navInput.backCompleted() }
+            compose.mainClock.advanceTimeBy(64L)
+            compose.waitForIdle()
+            assertTrue("Expected draft confirmation handler to trigger on back commit", draftConfirmTriggered)
+            assertEquals("Expected compose to remain open when draft confirmation intercepts back", 2, backStack.size)
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
     }
 }
