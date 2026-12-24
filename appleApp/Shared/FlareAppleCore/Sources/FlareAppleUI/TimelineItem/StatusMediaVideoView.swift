@@ -75,6 +75,7 @@ public struct VideoControlView: View {
     @State private var speedSelectionHandler = VideoSpeedSelectionHandler()
     #if os(iOS)
     @State private var speedMenuCapsuleSize: CGSize = .zero
+    @State private var displayState = VideoScrubberDisplayState()
     @Namespace private var speedSlotNamespace
     #endif
 
@@ -148,7 +149,7 @@ public struct VideoControlView: View {
     #if os(iOS)
     @ViewBuilder
     private var controlContent: some View {
-        HStack {
+        VideoControlResponsiveLayout {
             Button {
                 isPlaying.toggle()
             } label: {
@@ -164,20 +165,34 @@ public struct VideoControlView: View {
                     bundle: FlareAppleUILocalization.bundle
                 )
             )
+            .accessibilityIdentifier("video-play-pause")
             .backport
             .glassButtonStyle(fallbackStyle: .plain)
             .frame(minHeight: 44)
             .contentShape(Rectangle())
+            .layoutValue(key: VideoControlSlotRoleKey.self, value: .play)
 
-            VideoProgressScrubber(
+            VideoProgressTrack(
                 isPlaying: $isPlaying,
                 timeSource: timeSource,
                 videoState: videoState,
-                playbackRate: playbackRate
+                playbackRate: playbackRate,
+                displayState: displayState
             )
+            .layoutValue(key: VideoControlSlotRoleKey.self, value: .track)
+
+            VideoPlaybackElapsedTimeLabel(displayState: displayState)
+                .layoutValue(key: VideoControlSlotRoleKey.self, value: .elapsedTime)
+
+            VideoPlaybackTimeSeparator()
+                .layoutValue(key: VideoControlSlotRoleKey.self, value: .timeSeparator)
+
+            VideoPlaybackDurationLabel(displayState: displayState)
+                .layoutValue(key: VideoControlSlotRoleKey.self, value: .durationTime)
 
             if let onSpeedSelected {
                 trailingSpeedMorphSlot(onSpeedSelected: onSpeedSelected)
+                    .layoutValue(key: VideoControlSlotRoleKey.self, value: .speedSlot)
             } else if isFastPlayback {
                 VideoFastPlaybackBadge(
                     label: VideoPlaybackSpeed.companion.fromRate(rate: playbackRate).label,
@@ -185,8 +200,32 @@ public struct VideoControlView: View {
                 )
                 .equatable()
                 .transition(.opacity.combined(with: .scale(scale: 0.9)))
+                .layoutValue(key: VideoControlSlotRoleKey.self, value: .speedSlot)
             }
+
+            speedReserveProbe
+                .layoutValue(key: VideoControlSlotRoleKey.self, value: .speedReserve)
         }
+    }
+
+    private var speedReserveProbe: some View {
+        ZStack {
+            Text(verbatim: VideoPlaybackSpeed.threeQuarters.label)
+                .font(.caption.weight(.semibold))
+                .monospacedDigit()
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+                .frame(minWidth: VideoPlaybackSpeedMenu.labelMinWidth)
+                .frame(height: 24)
+                .padding(.horizontal, 12)
+                .frame(minHeight: 44)
+
+            VideoFastPlaybackBadgeContent(label: "2×", matchedSize: .zero)
+                .frame(minHeight: 44)
+        }
+        .opacity(0)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 
     @ViewBuilder
@@ -234,6 +273,283 @@ public struct VideoControlView: View {
 }
 
 #if os(iOS)
+nonisolated private enum VideoControlSlotRole: Equatable {
+    case play
+    case track
+    case elapsedTime
+    case timeSeparator
+    case durationTime
+    case speedSlot
+    case speedReserve
+}
+
+nonisolated private struct VideoControlSlotRoleKey: LayoutValueKey {
+    static let defaultValue: VideoControlSlotRole = .track
+}
+
+private struct VideoControlResponsiveLayout: Layout {
+    private static let singleRowSpacing: CGFloat = 8
+    private static let twoRowVerticalSpacing: CGFloat = 0
+    private static let twoRowTrackHeight: CGFloat = 28
+    private static let singleRowTrackHeight: CGFloat = 44
+    private static let timeSeparatorSpacing: CGFloat = 3
+    private static let row2MinHeight: CGFloat = 44
+
+    private struct Slots {
+        var play: LayoutSubview?
+        var track: LayoutSubview?
+        var elapsedTime: LayoutSubview?
+        var timeSeparator: LayoutSubview?
+        var durationTime: LayoutSubview?
+        var speedSlot: LayoutSubview?
+        var speedReserve: LayoutSubview?
+    }
+
+    private struct Sizes {
+        let play: CGSize
+        let elapsed: CGSize
+        let separator: CGSize
+        let duration: CGSize
+        let speed: CGSize?
+        let speedReserve: CGSize
+    }
+
+    func sizeThatFits(
+        proposal: ProposedViewSize,
+        subviews: Subviews,
+        cache: inout ()
+    ) -> CGSize {
+        let slots = resolveSlots(from: subviews)
+        let sizes = measure(slots: slots)
+        let timeHeight = max(sizes.elapsed.height, sizes.duration.height, sizes.separator.height)
+        let row2Height = max(Self.row2MinHeight, sizes.play.height, sizes.speed?.height ?? 0, timeHeight)
+
+        guard let proposalWidth = proposal.width, proposalWidth.isFinite else {
+            let row2TimeWidth =
+                sizes.elapsed.width
+                + sizes.duration.width
+                + sizes.separator.width
+                + Self.timeSeparatorSpacing * 2
+            let row2SpeedPart = sizes.speed.map { Self.singleRowSpacing + $0.width } ?? 0
+            let compactWidth = sizes.play.width + Self.singleRowSpacing + row2TimeWidth + row2SpeedPart
+            return CGSize(
+                width: compactWidth,
+                height: Self.twoRowTrackHeight + Self.twoRowVerticalSpacing + row2Height
+            )
+        }
+
+        if computeUseSingleRow(availableWidth: proposalWidth, sizes: sizes) {
+            return CGSize(
+                width: proposalWidth,
+                height: max(Self.singleRowTrackHeight, sizes.play.height, sizes.speed?.height ?? 0)
+            )
+        }
+
+        return CGSize(
+            width: proposalWidth,
+            height: Self.twoRowTrackHeight + Self.twoRowVerticalSpacing + row2Height
+        )
+    }
+
+    func placeSubviews(
+        in bounds: CGRect,
+        proposal: ProposedViewSize,
+        subviews: Subviews,
+        cache: inout ()
+    ) {
+        let slots = resolveSlots(from: subviews)
+        let sizes = measure(slots: slots)
+
+        slots.speedReserve?.place(
+            at: CGPoint(x: bounds.minX, y: bounds.minY),
+            anchor: .topLeading,
+            proposal: .zero
+        )
+
+        if computeUseSingleRow(availableWidth: bounds.width, sizes: sizes) {
+            slots.timeSeparator?.place(
+                at: CGPoint(x: bounds.minX, y: bounds.minY),
+                anchor: .topLeading,
+                proposal: .zero
+            )
+
+            let midY = bounds.midY
+            slots.play?.place(
+                at: CGPoint(x: bounds.minX, y: midY),
+                anchor: .leading,
+                proposal: ProposedViewSize(
+                    width: sizes.play.width,
+                    height: max(Self.row2MinHeight, sizes.play.height)
+                )
+            )
+
+            let elapsedX = bounds.minX + sizes.play.width + Self.singleRowSpacing
+            slots.elapsedTime?.place(
+                at: CGPoint(x: elapsedX, y: midY),
+                anchor: .leading,
+                proposal: ProposedViewSize(sizes.elapsed)
+            )
+
+            let durationTrailingX: CGFloat
+            if let speed = slots.speedSlot, let speedSize = sizes.speed {
+                speed.place(
+                    at: CGPoint(x: bounds.maxX, y: midY),
+                    anchor: .trailing,
+                    proposal: ProposedViewSize(
+                        width: speedSize.width,
+                        height: max(Self.row2MinHeight, speedSize.height)
+                    )
+                )
+                durationTrailingX = bounds.maxX - speedSize.width - Self.singleRowSpacing
+            } else {
+                durationTrailingX = bounds.maxX
+            }
+
+            slots.durationTime?.place(
+                at: CGPoint(x: durationTrailingX, y: midY),
+                anchor: .trailing,
+                proposal: ProposedViewSize(sizes.duration)
+            )
+
+            let trackStartX = elapsedX + sizes.elapsed.width + Self.singleRowSpacing
+            let trackEndX = durationTrailingX - sizes.duration.width - Self.singleRowSpacing
+            let trackWidth = max(0, trackEndX - trackStartX)
+            slots.track?.place(
+                at: CGPoint(x: trackStartX, y: midY),
+                anchor: .leading,
+                proposal: ProposedViewSize(width: trackWidth, height: Self.singleRowTrackHeight)
+            )
+            return
+        }
+
+        // Two-row layout: Row 1 is full-width track; Row 2 has Play, elapsed / duration, and trailing speed slot.
+        slots.track?.place(
+            at: CGPoint(x: bounds.minX, y: bounds.minY),
+            anchor: .topLeading,
+            proposal: ProposedViewSize(width: bounds.width, height: Self.twoRowTrackHeight)
+        )
+
+        let row2Top = bounds.minY + Self.twoRowTrackHeight + Self.twoRowVerticalSpacing
+        let timeHeight = max(sizes.elapsed.height, sizes.duration.height, sizes.separator.height)
+        let row2Height = max(Self.row2MinHeight, sizes.play.height, sizes.speed?.height ?? 0, timeHeight)
+        let row2MidY = row2Top + row2Height / 2
+
+        slots.play?.place(
+            at: CGPoint(x: bounds.minX, y: row2MidY),
+            anchor: .leading,
+            proposal: ProposedViewSize(
+                width: sizes.play.width,
+                height: max(Self.row2MinHeight, sizes.play.height)
+            )
+        )
+
+        let trailingLimit: CGFloat
+        if let speed = slots.speedSlot, let speedSize = sizes.speed {
+            let maxSpeedWidth = max(0, bounds.width - sizes.play.width - Self.singleRowSpacing)
+            let placedSpeedWidth = min(speedSize.width, maxSpeedWidth)
+            speed.place(
+                at: CGPoint(x: bounds.maxX, y: row2MidY),
+                anchor: .trailing,
+                proposal: ProposedViewSize(
+                    width: placedSpeedWidth,
+                    height: max(Self.row2MinHeight, speedSize.height)
+                )
+            )
+            trailingLimit = bounds.maxX - placedSpeedWidth - Self.singleRowSpacing
+        } else {
+            trailingLimit = bounds.maxX
+        }
+
+        let timeStartX = bounds.minX + sizes.play.width + Self.singleRowSpacing
+        let timeBudget = max(0, trailingLimit - timeStartX)
+        let idealTimeWidth =
+            sizes.elapsed.width
+            + sizes.separator.width
+            + sizes.duration.width
+            + Self.timeSeparatorSpacing * 2
+
+        let elapsedWidth: CGFloat
+        let separatorWidth: CGFloat
+        let durationWidth: CGFloat
+        let gap: CGFloat
+        if idealTimeWidth <= timeBudget {
+            elapsedWidth = sizes.elapsed.width
+            separatorWidth = sizes.separator.width
+            durationWidth = sizes.duration.width
+            gap = Self.timeSeparatorSpacing
+        } else {
+            let separatorTotal = min(timeBudget, sizes.separator.width + Self.timeSeparatorSpacing * 2)
+            gap = separatorTotal >= sizes.separator.width + Self.timeSeparatorSpacing * 2
+                ? Self.timeSeparatorSpacing
+                : max(0, (separatorTotal - sizes.separator.width) / 2)
+            separatorWidth = min(sizes.separator.width, max(0, separatorTotal - gap * 2))
+            let remaining = max(0, timeBudget - separatorWidth - gap * 2)
+            let labelIdeal = sizes.elapsed.width + sizes.duration.width
+            elapsedWidth = labelIdeal > 0 ? remaining * (sizes.elapsed.width / labelIdeal) : remaining / 2
+            durationWidth = max(0, remaining - elapsedWidth)
+        }
+
+        slots.elapsedTime?.place(
+            at: CGPoint(x: timeStartX, y: row2MidY),
+            anchor: .leading,
+            proposal: ProposedViewSize(width: elapsedWidth, height: row2Height)
+        )
+        slots.timeSeparator?.place(
+            at: CGPoint(x: timeStartX + elapsedWidth + gap, y: row2MidY),
+            anchor: .leading,
+            proposal: ProposedViewSize(width: separatorWidth, height: row2Height)
+        )
+        slots.durationTime?.place(
+            at: CGPoint(x: timeStartX + elapsedWidth + gap + separatorWidth + gap, y: row2MidY),
+            anchor: .leading,
+            proposal: ProposedViewSize(width: durationWidth, height: row2Height)
+        )
+    }
+
+    private func resolveSlots(from subviews: Subviews) -> Slots {
+        var slots = Slots()
+        for subview in subviews {
+            switch subview[VideoControlSlotRoleKey.self] {
+            case .play: slots.play = subview
+            case .track: slots.track = subview
+            case .elapsedTime: slots.elapsedTime = subview
+            case .timeSeparator: slots.timeSeparator = subview
+            case .durationTime: slots.durationTime = subview
+            case .speedSlot: slots.speedSlot = subview
+            case .speedReserve: slots.speedReserve = subview
+            }
+        }
+        return slots
+    }
+
+    private func measure(slots: Slots) -> Sizes {
+        Sizes(
+            play: slots.play?.sizeThatFits(.unspecified) ?? .zero,
+            elapsed: slots.elapsedTime?.sizeThatFits(.unspecified) ?? .zero,
+            separator: slots.timeSeparator?.sizeThatFits(.unspecified) ?? .zero,
+            duration: slots.durationTime?.sizeThatFits(.unspecified) ?? .zero,
+            speed: slots.speedSlot?.sizeThatFits(.unspecified),
+            speedReserve: slots.speedReserve?.sizeThatFits(.unspecified) ?? .zero
+        )
+    }
+
+    private func computeUseSingleRow(availableWidth: CGFloat, sizes: Sizes) -> Bool {
+        // Reserve worst-case speed-slot width strictly for the 1-row vs 2-row decision so
+        // borderline widths never flip modes during GIF/Live Photo long-press 2× or speed changes.
+        let reservedSpeedWidth = max(sizes.speed?.width ?? 0, sizes.speedReserve.width)
+        let reservedNonTrackWidth =
+            sizes.play.width
+            + sizes.elapsed.width
+            + sizes.duration.width
+            + reservedSpeedWidth
+            + Self.singleRowSpacing * 4
+        return VideoControlLayoutMetrics.shouldUseSingleRow(
+            availableWidth: availableWidth,
+            reservedNonTrackWidth: reservedNonTrackWidth
+        )
+    }
+}
+
 private struct SpeedSlotGlassEffectID: ViewModifier {
     let id: String
     let namespace: Namespace.ID
@@ -248,16 +564,9 @@ private struct SpeedSlotGlassEffectID: ViewModifier {
 }
 #endif
 
-private struct VideoFastPlaybackBadge: View, Equatable {
+private struct VideoFastPlaybackBadgeContent: View {
     let label: String
     let matchedSize: CGSize
-
-    private static var labelMinWidth: CGFloat {
-        if #available(iOS 26.0, macOS 26.0, *) {
-            return 44
-        }
-        return 60
-    }
 
     var body: some View {
         HStack(spacing: 4) {
@@ -274,13 +583,22 @@ private struct VideoFastPlaybackBadge: View, Equatable {
             minWidth: max(44, matchedSize.width),
             minHeight: max(36, matchedSize.height)
         )
-        .backport
-        .glassEffect(.tinted(.accentColor), in: .capsule, fallbackBackground: Color.accentColor)
-        .frame(minHeight: 44)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text("media_playback_speed", bundle: FlareAppleUILocalization.bundle))
-        .accessibilityValue(Text(verbatim: label))
-        .accessibilityIdentifier("video-fast-playback-speed")
+    }
+}
+
+private struct VideoFastPlaybackBadge: View, Equatable {
+    let label: String
+    let matchedSize: CGSize
+
+    var body: some View {
+        VideoFastPlaybackBadgeContent(label: label, matchedSize: matchedSize)
+            .backport
+            .glassEffect(.tinted(.accentColor), in: .capsule, fallbackBackground: Color.accentColor)
+            .frame(minHeight: 44)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text("media_playback_speed", bundle: FlareAppleUILocalization.bundle))
+            .accessibilityValue(Text(verbatim: label))
+            .accessibilityIdentifier("video-fast-playback-speed")
     }
 }
 
@@ -298,7 +616,7 @@ private struct VideoPlaybackSpeedMenu: View, Equatable {
         lhs.selectedSpeed == rhs.selectedSpeed && lhs.selectionHandler === rhs.selectionHandler
     }
 
-    private static var labelMinWidth: CGFloat {
+    fileprivate static var labelMinWidth: CGFloat {
         if #available(iOS 26.0, macOS 26.0, *) {
             return 44
         }
