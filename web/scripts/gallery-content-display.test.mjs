@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
 import test from 'node:test';
+import { compile } from 'svelte/compiler';
 import {
 	resolveGalleryPostText,
 	shouldShowGalleryContent,
@@ -112,4 +114,39 @@ test('resolveGalleryPostText returns body text when CW is absent or empty', () =
 		),
 		bodyOriginal,
 	);
+});
+
+async function compileCss(relativePath) {
+	const source = await fs.readFile(new URL(relativePath, import.meta.url), 'utf8');
+	const { css, warnings } = compile(source, { filename: relativePath, generate: 'server' });
+	assert.equal(warnings.length, 0, `Unexpected Svelte compiler warnings in ${relativePath}`);
+	return css?.code ?? '';
+}
+
+test('SearchGalleryGrid typography matches Post body and -2 secondary author with inline avatar', async () => {
+	const [postCss, headerCss, avatarCss, galleryCss] = await Promise.all([
+		compileCss('../src/lib/components/UiTimeline/Post.svelte'),
+		compileCss('../src/lib/components/UiTimeline/post/PostHeader.svelte'),
+		compileCss('../src/lib/components/UiTimeline/post/PostAvatar.svelte'),
+		compileCss('../src/lib/components/search/SearchGalleryGrid.svelte'),
+	]);
+
+	const postTextFont = postCss.match(/\.post-text[^{]*\{[^}]*font-size:\s*([^;]+);/)?.[1];
+	const postTextLineHeight = postCss.match(/\.post-text[^{]*\{[^}]*line-height:\s*([^;]+);/)?.[1];
+	const handleFont = headerCss.match(/\.handle[^{]*\{[^}]*font-size:\s*([^;]+);/)?.[1];
+	const inlineAvatarSize = avatarCss.match(/\.avatar-quote[^{]*\.avatar-reply[^{]*\{[^}]*--avatar-size:\s*([^;]+);/)?.[1];
+
+	assert.equal(postTextFont, '0.96rem');
+	assert.equal(postTextLineHeight, '1.5');
+	assert.equal(handleFont, '0.82rem');
+	assert.equal(inlineAvatarSize, '1.25rem');
+
+	assert.match(galleryCss, new RegExp(`\\.gallery-caption[^{]*\\{[^}]*font-size:\\s*${postTextFont};`));
+	assert.match(galleryCss, new RegExp(`\\.gallery-caption[^{]*\\{[^}]*line-height:\\s*${postTextLineHeight};`));
+	assert.match(galleryCss, new RegExp(`\\.gallery-text-fallback[^{]*\\{[^}]*font-size:\\s*${postTextFont};`));
+	assert.match(galleryCss, new RegExp(`\\.gallery-text-fallback[^{]*\\{[^}]*line-height:\\s*${postTextLineHeight};`));
+	assert.match(galleryCss, new RegExp(`\\.author-name[^{]*\\{[^}]*font-size:\\s*${handleFont};`));
+	assert.match(galleryCss, /\.author-name[^{]*\{[^}]*font-weight:\s*400;/);
+	assert.match(galleryCss, new RegExp(`\\.author-avatar[^{]*\\{[^}]*width:\\s*${inlineAvatarSize};`));
+	assert.match(galleryCss, new RegExp(`\\.author-avatar[^{]*\\{[^}]*height:\\s*${inlineAvatarSize};`));
 });

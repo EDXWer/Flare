@@ -2,7 +2,7 @@ import CoreGraphics
 import Foundation
 import KotlinSharedUI
 
-public let galleryMediaTextEstimatedHeight: CGFloat = 40
+public let galleryMediaTextEstimatedHeight: CGFloat = 46
 
 public func resolveGalleryPostTextContent(
     post: UiTimelineV2.Post,

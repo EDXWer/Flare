@@ -172,6 +172,67 @@ final class GalleryContentDisplayTests: XCTestCase {
         XCTAssertFalse(hiddenDescTexts.contains(where: { $0.contains("Fallback Description") }))
     }
 
+    func testGalleryTypographyMatchesNormalBodyAndTitleWithMinusTwoAuthorAndInlineAvatar() async throws {
+        let controller = UIGalleryTimelineController()
+        controller.loadViewIfNeeded()
+        controller.view.frame = CGRect(x: 0, y: 0, width: 390, height: 800)
+
+        let post = makeMediaPost(
+            id: "typo-post",
+            body: "Normal Body Caption",
+            preferredShowGalleryContent: true
+        )
+        let feed = makeFeed(
+            id: "typo-feed",
+            title: "Normal Feed Headline",
+            description: "Feed Summary",
+            hasCover: true,
+            preferredShowGalleryContent: true
+        )
+        var content = TimelineContent()
+        content.state = .loaded
+        content.items = [.post(post), .post(feed)]
+        let appearance = makeAppearance(display: .show)
+        controller.appearance = appearance
+        controller.submit(content)
+        await settle(controller)
+
+        let traits = UITraitCollection(preferredContentSizeCategory: appearance.preferredContentSizeCategory)
+        let expectedBodyFont = UIFont.preferredFont(forTextStyle: .body, compatibleWith: traits)
+        let expectedAuthorPointSize = max(expectedBodyFont.pointSize - 2, 1)
+        let expectedInlineAvatar = AvatarScaleRole.inline.scaledSize(for: appearance.preferredContentSizeCategory)
+
+        let postCell = try cell(in: controller, itemID: "g:typo-post")
+        let richTexts = descendants(of: postCell).compactMap { $0 as? RichTextUIView }.filter { !$0.isHidden }
+        let bodyRichText = try XCTUnwrap(richTexts.first { $0.text?.raw == "Normal Body Caption" })
+        let authorRichText = try XCTUnwrap(richTexts.first { $0.text?.raw == "Author" })
+        XCTAssertEqual(bodyRichText.baseTextStyle, .body)
+        XCTAssertEqual(bodyRichText.baseTextColor, .flarePostLabel)
+        XCTAssertEqual(authorRichText.baseTextStyle, .body)
+        XCTAssertNil(authorRichText.baseTextWeight)
+        XCTAssertEqual(authorRichText.baseTextColor, .flarePostSecondaryLabel)
+        let authorLabel = try XCTUnwrap(descendants(of: authorRichText).compactMap { $0 as? UILabel }.first)
+        let authorRenderedFont = try XCTUnwrap(authorLabel.attributedText?.attribute(.font, at: 0, effectiveRange: nil) as? UIFont)
+        XCTAssertEqual(authorRenderedFont.pointSize, expectedAuthorPointSize, accuracy: 0.1)
+        XCTAssertFalse(authorRenderedFont.fontDescriptor.symbolicTraits.contains(.traitBold))
+
+        let postAvatar = try XCTUnwrap(descendants(of: postCell).compactMap { $0 as? AvatarUIView }.first)
+        XCTAssertEqual(postAvatar.frame.size, CGSize(width: expectedInlineAvatar, height: expectedInlineAvatar))
+
+        let feedCell = try cell(in: controller, itemID: "g:typo-feed")
+        let feedLabels = descendants(of: feedCell).compactMap { $0 as? UILabel }.filter { !$0.isHidden }
+        let titleLabel = try XCTUnwrap(feedLabels.first { $0.text == "Normal Feed Headline" })
+        let sourceLabel = try XCTUnwrap(feedLabels.first { $0.text == "FeedSource" })
+        XCTAssertEqual(titleLabel.font.pointSize, expectedBodyFont.pointSize, accuracy: 0.1)
+        XCTAssertFalse(titleLabel.font.fontDescriptor.symbolicTraits.contains(.traitBold))
+        XCTAssertEqual(sourceLabel.font.pointSize, expectedAuthorPointSize, accuracy: 0.1)
+        XCTAssertFalse(sourceLabel.font.fontDescriptor.symbolicTraits.contains(.traitBold))
+        XCTAssertEqual(
+            sourceLabel.textColor.resolvedColor(with: traits),
+            UIColor.flarePostSecondaryLabel.resolvedColor(with: traits)
+        )
+    }
+
     private func makeAppearance(
         display: GalleryContentDisplay,
         expandContentWarning: Bool = false
@@ -351,11 +412,19 @@ final class GalleryContentDisplayTests: XCTestCase {
         return attributes.frame.height
     }
 
-    private func visibleTexts(in controller: UIGalleryTimelineController, itemID: String) throws -> [String] {
+    private func cell(in controller: UIGalleryTimelineController, itemID: String) throws -> UICollectionViewCell {
         let collection = try collectionView(in: controller)
         let source = try dataSource(in: controller)
         let path = try XCTUnwrap(source.indexPath(for: itemID))
-        let cell = try XCTUnwrap(collection.cellForItem(at: path))
+        return try XCTUnwrap(collection.cellForItem(at: path))
+    }
+
+    private func descendants(of root: UIView) -> [UIView] {
+        [root] + root.subviews.flatMap(descendants(of:))
+    }
+
+    private func visibleTexts(in controller: UIGalleryTimelineController, itemID: String) throws -> [String] {
+        let cell = try cell(in: controller, itemID: itemID)
         return collectVisibleTexts(in: cell)
     }
 

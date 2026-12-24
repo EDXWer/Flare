@@ -2,6 +2,10 @@ import SwiftUI
 import KotlinSharedUI
 import FlareAppleCore
 
+#if os(macOS)
+import AppKit
+#endif
+
 extension EnvironmentValues {
     @Entry var timelineGalleryFallback = false
 }
@@ -225,10 +229,19 @@ public struct TimelineGalleryItemView: View {
     @Environment(\.translateConfig) private var translateConfig
     @Environment(\.timelineMediaOpenAction) private var timelineMediaOpenAction
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    #if os(macOS)
+    @ScaledMetric(relativeTo: .body) private var bodyFontSize = NSFont.preferredFont(forTextStyle: .body).pointSize
+    #else
+    @ScaledMetric(relativeTo: .body) private var bodyFontSize: CGFloat = 17
+    #endif
 
     private let item: UiTimelineV2?
     private let placeholderVariant: Int
     private let onOpenMedia: ((UiTimelineV2.Post, UiMedia) -> Void)?
+
+    private var authorFontSize: CGFloat {
+        max(bodyFontSize - 2, 1)
+    }
 
     public init(
         item: UiTimelineV2?,
@@ -299,12 +312,8 @@ public struct TimelineGalleryItemView: View {
                     ForEach(Array(contents.enumerated()), id: \.offset) { index, content in
                         let isOriginalInBilingual = isBilingual && index == 0
                         RichText(text: content)
-                            .font(isOriginalInBilingual ? .footnote : .subheadline)
                             #if os(iOS)
-                            .postRichTextLineSpacing(
-                                fontSize: isOriginalInBilingual ? 13 : 15,
-                                relativeTo: isOriginalInBilingual ? .footnote : .subheadline
-                            )
+                            .postRichTextLineSpacing()
                             #else
                             .lineSpacing(1)
                             #endif
@@ -323,12 +332,13 @@ public struct TimelineGalleryItemView: View {
             }
 
             if let user = post.user {
-                let avatarSize = AvatarScaleRole.inlineMedium.scaledSize(for: dynamicTypeSize)
+                let avatarSize = AvatarScaleRole.inline.scaledSize(for: dynamicTypeSize)
                 HStack(spacing: 6) {
                     AvatarView(data: user.avatar)
                         .frame(width: avatarSize, height: avatarSize)
-                    RichText(text: user.name)
-                        .font(.caption)
+                    RichText(text: user.name, usesDisplayNameFont: false, inlineImageHeight: authorFontSize)
+                        .font(.system(size: authorFontSize))
+                        .flareSecondaryText()
                         .lineLimit(1)
                 }
                 .padding(.horizontal, 8)
@@ -336,6 +346,8 @@ public struct TimelineGalleryItemView: View {
                 .padding(.bottom, 8)
             }
         }
+        .font(.body)
+        .environment(\.isPostContent, true)
         .frame(maxWidth: .infinity, alignment: .leading)
         .contextMenu {
             StatusActionsView(data: post.actions, useText: true, allowSpacer: false)
@@ -363,45 +375,37 @@ public struct TimelineGalleryItemView: View {
     private func feedTile(_ feed: UiTimelineV2.Feed) -> some View {
         let hasMedia = showMedia && feed.media != nil
         let showText = !hasMedia || galleryContentDisplay.resolve(preferred: feed.preferredShowGalleryContent)
+        let titleParts = feed.visibleTitleParts(showOriginal: translateConfig.showOriginalWithTranslation)
+            .filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        let description = feed.visibleDescription(showOriginal: translateConfig.showOriginalWithTranslation)
+        let hasDescription = !(description?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+        let iconSize = AvatarScaleRole.inline.scaledSize(for: dynamicTypeSize)
         VStack(alignment: .leading, spacing: 0) {
             if hasMedia, let media = feed.media {
                 NetworkImage(data: media)
                     .aspectRatio(CGFloat(max(media.aspectRatio, 0.3)), contentMode: .fit)
                     .clipped()
             }
-            if hasMedia && showText,
-               let mediaText = resolveGalleryFeedMediaText(
-                   feed: feed,
-                   showOriginalWithTranslation: translateConfig.showOriginalWithTranslation
-               ) {
-                Group {
-                    if mediaText.isTitle {
-                        Text(mediaText.text)
-                            .flarePrimaryText()
-                            .font(.subheadline.weight(.semibold))
-                            .lineLimit(2)
-                    } else {
-                        Text(mediaText.text)
-                            .font(.caption)
-                            .flareSecondaryText()
-                            .lineLimit(2)
-                    }
+            if hasMedia && showText {
+                if !titleParts.isEmpty {
+                    feedTitleView(parts: titleParts, lineLimit: 2)
+                        .padding(.top, 8)
+                        .padding(.horizontal, 8)
+                        .padding(.bottom, 4)
+                } else if hasDescription, let description {
+                    Text(description)
+                        .font(.caption)
+                        .flareSecondaryText()
+                        .lineLimit(2)
+                        .padding(.top, 8)
+                        .padding(.horizontal, 8)
+                        .padding(.bottom, 4)
                 }
-                .padding(.top, 8)
-                .padding(.horizontal, 8)
-                .padding(.bottom, 4)
             } else if !hasMedia {
-                let title = feed.visibleTitle(showOriginal: translateConfig.showOriginalWithTranslation)
-                let description = feed.visibleDescription(showOriginal: translateConfig.showOriginalWithTranslation)
-                let hasTitle = !(title?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
-                let hasDescription = !(description?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
-                if hasTitle || hasDescription {
+                if !titleParts.isEmpty || hasDescription {
                     VStack(alignment: .leading, spacing: 4) {
-                        if hasTitle, let title {
-                            Text(title)
-                                .flarePrimaryText()
-                                .font(.subheadline.weight(.semibold))
-                                .lineLimit(3)
+                        if !titleParts.isEmpty {
+                            feedTitleView(parts: titleParts, lineLimit: 3)
                         }
                         if hasDescription, let description {
                             Text(description)
@@ -417,11 +421,12 @@ public struct TimelineGalleryItemView: View {
             HStack(spacing: 6) {
                 if let icon = feed.source.media {
                     NetworkImage(data: icon)
-                        .frame(width: 20, height: 20)
+                        .frame(width: iconSize, height: iconSize)
                         .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
                 }
                 Text(feed.source.name)
-                    .font(.caption)
+                    .font(.system(size: authorFontSize))
+                    .flareSecondaryText()
                     .lineLimit(1)
             }
             .padding(.horizontal, 8)
@@ -434,6 +439,27 @@ public struct TimelineGalleryItemView: View {
         }
     }
 
+    @ViewBuilder
+    private func feedTitleView(parts: [String], lineLimit: Int) -> some View {
+        if parts.count > 1 {
+            VStack(alignment: .leading, spacing: BilingualStyleMetrics.spacing) {
+                Text(parts[0])
+                    .bilingualOriginalStyle()
+                    .lineLimit(lineLimit)
+                BilingualDividerView()
+                Text(parts[1])
+                    .font(.body)
+                    .flarePrimaryText()
+                    .lineLimit(lineLimit)
+            }
+        } else if let title = parts.first {
+            Text(title)
+                .font(.body)
+                .flarePrimaryText()
+                .lineLimit(lineLimit)
+        }
+    }
+
     private func fallbackTile(_ item: UiTimelineV2) -> some View {
         TimelineView(data: item, detailStatusKey: nil)
             .environment(\.timelineGalleryFallback, true)
@@ -441,13 +467,23 @@ public struct TimelineGalleryItemView: View {
     }
 
     private var placeholderTile: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        let avatarSize = AvatarScaleRole.inline.scaledSize(for: dynamicTypeSize)
+        return VStack(alignment: .leading, spacing: 0) {
             Rectangle()
                 .fill(.placeholder)
                 .aspectRatio(placeholderVariant.isMultiple(of: 2) ? 0.75 : 1.2, contentMode: .fit)
-            UserLoadingView()
-                .padding(.horizontal, 8)
-                .padding(.vertical, 6)
+            HStack(spacing: 6) {
+                Circle()
+                    .fill(.placeholder)
+                    .frame(width: avatarSize, height: avatarSize)
+                Text("#loading", bundle: FlareAppleUILocalization.bundle)
+                    .font(.system(size: authorFontSize))
+                    .flareSecondaryText()
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, 8)
+            .padding(.top, 4)
+            .padding(.bottom, 8)
         }
         .redacted(reason: .placeholder)
     }

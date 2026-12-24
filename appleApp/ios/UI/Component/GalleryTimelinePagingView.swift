@@ -1234,12 +1234,12 @@ private final class GalleryPostTileUIView: UIView, UIGestureRecognizerDelegate {
             playBadge.heightAnchor.constraint(equalToConstant: 16),
         ])
 
-        bodyText.baseTextStyle = .subheadline
+        bodyText.baseTextStyle = .body
         bodyText.lineLimit = 5
         bodyText.fixedVertical = true
         bodyText.setContentHuggingPriority(.required, for: .vertical)
         bodyText.setContentCompressionResistancePriority(.required, for: .vertical)
-        bodyTranslationText.baseTextStyle = .subheadline
+        bodyTranslationText.baseTextStyle = .body
         bodyTranslationText.lineLimit = 5
         bodyTranslationText.fixedVertical = true
         bodyTranslationText.setContentHuggingPriority(.required, for: .vertical)
@@ -1284,7 +1284,8 @@ private final class GalleryPostTileUIView: UIView, UIGestureRecognizerDelegate {
         NSLayoutConstraint.activate(avatarSizeConstraints)
         avatar.setContentHuggingPriority(.required, for: .vertical)
         avatar.setContentCompressionResistancePriority(.required, for: .vertical)
-        userName.baseTextStyle = .caption1
+        userName.baseTextStyle = .body
+        userName.baseTextColor = .flarePostSecondaryLabel
         userName.lineLimit = 1
         userName.fixedVertical = true
         userName.setContentHuggingPriority(.required, for: .vertical)
@@ -1354,6 +1355,10 @@ private final class GalleryPostTileUIView: UIView, UIGestureRecognizerDelegate {
             }
         }
 
+        let traits = UITraitCollection(preferredContentSizeCategory: appearance.preferredContentSizeCategory)
+        let postBodyFont = UIFont.preferredFont(forTextStyle: .body, compatibleWith: traits)
+        let postLineSpacing = appearance.postLineSpacing.richTextLineSpacing(fontSize: postBodyFont.pointSize)
+
         let showText = !hasMedia || appearance.galleryContentDisplay.resolve(preferred: post.preferredShowGalleryContent)
         if showText {
             let nonEmptyContents = resolveGalleryPostTextContent(
@@ -1367,20 +1372,32 @@ private final class GalleryPostTileUIView: UIView, UIGestureRecognizerDelegate {
                 textContainer.isHidden = false
                 textStackBottomConstraint?.constant = hasMedia ? -4 : -8
                 textStack.spacing = isBilingual ? BilingualStyleMetrics.spacing : 4
-                bodyText.lineLimit = lineLimit
-                bodyText.baseTextStyle = isBilingual ? .footnote : .subheadline
-                bodyText.baseTextColor = isBilingual ? .flarePostSecondaryLabel : .flarePostLabel
-                bodyText.lineSpacing = appearance.postLineSpacing.richTextLineSpacing(fontSize: bodyText.baseFont.pointSize)
-                bodyText.text = nonEmptyContents[0]
+                bodyText.configure(
+                    text: nonEmptyContents[0],
+                    lineLimit: lineLimit,
+                    isTextSelectionEnabled: false,
+                    onOpenURL: onOpenURL,
+                    baseTextStyle: isBilingual ? .callout : .body,
+                    baseTextWeight: nil,
+                    fontSizeAdjustment: 0,
+                    lineSpacing: postLineSpacing,
+                    baseTextColor: isBilingual ? .flarePostSecondaryLabel : .flarePostLabel,
+                    preferredContentSizeCategory: appearance.preferredContentSizeCategory
+                )
                 if isBilingual {
                     bilingualDivider.isHidden = false
-                    bodyTranslationText.lineLimit = lineLimit
-                    bodyTranslationText.baseTextStyle = .subheadline
-                    bodyTranslationText.baseTextColor = .flarePostLabel
-                    bodyTranslationText.lineSpacing = appearance.postLineSpacing.richTextLineSpacing(
-                        fontSize: bodyTranslationText.baseFont.pointSize
+                    bodyTranslationText.configure(
+                        text: nonEmptyContents[1],
+                        lineLimit: lineLimit,
+                        isTextSelectionEnabled: false,
+                        onOpenURL: onOpenURL,
+                        baseTextStyle: .body,
+                        baseTextWeight: nil,
+                        fontSizeAdjustment: 0,
+                        lineSpacing: postLineSpacing,
+                        baseTextColor: .flarePostLabel,
+                        preferredContentSizeCategory: appearance.preferredContentSizeCategory
                     )
-                    bodyTranslationText.text = nonEmptyContents[1]
                     bodyTranslationText.isHidden = false
                 } else {
                     bilingualDivider.isHidden = true
@@ -1394,7 +1411,18 @@ private final class GalleryPostTileUIView: UIView, UIGestureRecognizerDelegate {
             avatar.set(
                 media: loadsRemoteImages ? user.avatar : nil
             )
-            userName.text = user.name
+            userName.configure(
+                text: user.name,
+                lineLimit: 1,
+                isTextSelectionEnabled: false,
+                onOpenURL: onOpenURL,
+                baseTextStyle: .body,
+                baseTextWeight: nil,
+                fontSizeAdjustment: -2,
+                lineSpacing: 0,
+                baseTextColor: .flarePostSecondaryLabel,
+                preferredContentSizeCategory: appearance.preferredContentSizeCategory
+            )
         } else {
             userRow.isHidden = true
             avatar.set(media: nil)
@@ -1495,7 +1523,7 @@ private final class GalleryFeedTileUIView: UIView {
         stack.addArrangedSubview(textStack)
 
         titleLabel.textColor = .flareLabel
-        titleLabel.font = .preferredFont(forTextStyle: .caption1).bold()
+        titleLabel.font = .preferredFont(forTextStyle: .body)
         titleLabel.numberOfLines = 2
         textStack.addArrangedSubview(titleLabel)
 
@@ -1518,7 +1546,9 @@ private final class GalleryFeedTileUIView: UIView {
         NSLayoutConstraint.activate(sourceIconSizeConstraints)
         sourceIcon.layer.cornerRadius = 4
         sourceIcon.clipsToBounds = true
-        sourceName.font = .preferredFont(forTextStyle: .caption1)
+        let defaultBodyFont = UIFont.preferredFont(forTextStyle: .body)
+        sourceName.font = defaultBodyFont.withSize(max(defaultBodyFont.pointSize - 2, 1))
+        sourceName.textColor = .flarePostSecondaryLabel
         sourceName.numberOfLines = 1
         stack.addArrangedSubview(sourceRow)
 
@@ -1532,7 +1562,9 @@ private final class GalleryFeedTileUIView: UIView {
         imageAspectConstraint = nil
         imageView.cancel()
         sourceIcon.cancel()
+        titleLabel.attributedText = nil
         titleLabel.text = nil
+        descriptionLabel.attributedText = nil
         descriptionLabel.text = nil
         sourceName.text = nil
         onOpenURL = nil
@@ -1541,10 +1573,18 @@ private final class GalleryFeedTileUIView: UIView {
     func configure(feed: UiTimelineV2.Feed, appearance: GalleryUIKitAppearance, loadsRemoteImages: Bool = true) {
         self.feed = feed
         let traits = UITraitCollection(preferredContentSizeCategory: appearance.preferredContentSizeCategory)
+        let bodyFont = UIFont.preferredFont(forTextStyle: .body, compatibleWith: traits)
+        let calloutFont = UIFont.preferredFont(forTextStyle: .callout, compatibleWith: traits)
         let captionFont = UIFont.preferredFont(forTextStyle: .caption1, compatibleWith: traits)
-        titleLabel.font = captionFont.bold()
+        let authorFont = bodyFont.withSize(max(bodyFont.pointSize - 2, 1))
+        titleLabel.attributedText = nil
+        titleLabel.font = bodyFont
+        titleLabel.textColor = .flareLabel
+        descriptionLabel.attributedText = nil
         descriptionLabel.font = captionFont
-        sourceName.font = captionFont
+        descriptionLabel.textColor = .secondaryLabel
+        sourceName.font = authorFont
+        sourceName.textColor = .flarePostSecondaryLabel
         let iconSize = AvatarScaleRole.inline.scaledSize(for: appearance.preferredContentSizeCategory)
         sourceIconSizeConstraints.forEach { $0.constant = iconSize }
         imageView.isHidden = true
@@ -1569,6 +1609,10 @@ private final class GalleryFeedTileUIView: UIView {
         }
 
         let showText = !hasMedia || appearance.galleryContentDisplay.resolve(preferred: feed.preferredShowGalleryContent)
+        let titleParts = feed.visibleTitleParts(showOriginal: appearance.showOriginalWithTranslation)
+            .filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        let descriptionText = feed.visibleDescription(showOriginal: appearance.showOriginalWithTranslation)
+        let hasDescription = !(descriptionText?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
         textStack.directionalLayoutMargins = NSDirectionalEdgeInsets(
             top: 8,
             leading: 8,
@@ -1576,33 +1620,23 @@ private final class GalleryFeedTileUIView: UIView {
             trailing: 8
         )
         if hasMedia && showText {
-            if let mediaText = resolveGalleryFeedMediaText(
-                feed: feed,
-                showOriginalWithTranslation: appearance.showOriginalWithTranslation
-            ) {
-                if mediaText.isTitle {
-                    titleLabel.numberOfLines = 2
-                    titleLabel.text = mediaText.text
-                    titleLabel.isHidden = false
-                } else {
-                    descriptionLabel.numberOfLines = 2
-                    descriptionLabel.text = mediaText.text
-                    descriptionLabel.isHidden = false
-                }
+            if !titleParts.isEmpty {
+                configureTitleLabel(parts: titleParts, maxLinesPerPart: 2, bodyFont: bodyFont, calloutFont: calloutFont)
+                textStack.isHidden = false
+            } else if hasDescription, let descriptionText {
+                descriptionLabel.numberOfLines = 2
+                descriptionLabel.text = descriptionText
+                descriptionLabel.isHidden = false
                 textStack.isHidden = false
             }
         } else if !hasMedia {
-            let title = feed.visibleTitle(showOriginal: appearance.showOriginalWithTranslation)
-            let description = feed.visibleDescription(showOriginal: appearance.showOriginalWithTranslation)
-            let hasTitle = !(title?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
-            let hasDescription = !(description?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
-            titleLabel.numberOfLines = 2
-            titleLabel.text = hasTitle ? title : nil
-            titleLabel.isHidden = !hasTitle
+            if !titleParts.isEmpty {
+                configureTitleLabel(parts: titleParts, maxLinesPerPart: 2, bodyFont: bodyFont, calloutFont: calloutFont)
+            }
             descriptionLabel.numberOfLines = 3
-            descriptionLabel.text = hasDescription ? description : nil
+            descriptionLabel.text = hasDescription ? descriptionText : nil
             descriptionLabel.isHidden = !hasDescription
-            textStack.isHidden = !hasTitle && !hasDescription
+            textStack.isHidden = titleParts.isEmpty && !hasDescription
         }
 
         if let icon = feed.source.icon, !icon.isEmpty {
@@ -1617,6 +1651,42 @@ private final class GalleryFeedTileUIView: UIView {
             sourceIcon.cancel()
         }
         sourceName.text = feed.source.name
+    }
+
+    private func configureTitleLabel(
+        parts: [String],
+        maxLinesPerPart: Int,
+        bodyFont: UIFont,
+        calloutFont: UIFont
+    ) {
+        if parts.count > 1 {
+            let originalStyle = NSMutableParagraphStyle()
+            originalStyle.paragraphSpacing = BilingualStyleMetrics.spacing
+            let attributed = NSMutableAttributedString(
+                string: "\(parts[0])\n",
+                attributes: [
+                    .font: calloutFont,
+                    .foregroundColor: UIColor.flarePostSecondaryLabel,
+                    .paragraphStyle: originalStyle,
+                ]
+            )
+            attributed.append(NSAttributedString(
+                string: parts[1],
+                attributes: [
+                    .font: bodyFont,
+                    .foregroundColor: UIColor.flareLabel,
+                ]
+            ))
+            titleLabel.numberOfLines = maxLinesPerPart * 2
+            titleLabel.attributedText = attributed
+        } else {
+            titleLabel.numberOfLines = maxLinesPerPart
+            titleLabel.attributedText = nil
+            titleLabel.font = bodyFont
+            titleLabel.textColor = .flareLabel
+            titleLabel.text = parts[0]
+        }
+        titleLabel.isHidden = false
     }
 
     @objc private func onRootTapped() {
@@ -1727,13 +1797,6 @@ private final class GalleryEndFooterUIView: UIView {
         ])
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) not supported") }
-}
-
-private extension UIFont {
-    func bold() -> UIFont {
-        guard let descriptor = fontDescriptor.withSymbolicTraits(.traitBold) else { return self }
-        return UIFont(descriptor: descriptor, size: pointSize)
-    }
 }
 
 private extension TimelineContent {

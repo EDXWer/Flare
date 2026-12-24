@@ -10,18 +10,25 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import dev.dimension.flare.data.model.GalleryContentDisplay
 import dev.dimension.flare.data.model.appearance.TimelineAppearance
 import dev.dimension.flare.model.MicroBlogKey
+import dev.dimension.flare.ui.component.AvatarScaleRole
 import dev.dimension.flare.ui.component.LocalNetworkImageAllowHardware
 import dev.dimension.flare.ui.component.LocalTimelineAppearance
+import dev.dimension.flare.ui.component.scaledSize
 import dev.dimension.flare.ui.model.ClickEvent
 import dev.dimension.flare.ui.model.TranslationDisplayState
 import dev.dimension.flare.ui.model.UiMedia
@@ -31,6 +38,7 @@ import dev.dimension.flare.ui.model.createSampleStatus
 import dev.dimension.flare.ui.model.createSampleUser
 import dev.dimension.flare.ui.render.toUiPlainText
 import dev.dimension.flare.ui.route.DeeplinkRoute
+import dev.dimension.flare.ui.theme.PlatformTheme
 import io.github.composefluent.FluentTheme
 import kotlinx.collections.immutable.persistentListOf
 import org.junit.Rule
@@ -43,6 +51,7 @@ import javax.imageio.ImageIO
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
+import androidx.compose.ui.graphics.Color as ComposeColor
 
 class GalleryContentDisplayTest {
     @get:Rule
@@ -324,7 +333,7 @@ class GalleryContentDisplayTest {
         compose.onNodeWithText(coverTitle, useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithText(coverDesc, useUnmergedTree = true).assertIsDisplayed()
 
-        // Translated Feed uses visibleTitle / visibleDescription
+        // Translated Feed uses visibleTitleParts (bilingual original above translation)
         compose.runOnIdle {
             feed =
                 baseFeed.copy(
@@ -335,8 +344,100 @@ class GalleryContentDisplayTest {
             display = GalleryContentDisplay.Show
             showOriginalWithTranslation = true
         }
-        compose.onNodeWithText("$coverTitle\n$translatedTitle", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText(coverTitle, useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText(translatedTitle, useUnmergedTree = true).assertIsDisplayed()
+        val origTitleBounds = compose.onNodeWithText(coverTitle, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val transTitleBounds = compose.onNodeWithText(translatedTitle, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        assertTrue(origTitleBounds.bottom <= transTitleBounds.top + 0.5f, "Original title should appear above translated title")
         compose.onNodeWithText(coverDesc, useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun galleryTypographyMatchesNormalBodyAndTitleWithMinusTwoSecondaryAuthorAndInlineAvatar() {
+        val postBodyText = "Normal Mode Body"
+        val feedTitleText = "Normal Mode Feed Title"
+        val authorName = "Gallery Author"
+        val feedSourceName = "Gallery Source"
+        val post =
+            sampleMediaPost(
+                id = "gallery-typo-post",
+                caption = postBodyText,
+                mediaDescription = "Post artwork",
+                clickUrl = "flare://post/gallery-typo-post",
+                preferredShowGalleryContent = true,
+            ).let { base ->
+                base.copy(user = base.user?.copy(nameInternal = authorName.toUiPlainText()))
+            }
+        val feed =
+            sampleFeed(
+                id = "gallery-typo-feed",
+                title = feedTitleText,
+                description = "Feed desc",
+                media = sampleImage("Feed artwork"),
+                preferredShowGalleryContent = true,
+            ).copy(source = UiTimelineV2.Feed.Source(name = feedSourceName, icon = null))
+
+        lateinit var postBodyStyle: TextStyle
+        lateinit var feedTitleStyle: TextStyle
+        var expectedSecondaryColor = ComposeColor.Unspecified
+        var item: UiTimelineV2 by mutableStateOf(post)
+
+        compose.setContent {
+            FluentTheme {
+                postBodyStyle = PlatformTheme.typography.postBody
+                feedTitleStyle = PlatformTheme.typography.title
+                expectedSecondaryColor = StatusComponentDefaults.secondaryColor
+                CompositionLocalProvider(
+                    LocalTimelineAppearance provides TimelineAppearance(galleryContentDisplay = GalleryContentDisplay.Show),
+                    LocalNetworkImageAllowHardware provides false,
+                    LocalDensity provides Density(1f),
+                ) {
+                    Box(Modifier.width(240.dp)) {
+                        GalleryTimelineItem(item = item)
+                    }
+                }
+            }
+        }
+
+        val postBodyLayouts = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithText(postBodyText, useUnmergedTree = true).performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+            it(postBodyLayouts)
+        }
+        val renderedBodyStyle = postBodyLayouts.single().layoutInput.style
+        assertEquals(postBodyStyle.fontSize, renderedBodyStyle.fontSize)
+
+        val authorLayouts = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithText(authorName, useUnmergedTree = true).performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+            it(authorLayouts)
+        }
+        val authorStyle = authorLayouts.single().layoutInput.style
+        assertEquals(postBodyStyle.fontSize.value - 2f, authorStyle.fontSize.value, 0.01f)
+        assertEquals(FontWeight.Normal, authorStyle.fontWeight ?: FontWeight.Normal)
+        assertEquals(expectedSecondaryColor, authorStyle.color)
+
+        // Null user hides the author row completely
+        compose.runOnIdle { item = post.copy(user = null) }
+        compose.onNodeWithText(authorName, useUnmergedTree = true).assertDoesNotExist()
+
+        // Feed title matches normal FeedComponent title style; source name uses body - 2 secondary Regular
+        compose.runOnIdle { item = feed }
+        val feedTitleLayouts = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithText(feedTitleText, useUnmergedTree = true).performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+            it(feedTitleLayouts)
+        }
+        val renderedTitleStyle = feedTitleLayouts.single().layoutInput.style
+        assertEquals(feedTitleStyle.fontSize, renderedTitleStyle.fontSize)
+        assertEquals(feedTitleStyle.fontWeight, renderedTitleStyle.fontWeight)
+
+        val sourceLayouts = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithText(feedSourceName, useUnmergedTree = true).performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+            it(sourceLayouts)
+        }
+        val sourceStyle = sourceLayouts.single().layoutInput.style
+        assertEquals(postBodyStyle.fontSize.value - 2f, sourceStyle.fontSize.value, 0.01f)
+        assertEquals(FontWeight.Normal, sourceStyle.fontWeight ?: FontWeight.Normal)
+        assertEquals(expectedSecondaryColor, sourceStyle.color)
+        assertEquals(20.dp, AvatarScaleRole.Inline.scaledSize(1f))
     }
 
     private fun sampleMediaPost(

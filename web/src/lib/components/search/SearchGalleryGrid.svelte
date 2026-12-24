@@ -152,7 +152,7 @@
 				<div class="gallery-card card rounded-box border border-base-300 bg-base-100">
 					<div class="skeleton w-full rounded-none" style={`aspect-ratio: ${ratio};`}></div>
 					<div class="gallery-author">
-						<div class="skeleton h-6 w-6 rounded-full"></div>
+						<div class="skeleton h-5 w-5 rounded-full"></div>
 						<div class="skeleton h-3.5 w-24"></div>
 					</div>
 				</div>
@@ -177,7 +177,7 @@
 					>
 						<div class="skeleton w-full rounded-none" style="aspect-ratio: 4 / 3;"></div>
 						<div class="gallery-author">
-							<div class="skeleton h-6 w-6 rounded-full"></div>
+							<div class="skeleton h-5 w-5 rounded-full"></div>
 							<div class="skeleton h-3.5 w-20"></div>
 						</div>
 					</div>
@@ -371,9 +371,9 @@
 
 	.gallery-caption {
 		padding: 0.5rem 0.6rem 0.1rem;
-		font-size: 0.82rem;
-		line-height: 1.35;
-		color: var(--color-base-content);
+		font-size: 0.96rem;
+		line-height: 1.5;
+		color: var(--post-text-readable, color-mix(in oklab, var(--color-base-content) 90%, transparent));
 	}
 
 	.gallery-text-fallback {
@@ -382,9 +382,9 @@
 		align-content: start;
 		background: color-mix(in oklab, var(--color-base-200) 55%, var(--color-base-100));
 		padding: 0.75rem;
-		font-size: 0.86rem;
-		line-height: 1.45;
-		color: var(--color-base-content);
+		font-size: 0.96rem;
+		line-height: 1.5;
+		color: var(--post-text-readable, color-mix(in oklab, var(--color-base-content) 90%, transparent));
 	}
 
 	.gallery-author {
@@ -397,8 +397,8 @@
 
 	.author-avatar {
 		display: grid;
-		width: 1.5rem;
-		height: 1.5rem;
+		width: 1.25rem;
+		height: 1.25rem;
 		flex: 0 0 auto;
 		place-items: center;
 		overflow: hidden;
@@ -422,9 +422,9 @@
 	.author-name {
 		min-width: 0;
 		flex: 1 1 auto;
-		font-size: 0.78rem;
-		font-weight: 600;
-		color: color-mix(in oklab, var(--color-base-content) 82%, transparent);
+		font-size: 0.82rem;
+		font-weight: 400;
+		color: var(--post-text-muted, color-mix(in oklab, var(--color-base-content) 58%, transparent));
 	}
 
 	.author-name :global(.gallery-author-name),
