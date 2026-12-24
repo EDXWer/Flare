@@ -53,11 +53,18 @@ class UiTimelineV2GalleryContentTest {
         val postTrue =
             postFalse.copy(preferredShowGalleryContent = true)
 
+        val encodedPostFalse = ProtoBuf.encodeToByteArray(UiTimelineV2.serializer(), postFalse)
+        val encodedPostTrue = ProtoBuf.encodeToByteArray(UiTimelineV2.serializer(), postTrue)
+        assertTrue(
+            encodedPostFalse.size < encodedPostTrue.size,
+            "Default false preferredShowGalleryContent must be omitted from the protobuf wire payload for legacy compatibility",
+        )
+
         val decodedPostFalse =
             assertIs<UiTimelineV2.Post>(
                 ProtoBuf.decodeFromByteArray(
                     UiTimelineV2.serializer(),
-                    ProtoBuf.encodeToByteArray(UiTimelineV2.serializer(), postFalse),
+                    encodedPostFalse,
                 ),
             )
         assertFalse(decodedPostFalse.preferredShowGalleryContent)
@@ -67,7 +74,7 @@ class UiTimelineV2GalleryContentTest {
             assertIs<UiTimelineV2.Post>(
                 ProtoBuf.decodeFromByteArray(
                     UiTimelineV2.serializer(),
-                    ProtoBuf.encodeToByteArray(UiTimelineV2.serializer(), postTrue),
+                    encodedPostTrue,
                 ),
             )
         assertTrue(decodedPostTrue.preferredShowGalleryContent)
@@ -76,11 +83,18 @@ class UiTimelineV2GalleryContentTest {
         val feedFalse = createSampleFeed(pluginId = "test.plugin").copy(preferredShowGalleryContent = false)
         val feedTrue = feedFalse.copy(preferredShowGalleryContent = true)
 
+        val encodedFeedFalse = ProtoBuf.encodeToByteArray(UiTimelineV2.serializer(), feedFalse)
+        val encodedFeedTrue = ProtoBuf.encodeToByteArray(UiTimelineV2.serializer(), feedTrue)
+        assertTrue(
+            encodedFeedFalse.size < encodedFeedTrue.size,
+            "Default false preferredShowGalleryContent must be omitted from the Feed protobuf wire payload",
+        )
+
         val decodedFeedFalse =
             assertIs<UiTimelineV2.Feed>(
                 ProtoBuf.decodeFromByteArray(
                     UiTimelineV2.serializer(),
-                    ProtoBuf.encodeToByteArray(UiTimelineV2.serializer(), feedFalse),
+                    encodedFeedFalse,
                 ),
             )
         assertFalse(decodedFeedFalse.preferredShowGalleryContent)
@@ -90,7 +104,7 @@ class UiTimelineV2GalleryContentTest {
             assertIs<UiTimelineV2.Feed>(
                 ProtoBuf.decodeFromByteArray(
                     UiTimelineV2.serializer(),
-                    ProtoBuf.encodeToByteArray(UiTimelineV2.serializer(), feedTrue),
+                    encodedFeedTrue,
                 ),
             )
         assertTrue(decodedFeedTrue.preferredShowGalleryContent)

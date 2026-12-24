@@ -4,6 +4,7 @@ import test from 'node:test';
 import { compile } from 'svelte/compiler';
 import {
 	resolveGalleryPostText,
+	resolveGalleryPostTexts,
 	shouldShowGalleryContent,
 } from '../src/lib/components/search/galleryContentUtils.ts';
 
@@ -114,6 +115,22 @@ test('resolveGalleryPostText returns body text when CW is absent or empty', () =
 		),
 		bodyOriginal,
 	);
+});
+
+test('resolveGalleryPostTexts returns bilingual original and translation when showOriginalWithTranslation is enabled', () => {
+	const original = text('Original caption');
+	const translated = text('Translated caption');
+	const cwOriginal = text('Original CW');
+	const cwTranslated = text('Translated CW');
+	const post = {
+		translationDisplayState: 'Translated',
+		contentWarning: { original: cwOriginal, translation: cwTranslated },
+		content: { original, translation: translated },
+	};
+
+	assert.deepEqual(resolveGalleryPostTexts(post, false, true), [cwOriginal, cwTranslated]);
+	assert.deepEqual(resolveGalleryPostTexts(post, true, true), [original, translated]);
+	assert.deepEqual(resolveGalleryPostTexts(post, true, false), [translated]);
 });
 
 async function compileCss(relativePath) {

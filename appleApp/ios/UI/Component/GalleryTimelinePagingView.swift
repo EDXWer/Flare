@@ -799,13 +799,16 @@ final class UIGalleryTimelineController: UIViewController, UICollectionViewDeleg
             return CGSize(width: width, height: estimatedPlaceholderHeight(variant: variant, itemID: itemID, width: width))
         }
 
-        if itemID.hasPrefix(Self.itemPrefix),
-           let index = itemIndexMap[itemID],
-           let success = currentSuccess,
-           index >= 0,
-           index < success.items.count,
-           let item = success.post(at: Int32(index)) {
-            return CGSize(width: width, height: estimatedHeight(for: item, itemID: itemID, width: width))
+        if itemID.hasPrefix(Self.itemPrefix) {
+            if let index = itemIndexMap[itemID],
+               let success = currentSuccess,
+               index >= 0,
+               index < success.items.count,
+               let item = success.post(at: Int32(index)) {
+                return CGSize(width: width, height: estimatedHeight(for: item, itemID: itemID, width: width))
+            }
+            let variant = placeholderVariant(for: itemID)
+            return CGSize(width: width, height: estimatedPlaceholderHeight(variant: variant, itemID: itemID, width: width))
         }
 
         return CGSize(width: width, height: 200)
@@ -1508,6 +1511,8 @@ private final class GalleryFeedTileUIView: UIView {
     private let stack = UIStackView()
     private let imageView = GalleryNetworkImageView(frame: .zero)
     private let textStack = UIStackView()
+    private let originalTitleLabel = UILabel()
+    private let titleBilingualDivider = BilingualDividerUIView()
     private let titleLabel = UILabel()
     private let descriptionLabel = UILabel()
     private let sourceRow = UIStackView()
@@ -1543,6 +1548,15 @@ private final class GalleryFeedTileUIView: UIView {
         textStack.isLayoutMarginsRelativeArrangement = true
         textStack.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8)
         stack.addArrangedSubview(textStack)
+
+        originalTitleLabel.textColor = .flarePostSecondaryLabel
+        originalTitleLabel.font = .preferredFont(forTextStyle: .callout)
+        originalTitleLabel.numberOfLines = 2
+        originalTitleLabel.isHidden = true
+        textStack.addArrangedSubview(originalTitleLabel)
+
+        titleBilingualDivider.isHidden = true
+        textStack.addArrangedSubview(titleBilingualDivider)
 
         titleLabel.textColor = .flareLabel
         titleLabel.font = .preferredFont(forTextStyle: .body)
@@ -1584,6 +1598,9 @@ private final class GalleryFeedTileUIView: UIView {
         imageAspectConstraint = nil
         imageView.cancel()
         sourceIcon.cancel()
+        originalTitleLabel.text = nil
+        originalTitleLabel.isHidden = true
+        titleBilingualDivider.isHidden = true
         titleLabel.attributedText = nil
         titleLabel.text = nil
         descriptionLabel.attributedText = nil
@@ -1602,6 +1619,11 @@ private final class GalleryFeedTileUIView: UIView {
         titleLabel.attributedText = nil
         titleLabel.font = bodyFont
         titleLabel.textColor = .flareLabel
+        originalTitleLabel.font = calloutFont
+        originalTitleLabel.textColor = .flarePostSecondaryLabel
+        originalTitleLabel.text = nil
+        originalTitleLabel.isHidden = true
+        titleBilingualDivider.isHidden = true
         descriptionLabel.attributedText = nil
         descriptionLabel.font = captionFont
         descriptionLabel.textColor = .secondaryLabel
@@ -1682,26 +1704,21 @@ private final class GalleryFeedTileUIView: UIView {
         calloutFont: UIFont
     ) {
         if parts.count > 1 {
-            let originalStyle = NSMutableParagraphStyle()
-            originalStyle.paragraphSpacing = BilingualStyleMetrics.spacing
-            let attributed = NSMutableAttributedString(
-                string: "\(parts[0])\n",
-                attributes: [
-                    .font: calloutFont,
-                    .foregroundColor: UIColor.flarePostSecondaryLabel,
-                    .paragraphStyle: originalStyle,
-                ]
-            )
-            attributed.append(NSAttributedString(
-                string: parts[1],
-                attributes: [
-                    .font: bodyFont,
-                    .foregroundColor: UIColor.flareLabel,
-                ]
-            ))
-            titleLabel.numberOfLines = maxLinesPerPart * 2
-            titleLabel.attributedText = attributed
+            originalTitleLabel.font = calloutFont
+            originalTitleLabel.textColor = .flarePostSecondaryLabel
+            originalTitleLabel.numberOfLines = maxLinesPerPart
+            originalTitleLabel.text = parts[0]
+            originalTitleLabel.isHidden = false
+            titleBilingualDivider.isHidden = false
+            titleLabel.numberOfLines = maxLinesPerPart
+            titleLabel.attributedText = nil
+            titleLabel.font = bodyFont
+            titleLabel.textColor = .flareLabel
+            titleLabel.text = parts[1]
         } else {
+            originalTitleLabel.text = nil
+            originalTitleLabel.isHidden = true
+            titleBilingualDivider.isHidden = true
             titleLabel.numberOfLines = maxLinesPerPart
             titleLabel.attributedText = nil
             titleLabel.font = bodyFont
@@ -1752,14 +1769,18 @@ private final class GalleryPlaceholderTileUIView: UIView {
             bar.translatesAutoresizingMaskIntoConstraints = false
             row.addSubview(bar)
             let heightConstraint = bar.heightAnchor.constraint(equalToConstant: 14)
+            heightConstraint.priority = .init(999)
+            let bottomConstraint = bar.bottomAnchor.constraint(equalTo: row.bottomAnchor)
+            bottomConstraint.priority = .init(999)
             heightConstraints.append(heightConstraint)
             NSLayoutConstraint.activate([
                 bar.topAnchor.constraint(equalTo: row.topAnchor),
-                bar.bottomAnchor.constraint(equalTo: row.bottomAnchor),
+                bottomConstraint,
                 bar.leadingAnchor.constraint(equalTo: row.leadingAnchor),
                 bar.widthAnchor.constraint(equalTo: row.widthAnchor, multiplier: fraction),
                 heightConstraint,
             ])
+            row.isHidden = true
             rows.append(row)
         }
         captionBarRows = rows
@@ -1871,6 +1892,8 @@ private final class GalleryPlaceholderTileUIView: UIView {
             captionBarRows[0].isHidden = false
             captionBarRows[1].isHidden = lineCount < 3
             captionBarRows[2].isHidden = lineCount < 2
+        } else {
+            captionBarRows.forEach { $0.isHidden = true }
         }
 
         avatarSizeConstraints.forEach { $0.constant = avatarSize }

@@ -126,7 +126,7 @@ public fun LazyStaggeredGridScope.status(
         }
         pagingError(pagingState)
         onLoading {
-            statusLoadingPlaceholders()
+            statusLoadingPlaceholders(placeholderCount = GALLERY_LOADING_PLACEHOLDER_COUNT)
         }
         onEmpty {
             item(
@@ -153,8 +153,7 @@ public fun <T : Any> LazyStaggeredGridScope.pagingError(state: PagingState<T>) {
     }
 }
 
-public fun LazyStaggeredGridScope.statusLoadingPlaceholders() {
-    val placeholderCount = GALLERY_LOADING_PLACEHOLDER_COUNT
+public fun LazyStaggeredGridScope.statusLoadingPlaceholders(placeholderCount: Int = 10) {
     items(placeholderCount) { index ->
         if (LocalEffectiveTimelineDisplayMode.current == TimelineDisplayMode.Gallery) {
             GalleryTimelineItem(item = null, placeholderVariant = index)

@@ -2,7 +2,7 @@
 	import FaIcon from '$lib/components/FaIcon.svelte';
 	import RichText from '$lib/components/RichText.svelte';
 	import {
-		resolveGalleryPostText,
+		resolveGalleryPostTexts,
 		shouldShowGalleryContent,
 	} from './galleryContentUtils';
 	import { useDeepLink } from '$lib/deeplink/deepLink.svelte';
@@ -33,6 +33,12 @@
 	const environmentSettings = useEnvironmentSettings();
 	const deepLink = useDeepLink();
 	const timelineAppearanceState = $derived(environmentSettings.timelineAppearance());
+	const appSettingsState = $derived(environmentSettings.appSettings());
+	const showOriginalWithTranslation = $derived(
+		appSettingsState.type === 'Success'
+			? appSettingsState.data.translateConfig.showOriginalWithTranslation
+			: false,
+	);
 	const appearance = $derived(
 		timelineAppearanceState.type === 'Success'
 			? timelineAppearanceState.data
@@ -229,7 +235,12 @@
 				{:else if post}
 					{@const key = postKey(post)}
 					{@const cover = post.images[0] ?? null}
-					{@const text = resolveGalleryPostText(post, appearance.expandContentWarning)}
+					{@const texts = resolveGalleryPostTexts(
+						post,
+						appearance.expandContentWarning,
+						showOriginalWithTranslation,
+					)}
+					{@const isBilingual = texts.length > 1}
 					{@const showCaption = shouldShowGalleryContent(
 						appearance.galleryContentDisplay,
 						post.preferredShowGalleryContent ?? false,
@@ -281,14 +292,32 @@
 									<span class="gallery-badge">{m.mediaGif()}</span>
 								{/if}
 							</div>
-							{#if showCaption && !text.isEmpty}
-								<div class="gallery-caption">
-									<RichText {text} maxLines={2} />
+							{#if showCaption && texts.length > 0}
+								<div class="gallery-caption" class:bilingual={isBilingual}>
+									{#each texts as text, textIndex (textIndex)}
+										{#if isBilingual && textIndex === 0}
+											<div class="gallery-bilingual-original">
+												<RichText {text} maxLines={2} />
+											</div>
+											<div class="gallery-bilingual-divider" aria-hidden="true"></div>
+										{:else}
+											<RichText {text} maxLines={2} />
+										{/if}
+									{/each}
 								</div>
 							{/if}
 						{:else}
-							<div class="gallery-text-fallback">
-								<RichText {text} maxLines={6} />
+							<div class="gallery-text-fallback" class:bilingual={isBilingual}>
+								{#each texts as text, textIndex (textIndex)}
+									{#if isBilingual && textIndex === 0}
+										<div class="gallery-bilingual-original">
+											<RichText {text} maxLines={6} />
+										</div>
+										<div class="gallery-bilingual-divider" aria-hidden="true"></div>
+									{:else}
+										<RichText {text} maxLines={6} />
+									{/if}
+								{/each}
 							</div>
 						{/if}
 
@@ -415,10 +444,29 @@
 	}
 
 	.gallery-caption {
+		display: grid;
+		gap: 0.25rem;
 		padding: 0.5rem 0.6rem 0.1rem;
 		font-size: 0.96rem;
 		line-height: 1.5;
 		color: var(--post-text-readable, color-mix(in oklab, var(--color-base-content) 90%, transparent));
+	}
+
+	.gallery-caption.bilingual,
+	.gallery-text-fallback.bilingual {
+		gap: 0.375rem;
+	}
+
+	.gallery-bilingual-original {
+		font-size: 0.9rem;
+		color: var(--post-text-muted, color-mix(in oklab, var(--color-base-content) 58%, transparent));
+	}
+
+	.gallery-bilingual-divider {
+		width: 1.5rem;
+		height: 1px;
+		border-radius: 999px;
+		background: color-mix(in oklab, var(--color-base-content) 24%, transparent);
 	}
 
 	.gallery-caption-skeleton {

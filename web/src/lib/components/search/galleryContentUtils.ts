@@ -15,11 +15,17 @@ export type GalleryPostTextSource<T extends GalleryRichText = GalleryRichText> =
 	contentWarning?: GalleryTranslatableText<T> | null;
 };
 
-function visibleTranslatableText<T extends GalleryRichText>(
+function visibleTranslatableTexts<T extends GalleryRichText>(
 	text: GalleryTranslatableText<T>,
 	isTranslated: boolean,
-): T {
-	return isTranslated && text.translation ? text.translation : text.original;
+	showOriginalWithTranslation: boolean,
+): T[] {
+	if (isTranslated && text.translation) {
+		return showOriginalWithTranslation
+			? [text.original, text.translation]
+			: [text.translation];
+	}
+	return [text.original];
 }
 
 export function shouldShowGalleryContent(
@@ -36,17 +42,34 @@ export function shouldShowGalleryContent(
 	}
 }
 
+export function resolveGalleryPostTexts<T extends GalleryRichText>(
+	post: GalleryPostTextSource<T>,
+	expandContentWarning: boolean,
+	showOriginalWithTranslation = false,
+): T[] {
+	const isTranslated = post.translationDisplayState === 'Translated';
+	const bodyTexts = visibleTranslatableTexts(
+		post.content,
+		isTranslated,
+		showOriginalWithTranslation,
+	).filter((item) => !item.isEmpty);
+	const cwTexts = post.contentWarning
+		? visibleTranslatableTexts(
+				post.contentWarning,
+				isTranslated,
+				showOriginalWithTranslation,
+			).filter((item) => !item.isEmpty)
+		: [];
+	if (cwTexts.length > 0 && (!expandContentWarning || bodyTexts.length === 0)) {
+		return cwTexts;
+	}
+	return bodyTexts;
+}
+
 export function resolveGalleryPostText<T extends GalleryRichText>(
 	post: GalleryPostTextSource<T>,
 	expandContentWarning: boolean,
 ): T {
-	const isTranslated = post.translationDisplayState === 'Translated';
-	const bodyText = visibleTranslatableText(post.content, isTranslated);
-	const cwText = post.contentWarning
-		? visibleTranslatableText(post.contentWarning, isTranslated)
-		: null;
-	if (cwText && !cwText.isEmpty && (!expandContentWarning || bodyText.isEmpty)) {
-		return cwText;
-	}
-	return bodyText;
+	const texts = resolveGalleryPostTexts(post, expandContentWarning, false);
+	return texts[0] ?? post.content.original;
 }
