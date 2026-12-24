@@ -1361,18 +1361,17 @@ internal fun PlayerControl(
                 }
             },
             time = {
-                Box(contentAlignment = Alignment.CenterEnd) {
-                    if (durationText.isNotEmpty()) {
-                        Text(
-                            text = "$durationText / $durationText",
-                            style = timeStyle,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.alpha(0f).clearAndSetSemantics {},
-                        )
-                    }
+                Text(
+                    text = time,
+                    style = timeStyle,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            },
+            timeProbe = {
+                if (durationText.isNotEmpty()) {
                     Text(
-                        text = time,
+                        text = "$durationText / $durationText",
                         style = timeStyle,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -1398,6 +1397,7 @@ private fun PlayerControlResponsiveLayout(
     play: @Composable () -> Unit,
     slider: @Composable () -> Unit,
     time: @Composable () -> Unit,
+    timeProbe: @Composable () -> Unit,
     speed: @Composable () -> Unit,
     speedReserve: @Composable () -> Unit,
     modifier: Modifier = Modifier,
@@ -1416,6 +1416,7 @@ private fun PlayerControlResponsiveLayout(
             Box(Modifier.layoutId("play")) { play() }
             Box(Modifier.layoutId("slider"), propagateMinConstraints = true) { slider() }
             Box(Modifier.layoutId("time")) { time() }
+            Box(Modifier.layoutId("timeProbe").alpha(0f).clearAndSetSemantics {}) { timeProbe() }
             Box(Modifier.layoutId("speed")) { speed() }
             Box(Modifier.layoutId("speedReserve")) { speedReserve() }
         },
@@ -1423,14 +1424,14 @@ private fun PlayerControlResponsiveLayout(
         val playMeasurable = measurables.first { it.layoutId == "play" }
         val sliderMeasurable = measurables.first { it.layoutId == "slider" }
         val timeMeasurable = measurables.first { it.layoutId == "time" }
+        val timeProbeMeasurable = measurables.first { it.layoutId == "timeProbe" }
         val speedMeasurable = measurables.first { it.layoutId == "speed" }
         val speedReserveMeasurable = measurables.first { it.layoutId == "speedReserve" }
 
-        val maxWidth = constraints.maxWidth
         val looseConstraints =
             Constraints(
                 minWidth = 0,
-                maxWidth = maxWidth,
+                maxWidth = if (constraints.hasBoundedWidth) constraints.maxWidth else Constraints.Infinity,
                 minHeight = 0,
                 maxHeight = constraints.maxHeight,
             )
@@ -1440,7 +1441,25 @@ private fun PlayerControlResponsiveLayout(
         val speedReservePlaceable = speedReserveMeasurable.measure(looseConstraints)
         // Reserve worst-case speed slot width strictly for the mode decision so toggling 2x or switching 1x -> 0.75x never flips rows.
         val reservedSpeedWidthPx = maxOf(speedPlaceable.width, speedReservePlaceable.width)
-        val naturalTimeWidthPx = timeMeasurable.maxIntrinsicWidth(constraints.maxHeight)
+        val naturalTimeWidthPx =
+            maxOf(
+                timeMeasurable.maxIntrinsicWidth(constraints.maxHeight),
+                timeProbeMeasurable.maxIntrinsicWidth(constraints.maxHeight),
+            )
+        // Guard unbounded horizontal containers (e.g. horizontalScroll) with a finite compact fallback width.
+        val maxWidth =
+            if (constraints.hasBoundedWidth) {
+                constraints.maxWidth
+            } else {
+                maxOf(
+                    constraints.minWidth,
+                    playPlaceable.width +
+                        twoRowTimeLeadingGapPx +
+                        naturalTimeWidthPx +
+                        singleRowSpacingPx +
+                        reservedSpeedWidthPx,
+                )
+            }
 
         val metrics =
             resolvePlayerControlLayout(
@@ -1454,13 +1473,16 @@ private fun PlayerControlResponsiveLayout(
             )
 
         if (metrics.useSingleRow) {
-            val timePlaceable = timeMeasurable.measure(looseConstraints)
+            val boundedLooseConstraints = looseConstraints.copy(maxWidth = maxWidth)
+            val timePlaceable = timeMeasurable.measure(boundedLooseConstraints)
+            val timeProbePlaceable = timeProbeMeasurable.measure(boundedLooseConstraints)
+            val timeSlotWidthPx = maxOf(timeProbePlaceable.width, timePlaceable.width)
             val speedGapPx = if (speedPlaceable.width > 0) singleRowSpacingPx else 0
             val liveSliderWidthPx =
                 (
                     maxWidth -
                         playPlaceable.width -
-                        timePlaceable.width -
+                        timeSlotWidthPx -
                         speedPlaceable.width -
                         singleRowSpacingPx * 2 -
                         speedGapPx
@@ -1495,12 +1517,13 @@ private fun PlayerControlResponsiveLayout(
                     y = (totalHeight - sliderPlaceable.height) / 2,
                 )
                 x += sliderPlaceable.width + singleRowSpacingPx
+                // Right-align within the reserved duration slot in 1-row mode so growing elapsed digits don't jitter the slider.
                 timePlaceable.placeRelative(
-                    x = x,
+                    x = x + (timeSlotWidthPx - timePlaceable.width),
                     y = (totalHeight - timePlaceable.height) / 2,
                 )
                 if (speedPlaceable.width > 0) {
-                    x += timePlaceable.width + singleRowSpacingPx
+                    x += timeSlotWidthPx + singleRowSpacingPx
                     speedPlaceable.placeRelative(
                         x = x,
                         y = (totalHeight - speedPlaceable.height) / 2,
@@ -1541,6 +1564,7 @@ private fun PlayerControlResponsiveLayout(
                     x = 0,
                     y = row2Top + (row2Height - playPlaceable.height) / 2,
                 )
+                // Anchor leading in 2-row mode so short elapsed time stays tucked next to Play.
                 timePlaceable.placeRelative(
                     x = playPlaceable.width + twoRowTimeLeadingGapPx,
                     y = row2Top + (row2Height - timePlaceable.height) / 2,

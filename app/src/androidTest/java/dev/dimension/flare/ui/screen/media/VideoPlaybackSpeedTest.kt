@@ -375,6 +375,8 @@ class VideoPlaybackSpeedTest {
                 if (!mounted) return@setContent
                 val baseDensity = LocalDensity.current
                 CompositionLocalProvider(
+                    LocalGlobalAppearance provides GlobalAppearance(),
+                    LocalTimelineAppearance provides TimelineAppearance(),
                     LocalDensity provides Density(baseDensity.density, fontScale = fontScale),
                 ) {
                     FlareTheme(darkTheme = true, dynamicColor = false) {

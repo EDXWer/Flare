@@ -236,8 +236,8 @@ private fun MediaPostSheetDragHandle(modifier: Modifier = Modifier) {
     val dragHandleDescription = stringResource(R.string.media_post_drag_handle)
     Box(
         modifier
-            .padding(top = 10.dp, bottom = 6.dp)
-            .semantics { contentDescription = dragHandleDescription },
+            .semantics { contentDescription = dragHandleDescription }
+            .padding(start = 8.dp, top = 10.dp, end = 8.dp, bottom = 6.dp),
     ) {
         Surface(
             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),

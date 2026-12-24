@@ -461,7 +461,7 @@ struct MediaViewerScreen: View {
 
     @ViewBuilder
     private var bottomOverlay: some View {
-        let topPadding: CGFloat = showsPostSummaryVideoControls ? 12 : 16
+        let topPadding: CGFloat = showsPostSummaryVideoControls && !showsPostSummaryPageIndicator ? 12 : 16
         if #available(iOS 26.0, *) {
             bottomOverlayContent
                 .padding(.top, topPadding)

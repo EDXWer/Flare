@@ -549,6 +549,9 @@ private struct VideoControlResponsiveLayout: Layout {
     }
 }
 
+/// Omits `.frame(minHeight: 44)` directly on the Play `Button` on iOS 26+ so its native
+/// `.glassButtonStyle` capsule frame matches `VideoPlaybackSpeedMenu`'s 38pt capsule in XCUITest,
+/// while `row2MinHeight = 44` preserves Row 2 height and pre-iOS 26 `.plain` keeps explicit 44pt.
 private struct LegacyMinHeightModifier: ViewModifier {
     func body(content: Content) -> some View {
         if #available(iOS 26.0, *) {
