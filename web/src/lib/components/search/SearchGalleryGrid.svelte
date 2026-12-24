@@ -139,22 +139,71 @@
 		deepLink.performClickEvent(post.clickEvent);
 	}
 
+	const placeholderAspectRatios = [0.78, 1.15, 0.95, 1.3, 0.85, 1.05, 0.72, 1.2];
+	const placeholderAuthorWidths = ['55%', '45%', '65%', '50%', '60%', '48%', '62%', '52%'];
+	const placeholderCaptionLines = [2, 1, 2, 2, 1, 2, 1, 2];
+	const placeholderIndexes = Array.from({ length: 12 }, (_, index) => index);
+
+	function placeholderAspectRatio(variant: number): number {
+		return placeholderAspectRatios[((variant % placeholderAspectRatios.length) + placeholderAspectRatios.length) % placeholderAspectRatios.length];
+	}
+
+	function placeholderAuthorWidth(variant: number): string {
+		return placeholderAuthorWidths[((variant % placeholderAuthorWidths.length) + placeholderAuthorWidths.length) % placeholderAuthorWidths.length];
+	}
+
+	function placeholderCaptionLineCount(variant: number): number {
+		if (!appearance.showMedia) return 3;
+		return placeholderCaptionLines[((variant % placeholderCaptionLines.length) + placeholderCaptionLines.length) % placeholderCaptionLines.length];
+	}
+
 	function revealSensitive(key: string, event: MouseEvent): void {
 		event.stopPropagation();
 		revealedKeys[key] = true;
 	}
 </script>
 
+{#snippet skeletonCardContent(variant: number)}
+	{@const showCaption = !appearance.showMedia || appearance.galleryContentDisplay === 'Show'}
+	{@const captionLines = placeholderCaptionLineCount(variant)}
+	{#if appearance.showMedia}
+		<div
+			class="skeleton w-full rounded-none"
+			style={`aspect-ratio: ${placeholderAspectRatio(variant)};`}
+		></div>
+	{/if}
+	{#if showCaption}
+		<div
+			class="gallery-caption-skeleton"
+			class:text-only={!appearance.showMedia}
+		>
+			{#each Array.from({ length: captionLines }) as _, lineIndex (lineIndex)}
+				<div
+					class="skeleton gallery-caption-skeleton-line"
+					style={`width: ${lineIndex === 0 ? '100%' : lineIndex === captionLines - 1 ? '68%' : '92%'};`}
+				></div>
+			{/each}
+		</div>
+	{/if}
+	<div class="gallery-author">
+		<div
+			class="skeleton h-5 w-5 shrink-0"
+			class:rounded-full={appearance.avatarShape !== 'SQUARE'}
+			class:author-avatar-skeleton-square={appearance.avatarShape === 'SQUARE'}
+		></div>
+		<div
+			class="skeleton h-3.5"
+			style={`width: ${placeholderAuthorWidth(variant)};`}
+		></div>
+	</div>
+{/snippet}
+
 <div class="search-gallery">
 	{#if listState.type === 'Loading'}
 		<div class="gallery-columns" aria-busy="true">
-			{#each [1.25, 0.85, 1.0, 1.35, 0.78, 1.1] as ratio, index (index)}
+			{#each placeholderIndexes as index (index)}
 				<div class="gallery-card card rounded-box border border-base-300 bg-base-100">
-					<div class="skeleton w-full rounded-none" style={`aspect-ratio: ${ratio};`}></div>
-					<div class="gallery-author">
-						<div class="skeleton h-5 w-5 rounded-full"></div>
-						<div class="skeleton h-3.5 w-24"></div>
-					</div>
+					{@render skeletonCardContent(index)}
 				</div>
 			{/each}
 		</div>
@@ -175,11 +224,7 @@
 						class="gallery-card card rounded-box border border-base-300 bg-base-100"
 						use:loadWhenVisible={index}
 					>
-						<div class="skeleton w-full rounded-none" style="aspect-ratio: 4 / 3;"></div>
-						<div class="gallery-author">
-							<div class="skeleton h-5 w-5 rounded-full"></div>
-							<div class="skeleton h-3.5 w-20"></div>
-						</div>
+						{@render skeletonCardContent(index)}
 					</div>
 				{:else if post}
 					{@const key = postKey(post)}
@@ -374,6 +419,25 @@
 		font-size: 0.96rem;
 		line-height: 1.5;
 		color: var(--post-text-readable, color-mix(in oklab, var(--color-base-content) 90%, transparent));
+	}
+
+	.gallery-caption-skeleton {
+		display: grid;
+		gap: 0.4rem;
+		padding: 0.5rem 0.6rem 0.1rem;
+	}
+
+	.gallery-caption-skeleton.text-only {
+		padding: 0.75rem 0.6rem 0.25rem;
+	}
+
+	.gallery-caption-skeleton-line {
+		height: 0.85rem;
+		border-radius: 0.25rem;
+	}
+
+	.author-avatar-skeleton-square {
+		border-radius: 0.35rem;
 	}
 
 	.gallery-text-fallback {

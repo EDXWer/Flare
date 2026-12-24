@@ -1,6 +1,8 @@
 package dev.dimension.flare.ui.component.status
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -10,10 +12,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
@@ -23,6 +28,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import dev.dimension.flare.data.model.GalleryContentDisplay
+import dev.dimension.flare.data.model.TimelineDisplayMode
 import dev.dimension.flare.data.model.appearance.TimelineAppearance
 import dev.dimension.flare.model.MicroBlogKey
 import dev.dimension.flare.ui.component.AvatarScaleRole
@@ -438,6 +444,55 @@ class GalleryContentDisplayTest {
         assertEquals(FontWeight.Normal, sourceStyle.fontWeight ?: FontWeight.Normal)
         assertEquals(expectedSecondaryColor, sourceStyle.color)
         assertEquals(20.dp, AvatarScaleRole.Inline.scaledSize(1f))
+    }
+
+    @Test
+    fun galleryPlaceholderUsesStaggeredRatiosAdaptsToContentDisplayAndRendersInGalleryLoading() {
+        var display by mutableStateOf(GalleryContentDisplay.Auto)
+        var showMedia by mutableStateOf(true)
+
+        compose.setContent {
+            FluentTheme {
+                CompositionLocalProvider(
+                    LocalTimelineAppearance provides
+                        TimelineAppearance(
+                            timelineDisplayMode = TimelineDisplayMode.Gallery,
+                            galleryContentDisplay = display,
+                            showMedia = showMedia,
+                        ),
+                    LocalNetworkImageAllowHardware provides false,
+                    LocalDensity provides Density(1f),
+                ) {
+                    Column {
+                        Box(Modifier.width(200.dp).testTag("ph-0")) {
+                            GalleryTimelineItem(item = null, placeholderVariant = 0)
+                        }
+                        Box(Modifier.width(200.dp).testTag("ph-1")) {
+                            GalleryTimelineItem(item = null, placeholderVariant = 1)
+                        }
+                        LazyStatusVerticalStaggeredGrid(
+                            modifier = Modifier.width(400.dp).height(300.dp),
+                            allowGalleryMode = true,
+                        ) {
+                            statusLoadingPlaceholders()
+                        }
+                    }
+                }
+            }
+        }
+
+        val h0Auto = compose.onNodeWithTag("ph-0", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.height
+        val h1Auto = compose.onNodeWithTag("ph-1", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.height
+        assertTrue(h0Auto > h1Auto + 20f, "Variant 0 (0.78) should be taller than variant 1 (1.15)")
+        assertEquals(0, compose.onAllNodesWithText("Lorem ipsum", substring = true, useUnmergedTree = true).fetchSemanticsNodes().size)
+
+        compose.runOnIdle { display = GalleryContentDisplay.Show }
+        val h0Show = compose.onNodeWithTag("ph-0", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.height
+        assertTrue(h0Show > h0Auto + 10f, "Showing gallery content should add caption skeleton lines")
+
+        compose.runOnIdle { showMedia = false }
+        val h0TextOnly = compose.onNodeWithTag("ph-0", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.height
+        assertTrue(h0TextOnly < h0Auto - 50f, "Hiding media should omit the media skeleton block")
     }
 
     private fun sampleMediaPost(

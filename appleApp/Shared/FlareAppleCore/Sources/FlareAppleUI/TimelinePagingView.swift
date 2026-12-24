@@ -226,6 +226,7 @@ public struct TimelineGalleryItemView: View {
     @Environment(\.timelineAppearance.galleryContentDisplay) private var galleryContentDisplay
     @Environment(\.timelineAppearance.expandContentWarning) private var expandContentWarning
     @Environment(\.timelineAppearance.showSensitiveContent) private var showSensitiveContent
+    @Environment(\.timelineAppearance.avatarShape) private var avatarShape
     @Environment(\.translateConfig) private var translateConfig
     @Environment(\.timelineMediaOpenAction) private var timelineMediaOpenAction
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -468,15 +469,49 @@ public struct TimelineGalleryItemView: View {
 
     private var placeholderTile: some View {
         let avatarSize = AvatarScaleRole.inline.scaledSize(for: dynamicTypeSize)
+        let avatarCornerRadius: CGFloat = avatarShape == .circle ? avatarSize / 2 : 8
+        let aspectRatio = GalleryPlaceholderMetrics.aspectRatio(for: placeholderVariant)
+        let showCaption = GalleryPlaceholderMetrics.showsCaptionPlaceholder(
+            showMedia: showMedia,
+            galleryContentDisplay: galleryContentDisplay
+        )
+        let captionLines = GalleryPlaceholderMetrics.captionLineCount(
+            for: placeholderVariant,
+            showMedia: showMedia
+        )
+        let authorSamples = ["Author", "Gallery", "CreatorName", "Artist", "Photographer", "Studio", "Illustrator", "Maker"]
+        let authorSample = authorSamples[((placeholderVariant % authorSamples.count) + authorSamples.count) % authorSamples.count]
         return VStack(alignment: .leading, spacing: 0) {
-            Rectangle()
-                .fill(.placeholder)
-                .aspectRatio(placeholderVariant.isMultiple(of: 2) ? 0.75 : 1.2, contentMode: .fit)
+            if showMedia {
+                Rectangle()
+                    .fill(.placeholder)
+                    .aspectRatio(aspectRatio, contentMode: .fit)
+            }
+            if showCaption {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(verbatim: "Placeholder gallery content line")
+                        .font(.body)
+                        .lineLimit(1)
+                    if captionLines > 1 {
+                        Text(verbatim: captionLines > 2 ? "Placeholder second caption line" : "Second line preview")
+                            .font(.body)
+                            .lineLimit(1)
+                    }
+                    if captionLines > 2 {
+                        Text(verbatim: "Short summary line")
+                            .font(.body)
+                            .lineLimit(1)
+                    }
+                }
+                .padding(.top, 8)
+                .padding(.horizontal, 8)
+                .padding(.bottom, showMedia ? 4 : 8)
+            }
             HStack(spacing: 6) {
-                Circle()
+                RoundedRectangle(cornerRadius: avatarCornerRadius, style: .continuous)
                     .fill(.placeholder)
                     .frame(width: avatarSize, height: avatarSize)
-                Text("#loading", bundle: FlareAppleUILocalization.bundle)
+                Text(verbatim: authorSample)
                     .font(.system(size: authorFontSize))
                     .flareSecondaryText()
                     .lineLimit(1)
@@ -485,6 +520,7 @@ public struct TimelineGalleryItemView: View {
             .padding(.top, 4)
             .padding(.bottom, 8)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .redacted(reason: .placeholder)
     }
 }

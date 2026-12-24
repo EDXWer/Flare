@@ -137,6 +137,43 @@ final class MacGalleryContentDisplayTests: XCTestCase {
         XCTAssertGreaterThan(shownHeight, hiddenHeight)
     }
 
+    func testPlaceholderTileUsesStaggeredHeightsAndAdaptsToContentDisplay() {
+        _ = MacStatusActionAnimationTests.servicesReady
+        XCTAssertEqual(GalleryPlaceholderMetrics.loadingCount, 12)
+        XCTAssertNotEqual(
+            GalleryPlaceholderMetrics.aspectRatio(for: 0),
+            GalleryPlaceholderMetrics.aspectRatio(for: 1)
+        )
+
+        let h0Auto = hostedPlaceholderHeight(variant: 0, display: .auto, showMedia: true)
+        let h1Auto = hostedPlaceholderHeight(variant: 1, display: .auto, showMedia: true)
+        XCTAssertGreaterThan(h0Auto, h1Auto + 20)
+
+        let h0Show = hostedPlaceholderHeight(variant: 0, display: .show, showMedia: true)
+        XCTAssertGreaterThan(h0Show, h0Auto + 10)
+
+        let h0TextOnly = hostedPlaceholderHeight(variant: 0, display: .auto, showMedia: false)
+        XCTAssertLessThan(h0TextOnly, h0Auto - 50)
+    }
+
+    private func hostedPlaceholderHeight(
+        variant: Int,
+        display: GalleryContentDisplay,
+        showMedia: Bool
+    ) -> CGFloat {
+        let helper = TimelinePresentationAppearancePatchHelper.shared
+        var patch = helper.setGalleryContentDisplay(patch: helper.empty, value: display)
+        patch = helper.setShowMedia(patch: patch, value: showMedia)
+        let appearance = helper.resolve(base: TimelineAppearance.companion.Default, patch: patch)
+        let host = NSHostingView(
+            rootView: TimelineGalleryItemView(item: nil, placeholderVariant: variant)
+                .frame(width: 220)
+                .environment(\.timelineAppearance, appearance)
+        )
+        host.layoutSubtreeIfNeeded()
+        return host.fittingSize.height
+    }
+
     private func hostedHeight(for post: UiTimelineV2.Post, display: GalleryContentDisplay) -> CGFloat {
         let helper = TimelinePresentationAppearancePatchHelper.shared
         let appearance = helper.resolve(

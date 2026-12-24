@@ -226,7 +226,14 @@ private struct MacTimelineMasonryView: View {
     }
 
     private func placeholderColumns(count: Int) -> [MacTimelineMasonryColumn] {
-        MacTimelineMasonryColumnBuilder.makePlaceholderColumns(count: count, columnCount: columnCount)
+        MacTimelineMasonryColumnBuilder.makeGalleryPlaceholderColumns(
+            count: count,
+            columnCount: columnCount,
+            columnWidth: columnWidth,
+            rowSpacing: spacing,
+            showMedia: showMedia,
+            galleryContentDisplay: galleryContentDisplay
+        )
     }
 
     private func columnsView(
@@ -319,6 +326,7 @@ private struct MacTimelineMasonryRowView: View {
 }
 
 private struct MacGalleryTimelineMasonryView: View {
+    @Environment(\.timelineAppearance.showMedia) private var showMedia
     @Environment(\.timelineAppearance.galleryContentDisplay) private var galleryContentDisplay
     @Environment(\.timelineAppearance.expandContentWarning) private var expandContentWarning
     @Environment(\.translateConfig) private var translateConfig
@@ -326,7 +334,7 @@ private struct MacGalleryTimelineMasonryView: View {
     let columnCount: Int
     let availableWidth: CGFloat
 
-    private let loadingCount = 12
+    private let loadingCount = GalleryPlaceholderMetrics.loadingCount
     private let spacing: CGFloat = 8
 
     var body: some View {
@@ -380,7 +388,14 @@ private struct MacGalleryTimelineMasonryView: View {
     }
 
     private func placeholderColumns(count: Int) -> [MacTimelineMasonryColumn] {
-        MacTimelineMasonryColumnBuilder.makePlaceholderColumns(count: count, columnCount: columnCount)
+        MacTimelineMasonryColumnBuilder.makeGalleryPlaceholderColumns(
+            count: count,
+            columnCount: columnCount,
+            columnWidth: columnWidth,
+            rowSpacing: spacing,
+            showMedia: showMedia,
+            galleryContentDisplay: galleryContentDisplay
+        )
     }
 
     private func columnsView(
@@ -446,6 +461,34 @@ private enum MacTimelineMasonryColumnBuilder {
         for index in 0..<count {
             rows[index % rows.count].append(MacTimelineMasonryRow(index: index, item: nil))
         }
+        return rows.enumerated().map { MacTimelineMasonryColumn(id: $0.offset, rows: $0.element) }
+    }
+
+    static func makeGalleryPlaceholderColumns(
+        count: Int,
+        columnCount: Int,
+        columnWidth: CGFloat,
+        rowSpacing: CGFloat,
+        showMedia: Bool,
+        galleryContentDisplay: GalleryContentDisplay
+    ) -> [MacTimelineMasonryColumn] {
+        let resolvedColumnCount = max(columnCount, 1)
+        var columnHeights = Array(repeating: CGFloat.zero, count: resolvedColumnCount)
+        var rows = Array(repeating: [MacTimelineMasonryRow](), count: resolvedColumnCount)
+        let showCaption = GalleryPlaceholderMetrics.showsCaptionPlaceholder(
+            showMedia: showMedia,
+            galleryContentDisplay: galleryContentDisplay
+        )
+
+        for index in 0..<count {
+            let targetColumn = columnHeights.enumerated().min { $0.element < $1.element }?.offset ?? 0
+            rows[targetColumn].append(MacTimelineMasonryRow(index: index, item: nil))
+            let mediaHeight = showMedia ? columnWidth / GalleryPlaceholderMetrics.aspectRatio(for: index) : 0
+            let captionLines = showCaption ? GalleryPlaceholderMetrics.captionLineCount(for: index, showMedia: showMedia) : 0
+            let captionHeight = showCaption ? CGFloat(captionLines) * 20 + (showMedia ? 12 : 16) : 0
+            columnHeights[targetColumn] += mediaHeight + captionHeight + 32 + rowSpacing
+        }
+
         return rows.enumerated().map { MacTimelineMasonryColumn(id: $0.offset, rows: $0.element) }
     }
 

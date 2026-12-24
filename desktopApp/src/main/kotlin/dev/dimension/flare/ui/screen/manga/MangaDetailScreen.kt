@@ -1475,13 +1475,13 @@ private fun LazyStaggeredGridScope.mangaRecommendationItems(recommendations: Pag
                 key = itemKey { it.itemKey ?: it.hashCode() },
                 contentType = itemContentType { it.itemType },
             ) { index ->
-                GalleryTimelineItem(item = get(index))
+                GalleryTimelineItem(item = get(index), placeholderVariant = index)
             }
             appendStateUI(this)
         }
         onLoading {
-            items(6) {
-                GalleryTimelineItem(item = null)
+            items(6) { index ->
+                GalleryTimelineItem(item = null, placeholderVariant = index)
             }
         }
         onEmpty {

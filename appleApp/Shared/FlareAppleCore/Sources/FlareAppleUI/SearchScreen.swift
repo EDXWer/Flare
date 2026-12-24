@@ -442,7 +442,7 @@ private struct SearchGalleryGrid: View {
     private let columns = [
         GridItem(.adaptive(minimum: 220, maximum: 320), spacing: 12, alignment: .top),
     ]
-    private let placeholderCount = 8
+    private let placeholderCount = GalleryPlaceholderMetrics.loadingCount
 
     var body: some View {
         switch onEnum(of: data) {

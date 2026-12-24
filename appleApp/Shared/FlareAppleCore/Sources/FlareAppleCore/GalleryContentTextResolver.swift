@@ -4,6 +4,38 @@ import KotlinSharedUI
 
 public let galleryMediaTextEstimatedHeight: CGFloat = 46
 
+public enum GalleryPlaceholderMetrics {
+    public static let loadingCount = 12
+    public static let aspectRatios: [CGFloat] = [0.78, 1.15, 0.95, 1.30, 0.85, 1.05, 0.72, 1.20]
+    public static let authorWidthFractions: [CGFloat] = [0.55, 0.45, 0.65, 0.50, 0.60, 0.48, 0.62, 0.52]
+    public static let mediaCaptionLineCounts: [Int] = [2, 1, 2, 2, 1, 2, 1, 2]
+
+    private static func normalizedIndex(_ variant: Int, count: Int) -> Int {
+        ((variant % count) + count) % count
+    }
+
+    public static func aspectRatio(for variant: Int) -> CGFloat {
+        aspectRatios[normalizedIndex(variant, count: aspectRatios.count)]
+    }
+
+    public static func authorWidthFraction(for variant: Int) -> CGFloat {
+        authorWidthFractions[normalizedIndex(variant, count: authorWidthFractions.count)]
+    }
+
+    public static func showsCaptionPlaceholder(
+        showMedia: Bool,
+        galleryContentDisplay: GalleryContentDisplay
+    ) -> Bool {
+        !showMedia || galleryContentDisplay == .show
+    }
+
+    public static func captionLineCount(for variant: Int, showMedia: Bool) -> Int {
+        showMedia
+            ? mediaCaptionLineCounts[normalizedIndex(variant, count: mediaCaptionLineCounts.count)]
+            : 3
+    }
+}
+
 public func resolveGalleryPostTextContent(
     post: UiTimelineV2.Post,
     showOriginalWithTranslation: Bool,

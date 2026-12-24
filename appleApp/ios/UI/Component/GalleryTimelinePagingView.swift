@@ -218,6 +218,7 @@ final class UIGalleryTimelineController: UIViewController, UICollectionViewDeleg
     private let refreshControl = UIRefreshControl()
     private let sizingPostTile = GalleryPostTileUIView()
     private let sizingFeedTile = GalleryFeedTileUIView()
+    private let sizingPlaceholderTile = GalleryPlaceholderTileUIView()
     private let actionMenuBuilder = StatusActionsUIView()
     private var heightCache: [String: CGFloat] = [:]
     private var heightCacheKeysByItemID: [String: Set<String>] = [:]
@@ -384,10 +385,10 @@ final class UIGalleryTimelineController: UIViewController, UICollectionViewDeleg
                let item = success.post(at: Int32(index)) {
                 cell.configureTile(item: item, appearance: appearance, openURL: openURL)
             } else {
-                cell.configurePlaceholder()
+                cell.configurePlaceholder(variant: placeholderVariant(for: itemID), appearance: appearance)
             }
         } else if itemID.hasPrefix(Self.placeholderPrefix) {
-            cell.configurePlaceholder()
+            cell.configurePlaceholder(variant: placeholderVariant(for: itemID), appearance: appearance)
         } else if itemID == Self.emptyID {
             cell.setHostedView(ListEmptyUIView())
         } else if itemID == Self.errorID, let errorState = currentData?.failure {
@@ -621,7 +622,7 @@ final class UIGalleryTimelineController: UIViewController, UICollectionViewDeleg
         switch data.state {
         case .unbound, .loading:
             snapshot.appendSections([Self.sectionMain])
-            let items = (0..<8).map { "\(Self.placeholderPrefix)\($0)" }
+            let items = (0..<GalleryPlaceholderMetrics.loadingCount).map { "\(Self.placeholderPrefix)\($0)" }
             itemIDs = items
             snapshot.appendItems(itemIDs, toSection: Self.sectionMain)
         case .error:
@@ -794,7 +795,8 @@ final class UIGalleryTimelineController: UIViewController, UICollectionViewDeleg
         }
 
         if itemID.hasPrefix(Self.placeholderPrefix) {
-            return CGSize(width: width, height: width + 32)
+            let variant = placeholderVariant(for: itemID)
+            return CGSize(width: width, height: estimatedPlaceholderHeight(variant: variant, itemID: itemID, width: width))
         }
 
         if itemID.hasPrefix(Self.itemPrefix),
@@ -816,6 +818,25 @@ final class UIGalleryTimelineController: UIViewController, UICollectionViewDeleg
     ) -> Int {
         guard let layout = collectionViewLayout as? CHTCollectionViewWaterfallLayout else { return 2 }
         return section == Self.sectionFooter ? 1 : max(layout.columnCount, 1)
+    }
+
+    private func placeholderVariant(for itemID: String, fallback: Int = 0) -> Int {
+        if itemID.hasPrefix(Self.placeholderPrefix),
+           let parsed = Int(itemID.dropFirst(Self.placeholderPrefix.count)) {
+            return parsed
+        }
+        return itemIndexMap[itemID] ?? fallback
+    }
+
+    private func estimatedPlaceholderHeight(variant: Int, itemID: String, width: CGFloat) -> CGFloat {
+        let cacheKey = heightCacheKey(itemID: itemID, renderHash: Int32(variant), width: width)
+        if let cached = heightCache[cacheKey] {
+            return cached
+        }
+        sizingPlaceholderTile.configure(variant: variant, appearance: appearance)
+        let measuredHeight = measuredTileHeight(sizingPlaceholderTile, width: width)
+        setCachedHeight(measuredHeight, for: cacheKey, itemID: itemID)
+        return measuredHeight
     }
 
     private func estimatedHeight(for item: UiTimelineV2, itemID: String, width: CGFloat) -> CGFloat {
@@ -1048,7 +1069,8 @@ private final class GalleryTimelineCollectionViewCell: UICollectionViewCell {
         setHostedView(tileView)
     }
 
-    func configurePlaceholder() {
+    func configurePlaceholder(variant: Int, appearance: GalleryUIKitAppearance) {
+        placeholderView.configure(variant: variant, appearance: appearance)
         setHostedView(placeholderView)
     }
 
@@ -1703,45 +1725,167 @@ private final class GalleryFeedTileUIView: UIView {
 }
 
 private final class GalleryPlaceholderTileUIView: UIView {
+    private let stack = UIStackView()
     private let imageBlock = UIView()
+    private let captionStack = UIStackView()
+    private let captionBarRows: [UIView]
+    private let captionBarHeightConstraints: [NSLayoutConstraint]
+    private let authorRow = UIStackView()
     private let avatarBlock = UIView()
+    private let nameContainer = UIView()
     private let labelBlock = UIView()
+    private var avatarSizeConstraints: [NSLayoutConstraint] = []
+    private var imageAspectConstraint: NSLayoutConstraint?
+    private var labelHeightConstraint: NSLayoutConstraint?
+    private var labelWidthConstraint: NSLayoutConstraint?
+    private var appliedAuthorWidthFraction: CGFloat?
 
     override init(frame: CGRect) {
+        let barFractions: [CGFloat] = [1.0, 0.92, 0.68]
+        var rows: [UIView] = []
+        var heightConstraints: [NSLayoutConstraint] = []
+        for fraction in barFractions {
+            let row = UIView()
+            let bar = UIView()
+            bar.backgroundColor = .tertiarySystemFill
+            bar.layer.cornerRadius = 4
+            bar.translatesAutoresizingMaskIntoConstraints = false
+            row.addSubview(bar)
+            let heightConstraint = bar.heightAnchor.constraint(equalToConstant: 14)
+            heightConstraints.append(heightConstraint)
+            NSLayoutConstraint.activate([
+                bar.topAnchor.constraint(equalTo: row.topAnchor),
+                bar.bottomAnchor.constraint(equalTo: row.bottomAnchor),
+                bar.leadingAnchor.constraint(equalTo: row.leadingAnchor),
+                bar.widthAnchor.constraint(equalTo: row.widthAnchor, multiplier: fraction),
+                heightConstraint,
+            ])
+            rows.append(row)
+        }
+        captionBarRows = rows
+        captionBarHeightConstraints = heightConstraints
+
         super.init(frame: frame)
         backgroundColor = .secondarySystemGroupedBackground
         traitOverrides[FlareTextBackgroundTrait.self] = .secondarySystemGroupedBackground
         layer.cornerRadius = 12
         clipsToBounds = true
 
-        imageBlock.backgroundColor = UIColor.gray.withAlphaComponent(0.2)
-        avatarBlock.backgroundColor = UIColor.gray.withAlphaComponent(0.2)
-        labelBlock.backgroundColor = UIColor.gray.withAlphaComponent(0.2)
-        avatarBlock.layer.cornerRadius = 10
-        labelBlock.layer.cornerRadius = 3
-        [imageBlock, avatarBlock, labelBlock].forEach {
-            $0.translatesAutoresizingMaskIntoConstraints = false
-            addSubview($0)
-        }
+        stack.axis = .vertical
+        stack.alignment = .fill
+        stack.distribution = .fill
+        stack.spacing = 0
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(stack)
         NSLayoutConstraint.activate([
-            imageBlock.topAnchor.constraint(equalTo: topAnchor),
-            imageBlock.leadingAnchor.constraint(equalTo: leadingAnchor),
-            imageBlock.trailingAnchor.constraint(equalTo: trailingAnchor),
-            imageBlock.heightAnchor.constraint(equalTo: imageBlock.widthAnchor),
-
-            avatarBlock.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
-            avatarBlock.topAnchor.constraint(equalTo: imageBlock.bottomAnchor, constant: 6),
-            avatarBlock.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -6),
-            avatarBlock.widthAnchor.constraint(equalToConstant: 20),
-            avatarBlock.heightAnchor.constraint(equalToConstant: 20),
-
-            labelBlock.leadingAnchor.constraint(equalTo: avatarBlock.trailingAnchor, constant: 6),
-            labelBlock.centerYAnchor.constraint(equalTo: avatarBlock.centerYAnchor),
-            labelBlock.widthAnchor.constraint(equalToConstant: 58),
-            labelBlock.heightAnchor.constraint(equalToConstant: 10),
+            stack.topAnchor.constraint(equalTo: topAnchor),
+            stack.leadingAnchor.constraint(equalTo: leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: trailingAnchor),
+            stack.bottomAnchor.constraint(equalTo: bottomAnchor),
         ])
+
+        imageBlock.backgroundColor = .tertiarySystemFill
+        stack.addArrangedSubview(imageBlock)
+
+        captionStack.axis = .vertical
+        captionStack.alignment = .fill
+        captionStack.spacing = 6
+        captionStack.isLayoutMarginsRelativeArrangement = true
+        captionStack.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 8, leading: 8, bottom: 4, trailing: 8)
+        captionBarRows.forEach { captionStack.addArrangedSubview($0) }
+        captionStack.isHidden = true
+        stack.addArrangedSubview(captionStack)
+
+        authorRow.axis = .horizontal
+        authorRow.alignment = .center
+        authorRow.spacing = 6
+        authorRow.isLayoutMarginsRelativeArrangement = true
+        authorRow.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 4, leading: 8, bottom: 8, trailing: 8)
+        stack.addArrangedSubview(authorRow)
+
+        avatarBlock.backgroundColor = .tertiarySystemFill
+        avatarBlock.layer.cornerRadius = AvatarScaleRole.inline.baseSize / 2
+        avatarSizeConstraints = [
+            avatarBlock.widthAnchor.constraint(equalToConstant: AvatarScaleRole.inline.baseSize),
+            avatarBlock.heightAnchor.constraint(equalToConstant: AvatarScaleRole.inline.baseSize),
+        ]
+        NSLayoutConstraint.activate(avatarSizeConstraints)
+        avatarBlock.setContentHuggingPriority(.required, for: .horizontal)
+        avatarBlock.setContentCompressionResistancePriority(.required, for: .horizontal)
+        authorRow.addArrangedSubview(avatarBlock)
+
+        nameContainer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        labelBlock.backgroundColor = .tertiarySystemFill
+        labelBlock.layer.cornerRadius = 4
+        labelBlock.translatesAutoresizingMaskIntoConstraints = false
+        nameContainer.addSubview(labelBlock)
+        let labelHeight = labelBlock.heightAnchor.constraint(equalToConstant: 11)
+        labelHeightConstraint = labelHeight
+        NSLayoutConstraint.activate([
+            labelBlock.topAnchor.constraint(equalTo: nameContainer.topAnchor),
+            labelBlock.bottomAnchor.constraint(equalTo: nameContainer.bottomAnchor),
+            labelBlock.leadingAnchor.constraint(equalTo: nameContainer.leadingAnchor),
+            labelHeight,
+        ])
+        authorRow.addArrangedSubview(nameContainer)
+
+        configure(variant: 0, appearance: GalleryUIKitAppearance(timeline: TimelineAppearance.companion.Default))
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) not supported") }
+
+    func configure(variant: Int, appearance: GalleryUIKitAppearance) {
+        let traits = UITraitCollection(preferredContentSizeCategory: appearance.preferredContentSizeCategory)
+        let bodyFont = UIFont.preferredFont(forTextStyle: .body, compatibleWith: traits)
+        let authorFontSize = max(bodyFont.pointSize - 2, 1)
+        let bodyBarHeight = ceil(bodyFont.pointSize * 0.85)
+        let authorBarHeight = ceil(authorFontSize * 0.78)
+        let avatarSize = AvatarScaleRole.inline.scaledSize(for: appearance.preferredContentSizeCategory)
+
+        imageAspectConstraint?.isActive = false
+        imageAspectConstraint = nil
+        if appearance.showMedia {
+            imageBlock.isHidden = false
+            let ratio = GalleryPlaceholderMetrics.aspectRatio(for: variant)
+            let aspectConstraint = imageBlock.heightAnchor.constraint(equalTo: imageBlock.widthAnchor, multiplier: 1 / ratio)
+            aspectConstraint.priority = .init(999)
+            imageAspectConstraint = aspectConstraint
+            aspectConstraint.isActive = true
+        } else {
+            imageBlock.isHidden = true
+        }
+
+        let showCaption = GalleryPlaceholderMetrics.showsCaptionPlaceholder(
+            showMedia: appearance.showMedia,
+            galleryContentDisplay: appearance.galleryContentDisplay
+        )
+        captionStack.isHidden = !showCaption
+        captionStack.directionalLayoutMargins = NSDirectionalEdgeInsets(
+            top: 8,
+            leading: 8,
+            bottom: appearance.showMedia ? 4 : 8,
+            trailing: 8
+        )
+        captionBarHeightConstraints.forEach { $0.constant = bodyBarHeight }
+        if showCaption {
+            let lineCount = GalleryPlaceholderMetrics.captionLineCount(for: variant, showMedia: appearance.showMedia)
+            captionBarRows[0].isHidden = false
+            captionBarRows[1].isHidden = lineCount < 3
+            captionBarRows[2].isHidden = lineCount < 2
+        }
+
+        avatarSizeConstraints.forEach { $0.constant = avatarSize }
+        avatarBlock.layer.cornerRadius = appearance.avatarShape == .circle ? avatarSize / 2 : 8
+        labelHeightConstraint?.constant = authorBarHeight
+
+        let authorFraction = GalleryPlaceholderMetrics.authorWidthFraction(for: variant)
+        if appliedAuthorWidthFraction != authorFraction {
+            labelWidthConstraint?.isActive = false
+            let widthConstraint = labelBlock.widthAnchor.constraint(equalTo: nameContainer.widthAnchor, multiplier: authorFraction)
+            labelWidthConstraint = widthConstraint
+            widthConstraint.isActive = true
+            appliedAuthorWidthFraction = authorFraction
+        }
+    }
 }
 
 private final class GalleryNetworkImageView: NetworkImageView {

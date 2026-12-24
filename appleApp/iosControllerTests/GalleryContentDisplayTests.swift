@@ -233,13 +233,44 @@ final class GalleryContentDisplayTests: XCTestCase {
         )
     }
 
+    func testGalleryLoadingPlaceholdersUseStaggeredHeightsAndAdaptToContentDisplay() async throws {
+        let controller = UIGalleryTimelineController()
+        controller.loadViewIfNeeded()
+        controller.view.frame = CGRect(x: 0, y: 0, width: 390, height: 800)
+
+        var content = TimelineContent()
+        content.state = .loading
+        controller.appearance = makeAppearance(display: .auto)
+        controller.submit(content)
+        await settle(controller)
+
+        let source = try dataSource(in: controller)
+        XCTAssertEqual(source.snapshot().itemIdentifiers(inSection: 0).count, GalleryPlaceholderMetrics.loadingCount)
+
+        let h0Auto = try cellHeight(in: controller, itemID: "gp:0")
+        let h1Auto = try cellHeight(in: controller, itemID: "gp:1")
+        XCTAssertGreaterThan(h0Auto, h1Auto + 20, "Variant 0 (0.78) should be taller than variant 1 (1.15)")
+
+        controller.appearance = makeAppearance(display: .show)
+        await settle(controller)
+        let h0Show = try cellHeight(in: controller, itemID: "gp:0")
+        XCTAssertGreaterThan(h0Show, h0Auto + 10, "Show mode should add caption skeleton lines to gallery placeholders")
+
+        controller.appearance = makeAppearance(display: .auto, showMedia: false)
+        await settle(controller)
+        let h0TextOnly = try cellHeight(in: controller, itemID: "gp:0")
+        XCTAssertLessThan(h0TextOnly, h0Auto - 50, "Disabling media should remove the media skeleton block")
+    }
+
     private func makeAppearance(
         display: GalleryContentDisplay,
-        expandContentWarning: Bool = false
+        expandContentWarning: Bool = false,
+        showMedia: Bool = true
     ) -> GalleryUIKitAppearance {
         let helper = TimelinePresentationAppearancePatchHelper.shared
         var patch = helper.setGalleryContentDisplay(patch: helper.empty, value: display)
         patch = helper.setExpandContentWarning(patch: patch, value: expandContentWarning)
+        patch = helper.setShowMedia(patch: patch, value: showMedia)
         return GalleryUIKitAppearance(
             timeline: helper.resolve(base: TimelineAppearance.companion.Default, patch: patch)
         )

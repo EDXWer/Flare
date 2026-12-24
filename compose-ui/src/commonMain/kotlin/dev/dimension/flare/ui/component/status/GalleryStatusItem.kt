@@ -7,11 +7,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -22,7 +24,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
@@ -30,6 +34,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.dimension.flare.compose.ui.Res
 import dev.dimension.flare.compose.ui.feed_open_article
+import dev.dimension.flare.data.model.AvatarShape
+import dev.dimension.flare.data.model.GalleryContentDisplay
 import dev.dimension.flare.data.model.TimelineDisplayMode
 import dev.dimension.flare.data.model.VideoAutoplay
 import dev.dimension.flare.data.model.appearance.TimelineAppearance
@@ -58,6 +64,26 @@ private const val GALLERY_TEXT_MAX_LINES = 5
 private const val GALLERY_MEDIA_TEXT_MAX_LINES = 2
 private const val GALLERY_FEED_TITLE_MAX_LINES = 2
 private const val GALLERY_FEED_DESC_MAX_LINES = 3
+internal const val GALLERY_LOADING_PLACEHOLDER_COUNT = 12
+private val GALLERY_PLACEHOLDER_ASPECT_RATIOS = floatArrayOf(0.78f, 1.15f, 0.95f, 1.30f, 0.85f, 1.05f, 0.72f, 1.20f)
+private val GALLERY_PLACEHOLDER_NAME_FRACTIONS = floatArrayOf(0.55f, 0.45f, 0.65f, 0.50f, 0.60f, 0.48f, 0.62f, 0.52f)
+private val GALLERY_PLACEHOLDER_CAPTION_LINES = intArrayOf(2, 1, 2, 2, 1, 2, 1, 2)
+
+private fun normalizedPlaceholderIndex(
+    variant: Int,
+    size: Int,
+): Int = ((variant % size) + size) % size
+
+internal fun galleryPlaceholderAspectRatio(variant: Int): Float =
+    GALLERY_PLACEHOLDER_ASPECT_RATIOS[normalizedPlaceholderIndex(variant, GALLERY_PLACEHOLDER_ASPECT_RATIOS.size)]
+
+internal fun galleryPlaceholderNameFraction(variant: Int): Float =
+    GALLERY_PLACEHOLDER_NAME_FRACTIONS[normalizedPlaceholderIndex(variant, GALLERY_PLACEHOLDER_NAME_FRACTIONS.size)]
+
+internal fun galleryPlaceholderCaptionLineCount(
+    variant: Int,
+    showMedia: Boolean,
+): Int = if (showMedia) GALLERY_PLACEHOLDER_CAPTION_LINES[normalizedPlaceholderIndex(variant, GALLERY_PLACEHOLDER_CAPTION_LINES.size)] else 3
 
 internal fun resolveGalleryPostTextContent(
     post: UiTimelineV2.Post,
@@ -85,6 +111,7 @@ internal fun resolveGalleryPostTextContent(
 public fun GalleryTimelineItem(
     item: UiTimelineV2?,
     modifier: Modifier = Modifier,
+    placeholderVariant: Int = 0,
 ) {
     when (item) {
         is UiTimelineV2.Post -> {
@@ -100,7 +127,7 @@ public fun GalleryTimelineItem(
         }
 
         null -> {
-            GalleryPlaceholderTile(modifier = modifier)
+            GalleryPlaceholderTile(variant = placeholderVariant, modifier = modifier)
         }
 
         else -> {
@@ -492,8 +519,36 @@ private fun GallerySourceRow(
 }
 
 @Composable
-private fun GalleryPlaceholderTile(modifier: Modifier = Modifier) {
+private fun GalleryPlaceholderTile(
+    variant: Int,
+    modifier: Modifier = Modifier,
+) {
+    val appearance = LocalTimelineAppearance.current
+    val density = LocalDensity.current
+    val showMedia = appearance.showMedia
+    val showCaption = !showMedia || appearance.galleryContentDisplay == GalleryContentDisplay.Show
     val avatarSize = scaledAvatarSize(AvatarScaleRole.Inline)
+    val avatarClipShape =
+        when (appearance.avatarShape) {
+            AvatarShape.CIRCLE -> CircleShape
+            AvatarShape.SQUARE -> RoundedCornerShape(4.dp)
+        }
+    val postBodySize = PlatformTheme.typography.postBody.fontSize
+    val bodyBarHeight =
+        if (postBodySize.isSp) {
+            with(density) { (postBodySize * 0.85f).toDp() }
+        } else {
+            14.dp
+        }
+    val authorFontSize = galleryAuthorTextStyle().fontSize
+    val authorBarHeight =
+        if (authorFontSize.isSp) {
+            with(density) { (authorFontSize * 0.78f).toDp() }
+        } else {
+            11.dp
+        }
+    val captionLines = galleryPlaceholderCaptionLineCount(variant = variant, showMedia = showMedia)
+    val nameFraction = galleryPlaceholderNameFraction(variant)
     Column(
         modifier =
             modifier
@@ -501,20 +556,54 @@ private fun GalleryPlaceholderTile(modifier: Modifier = Modifier) {
                 .clip(GalleryTileShape)
                 .background(PlatformTheme.colorScheme.card),
     ) {
-        Box(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .height(120.dp)
-                    .placeholder(true),
-        )
+        if (showMedia) {
+            Box(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(galleryPlaceholderAspectRatio(variant))
+                        .placeholder(visible = true, shape = RectangleShape),
+            )
+        }
+        if (showCaption) {
+            Column(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(
+                            start = StatusComponentDefaults.horizontalPadding,
+                            end = StatusComponentDefaults.horizontalPadding,
+                            top = 8.dp,
+                            bottom = if (showMedia) 4.dp else 8.dp,
+                        ),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                repeat(captionLines) { lineIndex ->
+                    val widthFraction =
+                        when {
+                            lineIndex == 0 -> 1f
+                            lineIndex == captionLines - 1 -> 0.68f
+                            else -> 0.92f
+                        }
+                    Box(
+                        modifier =
+                            Modifier
+                                .fillMaxWidth(widthFraction)
+                                .height(bodyBarHeight)
+                                .placeholder(true),
+                    )
+                }
+            }
+        }
         Row(
             modifier =
                 Modifier
                     .fillMaxWidth()
                     .padding(
-                        horizontal = StatusComponentDefaults.horizontalPadding,
-                        vertical = 6.dp,
+                        start = StatusComponentDefaults.horizontalPadding,
+                        end = StatusComponentDefaults.horizontalPadding,
+                        top = 4.dp,
+                        bottom = 8.dp,
                     ),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -522,16 +611,19 @@ private fun GalleryPlaceholderTile(modifier: Modifier = Modifier) {
                 modifier =
                     Modifier
                         .size(avatarSize)
-                        .clip(RoundedCornerShape(50))
-                        .placeholder(true),
+                        .clip(avatarClipShape)
+                        .placeholder(visible = true, shape = avatarClipShape),
             )
             Spacer(modifier = Modifier.width(6.dp))
-            PlatformText(
-                text = "username",
-                style = galleryAuthorTextStyle(),
-                color = StatusComponentDefaults.secondaryColor,
-                modifier = Modifier.placeholder(true),
-            )
+            Box(modifier = Modifier.weight(1f)) {
+                Box(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth(nameFraction)
+                            .height(authorBarHeight)
+                            .placeholder(true),
+                )
+            }
         }
     }
 }

@@ -149,4 +149,7 @@ test('SearchGalleryGrid typography matches Post body and -2 secondary author wit
 	assert.match(galleryCss, /\.author-name[^{]*\{[^}]*font-weight:\s*400;/);
 	assert.match(galleryCss, new RegExp(`\\.author-avatar[^{]*\\{[^}]*width:\\s*${inlineAvatarSize};`));
 	assert.match(galleryCss, new RegExp(`\\.author-avatar[^{]*\\{[^}]*height:\\s*${inlineAvatarSize};`));
+	assert.match(galleryCss, /\.gallery-caption-skeleton[^{]*\{[^}]*display:\s*grid;/);
+	assert.match(galleryCss, /\.gallery-caption-skeleton-line[^{]*\{[^}]*height:\s*0\.85rem;/);
+	assert.match(galleryCss, /\.author-avatar-skeleton-square[^{]*\{[^}]*border-radius:\s*0\.35rem;/);
 });
