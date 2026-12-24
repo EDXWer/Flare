@@ -282,10 +282,19 @@ final class VideoControlViewTests: XCTestCase {
 
         let scrubberFrame = try fixture.scrubber().convert(try fixture.scrubber().bounds, to: fixture.window)
         let speedFrame = try fixture.speedButton().convert(try fixture.speedButton().bounds, to: fixture.window)
-        let playButtonFrame = try fixture.playButtonFrame()
+        let playButtonFrame = try fixture.playButtonFrame(below: scrubberFrame)
+        let windowWidth = fixture.window.bounds.width
 
+        XCTAssertLessThanOrEqual(
+            fixture.host.sizeThatFits(in: CGSize(width: windowWidth, height: 400)).width,
+            windowWidth + 0.5,
+            "Control view must not overflow the 320pt container"
+        )
         XCTAssertGreaterThanOrEqual(scrubberFrame.width, 260, "Scrubber must keep full width on 320pt with AX3 and 83:45 duration")
         XCTAssertGreaterThanOrEqual(speedFrame.minY, scrubberFrame.maxY - 1, "Speed button must sit on Row 2 below the scrubber")
+        XCTAssertGreaterThanOrEqual(playButtonFrame.minX, 16 - 0.5, "Play button must stay within leading edge")
+        XCTAssertLessThanOrEqual(speedFrame.maxX, windowWidth - 16 + 0.5, "Speed button must stay within trailing edge")
+        XCTAssertGreaterThanOrEqual(speedFrame.minX, playButtonFrame.maxX + 16 - 0.5, "Row 2 must keep space for clipped timestamps without colliding with Play or Speed")
         XCTAssertEqual(speedFrame.height, playButtonFrame.height, accuracy: 1, "Speed button and play button must share matching height")
         XCTAssertEqual(speedFrame.midY, playButtonFrame.midY, accuracy: 1, "Speed button and play button must be vertically aligned on Row 2")
     }
@@ -315,6 +324,7 @@ final class VideoControlViewTests: XCTestCase {
         let width = fixture.window.bounds.width
         let heightBefore = fixture.host.sizeThatFits(in: CGSize(width: width, height: 400)).height
         let scrubberFrameBefore = try fixture.scrubber().convert(try fixture.scrubber().bounds, to: fixture.window)
+        XCTAssertGreaterThanOrEqual(scrubberFrameBefore.height, 40, "Borderline 470pt test must start in 1-row mode")
 
         fixture.state.isFastPlayback = true
         fixture.state.playbackRateOverride = 2
@@ -325,6 +335,53 @@ final class VideoControlViewTests: XCTestCase {
 
         XCTAssertEqual(heightAfter, heightBefore, accuracy: 1.0, "Borderline GIF long-press must not change control height")
         XCTAssertEqual(scrubberFrameAfter.minY, scrubberFrameBefore.minY, accuracy: 1.0, "Borderline GIF long-press must not flip between 1-row and 2-row modes")
+    }
+
+    func testBorderlineSpeedSelectionChangesDoNotFlipMode() async throws {
+        let cases: [(DynamicTypeSize, CGFloat)] = [
+            (.large, 470),
+            (.accessibility3, 600),
+        ]
+        for (dynamicTypeSize, width) in cases {
+            let fixture = try await Fixture(
+                videoState: .playing(90),
+                width: width,
+                dynamicTypeSize: dynamicTypeSize
+            )
+            defer { fixture.close() }
+            fixture.state.isPlaying = true
+            fixture.state.selectedSpeed = .normal
+            try await fixture.settle()
+
+            let windowWidth = fixture.window.bounds.width
+            let baselineHeight = fixture.host.sizeThatFits(in: CGSize(width: windowWidth, height: 400)).height
+            let baselineScrubber = try fixture.scrubber().convert(try fixture.scrubber().bounds, to: fixture.window)
+            let baselineSpeed = try fixture.speedButton().convert(try fixture.speedButton().bounds, to: fixture.window)
+            XCTAssertGreaterThanOrEqual(
+                baselineSpeed.minX,
+                baselineScrubber.maxX,
+                "Expected 1-row mode at \(dynamicTypeSize) width \(width)"
+            )
+
+            for speed in [VideoPlaybackSpeed.threeQuarters, .oneAndThreeQuarters, .sixteenTimes, .normal] {
+                fixture.state.selectedSpeed = speed
+                try await fixture.settle()
+                let currentHeight = fixture.host.sizeThatFits(in: CGSize(width: windowWidth, height: 400)).height
+                let currentScrubber = try fixture.scrubber().convert(try fixture.scrubber().bounds, to: fixture.window)
+                XCTAssertEqual(
+                    currentHeight,
+                    baselineHeight,
+                    accuracy: 1.0,
+                    "Changing speed to \(speed.label) at \(dynamicTypeSize) width \(width) must not change height"
+                )
+                XCTAssertEqual(
+                    currentScrubber.minY,
+                    baselineScrubber.minY,
+                    accuracy: 1.0,
+                    "Changing speed to \(speed.label) at \(dynamicTypeSize) width \(width) must not flip layout mode"
+                )
+            }
+        }
     }
 
     func testWideLandscapeLayoutUsesSingleRowWithMinimumTrackWidth() async throws {
@@ -342,7 +399,7 @@ final class VideoControlViewTests: XCTestCase {
     }
 
     func testFastPlaybackBadgeMatchesSpeedMenuWidthWithoutShiftingScrubber() async throws {
-        let fixture = try await Fixture(videoState: .playing(90))
+        let fixture = try await Fixture(videoState: .playing(90), width: 640)
         defer { fixture.close() }
         fixture.state.isPlaying = true
         fixture.state.allowsSpeedSelection = true
@@ -350,6 +407,8 @@ final class VideoControlViewTests: XCTestCase {
         try await fixture.settle()
 
         let scrubberFrameBefore = try fixture.scrubber().convert(try fixture.scrubber().bounds, to: fixture.window)
+        let speedFrameBefore = try fixture.speedButton().convert(try fixture.speedButton().bounds, to: fixture.window)
+        XCTAssertGreaterThanOrEqual(speedFrameBefore.minX, scrubberFrameBefore.maxX, "Test must run in 1-row mode")
 
         fixture.state.isFastPlayback = true
         fixture.state.playbackRateOverride = 2
@@ -388,12 +447,14 @@ final class VideoControlViewTests: XCTestCase {
     }
 
     func testLeadingTimeLabelWidthRemainsStableAcrossTenMinuteBoundary() async throws {
-        let fixture = try await Fixture(videoState: .paused(600))
+        let fixture = try await Fixture(videoState: .paused(600), width: 640)
         defer { fixture.close() }
         fixture.state.time = CMTime(seconds: 0, preferredTimescale: 600)
         try await fixture.settle()
         let scrubberAtZero = try fixture.scrubber()
         let frameAtZero = scrubberAtZero.convert(scrubberAtZero.bounds, to: fixture.window)
+        let speedFrame = try fixture.speedButton().convert(try fixture.speedButton().bounds, to: fixture.window)
+        XCTAssertGreaterThanOrEqual(speedFrame.minX, frameAtZero.maxX, "Test must run in 1-row mode")
 
         fixture.state.time = CMTime(seconds: 600, preferredTimescale: 600)
         try await fixture.settle()
@@ -649,16 +710,25 @@ final class VideoControlViewTests: XCTestCase {
             return find(in: host.view)
         }
 
-        func playButtonFrame() throws -> CGRect {
-            func findPlayControl(in view: UIView) -> UIView? {
-                if view.accessibilityIdentifier == "video-play-pause" {
-                    return view
+        func playButtonFrame(below scrubberFrame: CGRect? = nil) throws -> CGRect {
+            var candidates: [(UIView, CGRect)] = []
+            func collect(in view: UIView) {
+                let frame = view.convert(view.bounds, to: window)
+                if view.accessibilityIdentifier == "video-play-pause",
+                   frame.width > 1, frame.height > 1 {
+                    candidates.append((view, frame))
+                } else if String(describing: type(of: view)).contains("GlassInteractionView"),
+                          frame.width > 1,
+                          frame.height > 1,
+                          !view.isHidden,
+                          view.alpha > 0,
+                          !containsSpeedButton(view),
+                          (scrubberFrame.map { frame.minY >= $0.maxY - 1 } ?? true) {
+                    candidates.append((view, frame))
                 }
-                if String(describing: type(of: view)).contains("GlassInteractionView"),
-                   !containsSpeedButton(view) {
-                    return view
+                for subview in view.subviews {
+                    collect(in: subview)
                 }
-                return view.subviews.lazy.compactMap { findPlayControl(in: $0) }.first
             }
             func containsSpeedButton(_ view: UIView) -> Bool {
                 if let button = view as? UIButton,
@@ -667,8 +737,12 @@ final class VideoControlViewTests: XCTestCase {
                 }
                 return view.subviews.contains { containsSpeedButton($0) }
             }
-            let view = try XCTUnwrap(findPlayControl(in: host.view), "Could not locate play/pause button glass capsule")
-            return view.convert(view.bounds, to: window)
+            collect(in: host.view)
+            let match = try XCTUnwrap(
+                candidates.min { $0.1.minX < $1.1.minX },
+                "Could not locate play/pause button glass capsule"
+            )
+            return match.1
         }
 
         func presentMenu(_ interaction: UIContextMenuInteraction, from button: UIButton) {

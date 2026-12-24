@@ -440,6 +440,7 @@ struct VideoPlaybackElapsedTimeLabel: View {
         .lineLimit(1)
         .minimumScaleFactor(0.75)
         .foregroundStyle(displayState.isSeeking ? .primary : .secondary)
+        .clipped()
     }
 }
 
@@ -453,6 +454,7 @@ struct VideoPlaybackDurationLabel: View {
             .lineLimit(1)
             .minimumScaleFactor(0.75)
             .foregroundStyle(.secondary)
+            .clipped()
     }
 }
 

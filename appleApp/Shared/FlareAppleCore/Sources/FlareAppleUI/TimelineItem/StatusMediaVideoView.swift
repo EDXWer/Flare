@@ -210,15 +210,18 @@ public struct VideoControlView: View {
 
     private var speedReserveProbe: some View {
         ZStack {
-            Text(verbatim: VideoPlaybackSpeed.threeQuarters.label)
-                .font(.caption.weight(.semibold))
-                .monospacedDigit()
-                .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false)
-                .frame(minWidth: VideoPlaybackSpeedMenu.labelMinWidth)
-                .frame(height: 24)
-                .padding(.horizontal, 12)
-                .frame(minHeight: 44)
+            Button {} label: {
+                Text(verbatim: VideoPlaybackSpeed.threeQuarters.label)
+                    .font(.caption.weight(.semibold))
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .frame(minWidth: VideoPlaybackSpeedMenu.labelMinWidth)
+                    .frame(height: 24)
+            }
+            .backport
+            .glassButtonStyle(fallbackStyle: .plain)
+            .frame(minHeight: 44)
 
             VideoFastPlaybackBadgeContent(label: "2×", matchedSize: .zero)
                 .frame(minHeight: 44)
