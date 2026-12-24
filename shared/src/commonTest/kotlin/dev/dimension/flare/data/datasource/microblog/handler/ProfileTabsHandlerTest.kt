@@ -15,8 +15,10 @@ import dev.dimension.flare.data.datasource.microblog.MicroblogDataSource
 import dev.dimension.flare.data.datasource.microblog.ProfileCapability
 import dev.dimension.flare.data.datasource.microblog.ProfileTab
 import dev.dimension.flare.data.datasource.microblog.UnavailableMicroblogDataSource
+import dev.dimension.flare.data.datasource.microblog.datasource.DynamicProfileTabsDataSource
 import dev.dimension.flare.data.datasource.microblog.datasource.UserDataSource
 import dev.dimension.flare.data.datasource.microblog.loader.UserLoader
+import dev.dimension.flare.data.datasource.microblog.paging.RemoteLoader
 import dev.dimension.flare.data.datasource.microblog.paging.notSupported
 import dev.dimension.flare.data.datastore.AppDataStore
 import dev.dimension.flare.data.io.OkioFileStorage
@@ -36,6 +38,7 @@ import dev.dimension.flare.ui.model.UiHandle
 import dev.dimension.flare.ui.model.UiProfile
 import dev.dimension.flare.ui.model.UiState
 import dev.dimension.flare.ui.model.UiText
+import dev.dimension.flare.ui.model.UiTimelineV2
 import dev.dimension.flare.ui.model.toUi
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.toPersistentList
@@ -146,7 +149,17 @@ class ProfileTabsHandlerTest : RobolectricTest() {
     @Test
     fun cachedTabsEmitImmediatelyEvenWhenRefreshFails() =
         accountTest {
-            val saved = DbProfileTabs(accountType, userKey, """[{"id":"posts","extra":{"legacy":"value"}},{"id":"media"}]""")
+            val saved =
+                DbProfileTabs(
+                    accountType,
+                    userKey,
+                    """
+                    [
+                      {"id":"posts","name":{"type":"dev.dimension.flare.ui.model.UiText.Raw","string":"posts"},"extra":{"legacy":"value"}},
+                      {"id":"media","name":{"type":"dev.dimension.flare.ui.model.UiText.Raw","string":"media"},"displayType":"Gallery"}
+                    ]
+                    """.trimIndent(),
+                )
             db.userDao().insertProfileTabs(saved)
             val release = CompletableDeferred<Unit>()
             val dataSource =
@@ -163,6 +176,52 @@ class ProfileTabsHandlerTest : RobolectricTest() {
             release.complete(Unit)
             assertIs<LoadState.Error>(refresh.await())
             assertEquals(saved, db.userDao().getProfileTabsSync(accountType, userKey))
+        }
+
+    @Test
+    fun legacyCacheWithoutNameFallsBackToRemoteFetch() =
+        accountTest {
+            db.userDao().insertProfileTabs(
+                DbProfileTabs(
+                    accountType = accountType,
+                    userKey = userKey,
+                    tabsJson = """[{"id":"posts"},{"id":"media","displayType":"Gallery"}]""",
+                ),
+            )
+
+            val dataSource = FakeCacheableTabsDataSource(remoteTabIds = listOf("posts", "articles"))
+            val handler = ProfileTabsHandler(accountType, dataSource.profileCapability())
+
+            val state =
+                handler
+                    .profileTabs(userKey)
+                    .toUi()
+                    .filterIsInstance<UiState.Success<ImmutableList<ProfileTab>>>()
+                    .first()
+
+            assertEquals(listOf("posts", "articles"), state.data.map { it.id })
+            assertEquals(1, dataSource.fetchCount)
+        }
+
+    @Test
+    fun freshlyFetchedTabsEmitDirectlyEvenWhenCacheCannotRestoreThem() =
+        accountTest {
+            val dataSource =
+                FakeCacheableTabsDataSource(
+                    remoteTabIds = listOf("posts", "articles"),
+                    restorableIds = setOf("posts"),
+                )
+            val handler = ProfileTabsHandler(accountType, dataSource.profileCapability())
+
+            val state =
+                handler
+                    .profileTabs(userKey)
+                    .toUi()
+                    .filterIsInstance<UiState.Success<ImmutableList<ProfileTab>>>()
+                    .first()
+
+            assertEquals(listOf("posts", "articles"), state.data.map { it.id })
+            assertEquals(1, dataSource.fetchCount)
         }
 
     @Test
@@ -258,7 +317,9 @@ class ProfileTabsHandlerTest : RobolectricTest() {
         var remoteTabIds: List<String>,
         var fetchError: Throwable? = null,
         val beforeFetch: suspend () -> Unit = {},
-    ) : MicroblogDataSource by UnavailableMicroblogDataSource {
+        private val restorableIds: Set<String>? = null,
+    ) : MicroblogDataSource by UnavailableMicroblogDataSource,
+        DynamicProfileTabsDataSource {
         var fetchCount: Int = 0
             private set
 
@@ -272,8 +333,6 @@ class ProfileTabsHandlerTest : RobolectricTest() {
                 )
             }
 
-        override val supportsProfileTabsCache: Boolean = true
-
         override suspend fun profileTabs(userKey: MicroBlogKey): ImmutableList<ProfileTab> {
             fetchCount += 1
             beforeFetch()
@@ -281,10 +340,15 @@ class ProfileTabsHandlerTest : RobolectricTest() {
             return remoteTabIds.mapNotNull { catalog[it] }.toPersistentList()
         }
 
-        override fun restoreProfileTabs(
+        override fun profileTabLoader(
             userKey: MicroBlogKey,
-            cached: List<CachedProfileTab>,
-        ): ImmutableList<ProfileTab>? = cached.map { catalog[it.id] ?: return null }.toPersistentList()
+            tab: CachedProfileTab,
+        ): RemoteLoader<UiTimelineV2>? {
+            if (restorableIds != null && tab.id !in restorableIds) {
+                return null
+            }
+            return catalog[tab.id]?.takeIf { it.displayType == tab.displayType }?.loader
+        }
 
         fun profileCapability(): ProfileCapability =
             ProfileCapability(

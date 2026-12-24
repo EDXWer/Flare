@@ -37,6 +37,7 @@ import dev.dimension.flare.data.model.tab.ShortcutSpec
 import dev.dimension.flare.data.model.tab.TimelineSpec
 import dev.dimension.flare.data.network.nostr.AmberSignerBridge
 import dev.dimension.flare.data.network.nostr.NostrService
+import dev.dimension.flare.data.network.nostr.NostrUserTimelineFilter
 import dev.dimension.flare.data.platform.CommonTimelineSpecs
 import dev.dimension.flare.data.platform.NostrCredential
 import dev.dimension.flare.data.platform.normalized
@@ -254,8 +255,10 @@ internal class NostrDataSource(
         userKey: MicroBlogKey,
         mediaOnly: Boolean,
     ): RemoteLoader<UiTimelineV2> =
-        object : CacheableRemoteLoader<UiTimelineV2> {
-            override val pagingKey: String =
+        userProfileTimelineLoader(
+            userKey = userKey,
+            filter = if (mediaOnly) NostrUserTimelineFilter.Media else NostrUserTimelineFilter.Posts,
+            pagingKey =
                 buildString {
                     append("user_timeline")
                     if (mediaOnly) {
@@ -263,7 +266,16 @@ internal class NostrDataSource(
                     }
                     append(accountKey.toString())
                     append(userKey.toString())
-                }
+                },
+        )
+
+    private fun userProfileTimelineLoader(
+        userKey: MicroBlogKey,
+        filter: NostrUserTimelineFilter,
+        pagingKey: String,
+    ): RemoteLoader<UiTimelineV2> =
+        object : CacheableRemoteLoader<UiTimelineV2> {
+            override val pagingKey: String = pagingKey
 
             override suspend fun load(
                 pageSize: Int,
@@ -278,24 +290,19 @@ internal class NostrDataSource(
                         is PagingRequest.Append -> request.nextKey.toLongOrNull()
                         is PagingRequest.Prepend -> null
                     }
-                val data =
+                val page =
                     serviceManager.withService {
-                        it.loadUserTimeline(
+                        it.loadUserTimelinePage(
                             targetPubkey = userKey.id,
                             pageSize = pageSize,
                             until = until,
-                            mediaOnly = mediaOnly,
+                            filter = filter,
                         )
                     }
-                val nextKey =
-                    data
-                        .mapNotNull { it.asTimelinePostItem() }
-                        .minOfOrNull { it.createdAt.value.epochSeconds - 1 }
-                        ?.takeIf { data.isNotEmpty() }
-                        ?.toString()
+                val nextKey = page.nextUntil?.toString()
                 return PagingResult(
-                    endOfPaginationReached = data.isEmpty(),
-                    data = data,
+                    endOfPaginationReached = nextKey == null,
+                    data = page.items,
                     nextKey = nextKey,
                 )
             }
@@ -403,6 +410,56 @@ internal class NostrDataSource(
             ProfileTab(
                 name = UiStrings.Posts,
                 loader = userTimeline(userKey = userKey, mediaOnly = false),
+            ),
+            ProfileTab(
+                name = UiStrings.PostsWithReplies,
+                loader =
+                    userProfileTimelineLoader(
+                        userKey = userKey,
+                        filter = NostrUserTimelineFilter.PostsWithReplies,
+                        pagingKey = "user_timeline_replies_${accountKey}_$userKey",
+                    ),
+            ),
+            ProfileTab(
+                name = UiStrings.Media,
+                displayType = ProfileTab.DisplayType.Gallery,
+                loader = userTimeline(userKey = userKey, mediaOnly = true),
+            ),
+            ProfileTab(
+                name = UiStrings.Reposts,
+                loader =
+                    userProfileTimelineLoader(
+                        userKey = userKey,
+                        filter = NostrUserTimelineFilter.Reposts,
+                        pagingKey = "user_timeline_reposts_${accountKey}_$userKey",
+                    ),
+            ),
+            ProfileTab(
+                name = UiStrings.Articles,
+                loader =
+                    userProfileTimelineLoader(
+                        userKey = userKey,
+                        filter = NostrUserTimelineFilter.Articles,
+                        pagingKey = "user_timeline_articles_${accountKey}_$userKey",
+                    ),
+            ),
+            ProfileTab(
+                name = UiStrings.Liked,
+                loader =
+                    userProfileTimelineLoader(
+                        userKey = userKey,
+                        filter = NostrUserTimelineFilter.Liked,
+                        pagingKey = "user_timeline_liked_${accountKey}_$userKey",
+                    ),
+            ),
+            ProfileTab(
+                name = UiStrings.Bookmark,
+                loader =
+                    userProfileTimelineLoader(
+                        userKey = userKey,
+                        filter = NostrUserTimelineFilter.Bookmarks,
+                        pagingKey = "user_timeline_bookmarks_${accountKey}_$userKey",
+                    ),
             ),
         )
 

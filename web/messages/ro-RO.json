@@ -292,6 +292,8 @@
   "profileTabLikes": "Aprecieri",
   "profileTabHighlights": "Puncte cheie",
   "profileTabArticles": "Articole",
+  "profileTabVideos": "Videoclipuri",
+  "profileTabOriginal": "Originale",
   "weiboFriendsCircleTitle": "Cerc de prieteni",
   "weiboPrivateFollowingTitle": "Urmărire Privată",
   "profileTabMedia": "Media",
@@ -614,5 +616,11 @@
   "searchClearAll": "Clear",
   "searchTabsAriaLabel": "Search result tabs",
   "searchFilterAriaLabel": "Filter",
-  "searchSuggestionsLoading": "Loading suggestions"
+  "searchSuggestionsLoading": "Loading suggestions",
+  "profileTabGallery": "Galerie",
+  "profileTabNovels": "Romane",
+  "profileTabStarterPacks": "Pachete de început",
+  "profileTabClips": "Clipuri",
+  "profileTabPages": "Pagini",
+  "profileTabPlans": "Planuri"
 }

@@ -38,9 +38,11 @@ internal interface TimelineResources {
         @Query("since_id") since_id: String? = null,
         @Query("min_id") min_id: String? = null,
         @Query("exclude_replies") exclude_replies: Boolean? = null,
+        @Query("exclude_reblogs") exclude_reblogs: Boolean? = null,
         @Query("limit") limit: Int? = null,
         @Query("pinned") pinned: Boolean? = null,
         @Query("only_media") only_media: Boolean? = null,
+        @Query("tagged") tagged: String? = null,
     ): MastodonPaging<Status>
 
     @GET("api/v1/favourites")
@@ -118,6 +120,16 @@ internal interface TimelineResources {
 
     @GET("api/v1/favourites")
     suspend fun favorites(
+        @Query("max_id") max_id: String? = null,
+        @Query("since_id") since_id: String? = null,
+        @Query("min_id") min_id: String? = null,
+        @Query("limit") limit: Int? = null,
+    ): MastodonPaging<Status>
+
+    // compatibility layer for Pleroma/Akkoma
+    @GET("api/v1/pleroma/accounts/{id}/favourites")
+    suspend fun pleromaUserFavourites(
+        @Path("id") user_id: String,
         @Query("max_id") max_id: String? = null,
         @Query("since_id") since_id: String? = null,
         @Query("min_id") min_id: String? = null,

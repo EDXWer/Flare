@@ -4,6 +4,7 @@ import de.jensklingenberg.ktorfit.converter.ResponseConverterFactory
 import de.jensklingenberg.ktorfit.ktorfit
 import dev.dimension.flare.data.datasource.microblog.CachedProfileTab
 import dev.dimension.flare.data.datasource.microblog.ProfileTab
+import dev.dimension.flare.data.datasource.microblog.datasource.restoreProfileTabs
 import dev.dimension.flare.data.network.nullableFallbackJson
 import dev.dimension.flare.data.network.xqt.XQT_JSON
 import dev.dimension.flare.data.network.xqt.api.createUserApi
@@ -112,6 +113,7 @@ class XQTProfileTabsTest {
                     base.drop(1) + base.last(),
                     base - media + media.copy(displayType = ProfileTab.DisplayType.Timeline),
                     base + CachedProfileTab("user_likes_${userKey}_$accountKey"),
+                    base + CachedProfileTab("bookmark_$accountKey"),
                 )
             for (cached in invalid) assertNull(source.restoreProfileTabs(userKey, cached))
             for (tab in base) assertNull(source.restoreProfileTabs(userKey, base - tab))
@@ -119,10 +121,11 @@ class XQTProfileTabsTest {
 
             body = userResult("""{"__typename":"User","rest_id":"1"}""")
             val own = source.profileTabs(accountKey)
-            assertEquals((required + UiStrings.Liked).map { it.asText() }, own.map { it.name })
+            assertEquals((required + UiStrings.Liked + UiStrings.Bookmark).map { it.asText() }, own.map { it.name })
             val cached = own.map { it.toCached() }
             assertEquals(cached, source.restoreProfileTabs(accountKey, cached)?.map { it.toCached() })
             assertNull(source.restoreProfileTabs(accountKey, cached.dropLast(1)))
+            assertNull(source.restoreProfileTabs(accountKey, cached.dropLast(2)))
         }
 
     private fun userResult(result: String): String = """{"data":{"user":{"result":$result}}}"""

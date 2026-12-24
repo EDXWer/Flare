@@ -292,6 +292,8 @@
   "profileTabLikes": "Likes",
   "profileTabHighlights": "Botaccount",
   "profileTabArticles": "Artikelen",
+  "profileTabVideos": "Video's",
+  "profileTabOriginal": "Origineel",
   "weiboFriendsCircleTitle": "Vriendencirkel",
   "weiboPrivateFollowingTitle": "Privévolgen",
   "profileTabMedia": "Media",
@@ -614,5 +616,11 @@
   "searchClearAll": "Clear",
   "searchTabsAriaLabel": "Search result tabs",
   "searchFilterAriaLabel": "Filter",
-  "searchSuggestionsLoading": "Loading suggestions"
+  "searchSuggestionsLoading": "Loading suggestions",
+  "profileTabGallery": "Galerij",
+  "profileTabNovels": "Romans",
+  "profileTabStarterPacks": "Startpakketten",
+  "profileTabClips": "Clips",
+  "profileTabPages": "Pagina's",
+  "profileTabPlans": "Plannen"
 }

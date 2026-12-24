@@ -292,6 +292,8 @@
   "profileTabLikes": "Свиђања",
   "profileTabHighlights": "Најважније",
   "profileTabArticles": "Чланци",
+  "profileTabVideos": "Видео",
+  "profileTabOriginal": "Оригинал",
   "weiboFriendsCircleTitle": "Круг пријатеља",
   "weiboPrivateFollowingTitle": "Приватно праћење",
   "profileTabMedia": "Медији",
@@ -614,5 +616,11 @@
   "searchClearAll": "Clear",
   "searchTabsAriaLabel": "Search result tabs",
   "searchFilterAriaLabel": "Filter",
-  "searchSuggestionsLoading": "Loading suggestions"
+  "searchSuggestionsLoading": "Loading suggestions",
+  "profileTabGallery": "Галерија",
+  "profileTabNovels": "Романи",
+  "profileTabStarterPacks": "Почетни пакети",
+  "profileTabClips": "Исечци",
+  "profileTabPages": "Странице",
+  "profileTabPlans": "Планови"
 }

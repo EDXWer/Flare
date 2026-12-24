@@ -171,6 +171,64 @@ internal class FanboxCreatorTimelineLoader(
         }
 }
 
+internal suspend fun FanboxService.resolveCreatorIdForProfile(
+    accountKey: MicroBlogKey,
+    creatorKey: MicroBlogKey,
+): String? =
+    if (creatorKey == accountKey) {
+        val current = currentCredential()
+        current.creatorId?.takeIf { it.isNotBlank() }
+            ?: if (current.isCreator) {
+                credentialWithCsrf().creatorId?.takeIf { it.isNotBlank() }
+            } else {
+                null
+            }
+    } else {
+        creatorKey.id.takeIf { it.isNotBlank() }
+    }
+
+internal class FanboxCreatorPlansLoader(
+    private val service: FanboxService,
+    private val accountKey: MicroBlogKey,
+    private val creatorKey: MicroBlogKey,
+) : CacheableRemoteLoader<UiTimelineV2> {
+    override val pagingKey: String = pagingKey(creatorKey = creatorKey, accountKey = accountKey)
+
+    override suspend fun load(
+        pageSize: Int,
+        request: PagingRequest,
+    ): PagingResult<UiTimelineV2> {
+        if (request != PagingRequest.Refresh) {
+            return PagingResult(endOfPaginationReached = true)
+        }
+        val creatorId =
+            service.resolveCreatorIdForProfile(
+                accountKey = accountKey,
+                creatorKey = creatorKey,
+            ) ?: return PagingResult(endOfPaginationReached = true)
+
+        val plans = service.listCreatorPlans(creatorId = creatorId).body
+        val mediaAuth = service.fanboxMediaAuth()
+        return PagingResult(
+            data =
+                plans.map {
+                    it.toUiTimeline(
+                        accountKey = accountKey,
+                        mediaAuth = mediaAuth,
+                    )
+                },
+            endOfPaginationReached = true,
+        )
+    }
+
+    companion object {
+        fun pagingKey(
+            creatorKey: MicroBlogKey,
+            accountKey: MicroBlogKey,
+        ): String = "fanbox_creator_plans_${creatorKey.id}_$accountKey"
+    }
+}
+
 private fun encodeCreatorRemainingPages(pages: List<String>): String? =
     pages
         .takeIf { it.isNotEmpty() }

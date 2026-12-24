@@ -292,6 +292,8 @@
   "profileTabLikes": "Gilla-markeringar",
   "profileTabHighlights": "Höjdpunkter",
   "profileTabArticles": "Artiklar",
+  "profileTabVideos": "Videor",
+  "profileTabOriginal": "Original",
   "weiboFriendsCircleTitle": "Vänskapskrets",
   "weiboPrivateFollowingTitle": "Privat följning",
   "profileTabMedia": "Media",
@@ -614,5 +616,11 @@
   "searchClearAll": "Clear",
   "searchTabsAriaLabel": "Search result tabs",
   "searchFilterAriaLabel": "Filter",
-  "searchSuggestionsLoading": "Loading suggestions"
+  "searchSuggestionsLoading": "Loading suggestions",
+  "profileTabGallery": "Galleri",
+  "profileTabNovels": "Romaner",
+  "profileTabStarterPacks": "Startpaket",
+  "profileTabClips": "Klipp",
+  "profileTabPages": "Sidor",
+  "profileTabPlans": "Planer"
 }

@@ -10,6 +10,7 @@ import dev.dimension.flare.data.network.pixiv.PIXIV_IMAGE_REFERER
 import dev.dimension.flare.data.network.pixiv.model.PixivComment
 import dev.dimension.flare.data.network.pixiv.model.PixivCommentStamp
 import dev.dimension.flare.data.network.pixiv.model.PixivIllust
+import dev.dimension.flare.data.network.pixiv.model.PixivNovel
 import dev.dimension.flare.data.network.pixiv.model.PixivTag
 import dev.dimension.flare.data.network.pixiv.model.PixivTrendTag
 import dev.dimension.flare.data.network.pixiv.model.PixivUser
@@ -116,6 +117,93 @@ internal fun PixivIllust.toUiTimeline(accountKey: MicroBlogKey): UiTimelineV2.Po
                     accountType = AccountType.Specific(accountKey),
                 ),
             ),
+        mediaClickPolicy = UiTimelineV2.Post.MediaClickPolicy.OpenPostClickEvent,
+        accountType = AccountType.Specific(accountKey),
+    ).bindMediaProxy()
+}
+
+internal fun PixivNovel.toUiTimeline(accountKey: MicroBlogKey): UiTimelineV2.Post {
+    val statusKey = pixivNovelKey(id)
+    val novelUrl = "https://www.pixiv.net/novel/show.php?id=$id"
+    val headers = persistentMapOf("Referer" to PIXIV_IMAGE_REFERER)
+    val coverImages =
+        imageUrls
+            ?.toUiImage(
+                width = 0f,
+                height = 0f,
+                sensitive = xRestrict > 0,
+                headers = headers,
+            )?.let { persistentListOf<UiMedia>(it) }
+            ?: persistentListOf()
+    val htmlBody =
+        buildString {
+            if (title.isNotBlank()) {
+                append("<b>")
+                append(title.escapePixivHtml())
+                append("</b>")
+            }
+            if (caption.isNotBlank()) {
+                if (isNotEmpty()) append("<br/><br/>")
+                append(caption)
+            }
+            if (tags.isNotEmpty()) {
+                if (isNotEmpty()) append("<br/><br/>")
+                append(
+                    tags.joinToString(" ") {
+                        "<a href=\"${DeeplinkRoute.Search(
+                            AccountType.Specific(accountKey),
+                            "#${it.name}",
+                        ).toUri()}\">#${it.name.escapePixivHtml()}</a>"
+                    },
+                )
+            }
+        }
+    return UiTimelineV2.Post(
+        platformId = PIXIV_PLATFORM_ID,
+        preferredMediaLayout = PixivPlatformSpec.defaultMediaLayout,
+        images = coverImages,
+        sensitive = xRestrict > 0,
+        contentWarning = null,
+        user = user?.toUiProfile(accountKey),
+        content =
+            UiTranslatableText(
+                original = parseHtml(htmlBody, baseUri = novelUrl).toUi(),
+            ),
+        actions =
+            persistentListOf(
+                ActionMenu.Item(
+                    icon = UiIcon.Eye,
+                    count = UiNumber(totalView),
+                    clickEvent = ClickEvent.Noop,
+                ),
+                ActionMenu.Item(
+                    icon = if (isBookmarked) UiIcon.Unlike else UiIcon.Like,
+                    count = UiNumber(totalBookmarks),
+                    color = if (isBookmarked) ActionMenu.Item.Color.Red else null,
+                    clickEvent = ClickEvent.Noop,
+                    actionFamily = PostActionFamily.Like,
+                ),
+                ActionMenu.Item(
+                    icon = UiIcon.Share,
+                    text = ActionMenu.Item.Text.Localized(ActionMenu.Item.Text.Localized.Type.Share),
+                    clickEvent =
+                        ClickEvent.Deeplink(
+                            DeeplinkRoute.Status
+                                .ShareSheet(
+                                    statusKey = statusKey,
+                                    accountType = AccountType.Specific(accountKey),
+                                    shareUrl = novelUrl,
+                                ),
+                        ),
+                    actionFamily = PostActionFamily.Share,
+                ),
+            ),
+        poll = null,
+        statusKey = statusKey,
+        card = null,
+        createdAt = parsePixivDate(createDate).toUi(),
+        visibility = null,
+        clickEvent = ClickEvent.Deeplink(novelUrl),
         mediaClickPolicy = UiTimelineV2.Post.MediaClickPolicy.OpenPostClickEvent,
         accountType = AccountType.Specific(accountKey),
     ).bindMediaProxy()
@@ -268,6 +356,8 @@ internal fun PixivTag.toUiHashtag(): UiHashtag =
 
 internal fun pixivIllustKey(id: Long): MicroBlogKey = MicroBlogKey(id.toString(), PIXIV_HOST)
 
+internal fun pixivNovelKey(id: Long): MicroBlogKey = MicroBlogKey("novel:$id", PIXIV_HOST)
+
 private fun pixivCommentKey(
     illustKey: MicroBlogKey,
     commentId: Long,
@@ -346,6 +436,12 @@ private fun dev.dimension.flare.data.network.pixiv.model.PixivImageUrls.toUiImag
         customHeaders = headers,
     )
 }
+
+private fun String.escapePixivHtml(): String =
+    replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+        .replace("\"", "&quot;")
 
 private fun String.stripPixivHtml(): String =
     replace(Regex("<br\\s*/?>", RegexOption.IGNORE_CASE), "\n")

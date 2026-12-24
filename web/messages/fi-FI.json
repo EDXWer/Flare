@@ -292,6 +292,8 @@
   "profileTabLikes": "Tykkäykset",
   "profileTabHighlights": "Korostukset",
   "profileTabArticles": "Artikkelit",
+  "profileTabVideos": "Videot",
+  "profileTabOriginal": "Alkuperäiset",
   "weiboFriendsCircleTitle": "Ystäväpiiri",
   "weiboPrivateFollowingTitle": "Yksityinen seuraaminen",
   "profileTabMedia": "Media",
@@ -614,5 +616,11 @@
   "searchClearAll": "Clear",
   "searchTabsAriaLabel": "Search result tabs",
   "searchFilterAriaLabel": "Filter",
-  "searchSuggestionsLoading": "Loading suggestions"
+  "searchSuggestionsLoading": "Loading suggestions",
+  "profileTabGallery": "Galleria",
+  "profileTabNovels": "Romaanit",
+  "profileTabStarterPacks": "Aloituspaketit",
+  "profileTabClips": "Leikkeet",
+  "profileTabPages": "Sivut",
+  "profileTabPlans": "Tilaukset"
 }

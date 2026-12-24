@@ -292,6 +292,8 @@
   "profileTabLikes": "לייקים",
   "profileTabHighlights": "הדגשות",
   "profileTabArticles": "מאמרים",
+  "profileTabVideos": "סרטונים",
+  "profileTabOriginal": "מקוריים",
   "weiboFriendsCircleTitle": "מעגל חברים",
   "weiboPrivateFollowingTitle": "מעקב פרטי",
   "profileTabMedia": "מדיה",
@@ -614,5 +616,11 @@
   "searchClearAll": "Clear",
   "searchTabsAriaLabel": "Search result tabs",
   "searchFilterAriaLabel": "Filter",
-  "searchSuggestionsLoading": "Loading suggestions"
+  "searchSuggestionsLoading": "Loading suggestions",
+  "profileTabGallery": "גלריה",
+  "profileTabNovels": "רומנים",
+  "profileTabStarterPacks": "חבילות פתיחה",
+  "profileTabClips": "אוספים",
+  "profileTabPages": "דפים",
+  "profileTabPlans": "תוכניות"
 }

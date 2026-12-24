@@ -140,6 +140,7 @@ public data class ProfileTabManifestV1(
     val icon: HostIconV1 = HostIconV1.Profile,
     val display: TimelineDisplayV1 = TimelineDisplayV1.List,
     val parameters: Map<String, String> = emptyMap(),
+    val selfOnly: Boolean = false,
 )
 
 @Serializable

@@ -292,6 +292,8 @@
   "profileTabLikes": "Kedvelések",
   "profileTabHighlights": "Kiemelések",
   "profileTabArticles": "Cikkek",
+  "profileTabVideos": "Videók",
+  "profileTabOriginal": "Eredeti",
   "weiboFriendsCircleTitle": "Baráti Kör",
   "weiboPrivateFollowingTitle": "Magán követés",
   "profileTabMedia": "Média",
@@ -614,5 +616,11 @@
   "searchClearAll": "Clear",
   "searchTabsAriaLabel": "Search result tabs",
   "searchFilterAriaLabel": "Filter",
-  "searchSuggestionsLoading": "Loading suggestions"
+  "searchSuggestionsLoading": "Loading suggestions",
+  "profileTabGallery": "Galéria",
+  "profileTabNovels": "Regények",
+  "profileTabStarterPacks": "Kezdőcsomagok",
+  "profileTabClips": "Klipek",
+  "profileTabPages": "Oldalak",
+  "profileTabPlans": "Csomagok"
 }

@@ -429,6 +429,14 @@
     <string name="profile_tab_highlights">亮点</string>
     <string name="tab_settings_filter_repost">转发</string>
     <string name="profile_tab_articles">文章</string>
+    <string name="profile_tab_videos">视频</string>
+    <string name="profile_tab_original">原创</string>
+    <string name="profile_tab_gallery">画廊</string>
+    <string name="profile_tab_novels">小说</string>
+    <string name="profile_tab_starter_packs">入门包</string>
+    <string name="profile_tab_clips">合集</string>
+    <string name="profile_tab_pages">页面</string>
+    <string name="profile_tab_plans">方案</string>
     <string name="media_title">媒体</string>
     <string name="settings_appearance_absolute_timestamp">绝对时间戳</string>
     <string name="settings_appearance_absolute_timestamp_description">在帖子上显示确切的时间戳</string>

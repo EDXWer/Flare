@@ -292,6 +292,8 @@
   "profileTabLikes": "Gunstelinge",
   "profileTabHighlights": "Hoogtepunte",
   "profileTabArticles": "Artikels",
+  "profileTabVideos": "Video's",
+  "profileTabOriginal": "Oorspronklik",
   "weiboFriendsCircleTitle": "Vriendekring",
   "weiboPrivateFollowingTitle": "Privaat Volg",
   "profileTabMedia": "Media",
@@ -614,5 +616,11 @@
   "searchClearAll": "Clear",
   "searchTabsAriaLabel": "Search result tabs",
   "searchFilterAriaLabel": "Filter",
-  "searchSuggestionsLoading": "Loading suggestions"
+  "searchSuggestionsLoading": "Loading suggestions",
+  "profileTabGallery": "Galery",
+  "profileTabNovels": "Romans",
+  "profileTabStarterPacks": "Beginpakkette",
+  "profileTabClips": "Knipsels",
+  "profileTabPages": "Bladsye",
+  "profileTabPlans": "Planne"
 }

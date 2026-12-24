@@ -292,6 +292,8 @@
   "profileTabLikes": "Лайки",
   "profileTabHighlights": "Актуальное",
   "profileTabArticles": "Статьи",
+  "profileTabVideos": "Видео",
+  "profileTabOriginal": "Оригинальные",
   "weiboFriendsCircleTitle": "Круг друзей",
   "weiboPrivateFollowingTitle": "Частная подписка",
   "profileTabMedia": "Медиа",
@@ -614,5 +616,11 @@
   "searchClearAll": "Clear",
   "searchTabsAriaLabel": "Search result tabs",
   "searchFilterAriaLabel": "Filter",
-  "searchSuggestionsLoading": "Loading suggestions"
+  "searchSuggestionsLoading": "Loading suggestions",
+  "profileTabGallery": "Галерея",
+  "profileTabNovels": "Романы",
+  "profileTabStarterPacks": "Стартовые наборы",
+  "profileTabClips": "Подборки",
+  "profileTabPages": "Страницы",
+  "profileTabPlans": "Планы"
 }

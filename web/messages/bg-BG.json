@@ -292,6 +292,8 @@
   "profileTabLikes": "Харесвания",
   "profileTabHighlights": "Акценти",
   "profileTabArticles": "Статии",
+  "profileTabVideos": "Видеа",
+  "profileTabOriginal": "Оригинални",
   "weiboFriendsCircleTitle": "Кръг на приятели",
   "weiboPrivateFollowingTitle": "Лично следване",
   "profileTabMedia": "Медия",
@@ -614,5 +616,11 @@
   "searchClearAll": "Clear",
   "searchTabsAriaLabel": "Search result tabs",
   "searchFilterAriaLabel": "Filter",
-  "searchSuggestionsLoading": "Loading suggestions"
+  "searchSuggestionsLoading": "Loading suggestions",
+  "profileTabGallery": "Галерия",
+  "profileTabNovels": "Романи",
+  "profileTabStarterPacks": "Стартови пакети",
+  "profileTabClips": "Колекции",
+  "profileTabPages": "Страници",
+  "profileTabPlans": "Планове"
 }

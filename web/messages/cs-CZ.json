@@ -292,6 +292,8 @@
   "profileTabLikes": "To se mi líbí",
   "profileTabHighlights": "Zvýraznění",
   "profileTabArticles": "Články",
+  "profileTabVideos": "Videa",
+  "profileTabOriginal": "Původní",
   "weiboFriendsCircleTitle": "Kruh přátel",
   "weiboPrivateFollowingTitle": "Soukromé sledování",
   "profileTabMedia": "Média",
@@ -614,5 +616,11 @@
   "searchClearAll": "Clear",
   "searchTabsAriaLabel": "Search result tabs",
   "searchFilterAriaLabel": "Filter",
-  "searchSuggestionsLoading": "Loading suggestions"
+  "searchSuggestionsLoading": "Loading suggestions",
+  "profileTabGallery": "Galerie",
+  "profileTabNovels": "Romány",
+  "profileTabStarterPacks": "Startovací balíčky",
+  "profileTabClips": "Klipy",
+  "profileTabPages": "Stránky",
+  "profileTabPlans": "Plány"
 }

@@ -146,6 +146,14 @@ public enum class UiStrings {
     AccountEditNone,
     AccountEditRetry,
     AccountEditSaveFailed,
+    Videos,
+    Original,
+    Gallery,
+    Novels,
+    StarterPacks,
+    Clips,
+    Pages,
+    Plans,
 }
 
 public fun UiStrings.asText(): UiText = UiText.Localized(this)

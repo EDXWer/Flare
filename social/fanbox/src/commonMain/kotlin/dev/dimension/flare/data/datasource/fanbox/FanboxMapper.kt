@@ -9,6 +9,7 @@ import dev.dimension.flare.data.network.fanbox.FanboxCommentItem
 import dev.dimension.flare.data.network.fanbox.FanboxCookieJar
 import dev.dimension.flare.data.network.fanbox.FanboxCoverEntity
 import dev.dimension.flare.data.network.fanbox.FanboxCreatorDetailBody
+import dev.dimension.flare.data.network.fanbox.FanboxPlanEntity
 import dev.dimension.flare.data.network.fanbox.FanboxPostDetailBody
 import dev.dimension.flare.data.network.fanbox.FanboxPostEntity
 import dev.dimension.flare.data.network.fanbox.FanboxService
@@ -145,6 +146,37 @@ internal fun FanboxPostEntity.toUiTimeline(
                         articleKey = articleKey,
                     ),
                 ),
+            accountType = AccountType.Specific(accountKey),
+        ).bindMediaProxy()
+}
+
+internal fun FanboxPlanEntity.toUiTimeline(
+    accountKey: MicroBlogKey,
+    mediaAuth: FanboxMediaAuth? = null,
+): UiTimelineV2.Feed {
+    val resolvedCreatorId = creatorId.takeIf { it.isNotBlank() } ?: user?.userId.orEmpty()
+    val plansUrl = fanboxPlansUrl(resolvedCreatorId)
+    val canonicalUrl = if (id.isNotBlank()) "$plansUrl#$id" else plansUrl
+    val feeLabel = if (fee > 0) "¥$fee" else null
+    val displayTitle =
+        listOfNotNull(
+            title.takeIf { it.isNotBlank() },
+            feeLabel,
+        ).joinToString(" · ")
+            .ifBlank { id }
+    return UiTimelineV2
+        .Feed(
+            title = displayTitle,
+            description = description.takeIf { it.isNotBlank() },
+            url = canonicalUrl,
+            createdAt = Instant.fromEpochMilliseconds(0L).toUi(),
+            source =
+                UiTimelineV2.Feed.Source(
+                    name = user?.name?.takeIf { it.isNotBlank() } ?: resolvedCreatorId,
+                    icon = user?.iconUrl,
+                ),
+            media = coverImageUrl.toArticleCover(hasAdultContent, mediaAuth),
+            clickEvent = ClickEvent.Deeplink(DeeplinkRoute.OpenLinkDirectly(plansUrl)),
             accountType = AccountType.Specific(accountKey),
         ).bindMediaProxy()
 }
@@ -865,6 +897,8 @@ private fun fanboxPostUrl(
     creatorId: String,
     postId: String,
 ): String = "https://www.fanbox.cc/@$creatorId/posts/$postId"
+
+private fun fanboxPlansUrl(creatorId: String): String = "https://www.fanbox.cc/@$creatorId/plans"
 
 private fun parseFanboxInstant(value: String): Instant =
     runCatching {

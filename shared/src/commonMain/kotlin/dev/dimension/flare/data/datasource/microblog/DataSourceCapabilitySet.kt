@@ -3,6 +3,7 @@ package dev.dimension.flare.data.datasource.microblog
 import dev.dimension.flare.data.datasource.microblog.account.AccountSettingsCapability
 import dev.dimension.flare.data.datasource.microblog.account.AccountSettingsDataSource
 import dev.dimension.flare.data.datasource.microblog.datasource.ArticleDataSource
+import dev.dimension.flare.data.datasource.microblog.datasource.DynamicProfileTabsDataSource
 import dev.dimension.flare.data.datasource.microblog.datasource.GalleryDataSource
 import dev.dimension.flare.data.datasource.microblog.datasource.ListDataSource
 import dev.dimension.flare.data.datasource.microblog.datasource.MangaDataSource
@@ -138,15 +139,10 @@ public class ProfileCapability(
 
     public fun fans(userKey: MicroBlogKey): RemoteLoader<UiProfile> = delegate.fans(userKey)
 
-    public val supportsProfileTabsCache: Boolean
-        get() = delegate.supportsProfileTabsCache
+    public val dynamicProfileTabs: DynamicProfileTabsDataSource?
+        get() = delegate as? DynamicProfileTabsDataSource
 
     public suspend fun profileTabs(userKey: MicroBlogKey): ImmutableList<ProfileTab> = delegate.profileTabs(userKey)
-
-    public fun restoreProfileTabs(
-        userKey: MicroBlogKey,
-        cached: List<CachedProfileTab>,
-    ): ImmutableList<ProfileTab>? = delegate.restoreProfileTabs(userKey, cached)
 }
 
 @HiddenFromObjC

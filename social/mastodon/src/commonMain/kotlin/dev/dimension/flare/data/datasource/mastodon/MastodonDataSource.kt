@@ -3,6 +3,7 @@ package dev.dimension.flare.data.datasource.mastodon
 import androidx.paging.ExperimentalPagingApi
 import androidx.paging.map
 import dev.dimension.flare.data.datasource.microblog.AuthenticatedMicroblogDataSource
+import dev.dimension.flare.data.datasource.microblog.CachedProfileTab
 import dev.dimension.flare.data.datasource.microblog.ComposeConfig
 import dev.dimension.flare.data.datasource.microblog.ComposeData
 import dev.dimension.flare.data.datasource.microblog.ComposeDataSource
@@ -17,12 +18,14 @@ import dev.dimension.flare.data.datasource.microblog.SearchSuggestions
 import dev.dimension.flare.data.datasource.microblog.SearchTab
 import dev.dimension.flare.data.datasource.microblog.account.AccountSettingsCapability
 import dev.dimension.flare.data.datasource.microblog.account.AccountSettingsDataSource
+import dev.dimension.flare.data.datasource.microblog.datasource.DynamicProfileTabsDataSource
 import dev.dimension.flare.data.datasource.microblog.datasource.ListDataSource
 import dev.dimension.flare.data.datasource.microblog.datasource.NotificationDataSource
 import dev.dimension.flare.data.datasource.microblog.datasource.PinnableTimelineTabDataSource
 import dev.dimension.flare.data.datasource.microblog.datasource.PinnableTimelineTabSection
 import dev.dimension.flare.data.datasource.microblog.datasource.PostDataSource
 import dev.dimension.flare.data.datasource.microblog.datasource.RelationDataSource
+import dev.dimension.flare.data.datasource.microblog.datasource.TimelinePageDataSource
 import dev.dimension.flare.data.datasource.microblog.datasource.TimelineTabConfigurationDataSource
 import dev.dimension.flare.data.datasource.microblog.datasource.UserDataSource
 import dev.dimension.flare.data.datasource.microblog.handler.EmojiHandler
@@ -45,7 +48,9 @@ import dev.dimension.flare.data.model.tab.TimelineSpec
 import dev.dimension.flare.data.network.mastodon.DefaultMastodonMaxStatusCharactersProvider
 import dev.dimension.flare.data.network.mastodon.MastodonMaxStatusCharactersProvider
 import dev.dimension.flare.data.network.mastodon.MastodonService
+import dev.dimension.flare.data.network.mastodon.api.LookupResources
 import dev.dimension.flare.data.network.mastodon.api.SearchResources
+import dev.dimension.flare.data.network.mastodon.api.TimelineResources
 import dev.dimension.flare.data.network.mastodon.api.model.PostPoll
 import dev.dimension.flare.data.network.mastodon.api.model.PostReport
 import dev.dimension.flare.data.network.mastodon.api.model.PostStatus
@@ -53,6 +58,7 @@ import dev.dimension.flare.data.network.mastodon.api.model.PostVote
 import dev.dimension.flare.data.network.mastodon.api.model.Visibility
 import dev.dimension.flare.data.network.mastodon.mastodonTextLimitsFlow
 import dev.dimension.flare.data.platform.CommonTimelineSpecs
+import dev.dimension.flare.data.platform.MASTODON_PLATFORM_ID
 import dev.dimension.flare.data.platform.MastodonCredential
 import dev.dimension.flare.data.platform.MastodonPlatformSpec
 import dev.dimension.flare.data.platform.toTimelineCandidate
@@ -74,7 +80,10 @@ import dev.dimension.flare.ui.route.DeeplinkRoute
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toPersistentList
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.uuid.Uuid
@@ -94,20 +103,28 @@ internal open class MastodonDataSource(
     private val maxStatusCharactersProvider: MastodonMaxStatusCharactersProvider =
         DefaultMastodonMaxStatusCharactersProvider,
     searchResources: SearchResources? = null,
+    timelineResources: TimelineResources? = null,
+    lookupResources: LookupResources? = null,
 ) : AuthenticatedMicroblogDataSource,
     NotificationTimelineDataSource,
     ComposeDataSource,
+    DynamicProfileTabsDataSource,
     NotificationDataSource,
     UserDataSource,
     PostDataSource,
     ListDataSource,
     PinnableTimelineTabDataSource,
+    TimelinePageDataSource,
     TimelineTabConfigurationDataSource,
     RelationDataSource,
     AccountSettingsDataSource,
     PostEventHandler.Handler {
+    override val pluginId: String = MASTODON_PLATFORM_ID
+    override val packageHash: String = ""
+    override val revision: StateFlow<Long> = MutableStateFlow(0L)
+
     private val imageCompressor: ImageCompressor by koinInject()
-    private val service by lazy {
+    protected val service by lazy {
         MastodonService(
             proxy = ProxyRef.forAccount(accountKey),
             baseUrl = "https://$instance/",
@@ -115,6 +132,8 @@ internal open class MastodonDataSource(
         )
     }
     private val searchResources: SearchResources by lazy { searchResources ?: service }
+    protected val profileTimelineResources: TimelineResources by lazy { timelineResources ?: service }
+    protected val profileLookupResources: LookupResources by lazy { lookupResources ?: service }
     private val quoteSupport by lazy { MastodonQuoteSupport(service) }
 
     private val textLimitsFlow by lazy {
@@ -700,12 +719,76 @@ internal open class MastodonDataSource(
         )
 
     override suspend fun profileTabs(userKey: MicroBlogKey): ImmutableList<ProfileTab> =
+        buildMastodonProfileTabs(
+            userKey = userKey,
+            includeFeaturedTags = hasFeaturedTags(userKey),
+        )
+
+    override fun profileTabLoader(
+        userKey: MicroBlogKey,
+        tab: CachedProfileTab,
+    ): RemoteLoader<UiTimelineV2>? =
+        buildMastodonProfileTabs(
+            userKey = userKey,
+            includeFeaturedTags = true,
+        ).firstOrNull { it.toCached() == tab }?.loader
+
+    override fun isValidCachedProfileTabs(
+        userKey: MicroBlogKey,
+        cached: List<CachedProfileTab>,
+    ): Boolean {
+        val cachedIds = cached.mapTo(mutableSetOf()) { it.id }
+        return buildMastodonProfileTabs(
+            userKey = userKey,
+            includeFeaturedTags = false,
+        ).all { it.id in cachedIds }
+    }
+
+    override fun timelinePage(
+        pageId: String,
+        parameters: Map<String, String>,
+    ): RemoteLoader<UiTimelineV2> {
+        require(pageId == MASTODON_USER_TAG_PAGE_ID) { "Unknown Mastodon timeline page: $pageId" }
+        val userId =
+            parameters[MASTODON_USER_ID_PARAM]?.takeIf { it.isNotBlank() }
+                ?: throw IllegalArgumentException("Missing $MASTODON_USER_ID_PARAM parameter")
+        val tag =
+            parameters[MASTODON_TAG_PARAM]?.takeIf { it.isNotBlank() }
+                ?: throw IllegalArgumentException("Missing $MASTODON_TAG_PARAM parameter")
+        val userHost = parameters[MASTODON_USER_HOST_PARAM]?.takeIf { it.isNotBlank() } ?: accountKey.host
+        return UserTimelineRemoteMediator(
+            service = profileTimelineResources,
+            accountKey = accountKey,
+            userKey = MicroBlogKey(id = userId, host = userHost),
+            withReplies = true,
+            tagged = tag,
+        )
+    }
+
+    protected suspend fun hasFeaturedTags(userKey: MicroBlogKey): Boolean =
+        try {
+            profileLookupResources.featuredTags(userKey.id).isNotEmpty()
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            if (error.isUnsupportedFeaturedTagsError()) {
+                false
+            } else {
+                throw error
+            }
+        }
+
+    protected fun buildMastodonProfileTabs(
+        userKey: MicroBlogKey,
+        includeFeaturedTags: Boolean = false,
+        extraTabBeforeSelfTabs: ProfileTab? = null,
+    ): ImmutableList<ProfileTab> =
         listOfNotNull(
             ProfileTab(
                 name = UiStrings.Posts,
                 loader =
                     UserTimelineRemoteMediator(
-                        service = service,
+                        service = profileTimelineResources,
                         accountKey = accountKey,
                         userKey = userKey,
                         withPinned = true,
@@ -715,17 +798,73 @@ internal open class MastodonDataSource(
                 name = UiStrings.PostsWithReplies,
                 loader =
                     UserTimelineRemoteMediator(
-                        service = service,
+                        service = profileTimelineResources,
                         accountKey = accountKey,
                         userKey = userKey,
                         withReplies = true,
                     ),
             ),
             ProfileTab(
+                name = UiStrings.Original,
+                loader =
+                    UserTimelineRemoteMediator(
+                        service = profileTimelineResources,
+                        accountKey = accountKey,
+                        userKey = userKey,
+                        withPinned = true,
+                        excludeReblogs = true,
+                    ),
+            ),
+            ProfileTab(
                 name = UiStrings.Media,
                 displayType = ProfileTab.DisplayType.Gallery,
-                loader = userTimeline(userKey, mediaOnly = true),
+                loader =
+                    UserTimelineRemoteMediator(
+                        service = profileTimelineResources,
+                        accountKey = accountKey,
+                        userKey = userKey,
+                        onlyMedia = true,
+                    ),
             ),
+            if (includeFeaturedTags) {
+                ProfileTab(
+                    name = UiStrings.Hashtags,
+                    loader =
+                        FeaturedTagsLoader(
+                            lookupResources = profileLookupResources,
+                            accountType = AccountType.Specific(accountKey),
+                            host = instance,
+                            userKey = userKey,
+                        ),
+                )
+            } else {
+                null
+            },
+            extraTabBeforeSelfTabs,
+            if (userKey == accountKey) {
+                ProfileTab(
+                    name = UiStrings.Favourite,
+                    loader =
+                        FavouriteTimelineRemoteMediator(
+                            service = profileTimelineResources,
+                            accountKey = accountKey,
+                        ),
+                )
+            } else {
+                null
+            },
+            if (userKey == accountKey) {
+                ProfileTab(
+                    name = UiStrings.Bookmark,
+                    loader =
+                        BookmarkTimelineRemoteMediator(
+                            service = profileTimelineResources,
+                            accountKey = accountKey,
+                        ),
+                )
+            } else {
+                null
+            },
         ).toPersistentList()
 
     suspend fun acceptFollowRequest(

@@ -292,6 +292,8 @@
   "profileTabLikes": "いいね",
   "profileTabHighlights": "ハイライト",
   "profileTabArticles": "記事",
+  "profileTabVideos": "動画",
+  "profileTabOriginal": "オリジナル",
   "weiboFriendsCircleTitle": "フレンドサークル",
   "weiboPrivateFollowingTitle": "非公開フォロー",
   "profileTabMedia": "メディア",
@@ -614,5 +616,11 @@
   "searchClearAll": "Clear",
   "searchTabsAriaLabel": "Search result tabs",
   "searchFilterAriaLabel": "Filter",
-  "searchSuggestionsLoading": "Loading suggestions"
+  "searchSuggestionsLoading": "Loading suggestions",
+  "profileTabGallery": "ギャラリー",
+  "profileTabNovels": "小説",
+  "profileTabStarterPacks": "スターターパック",
+  "profileTabClips": "クリップ",
+  "profileTabPages": "ページ",
+  "profileTabPlans": "プラン"
 }

@@ -571,6 +571,14 @@
     <string name="profile_tab_highlights">Highlights</string>
     <string name="tab_settings_filter_repost">Reposts</string>
     <string name="profile_tab_articles">Articles</string>
+    <string name="profile_tab_videos">Videos</string>
+    <string name="profile_tab_original">Original</string>
+    <string name="profile_tab_gallery">Gallery</string>
+    <string name="profile_tab_novels">Novels</string>
+    <string name="profile_tab_starter_packs">Starter Packs</string>
+    <string name="profile_tab_clips">Clips</string>
+    <string name="profile_tab_pages">Pages</string>
+    <string name="profile_tab_plans">Plans</string>
     <string name="media_title">Media</string>
     <string name="settings_appearance_absolute_timestamp">Absolute timestamp</string>
     <string name="settings_appearance_absolute_timestamp_description">Show exact timestamps on posts</string>

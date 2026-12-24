@@ -136,7 +136,15 @@ import dev.dimension.flare.compose.ui.plugin_login_qr_retry_save
 import dev.dimension.flare.compose.ui.posts_title
 import dev.dimension.flare.compose.ui.posts_with_replies_title
 import dev.dimension.flare.compose.ui.profile_tab_articles
+import dev.dimension.flare.compose.ui.profile_tab_clips
+import dev.dimension.flare.compose.ui.profile_tab_gallery
 import dev.dimension.flare.compose.ui.profile_tab_highlights
+import dev.dimension.flare.compose.ui.profile_tab_novels
+import dev.dimension.flare.compose.ui.profile_tab_original
+import dev.dimension.flare.compose.ui.profile_tab_pages
+import dev.dimension.flare.compose.ui.profile_tab_plans
+import dev.dimension.flare.compose.ui.profile_tab_starter_packs
+import dev.dimension.flare.compose.ui.profile_tab_videos
 import dev.dimension.flare.compose.ui.rss_title
 import dev.dimension.flare.compose.ui.search_filter_latest
 import dev.dimension.flare.compose.ui.search_filter_realtime
@@ -742,4 +750,20 @@ internal val UiStrings.res: StringResource
             UiStrings.AccountEditRetry -> Res.string.account_edit_retry
 
             UiStrings.AccountEditSaveFailed -> Res.string.account_edit_save_failed
+
+            UiStrings.Videos -> Res.string.profile_tab_videos
+
+            UiStrings.Original -> Res.string.profile_tab_original
+
+            UiStrings.Gallery -> Res.string.profile_tab_gallery
+
+            UiStrings.Novels -> Res.string.profile_tab_novels
+
+            UiStrings.StarterPacks -> Res.string.profile_tab_starter_packs
+
+            UiStrings.Clips -> Res.string.profile_tab_clips
+
+            UiStrings.Pages -> Res.string.profile_tab_pages
+
+            UiStrings.Plans -> Res.string.profile_tab_plans
         }
