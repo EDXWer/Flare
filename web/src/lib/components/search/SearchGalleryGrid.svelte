@@ -1,6 +1,10 @@
 <script lang="ts">
 	import FaIcon from '$lib/components/FaIcon.svelte';
 	import RichText from '$lib/components/RichText.svelte';
+	import {
+		resolveGalleryPostText,
+		shouldShowGalleryContent,
+	} from './galleryContentUtils';
 	import { useDeepLink } from '$lib/deeplink/deepLink.svelte';
 	import { useEnvironmentSettings } from '$lib/environment/environmentSettings.svelte';
 	import { m } from '$lib/paraglide/messages.js';
@@ -113,12 +117,6 @@
 		return '4 / 3';
 	}
 
-	function visibleText(post: UiTimelineV2Post) {
-		return post.translationDisplayState === 'Translated' && post.content.translation
-			? post.content.translation
-			: post.content.original;
-	}
-
 	function openPost(post: UiTimelineV2Post, event: MouseEvent): void {
 		if (!deepLink.canPerformClickEvent(post.clickEvent) || shouldIgnorePostContainerClick(event)) {
 			return;
@@ -186,10 +184,15 @@
 				{:else if post}
 					{@const key = postKey(post)}
 					{@const cover = post.images[0] ?? null}
-					{@const text = visibleText(post)}
+					{@const text = resolveGalleryPostText(post, appearance.expandContentWarning)}
+					{@const showCaption = shouldShowGalleryContent(
+						appearance.galleryContentDisplay,
+						post.preferredShowGalleryContent ?? false,
+					)}
 					{@const clickable = deepLink.canPerformClickEvent(post.clickEvent)}
 					{@const hideSensitive =
 						cover !== null &&
+						appearance.showMedia &&
 						post.sensitive &&
 						!appearance.showSensitiveContent &&
 						!revealedKeys[key]}
@@ -203,7 +206,7 @@
 						onclick={(event) => openPost(post, event)}
 						onkeydown={(event) => openPostKeydown(post, event)}
 					>
-						{#if cover}
+						{#if cover && appearance.showMedia}
 							<div class="gallery-media" style={`aspect-ratio: ${coverAspectRatio(cover)};`}>
 								<img
 									class:blurred={hideSensitive}
@@ -233,7 +236,7 @@
 									<span class="gallery-badge">{m.mediaGif()}</span>
 								{/if}
 							</div>
-							{#if !text.isEmpty}
+							{#if showCaption && !text.isEmpty}
 								<div class="gallery-caption">
 									<RichText {text} maxLines={2} />
 								</div>
