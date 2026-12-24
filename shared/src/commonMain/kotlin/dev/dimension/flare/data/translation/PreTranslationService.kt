@@ -5,6 +5,8 @@ import dev.dimension.flare.common.decodeJson
 import dev.dimension.flare.common.encodeJson
 import dev.dimension.flare.data.database.cache.CacheDatabase
 import dev.dimension.flare.data.database.cache.connect
+import dev.dimension.flare.data.database.cache.dao.DbStatusVersion
+import dev.dimension.flare.data.database.cache.dao.DbUserVersion
 import dev.dimension.flare.data.database.cache.model.DbStatus
 import dev.dimension.flare.data.database.cache.model.DbTranslation
 import dev.dimension.flare.data.database.cache.model.DbUser
@@ -180,12 +182,16 @@ internal class OnlinePreTranslationService(
         accountType: AccountType,
         statusKey: MicroBlogKey,
     ) {
-        launchPreparedCandidates(requirePreTranslation = false) { settings ->
-            updateStatusDisplayMode(
-                accountType = accountType,
-                statusKey = statusKey,
-                mode = TranslationDisplayMode.Translated,
-            )
+        launchPreparedCandidates(
+            requirePreTranslation = false,
+            beforePrepare = {
+                updateStatusDisplayMode(
+                    accountType = accountType,
+                    statusKey = statusKey,
+                    mode = TranslationDisplayMode.Translated,
+                )
+            },
+        ) { settings ->
             prepareRetryCandidates(
                 accountType = accountType,
                 statusKey = statusKey,
@@ -211,11 +217,15 @@ internal class OnlinePreTranslationService(
     }
 
     override fun retryProfile(userKey: MicroBlogKey) {
-        launchPreparedCandidates(requirePreTranslation = false) { settings ->
-            updateProfileDisplayMode(
-                userKey = userKey,
-                mode = TranslationDisplayMode.Translated,
-            )
+        launchPreparedCandidates(
+            requirePreTranslation = false,
+            beforePrepare = {
+                updateProfileDisplayMode(
+                    userKey = userKey,
+                    mode = TranslationDisplayMode.Translated,
+                )
+            },
+        ) { settings ->
             prepareProfileRetryCandidate(
                 userKey = userKey,
                 targetLanguage = settings.targetLanguage,
@@ -238,12 +248,14 @@ internal class OnlinePreTranslationService(
 
     private fun launchPreparedCandidates(
         requirePreTranslation: Boolean,
+        beforePrepare: suspend () -> Unit = {},
         prepareCandidates: suspend (ActivePreTranslationSettings) -> PreparedTranslationBatch,
     ) {
         coroutineScope.launch {
             val settings = activeTranslationSettings(requirePreTranslation = requirePreTranslation) ?: return@launch
             val session = executionSessionFor(settings) ?: return@launch
             session.scope.launch {
+                beforePrepare()
                 processPreparedCandidates(
                     session = session,
                     settings = settings,
@@ -341,51 +353,92 @@ internal class OnlinePreTranslationService(
         settings: ActivePreTranslationSettings,
         prepareCandidates: suspend () -> PreparedTranslationBatch,
     ) {
-        ensureCurrentExecutionSession(session)
-        val prepared = prepareCandidates()
-        if (prepared.isEmpty) {
-            return
-        }
-        val providerCandidates =
-            database.connect {
-                ensureCurrentExecutionSession(session)
-                val updatedAt = Clock.System.now().toEpochMilliseconds()
-                val latestByKey = loadLatestTranslations(prepared)
-                val rowsToInsert = mutableListOf<DbTranslation>()
-                val activeProviderCandidates = mutableListOf<PreparedTranslationCandidate>()
-                prepared.skipped.forEach { entry ->
-                    reconcileSkippedTranslation(
-                        entry = entry,
-                        latest = latestByKey[entry.record.entityType to entry.record.entityKey],
-                        updatedAt = updatedAt,
-                    )?.let(rowsToInsert::add)
-                }
-                prepared.platformCompleted.forEach { entry ->
-                    reconcilePlatformCandidate(
-                        entry = entry,
-                        latest = latestByKey[entry.candidate.entityType to entry.candidate.entityKey],
-                        updatedAt = updatedAt,
-                    )?.let(rowsToInsert::add)
-                }
-                prepared.providerPending.forEach { entry ->
-                    reconcileProviderCandidate(
-                        entry = entry,
-                        latest = latestByKey[entry.candidate.entityType to entry.candidate.entityKey],
-                    )?.let { reconciled ->
-                        activeProviderCandidates += reconciled
-                        rowsToInsert +=
-                            PreTranslationStoreSupport.toDbTranslation(
-                                candidate = reconciled,
-                                status = TranslationStatus.Pending,
-                                updatedAt = updatedAt,
-                            )
-                    }
-                }
-                if (rowsToInsert.isNotEmpty()) {
-                    database.translationDao().insertAll(rowsToInsert)
-                }
-                activeProviderCandidates
+        val providerCandidates = mutableListOf<PreparedTranslationCandidate>()
+        var remainingAttempts = 2
+        while (remainingAttempts > 0) {
+            remainingAttempts -= 1
+            ensureCurrentExecutionSession(session)
+            val prepared = prepareCandidates()
+            if (prepared.isEmpty) {
+                break
             }
+            val commitResult =
+                database.connect {
+                    ensureCurrentExecutionSession(session)
+                    val updatedAt = Clock.System.now().toEpochMilliseconds()
+                    val latestStatusVersions = loadLatestStatusVersions(prepared)
+                    val latestUserVersions = loadLatestUserVersions(prepared)
+                    var hasStaleExistingEntity = false
+
+                    fun <T> List<T>.filterFresh(versionOf: (T) -> ObservedEntityVersion?): List<T> =
+                        filter { entry ->
+                            when (checkEntityVersion(versionOf(entry), latestStatusVersions, latestUserVersions)) {
+                                EntityVersionCheck.Fresh -> true
+                                EntityVersionCheck.StaleChanged -> {
+                                    hasStaleExistingEntity = true
+                                    false
+                                }
+
+                                EntityVersionCheck.Deleted -> false
+                            }
+                        }
+
+                    val freshPrepared =
+                        PreparedTranslationBatch(
+                            skipped = prepared.skipped.filterFresh { it.observedEntityVersion },
+                            platformCompleted = prepared.platformCompleted.filterFresh { it.observedEntityVersion },
+                            providerPending = prepared.providerPending.filterFresh { it.observedEntityVersion },
+                        )
+                    if (freshPrepared.isEmpty) {
+                        return@connect CommitPreparedResult(
+                            providerCandidates = emptyList(),
+                            hasStaleExistingEntity = hasStaleExistingEntity,
+                        )
+                    }
+                    val latestByKey = loadLatestTranslations(freshPrepared)
+                    val rowsToInsert = mutableListOf<DbTranslation>()
+                    val activeProviderCandidates = mutableListOf<PreparedTranslationCandidate>()
+                    freshPrepared.skipped.forEach { entry ->
+                        reconcileSkippedTranslation(
+                            entry = entry,
+                            latest = latestByKey[entry.record.entityType to entry.record.entityKey],
+                            updatedAt = updatedAt,
+                        )?.let(rowsToInsert::add)
+                    }
+                    freshPrepared.platformCompleted.forEach { entry ->
+                        reconcilePlatformCandidate(
+                            entry = entry,
+                            latest = latestByKey[entry.candidate.entityType to entry.candidate.entityKey],
+                            updatedAt = updatedAt,
+                        )?.let(rowsToInsert::add)
+                    }
+                    freshPrepared.providerPending.forEach { entry ->
+                        reconcileProviderCandidate(
+                            entry = entry,
+                            latest = latestByKey[entry.candidate.entityType to entry.candidate.entityKey],
+                        )?.let { reconciled ->
+                            activeProviderCandidates += reconciled
+                            rowsToInsert +=
+                                PreTranslationStoreSupport.toDbTranslation(
+                                    candidate = reconciled,
+                                    status = TranslationStatus.Pending,
+                                    updatedAt = updatedAt,
+                                )
+                        }
+                    }
+                    if (rowsToInsert.isNotEmpty()) {
+                        database.translationDao().insertAll(rowsToInsert)
+                    }
+                    CommitPreparedResult(
+                        providerCandidates = activeProviderCandidates,
+                        hasStaleExistingEntity = hasStaleExistingEntity,
+                    )
+                }
+            providerCandidates += commitResult.providerCandidates
+            if (!commitResult.hasStaleExistingEntity) {
+                break
+            }
+        }
         if (providerCandidates.isEmpty()) {
             return
         }
@@ -484,6 +537,7 @@ internal class OnlinePreTranslationService(
             providerCacheKey = providerCacheKey,
             preferredDisplayMode = TranslationDisplayMode.Translated,
             isManualRequest = true,
+            fromStorage = true,
         )
     }
 
@@ -556,6 +610,12 @@ internal class OnlinePreTranslationService(
                         platformPayload = platformPayload,
                         platformCacheKey = platformCacheKey.takeIf { platformPayload != null },
                         isManualRequest = isManualRequest,
+                        observedEntityVersion =
+                            ObservedEntityVersion.Status(
+                                statusId = status.id,
+                                contentFingerprint = status.contentFingerprint,
+                                renderHash = status.renderHash,
+                            ),
                     )
             ) {
                 PreparedCandidateOutcome.None -> Unit
@@ -582,20 +642,35 @@ internal class OnlinePreTranslationService(
         providerCacheKey: String,
         preferredDisplayMode: TranslationDisplayMode? = null,
         isManualRequest: Boolean = false,
-    ): PreparedTranslationBatch =
-        when (
+        fromStorage: Boolean = false,
+    ): PreparedTranslationBatch {
+        val storedUser =
+            if (fromStorage) {
+                user
+            } else {
+                database.userDao().getByKeys(listOf(user.userKey)).firstOrNull()
+            }
+        val effectiveUser = storedUser ?: user
+        val observedEntityVersion =
+            storedUser?.let {
+                ObservedEntityVersion.Profile(
+                    userKey = it.userKey,
+                    contentFingerprint = it.contentFingerprint,
+                )
+            }
+        return when (
             val outcome =
                 prepareCandidate(
                     entityType = TranslationEntityType.Profile,
-                    entityKey = user.translationEntityKey(),
-                    payload = user.content.translationPayload(),
-                    sourceLanguages = user.content.sourceLanguages,
+                    entityKey = effectiveUser.translationEntityKey(),
+                    payload = effectiveUser.content.translationPayload(),
+                    sourceLanguages = effectiveUser.content.sourceLanguages,
                     existing =
                         database
                             .translationDao()
                             .get(
                                 entityType = TranslationEntityType.Profile,
-                                entityKey = user.translationEntityKey(),
+                                entityKey = effectiveUser.translationEntityKey(),
                                 targetLanguage = targetLanguage,
                             ),
                     targetLanguage = targetLanguage,
@@ -605,12 +680,14 @@ internal class OnlinePreTranslationService(
                     allowLongText = true,
                     preferredDisplayMode = preferredDisplayMode,
                     isManualRequest = isManualRequest,
+                    observedEntityVersion = observedEntityVersion,
                 )
         ) {
             PreparedCandidateOutcome.None -> PreparedTranslationBatch()
             is PreparedCandidateOutcome.Skipped -> PreparedTranslationBatch(skipped = listOf(outcome.entry))
             is PreparedCandidateOutcome.Candidate -> PreparedTranslationBatch(providerPending = listOf(outcome.entry))
         }
+    }
 
     private fun prepareCandidate(
         entityType: TranslationEntityType,
@@ -627,6 +704,7 @@ internal class OnlinePreTranslationService(
         platformPayload: TranslationPayload? = null,
         platformCacheKey: String? = null,
         isManualRequest: Boolean = false,
+        observedEntityVersion: ObservedEntityVersion? = null,
     ): PreparedCandidateOutcome {
         if (payload == null) {
             return PreparedCandidateOutcome.None
@@ -696,6 +774,7 @@ internal class OnlinePreTranslationService(
                     observedExisting = existing,
                     providerSourceHash = providerSourceHash,
                     platformSourceHash = platformSourceHash,
+                    observedEntityVersion = observedEntityVersion,
                 ),
             )
         }
@@ -727,9 +806,73 @@ internal class OnlinePreTranslationService(
                     ),
                 observedExisting = existing,
                 isManualRequest = isManualRequest,
+                observedEntityVersion = observedEntityVersion,
             ),
         )
     }
+
+    private suspend fun loadLatestStatusVersions(
+        prepared: PreparedTranslationBatch,
+    ): Map<String, DbStatusVersion> {
+        val statusIds =
+            prepared
+                .observedEntityVersions()
+                .mapNotNull { (it as? ObservedEntityVersion.Status)?.statusId }
+                .distinct()
+        if (statusIds.isEmpty()) {
+            return emptyMap()
+        }
+        return statusIds
+            .chunked(500)
+            .flatMap { chunk -> database.statusDao().getVersions(chunk) }
+            .associateBy { it.id }
+    }
+
+    private suspend fun loadLatestUserVersions(
+        prepared: PreparedTranslationBatch,
+    ): Map<MicroBlogKey, DbUserVersion> {
+        val userKeys =
+            prepared
+                .observedEntityVersions()
+                .mapNotNull { (it as? ObservedEntityVersion.Profile)?.userKey }
+                .distinct()
+        if (userKeys.isEmpty()) {
+            return emptyMap()
+        }
+        return userKeys
+            .chunked(500)
+            .flatMap { chunk -> database.userDao().getVersionsByKeys(chunk) }
+            .associateBy { it.userKey }
+    }
+
+    private fun checkEntityVersion(
+        observed: ObservedEntityVersion?,
+        latestStatusVersions: Map<String, DbStatusVersion>,
+        latestUserVersions: Map<MicroBlogKey, DbUserVersion>,
+    ): EntityVersionCheck =
+        when (observed) {
+            null -> EntityVersionCheck.Fresh
+            is ObservedEntityVersion.Status -> {
+                val latest = latestStatusVersions[observed.statusId]
+                when {
+                    latest == null -> EntityVersionCheck.Deleted
+                    latest.contentFingerprint == observed.contentFingerprint && latest.renderHash == observed.renderHash -> {
+                        EntityVersionCheck.Fresh
+                    }
+
+                    else -> EntityVersionCheck.StaleChanged
+                }
+            }
+
+            is ObservedEntityVersion.Profile -> {
+                val latest = latestUserVersions[observed.userKey]
+                when {
+                    latest == null -> EntityVersionCheck.Deleted
+                    latest.contentFingerprint == observed.contentFingerprint -> EntityVersionCheck.Fresh
+                    else -> EntityVersionCheck.StaleChanged
+                }
+            }
+        }
 
     private suspend fun loadLatestTranslations(
         prepared: PreparedTranslationBatch,
@@ -1107,12 +1250,38 @@ private data class PreparedSkippedTranslation(
     val observedExisting: DbTranslation?,
     val providerSourceHash: String,
     val platformSourceHash: String?,
+    val observedEntityVersion: ObservedEntityVersion? = null,
 )
 
 private data class PreparedCandidateEntry(
     val candidate: PreparedTranslationCandidate,
     val observedExisting: DbTranslation?,
     val isManualRequest: Boolean,
+    val observedEntityVersion: ObservedEntityVersion? = null,
+)
+
+private sealed interface ObservedEntityVersion {
+    data class Status(
+        val statusId: String,
+        val contentFingerprint: Long,
+        val renderHash: Int,
+    ) : ObservedEntityVersion
+
+    data class Profile(
+        val userKey: MicroBlogKey,
+        val contentFingerprint: Long,
+    ) : ObservedEntityVersion
+}
+
+private enum class EntityVersionCheck {
+    Fresh,
+    StaleChanged,
+    Deleted,
+}
+
+private data class CommitPreparedResult(
+    val providerCandidates: List<PreparedTranslationCandidate>,
+    val hasStaleExistingEntity: Boolean,
 )
 
 private data class PreparedTranslationBatch(
@@ -1122,6 +1291,13 @@ private data class PreparedTranslationBatch(
 ) {
     val isEmpty: Boolean
         get() = skipped.isEmpty() && platformCompleted.isEmpty() && providerPending.isEmpty()
+
+    fun observedEntityVersions(): List<ObservedEntityVersion> =
+        buildList {
+            skipped.forEach { it.observedEntityVersion?.let(::add) }
+            platformCompleted.forEach { it.observedEntityVersion?.let(::add) }
+            providerPending.forEach { it.observedEntityVersion?.let(::add) }
+        }
 }
 
 private sealed interface PreparedCandidateOutcome {

@@ -30,6 +30,7 @@ import dev.dimension.flare.data.database.cache.model.TranslationDisplayMode
 import dev.dimension.flare.data.database.cache.model.TranslationEntityType
 import dev.dimension.flare.data.database.cache.model.TranslationPayload
 import dev.dimension.flare.data.database.cache.model.TranslationStatus
+import dev.dimension.flare.data.database.cache.model.profileTranslationEntityKey
 import dev.dimension.flare.data.database.cache.model.sourceHash
 import dev.dimension.flare.data.database.cache.model.translationPayload
 import dev.dimension.flare.data.datasource.microblog.MixedRemoteMediator
@@ -59,6 +60,7 @@ import dev.dimension.flare.deleteTestRootPath
 import dev.dimension.flare.di.startKoin
 import dev.dimension.flare.di.testSingle
 import dev.dimension.flare.model.AccountType
+import dev.dimension.flare.model.DbAccountType
 import dev.dimension.flare.model.MicroBlogKey
 import dev.dimension.flare.model.ReferenceType
 import dev.dimension.flare.ui.humanizer.PlatformFormatter
@@ -215,6 +217,299 @@ class WritePathOptimizationTest {
                     assertEquals(TranslationStatus.Completed, row3.status)
                     assertTrue(savedS2.id !in translatedKeys, "Concurrent Completed row must not be re-translated: $translatedKeys")
                     assertTrue(savedS3.id in translatedKeys)
+                }
+            } finally {
+                scope.cancel()
+                deleteTestRootPath(root)
+            }
+        }
+
+    @Test
+    fun preTranslationDropsStalePreparedCandidatesWhenStatusEditedOrDeletedConcurrently(): Unit =
+        runBlocking {
+            val root = createTestRootPath()
+            val appDataStore = AppDataStore(OkioFileStorage(createTestFileSystem(), root))
+            val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+            try {
+                appDataStore.appSettingsStore.updateData {
+                    it.copy(
+                        language = Locale.language,
+                        translateConfig =
+                            aiPreTranslateConfig().copy(
+                                preTranslate = true,
+                                preferPlatformTranslation = true,
+                            ),
+                    )
+                }
+                withTempDatabase { db, driver ->
+                    val providerCacheKey = aiPreTranslateConfig().provider.cacheKey()
+                    val foreignLang = if (canonicalTranslationLanguage(Locale.language) == "ja") "ko" else "ja"
+                    val foreignTextV1 = sampleTextForLanguage(foreignLang)
+                    val foreignTextV2 = "$foreignTextV1 (edited v2)"
+                    val sameLangTextV1 = sampleTextForLanguage(Locale.language)
+
+                    val pProviderV1 = createPost("stale-provider", foreignTextV1, listOf(foreignLang))
+                    val pSkippedV1 = createPost("stale-skipped", sameLangTextV1, listOf(Locale.language))
+                    val pPlatformV1 =
+                        createPost("stale-platform", foreignTextV1, listOf(foreignLang)).copy(
+                            content =
+                                UiTranslatableText(
+                                    foreignTextV1.toUiPlainText(listOf(foreignLang)),
+                                    "Platform translation v1".toUiPlainText(),
+                                ),
+                        )
+                    val pDeletedV1 = createPost("stale-deleted", foreignTextV1, listOf(foreignLang))
+                    val pEditedOnlyV1 = createPost("stale-reprepare", foreignTextV1, listOf(foreignLang))
+                    val pControl = createPost("stale-control", foreignTextV1, listOf(foreignLang))
+
+                    val items =
+                        listOf(pProviderV1, pSkippedV1, pPlatformV1, pDeletedV1, pEditedOnlyV1, pControl)
+                            .map { TimelinePagingMapper.toDb(it, "stale-status-test") }
+                    saveToDatabase(db, items)
+                    val savedStatuses = items.map { it.status.status.data }
+                    val savedProvider = savedStatuses[0]
+                    val savedSkipped = savedStatuses[1]
+                    val savedPlatform = savedStatuses[2]
+                    val savedDeleted = savedStatuses[3]
+                    val savedEditedOnly = savedStatuses[4]
+                    val savedControl = savedStatuses[5]
+
+                    val pProviderV2 = createPost("stale-provider", foreignTextV2, listOf(foreignLang))
+                    val pSkippedV2 = createPost("stale-skipped", foreignTextV2, listOf(foreignLang))
+                    val pPlatformV2 = createPost("stale-platform", foreignTextV2, listOf(foreignLang))
+                    val pEditedOnlyV2 = createPost("stale-reprepare", foreignTextV2, listOf(foreignLang))
+                    val hashProviderV2 = requireNotNull(pProviderV2.translationPayload()).sourceHash(providerCacheKey)
+                    val hashSkippedV2 = requireNotNull(pSkippedV2.translationPayload()).sourceHash(providerCacheKey)
+                    val hashPlatformV2 = requireNotNull(pPlatformV2.translationPayload()).sourceHash(providerCacheKey)
+                    val hashEditedOnlyV2 = requireNotNull(pEditedOnlyV2.translationPayload()).sourceHash(providerCacheKey)
+
+                    val translatedKeys = Collections.synchronizedList(mutableListOf<String>())
+                    val service =
+                        OnlinePreTranslationService(
+                            database = db,
+                            appDataStore = appDataStore,
+                            aiCompletionService = AiCompletionService(OpenAIService(), unusedAI()),
+                            coroutineScope = scope,
+                            batchTranslator = { _, _, _, document, _, _ ->
+                                translatedKeys.addAll(document.items.map { it.entityKey })
+                                translatedJson(document)
+                            },
+                        )
+
+                    val writerAcquired = CompletableDeferred<Unit>()
+                    val preparedReadDone = CompletableDeferred<Unit>()
+                    driver.onAfterStep { sql ->
+                        if (
+                            writerAcquired.isCompleted &&
+                            sql.startsWith("SELECT", ignoreCase = true) &&
+                            sql.contains("FROM DbTranslation", ignoreCase = true) &&
+                            sql.contains("entityKey IN", ignoreCase = true)
+                        ) {
+                            preparedReadDone.complete(Unit)
+                        }
+                    }
+
+                    val writerJob =
+                        launch(Dispatchers.IO) {
+                            db.connect {
+                                writerAcquired.complete(Unit)
+                                withTimeout(3_000) { preparedReadDone.await() }
+                                listOf(pProviderV2, pSkippedV2, pPlatformV2, pEditedOnlyV2).forEach { edited ->
+                                    db.statusDao().update(
+                                        statusKey = edited.statusKey,
+                                        accountType = edited.accountType as DbAccountType,
+                                        content = edited,
+                                        renderHash = edited.renderHash,
+                                        text = edited.searchText,
+                                    )
+                                }
+                                db.statusDao().delete(
+                                    statusKey = pDeletedV1.statusKey,
+                                    accountType = pDeletedV1.accountType as DbAccountType,
+                                )
+                                db.translationDao().insertAll(
+                                    listOf(
+                                        DbTranslation(
+                                            entityType = TranslationEntityType.Status,
+                                            entityKey = savedProvider.id,
+                                            targetLanguage = Locale.language,
+                                            sourceHash = hashProviderV2,
+                                            status = TranslationStatus.Pending,
+                                            displayMode = TranslationDisplayMode.Auto,
+                                            attemptCount = 1,
+                                            updatedAt = 200L,
+                                        ),
+                                        DbTranslation(
+                                            entityType = TranslationEntityType.Status,
+                                            entityKey = savedSkipped.id,
+                                            targetLanguage = Locale.language,
+                                            sourceHash = hashSkippedV2,
+                                            status = TranslationStatus.Pending,
+                                            displayMode = TranslationDisplayMode.Auto,
+                                            attemptCount = 1,
+                                            updatedAt = 200L,
+                                        ),
+                                        DbTranslation(
+                                            entityType = TranslationEntityType.Status,
+                                            entityKey = savedPlatform.id,
+                                            targetLanguage = Locale.language,
+                                            sourceHash = hashPlatformV2,
+                                            status = TranslationStatus.Pending,
+                                            displayMode = TranslationDisplayMode.Auto,
+                                            attemptCount = 1,
+                                            updatedAt = 200L,
+                                        ),
+                                    ),
+                                )
+                            }
+                        }
+
+                    withTimeout(3_000) { writerAcquired.await() }
+                    service.enqueueStatuses(savedStatuses)
+                    writerJob.join()
+
+                    val controlRow = awaitTranslation(db, savedControl.id) { it.status == TranslationStatus.Completed }
+                    val editedOnlyRow = awaitTranslation(db, savedEditedOnly.id) { it.status == TranslationStatus.Completed }
+                    val providerRow = assertNotNull(db.translationDao().get(TranslationEntityType.Status, savedProvider.id, Locale.language))
+                    val skippedRow = assertNotNull(db.translationDao().get(TranslationEntityType.Status, savedSkipped.id, Locale.language))
+                    val platformRow = assertNotNull(db.translationDao().get(TranslationEntityType.Status, savedPlatform.id, Locale.language))
+                    val deletedRow = db.translationDao().get(TranslationEntityType.Status, savedDeleted.id, Locale.language)
+
+                    assertEquals(TranslationStatus.Completed, controlRow.status)
+                    assertEquals(hashEditedOnlyV2, editedOnlyRow.sourceHash)
+                    assertEquals("$foreignTextV2 (translated)", editedOnlyRow.payload?.content?.raw)
+
+                    assertEquals(hashProviderV2, providerRow.sourceHash)
+                    assertEquals(TranslationStatus.Pending, providerRow.status)
+                    assertEquals(1, providerRow.attemptCount)
+
+                    assertEquals(hashSkippedV2, skippedRow.sourceHash)
+                    assertEquals(TranslationStatus.Pending, skippedRow.status)
+                    assertEquals(1, skippedRow.attemptCount)
+
+                    assertEquals(hashPlatformV2, platformRow.sourceHash)
+                    assertEquals(TranslationStatus.Pending, platformRow.status)
+                    assertEquals(1, platformRow.attemptCount)
+
+                    assertNull(deletedRow, "Deleted status must not receive an orphaned DbTranslation row")
+                    assertTrue(savedProvider.id !in translatedKeys, "Stale V1 provider candidate must not be translated: $translatedKeys")
+                    assertTrue(savedDeleted.id !in translatedKeys, "Deleted status must not be translated: $translatedKeys")
+                }
+            } finally {
+                scope.cancel()
+                deleteTestRootPath(root)
+            }
+        }
+
+    @Test
+    fun preTranslationDropsStalePreparedProfileWhenProfileEditedConcurrently(): Unit =
+        runBlocking {
+            val root = createTestRootPath()
+            val appDataStore = AppDataStore(OkioFileStorage(createTestFileSystem(), root))
+            val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+            try {
+                appDataStore.appSettingsStore.updateData {
+                    it.copy(
+                        language = Locale.language,
+                        translateConfig = aiPreTranslateConfig().copy(preTranslate = true),
+                    )
+                }
+                withTempDatabase { db, driver ->
+                    val providerCacheKey = aiPreTranslateConfig().provider.cacheKey()
+                    val foreignLang = if (canonicalTranslationLanguage(Locale.language) == "ja") "ko" else "ja"
+                    val bioV1 = sampleTextForLanguage(foreignLang)
+                    val bioV2 = "$bioV1 (edited profile v2)"
+                    val userKey = MicroBlogKey("stale-profile-1", "example.social")
+                    val profileV1 =
+                        profile(userKey, "Profile V1", "profile_v1").copy(
+                            description = bioV1.toUiPlainText(listOf(foreignLang)),
+                        )
+                    val profileV2 =
+                        profile(userKey, "Profile V2", "profile_v1").copy(
+                            description = bioV2.toUiPlainText(listOf(foreignLang)),
+                        )
+                    val dbUserV1 = profileV1.toDbUser()
+                    val dbUserV2 = profileV2.toDbUser()
+                    db.upsertUser(dbUserV1)
+                    val profileEntityKey = profileTranslationEntityKey(userKey)
+                    val hashProfileV2 = requireNotNull(profileV2.translationPayload()).sourceHash(providerCacheKey)
+
+                    val controlPost = createPost("profile-stale-control", bioV1, listOf(foreignLang))
+                    val controlItem = TimelinePagingMapper.toDb(controlPost, "profile-stale-control")
+                    saveToDatabase(db, listOf(controlItem))
+                    val savedControl = controlItem.status.status.data
+
+                    val translatedKeys = Collections.synchronizedList(mutableListOf<String>())
+                    val service =
+                        OnlinePreTranslationService(
+                            database = db,
+                            appDataStore = appDataStore,
+                            aiCompletionService = AiCompletionService(OpenAIService(), unusedAI()),
+                            coroutineScope = scope,
+                            batchTranslator = { _, _, _, document, _, _ ->
+                                translatedKeys.addAll(document.items.map { it.entityKey })
+                                translatedJson(document)
+                            },
+                        )
+
+                    val writerAcquired = CompletableDeferred<Unit>()
+                    val preparedReadDone = CompletableDeferred<Unit>()
+                    val profileCommitDone = CompletableDeferred<Unit>()
+                    val completedTxCount = AtomicInteger(0)
+                    driver.onAfterStep { sql ->
+                        if (
+                            writerAcquired.isCompleted &&
+                            sql.startsWith("SELECT", ignoreCase = true) &&
+                            sql.contains("FROM DbTranslation", ignoreCase = true) &&
+                            sql.contains("entityKey =", ignoreCase = true)
+                        ) {
+                            preparedReadDone.complete(Unit)
+                        }
+                        if (
+                            writerAcquired.isCompleted &&
+                            (sql.startsWith("END", ignoreCase = true) || sql.startsWith("COMMIT", ignoreCase = true)) &&
+                            completedTxCount.incrementAndGet() >= 2
+                        ) {
+                            profileCommitDone.complete(Unit)
+                        }
+                    }
+
+                    val writerJob =
+                        launch(Dispatchers.IO) {
+                            db.connect {
+                                writerAcquired.complete(Unit)
+                                withTimeout(3_000) { preparedReadDone.await() }
+                                db.userDao().insert(dbUserV2)
+                                db.translationDao().insert(
+                                    DbTranslation(
+                                        entityType = TranslationEntityType.Profile,
+                                        entityKey = profileEntityKey,
+                                        targetLanguage = Locale.language,
+                                        sourceHash = hashProfileV2,
+                                        status = TranslationStatus.Pending,
+                                        displayMode = TranslationDisplayMode.Auto,
+                                        attemptCount = 1,
+                                        updatedAt = 200L,
+                                    ),
+                                )
+                            }
+                        }
+
+                    withTimeout(3_000) { writerAcquired.await() }
+                    service.enqueueProfile(dbUserV1)
+                    writerJob.join()
+                    withTimeout(3_000) { profileCommitDone.await() }
+
+                    // Enqueue a control status to flush any follow-up translation work on the session semaphore.
+                    service.enqueueStatuses(listOf(savedControl))
+                    awaitTranslation(db, savedControl.id) { it.status == TranslationStatus.Completed }
+
+                    val profileRow =
+                        assertNotNull(db.translationDao().get(TranslationEntityType.Profile, profileEntityKey, Locale.language))
+                    assertEquals(hashProfileV2, profileRow.sourceHash)
+                    assertEquals(TranslationStatus.Pending, profileRow.status)
+                    assertEquals(1, profileRow.attemptCount)
+                    assertTrue(profileEntityKey !in translatedKeys, "Stale V1 profile candidate must not be translated: $translatedKeys")
                 }
             } finally {
                 scope.cancel()
