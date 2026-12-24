@@ -41,6 +41,23 @@ struct MacSidebarLayoutAppearanceOverrideGroup: View {
                 Text("appearance_timeline_display_mode")
             }
 
+            if timelineAppearance.timelineDisplayMode == .gallery {
+                Picker(selection: Binding(get: {
+                    timelineAppearance.galleryContentDisplay
+                }, set: { value in
+                    appearancePatch = TimelinePresentationAppearancePatchHelper.shared.setGalleryContentDisplay(
+                        patch: appearancePatch,
+                        value: value
+                    )
+                })) {
+                    Text("appearance_gallery_content_display_auto").tag(GalleryContentDisplay.auto)
+                    Text("appearance_gallery_content_display_show").tag(GalleryContentDisplay.show)
+                    Text("appearance_gallery_content_display_hide").tag(GalleryContentDisplay.hide)
+                } label: {
+                    Text("appearance_gallery_content_display")
+                }
+            }
+
             Toggle(isOn: Binding(get: {
                 timelineAppearance.fullWidthPost
             }, set: { value in

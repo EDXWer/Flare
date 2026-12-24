@@ -309,6 +309,7 @@ final class TranslationBarUIViewTests: XCTestCase {
             accountType: AccountType.Guest.shared,
             itemKey: "feed-1",
             pluginId: nil,
+            preferredShowGalleryContent: false,
             translationBar: makeBarState(
                 status: .translated,
                 sourceCode: "ja",
@@ -501,6 +502,7 @@ final class TranslationBarUIViewTests: XCTestCase {
             authorSubtitleInternal: nil,
             communityNote: nil,
             preferredMediaLayout: .grid,
+            preferredShowGalleryContent: false,
             pluginWidgets: [],
             translationBar: translationBar,
             detectedSourceLanguage: nil,

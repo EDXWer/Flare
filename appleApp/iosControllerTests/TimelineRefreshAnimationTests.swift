@@ -331,6 +331,7 @@ final class TimelineRefreshAnimationTests: XCTestCase {
             emojiReactions: [], sourceChannel: nil, visibility: nil, replyToHandle: nil, references: [],
             clickEvent: ClickEventNoop.shared, mediaClickPolicy: .openStatusMedia, accountType: AccountType.Guest.shared,
             itemKey: original.itemKey, pluginId: nil, authorSubtitleInternal: nil, communityNote: original.communityNote, preferredMediaLayout: .grid,
+            preferredShowGalleryContent: false,
             pluginWidgets: [], translationBar: nil, detectedSourceLanguage: nil, translationSuppressed: false, canTriggerTranslation: true)
         return UiTimelineV2.TimelinePostItem(post: post,
             presentation: UiTimelineV2.PostPresentation(message: nil, inlineParents: [], quotes: [], repost: nil, notificationKey: nil),

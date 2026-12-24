@@ -742,6 +742,7 @@ final class StatusPostPresentationTests: XCTestCase {
                 absoluteTimestamp: patched.absoluteTimestamp,
                 showPlatformLogo: true,
                 timelineDisplayMode: patched.timelineDisplayMode,
+                galleryContentDisplay: patched.galleryContentDisplay,
                 aiConfig: TimelineAppearance.AiConfig(translation: true, tldr: false, agent: true, showOriginalWithTranslation: false),
                 lineLimit: patched.lineLimit,
                 showTranslateButton: true
@@ -798,6 +799,7 @@ final class StatusPostPresentationTests: XCTestCase {
                     accountType: row.post.accountType,
                     itemKey: "feed-1",
                     pluginId: nil,
+                    preferredShowGalleryContent: false,
                     translationBar: TranslationBarState(
                         status: barStatus,
                         sourceLanguageCode: nil,
@@ -1132,6 +1134,7 @@ final class StatusPostPresentationTests: XCTestCase {
             absoluteTimestamp: shownTimeline.absoluteTimestamp,
             showPlatformLogo: shownTimeline.showPlatformLogo,
             timelineDisplayMode: .card,
+            galleryContentDisplay: shownTimeline.galleryContentDisplay,
             aiConfig: shownTimeline.aiConfig,
             lineLimit: shownTimeline.lineLimit,
             showTranslateButton: false
@@ -1350,6 +1353,7 @@ final class StatusPostPresentationTests: XCTestCase {
                                 references: [], clickEvent: ClickEventNoop.shared, mediaClickPolicy: .openStatusMedia,
                                 accountType: AccountType.Guest.shared, itemKey: id, pluginId: nil, authorSubtitleInternal: authorSubtitle, communityNote: communityNote,
                                 preferredMediaLayout: preferredMediaLayout,
+                                preferredShowGalleryContent: false,
                                 pluginWidgets: [], translationBar: nil, detectedSourceLanguage: nil, translationSuppressed: false, canTriggerTranslation: true)
     }
 }

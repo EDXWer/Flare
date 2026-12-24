@@ -188,6 +188,7 @@ private extension TimelineAppearance {
             absoluteTimestamp: absoluteTimestamp,
             showPlatformLogo: showPlatformLogo,
             timelineDisplayMode: timelineDisplayMode,
+            galleryContentDisplay: galleryContentDisplay,
             aiConfig: TimelineAppearance.AiConfig(
                 translation: aiConfig.translation,
                 tldr: aiConfig.tldr,
@@ -221,6 +222,7 @@ private extension TimelineAppearance {
             absoluteTimestamp: absoluteTimestamp,
             showPlatformLogo: showPlatformLogo,
             timelineDisplayMode: timelineDisplayMode,
+            galleryContentDisplay: galleryContentDisplay,
             aiConfig: TimelineAppearance.AiConfig(
                 translation: aiConfig.translation,
                 tldr: aiConfig.tldr,

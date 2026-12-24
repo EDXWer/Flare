@@ -66,6 +66,7 @@ private extension TimelineAppearance {
             absoluteTimestamp: absoluteTimestamp,
             showPlatformLogo: showPlatformLogo,
             timelineDisplayMode: timelineDisplayMode,
+            galleryContentDisplay: galleryContentDisplay,
             aiConfig: TimelineAppearance.AiConfig(
                 translation: true,
                 tldr: appSettings.aiConfig.tldr,

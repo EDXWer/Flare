@@ -858,6 +858,10 @@ final class UIGalleryTimelineController: UIViewController, UICollectionViewDeleg
             String(renderHash),
             String(scaledWidth),
             appearance.showMedia ? "media" : "text",
+            appearance.galleryContentDisplayID,
+            appearance.expandContentWarning ? "cw-open" : "cw-closed",
+            appearance.postLineSpacing.name,
+            appearance.showOriginalWithTranslation ? "bilingual" : "single",
             appearance.avatarShapeID,
             appearance.preferredContentSizeCategoryID,
         ].joined(separator: "|")
@@ -1193,6 +1197,7 @@ private final class GalleryPostTileUIView: UIView, UIGestureRecognizerDelegate {
     private let userName = RichTextUIView()
     private var avatarSizeConstraints: [NSLayoutConstraint] = []
     private var imageAspectConstraint: NSLayoutConstraint?
+    private var textStackBottomConstraint: NSLayoutConstraint?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -1253,11 +1258,13 @@ private final class GalleryPostTileUIView: UIView, UIGestureRecognizerDelegate {
         textStack.addArrangedSubview(bilingualDivider)
         textStack.addArrangedSubview(bodyTranslationText)
         textContainer.addSubview(textStack)
+        let bottomConstraint = textStack.bottomAnchor.constraint(equalTo: textContainer.bottomAnchor, constant: -8)
+        textStackBottomConstraint = bottomConstraint
         NSLayoutConstraint.activate([
             textStack.topAnchor.constraint(equalTo: textContainer.topAnchor, constant: 8),
             textStack.leadingAnchor.constraint(equalTo: textContainer.leadingAnchor, constant: 8),
             textStack.trailingAnchor.constraint(equalTo: textContainer.trailingAnchor, constant: -8),
-            textStack.bottomAnchor.constraint(equalTo: textContainer.bottomAnchor, constant: -8),
+            bottomConstraint,
         ])
         stack.addArrangedSubview(textContainer)
 
@@ -1330,10 +1337,12 @@ private final class GalleryPostTileUIView: UIView, UIGestureRecognizerDelegate {
         imageAspectConstraint?.isActive = false
         imageAspectConstraint = nil
 
+        var hasMedia = false
         if appearance.showMedia, let media = post.images.first {
             let preview = previewURL(for: media)
             mediaPreviewURL = preview
             if let preview {
+                hasMedia = true
                 imageView.isHidden = false
                 playBadgeBackground.isHidden = !isVideo(media)
                 if loadsRemoteImages {
@@ -1343,24 +1352,29 @@ private final class GalleryPostTileUIView: UIView, UIGestureRecognizerDelegate {
                 imageAspectConstraint = imageView.heightAnchor.constraint(equalTo: imageView.widthAnchor, multiplier: 1 / ratio)
                 imageAspectConstraint?.isActive = true
             }
-        } else {
-            let contents: [UiRichText] = if post.translationDisplayState == .translated,
-                                            let translation = post.content.translation {
-                appearance.showOriginalWithTranslation ? [post.content.original, translation] : [translation]
-            } else {
-                [post.content.original]
-            }
-            if contents.contains(where: { !$0.isEmpty }) {
-                let nonEmptyContents = contents.filter { !$0.isEmpty }
+        }
+
+        let showText = !hasMedia || appearance.galleryContentDisplay.resolve(preferred: post.preferredShowGalleryContent)
+        if showText {
+            let nonEmptyContents = resolveGalleryPostTextContent(
+                post: post,
+                showOriginalWithTranslation: appearance.showOriginalWithTranslation,
+                expandContentWarning: appearance.expandContentWarning
+            )
+            if !nonEmptyContents.isEmpty {
                 let isBilingual = nonEmptyContents.count > 1
+                let lineLimit = hasMedia ? 2 : 5
                 textContainer.isHidden = false
+                textStackBottomConstraint?.constant = hasMedia ? -4 : -8
                 textStack.spacing = isBilingual ? BilingualStyleMetrics.spacing : 4
+                bodyText.lineLimit = lineLimit
                 bodyText.baseTextStyle = isBilingual ? .footnote : .subheadline
                 bodyText.baseTextColor = isBilingual ? .flarePostSecondaryLabel : .flarePostLabel
                 bodyText.lineSpacing = appearance.postLineSpacing.richTextLineSpacing(fontSize: bodyText.baseFont.pointSize)
                 bodyText.text = nonEmptyContents[0]
                 if isBilingual {
                     bilingualDivider.isHidden = false
+                    bodyTranslationText.lineLimit = lineLimit
                     bodyTranslationText.baseTextStyle = .subheadline
                     bodyTranslationText.baseTextColor = .flarePostLabel
                     bodyTranslationText.lineSpacing = appearance.postLineSpacing.richTextLineSpacing(
@@ -1538,8 +1552,13 @@ private final class GalleryFeedTileUIView: UIView {
         imageAspectConstraint?.isActive = false
         imageAspectConstraint = nil
         textStack.isHidden = true
+        titleLabel.text = nil
+        titleLabel.isHidden = true
+        descriptionLabel.text = nil
+        descriptionLabel.isHidden = true
 
-        if appearance.showMedia, let media = feed.media {
+        let hasMedia = appearance.showMedia && feed.media != nil
+        if hasMedia, let media = feed.media {
             imageView.isHidden = false
             if loadsRemoteImages {
                 imageView.set(media: media)
@@ -1547,14 +1566,43 @@ private final class GalleryFeedTileUIView: UIView {
             let ratio = max(CGFloat(media.aspectRatio), 0.3)
             imageAspectConstraint = imageView.heightAnchor.constraint(equalTo: imageView.widthAnchor, multiplier: 1 / ratio)
             imageAspectConstraint?.isActive = true
-        } else {
-            let title = feed.title
-            let description = feed.description_
-            titleLabel.text = title
-            titleLabel.isHidden = title?.isEmpty ?? true
-            descriptionLabel.text = description
-            descriptionLabel.isHidden = description?.isEmpty ?? true
-            textStack.isHidden = titleLabel.isHidden && descriptionLabel.isHidden
+        }
+
+        let showText = !hasMedia || appearance.galleryContentDisplay.resolve(preferred: feed.preferredShowGalleryContent)
+        textStack.directionalLayoutMargins = NSDirectionalEdgeInsets(
+            top: 8,
+            leading: 8,
+            bottom: hasMedia ? 4 : 8,
+            trailing: 8
+        )
+        if hasMedia && showText {
+            if let mediaText = resolveGalleryFeedMediaText(
+                feed: feed,
+                showOriginalWithTranslation: appearance.showOriginalWithTranslation
+            ) {
+                if mediaText.isTitle {
+                    titleLabel.numberOfLines = 2
+                    titleLabel.text = mediaText.text
+                    titleLabel.isHidden = false
+                } else {
+                    descriptionLabel.numberOfLines = 2
+                    descriptionLabel.text = mediaText.text
+                    descriptionLabel.isHidden = false
+                }
+                textStack.isHidden = false
+            }
+        } else if !hasMedia {
+            let title = feed.visibleTitle(showOriginal: appearance.showOriginalWithTranslation)
+            let description = feed.visibleDescription(showOriginal: appearance.showOriginalWithTranslation)
+            let hasTitle = !(title?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+            let hasDescription = !(description?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+            titleLabel.numberOfLines = 2
+            titleLabel.text = hasTitle ? title : nil
+            titleLabel.isHidden = !hasTitle
+            descriptionLabel.numberOfLines = 3
+            descriptionLabel.text = hasDescription ? description : nil
+            descriptionLabel.isHidden = !hasDescription
+            textStack.isHidden = !hasTitle && !hasDescription
         }
 
         if let icon = feed.source.icon, !icon.isEmpty {

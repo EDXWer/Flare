@@ -219,6 +219,8 @@ private struct TimelinePagingRows: @MainActor RandomAccessCollection {
 public struct TimelineGalleryItemView: View {
     @Environment(\.openURL) private var openURL
     @Environment(\.timelineAppearance.showMedia) private var showMedia
+    @Environment(\.timelineAppearance.galleryContentDisplay) private var galleryContentDisplay
+    @Environment(\.timelineAppearance.expandContentWarning) private var expandContentWarning
     @Environment(\.timelineAppearance.showSensitiveContent) private var showSensitiveContent
     @Environment(\.translateConfig) private var translateConfig
     @Environment(\.timelineMediaOpenAction) private var timelineMediaOpenAction
@@ -271,14 +273,18 @@ public struct TimelineGalleryItemView: View {
 
     @ViewBuilder
     private func postTile(_ post: UiTimelineV2.Post) -> some View {
-        let contents: [UiRichText] = if post.translationDisplayState == .translated,
-                                        let translation = post.content.translation {
-            translateConfig.showOriginalWithTranslation ? [post.content.original, translation] : [translation]
-        } else {
-            [post.content.original]
-        }
+        let hasMedia = showMedia && post.images.first != nil
+        let showText = !hasMedia || galleryContentDisplay.resolve(preferred: post.preferredShowGalleryContent)
+        let contents = showText
+            ? resolveGalleryPostTextContent(
+                post: post,
+                showOriginalWithTranslation: translateConfig.showOriginalWithTranslation,
+                expandContentWarning: expandContentWarning
+            )
+            : []
+        let isBilingual = contents.count > 1
         VStack(alignment: .leading, spacing: 0) {
-            if showMedia, let media = post.images.first {
+            if hasMedia, let media = post.images.first {
                 MediaView(data: media, allowsAutoplay: !post.sensitive || showSensitiveContent)
                     .aspectRatio(CGFloat(max(media.aspectRatio ?? 1, 0.3)), contentMode: .fit)
                     .clipped()
@@ -287,22 +293,33 @@ public struct TimelineGalleryItemView: View {
                             handleMediaTap(post: post, media: media)
                         }
                     )
-            } else if contents.contains(where: { !$0.isEmpty }) {
-                VStack(alignment: .leading, spacing: 4) {
-                    ForEach(Array(contents.enumerated()), id: \.offset) { _, content in
-                        if !content.isEmpty {
-                            RichText(text: content)
-                                .font(.subheadline)
-                                #if os(iOS)
-                                .postRichTextLineSpacing(fontSize: 15, relativeTo: .subheadline)
-                                #else
-                                .lineSpacing(1)
-                                #endif
-                                .lineLimit(5)
+            }
+            if showText && !contents.isEmpty {
+                VStack(alignment: .leading, spacing: isBilingual ? BilingualStyleMetrics.spacing : 4) {
+                    ForEach(Array(contents.enumerated()), id: \.offset) { index, content in
+                        let isOriginalInBilingual = isBilingual && index == 0
+                        RichText(text: content)
+                            .font(isOriginalInBilingual ? .footnote : .subheadline)
+                            #if os(iOS)
+                            .postRichTextLineSpacing(
+                                fontSize: isOriginalInBilingual ? 13 : 15,
+                                relativeTo: isOriginalInBilingual ? .footnote : .subheadline
+                            )
+                            #else
+                            .lineSpacing(1)
+                            #endif
+                            .lineLimit(hasMedia ? 2 : 5)
+                            .if(isOriginalInBilingual) { view in
+                                view.bilingualOriginalStyle()
+                            }
+                        if isOriginalInBilingual {
+                            BilingualDividerView()
                         }
                     }
                 }
-                .padding(8)
+                .padding(.top, 8)
+                .padding(.horizontal, 8)
+                .padding(.bottom, hasMedia ? 4 : 8)
             }
 
             if let user = post.user {
@@ -344,27 +361,57 @@ public struct TimelineGalleryItemView: View {
 
     @ViewBuilder
     private func feedTile(_ feed: UiTimelineV2.Feed) -> some View {
+        let hasMedia = showMedia && feed.media != nil
+        let showText = !hasMedia || galleryContentDisplay.resolve(preferred: feed.preferredShowGalleryContent)
         VStack(alignment: .leading, spacing: 0) {
-            if showMedia, let media = feed.media {
+            if hasMedia, let media = feed.media {
                 NetworkImage(data: media)
                     .aspectRatio(CGFloat(max(media.aspectRatio, 0.3)), contentMode: .fit)
                     .clipped()
-            } else {
-                VStack(alignment: .leading, spacing: 4) {
-                    if let title = feed.title, !title.isEmpty {
-                        Text(title)
+            }
+            if hasMedia && showText,
+               let mediaText = resolveGalleryFeedMediaText(
+                   feed: feed,
+                   showOriginalWithTranslation: translateConfig.showOriginalWithTranslation
+               ) {
+                Group {
+                    if mediaText.isTitle {
+                        Text(mediaText.text)
                             .flarePrimaryText()
                             .font(.subheadline.weight(.semibold))
-                            .lineLimit(3)
-                    }
-                    if let description = feed.description_, !description.isEmpty {
-                        Text(description)
+                            .lineLimit(2)
+                    } else {
+                        Text(mediaText.text)
                             .font(.caption)
                             .flareSecondaryText()
-                            .lineLimit(4)
+                            .lineLimit(2)
                     }
                 }
-                .padding(8)
+                .padding(.top, 8)
+                .padding(.horizontal, 8)
+                .padding(.bottom, 4)
+            } else if !hasMedia {
+                let title = feed.visibleTitle(showOriginal: translateConfig.showOriginalWithTranslation)
+                let description = feed.visibleDescription(showOriginal: translateConfig.showOriginalWithTranslation)
+                let hasTitle = !(title?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+                let hasDescription = !(description?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+                if hasTitle || hasDescription {
+                    VStack(alignment: .leading, spacing: 4) {
+                        if hasTitle, let title {
+                            Text(title)
+                                .flarePrimaryText()
+                                .font(.subheadline.weight(.semibold))
+                                .lineLimit(3)
+                        }
+                        if hasDescription, let description {
+                            Text(description)
+                                .font(.caption)
+                                .flareSecondaryText()
+                                .lineLimit(4)
+                        }
+                    }
+                    .padding(8)
+                }
             }
 
             HStack(spacing: 6) {

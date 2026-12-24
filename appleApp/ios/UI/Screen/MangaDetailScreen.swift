@@ -1147,6 +1147,7 @@ private extension TimelineAppearance {
             absoluteTimestamp: absoluteTimestamp,
             showPlatformLogo: showPlatformLogo,
             timelineDisplayMode: .card,
+            galleryContentDisplay: galleryContentDisplay,
             aiConfig: aiConfig,
             lineLimit: lineLimit,
             showTranslateButton: showTranslateButton

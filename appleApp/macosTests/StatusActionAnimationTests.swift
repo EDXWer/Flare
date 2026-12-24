@@ -101,6 +101,7 @@ final class MacStatusActionAnimationTests: XCTestCase {
                 absoluteTimestamp: false,
                 showPlatformLogo: true,
                 timelineDisplayMode: .plain,
+                galleryContentDisplay: base.galleryContentDisplay,
                 aiConfig: TimelineAppearance.AiConfig(translation: true, tldr: false, agent: agent, showOriginalWithTranslation: false),
                 lineLimit: base.lineLimit,
                 showTranslateButton: true
@@ -558,6 +559,7 @@ final class MacStatusActionAnimationTests: XCTestCase {
                 card: nil, createdAt: source.createdAt, emojiReactions: [], sourceChannel: nil, visibility: nil,
                 replyToHandle: nil, references: [], clickEvent: ClickEventNoop.shared, mediaClickPolicy: .openStatusMedia,
                 accountType: source.accountType, itemKey: id, pluginId: nil, authorSubtitleInternal: nil, communityNote: nil, preferredMediaLayout: .grid,
+                preferredShowGalleryContent: false,
                 pluginWidgets: cards, translationBar: nil, detectedSourceLanguage: nil, translationSuppressed: false, canTriggerTranslation: true
             )
             return StatusView(data: post, isClickable: false, maxLine: 1, forceHideActions: true).frame(width: 320, alignment: .leading)
@@ -700,6 +702,7 @@ final class MacStatusActionAnimationTests: XCTestCase {
             references: [], clickEvent: clickEvent, mediaClickPolicy: .openStatusMedia,
             accountType: AccountType.Guest.shared, itemKey: id, pluginId: nil, authorSubtitleInternal: nil, communityNote: nil,
             preferredMediaLayout: preferredMediaLayout,
+            preferredShowGalleryContent: false,
             pluginWidgets: [], translationBar: nil, detectedSourceLanguage: nil, translationSuppressed: false, canTriggerTranslation: true)
     }
 
