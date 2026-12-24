@@ -439,6 +439,7 @@ final class ArticleScrollStabilityTests: XCTestCase {
             authorSubtitleInternal: nil,
             communityNote: nil,
             preferredMediaLayout: .grid,
+            preferredShowGalleryContent: false,
             pluginWidgets: [],
             translationBar: nil,
             detectedSourceLanguage: nil,
