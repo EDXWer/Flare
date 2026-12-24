@@ -252,20 +252,22 @@ internal fun ComposeScreen(
             keyboardController?.hide()
         }
     }
-    val cwEnabledKey =
-        when (val cw = state.contentWarningState) {
-            is UiState.Success -> cw.data.enabled
-            is UiState.Error -> false
-            is UiState.Loading -> null
-        }
-    LaunchedEffect(cwEnabledKey) {
-        val cwEnabled = cwEnabledKey ?: return@LaunchedEffect
-        if (overlayHost != null && overlayHost.isEnterTransitionRunning) {
+    val hostedByOverlay = remember(overlayHost) { overlayHost?.overlayContent != null }
+    val cwEnabled = state.contentWarningState.takeSuccess()?.enabled == true
+    LaunchedEffect(cwEnabled) {
+        if (hostedByOverlay && overlayHost != null && !overlayHost.isInputFocusReady && !overlayHost.isDismissing) {
             withTimeoutOrNull(1_500L) {
-                snapshotFlow { overlayHost.isEnterTransitionRunning }.first { running -> !running }
+                snapshotFlow {
+                    overlayHost.isInputFocusReady ||
+                        overlayHost.isDismissing ||
+                        overlayHost.overlayContent == null
+                }.first { it }
             }
         }
-        if (isClosing || showCloseConfirmDialog || overlayHost?.isDismissing == true) {
+        if (isClosing ||
+            showCloseConfirmDialog ||
+            (hostedByOverlay && (overlayHost?.isDismissing == true || overlayHost?.isInputFocusReady != true))
+        ) {
             return@LaunchedEffect
         }
         if (cwEnabled) {

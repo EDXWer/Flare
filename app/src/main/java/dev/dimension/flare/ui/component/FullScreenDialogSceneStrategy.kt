@@ -78,7 +78,7 @@ private data class InsetRoundedRectShape(
     val top: Float,
     val right: Float,
     val bottom: Float,
-    val cornerRadius: Float,
+    val cornerRadii: DisplayCornerRadii,
 ) : Shape {
     override fun createOutline(
         size: Size,
@@ -87,18 +87,69 @@ private data class InsetRoundedRectShape(
     ): Outline {
         val clampedRight = right.coerceAtLeast(left)
         val clampedBottom = bottom.coerceAtLeast(top)
-        val maxRadius = minOf(clampedRight - left, clampedBottom - top) * 0.5f
-        val safeRadius = cornerRadius.coerceIn(0f, maxRadius.coerceAtLeast(0f))
+        val maxRadius = (minOf(clampedRight - left, clampedBottom - top) * 0.5f).coerceAtLeast(0f)
+
+        fun safeCorner(radius: Float): CornerRadius {
+            val clamped = radius.coerceIn(0f, maxRadius)
+            return CornerRadius(clamped, clamped)
+        }
+
         return Outline.Rounded(
             RoundRect(
                 left = left,
                 top = top,
                 right = clampedRight,
                 bottom = clampedBottom,
-                cornerRadius = CornerRadius(safeRadius, safeRadius),
+                topLeftCornerRadius = safeCorner(cornerRadii.topLeft),
+                topRightCornerRadius = safeCorner(cornerRadii.topRight),
+                bottomRightCornerRadius = safeCorner(cornerRadii.bottomRight),
+                bottomLeftCornerRadius = safeCorner(cornerRadii.bottomLeft),
             ),
         )
     }
+}
+
+internal fun computeFabExpandCornerRadii(
+    fabCornerPx: Float,
+    midFlightCornerPx: Float,
+    screenCorners: DisplayCornerRadii,
+    progress: Float,
+): DisplayCornerRadii {
+    val p = progress.coerceIn(0f, 1f)
+
+    fun resolveCorner(targetPx: Float): Float =
+        if (targetPx > 0f) {
+            lerp(fabCornerPx, targetPx, p)
+        } else {
+            val midCorner = minOf(fabCornerPx, midFlightCornerPx)
+            if (p <= 0.55f) {
+                lerp(fabCornerPx, midCorner, p / 0.55f)
+            } else {
+                lerp(midCorner, 0f, ((p - 0.55f) / 0.45f).coerceIn(0f, 1f))
+            }
+        }
+
+    return DisplayCornerRadii(
+        topLeft = resolveCorner(screenCorners.topLeft),
+        topRight = resolveCorner(screenCorners.topRight),
+        bottomRight = resolveCorner(screenCorners.bottomRight),
+        bottomLeft = resolveCorner(screenCorners.bottomLeft),
+    )
+}
+
+internal fun computeDismissCornerRadii(
+    fallbackTopCornerPx: Float,
+    screenCorners: DisplayCornerRadii,
+    detachProgress: Float,
+): DisplayCornerRadii {
+    val detachT = detachProgress.coerceIn(0f, 1f)
+    val fallbackTop = lerp(0f, fallbackTopCornerPx, detachT)
+    return DisplayCornerRadii(
+        topLeft = if (screenCorners.topLeft > 0f) screenCorners.topLeft else fallbackTop,
+        topRight = if (screenCorners.topRight > 0f) screenCorners.topRight else fallbackTop,
+        bottomRight = screenCorners.bottomRight,
+        bottomLeft = screenCorners.bottomLeft,
+    )
 }
 
 private fun computeFabRevealRect(
@@ -134,6 +185,7 @@ private class FullScreenDialogScene<T : Any>(
     // M3 Emphasized enter clock begins (prevents skipping the FAB takeoff frames).
     private val visibleState = MutableTransitionState(false)
     private val dismissRequestedState = mutableStateOf(false)
+    private val inputFocusReadyState = mutableStateOf(false)
     private var isOverlayAttached by mutableStateOf(false)
 
     override val content: @Composable (() -> Unit) = {
@@ -270,6 +322,30 @@ private class FullScreenDialogScene<T : Any>(
                     ) { visible ->
                         if (visible) 1f else 0f
                     }
+                    LaunchedEffect(this, hasCompactFabReveal) {
+                        if (inputFocusReadyState.value) return@LaunchedEffect
+                        if (hasCompactFabReveal) {
+                            // Wait past the 0..70ms FAB takeoff & pen-icon dissolve so IME IPC
+                            // doesn't drop takeoff frames, then let the keyboard rise in parallel
+                            // with the rest of the 450ms M3 Emphasized container transform.
+                            snapshotFlow {
+                                dismissRequestedState.value ||
+                                    (visibleState.targetState && (fabRevealContentAlpha > 0f || visibleState.isIdle))
+                            }.first { it }
+                        } else {
+                            // Wait for frame 0 cold composition to settle and the enter transition
+                            // clock to kick off, then open the keyboard in lockstep with the dialog.
+                            snapshotFlow {
+                                dismissRequestedState.value || visibleState.targetState
+                            }.first { it }
+                            if (!dismissRequestedState.value) {
+                                withFrameNanos { }
+                            }
+                        }
+                        if (!dismissRequestedState.value) {
+                            inputFocusReadyState.value = true
+                        }
+                    }
                     val fabSurfaceBlend by dialogTransition.animateFloat(
                         transitionSpec = {
                             if (targetState) {
@@ -339,6 +415,11 @@ private class FullScreenDialogScene<T : Any>(
 
                         if (isCompact) {
                             val isFabExpanding = hasCompactFabReveal && !isDismissing && motionProgress < 0.999f
+                            val screenCorners = LocalDisplayCornerRadii.current ?: rememberDisplayCornerRadii()
+                            val screenCornerShape =
+                                remember(screenCorners, density) {
+                                    screenCorners.toShape(density)
+                                }
                             val fabCornerPx =
                                 with(density) { (capturedFabAnchor?.cornerRadius ?: 28.dp).toPx() }
                             val midFlightCornerPx = with(density) { 24.dp.toPx() }
@@ -350,9 +431,10 @@ private class FullScreenDialogScene<T : Any>(
                                     Modifier
                                         .fillMaxSize()
                                         .graphicsLayer {
+                                            val p = motionProgress.coerceIn(0f, 1f)
+                                            val isModalOpening = !hasCompactFabReveal && !isDismissing && p < 0.999f
                                             when {
                                                 isFabExpanding -> {
-                                                    val p = motionProgress.coerceIn(0f, 1f)
                                                     val revealRect =
                                                         computeFabRevealRect(
                                                             anchor = capturedFabAnchor,
@@ -360,18 +442,16 @@ private class FullScreenDialogScene<T : Any>(
                                                             containerSize = size,
                                                             progress = p,
                                                         )
-                                                    val midCorner = minOf(fabCornerPx, midFlightCornerPx)
-                                                    val radius =
-                                                        if (p <= 0.55f) {
-                                                            lerp(fabCornerPx, midCorner, p / 0.55f)
-                                                        } else {
-                                                            lerp(
-                                                                midCorner,
-                                                                0f,
-                                                                ((p - 0.55f) / 0.45f).coerceIn(0f, 1f),
-                                                            )
-                                                        }
+                                                    val corners =
+                                                        computeFabExpandCornerRadii(
+                                                            fabCornerPx = fabCornerPx,
+                                                            midFlightCornerPx = midFlightCornerPx,
+                                                            screenCorners = screenCorners,
+                                                            progress = p,
+                                                        )
                                                     val shadowFadeT = ((p - 0.70f) / 0.30f).coerceIn(0f, 1f)
+                                                    translationY = 0f
+                                                    alpha = 1f
                                                     shadowElevation = lerp(fabShadowElevationPx, 0f, shadowFadeT)
                                                     shape =
                                                         InsetRoundedRectShape(
@@ -379,40 +459,58 @@ private class FullScreenDialogScene<T : Any>(
                                                             top = revealRect.top,
                                                             right = revealRect.right,
                                                             bottom = revealRect.bottom,
-                                                            cornerRadius = radius,
+                                                            cornerRadii = corners,
                                                         )
                                                     clip = true
                                                 }
 
                                                 // Official M3 close (GM3_Dialogs_Guidelines_26): slide cleanly downward off screen
-                                                // with subtle top corner + elevation lift for clear light-mode separation.
+                                                // aligned to physical display corners (or subtle top-corner lift on flat displays)
+                                                // with elevation lift for clear light-mode separation.
                                                 isDismissing -> {
-                                                    val dismissProgress = (1f - motionProgress).coerceIn(0f, 1f)
+                                                    val dismissProgress = (1f - p).coerceIn(0f, 1f)
                                                     val detachT = (dismissProgress / 0.20f).coerceIn(0f, 1f)
-                                                    val topRadius = lerp(0f, dismissTopCornerPx, detachT)
                                                     translationY = dismissProgress * size.height
+                                                    alpha = 1f
                                                     shadowElevation = lerp(0f, dismissShadowElevationPx, detachT)
                                                     shape =
-                                                        InsetRoundedRectShape(
-                                                            left = 0f,
-                                                            top = 0f,
-                                                            right = size.width,
-                                                            bottom = size.height,
-                                                            cornerRadius = topRadius,
-                                                        )
+                                                        if (screenCorners.topLeft > 0f && screenCorners.topRight > 0f) {
+                                                            screenCornerShape
+                                                        } else {
+                                                            InsetRoundedRectShape(
+                                                                left = 0f,
+                                                                top = 0f,
+                                                                right = size.width,
+                                                                bottom = size.height,
+                                                                cornerRadii =
+                                                                    computeDismissCornerRadii(
+                                                                        fallbackTopCornerPx = dismissTopCornerPx,
+                                                                        screenCorners = screenCorners,
+                                                                        detachProgress = detachT,
+                                                                    ),
+                                                            )
+                                                        }
                                                     clip = true
                                                 }
 
-                                                // Non-FAB full-screen modal open (Reply / Quote / Draft): clean vertical slide-up + fade.
-                                                !hasCompactFabReveal -> {
-                                                    translationY = (1f - motionProgress) * (size.height * 0.12f)
+                                                // Non-FAB full-screen modal open (Reply / Quote / Draft): clean vertical slide-up + fade
+                                                // aligned to physical display corners while in motion.
+                                                isModalOpening -> {
+                                                    translationY = (1f - p) * (size.height * 0.12f)
                                                     alpha = modalFadeAlpha
-                                                    shape = RectangleShape
-                                                    clip = false
+                                                    if (screenCorners.hasAnyRadius) {
+                                                        shape = screenCornerShape
+                                                        clip = true
+                                                    } else {
+                                                        shape = RectangleShape
+                                                        clip = false
+                                                    }
                                                     shadowElevation = 0f
                                                 }
 
                                                 else -> {
+                                                    translationY = 0f
+                                                    alpha = 1f
                                                     shape = RectangleShape
                                                     clip = false
                                                     shadowElevation = 0f
@@ -566,6 +664,7 @@ private class FullScreenDialogScene<T : Any>(
                     sharedBoundsKey = properties.sharedBoundsKey,
                     visibleState = visibleState,
                     dismissRequested = dismissRequestedState,
+                    inputFocusReady = inputFocusReadyState,
                 )
                 onDispose {
                     overlayHost.clearIfMatches(overlayComposable)

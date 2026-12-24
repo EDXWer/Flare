@@ -1,9 +1,13 @@
 package dev.dimension.flare.ui.component
 
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
 import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.scene.OverlayScene
 import androidx.navigation3.scene.SceneStrategyScope
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -165,5 +169,142 @@ class FullScreenDialogSceneStrategyTest {
             assertTrue("Expected monotonic curve at $i: $y >= $prev", y >= prev)
             prev = y
         }
+    }
+
+    @Test
+    fun overlayHostInputFocusReadyFollowsReadyFlagAndBlocksOnDismiss() {
+        val host = FullScreenDialogOverlayHost()
+        assertFalse(host.isInputFocusReady)
+
+        val overlayContent: @Composable () -> Unit = {}
+        val visibleState = MutableTransitionState(false)
+        val dismissRequested = mutableStateOf(false)
+        val inputFocusReady = mutableStateOf(false)
+        host.show(
+            content = overlayContent,
+            sharedBoundsKey = COMPOSE_FAB_SHARED_KEY,
+            visibleState = visibleState,
+            dismissRequested = dismissRequested,
+            inputFocusReady = inputFocusReady,
+        )
+
+        assertFalse(host.isInputFocusReady)
+
+        // Focus unlocks mid-transition as soon as the scene marks inputFocusReady = true,
+        // without waiting for visibleState.isIdle.
+        visibleState.targetState = true
+        inputFocusReady.value = true
+        assertFalse(visibleState.isIdle)
+        assertTrue(host.isInputFocusReady)
+
+        // Dismissing immediately revokes focus readiness.
+        dismissRequested.value = true
+        assertTrue(host.isDismissing)
+        assertFalse(host.isInputFocusReady)
+
+        // Clearing the overlay on teardown must keep inputFocusReady = false so a cancelling
+        // frame-0 compose cannot flash focus before disposal.
+        host.clearIfMatches(overlayContent)
+        assertFalse(host.isInputFocusReady)
+    }
+
+    @Test
+    fun fabExpandCornersInterpolateFromFabToDisplayCorners() {
+        val screenCorners =
+            DisplayCornerRadii(
+                topLeft = 96f,
+                topRight = 96f,
+                bottomRight = 120f,
+                bottomLeft = 120f,
+            )
+
+        val start =
+            computeFabExpandCornerRadii(
+                fabCornerPx = 56f,
+                midFlightCornerPx = 48f,
+                screenCorners = screenCorners,
+                progress = 0f,
+            )
+        assertEquals(DisplayCornerRadii(56f, 56f, 56f, 56f), start)
+
+        val mid =
+            computeFabExpandCornerRadii(
+                fabCornerPx = 56f,
+                midFlightCornerPx = 48f,
+                screenCorners = screenCorners,
+                progress = 0.5f,
+            )
+        assertEquals(76f, mid.topLeft, 1e-3f)
+        assertEquals(76f, mid.topRight, 1e-3f)
+        assertEquals(88f, mid.bottomRight, 1e-3f)
+        assertEquals(88f, mid.bottomLeft, 1e-3f)
+
+        val end =
+            computeFabExpandCornerRadii(
+                fabCornerPx = 56f,
+                midFlightCornerPx = 48f,
+                screenCorners = screenCorners,
+                progress = 1f,
+            )
+        assertEquals(screenCorners, end)
+    }
+
+    @Test
+    fun fabExpandCornersUseFlatFallbackCurveWhenDisplayHasSquareCorners() {
+        val mid =
+            computeFabExpandCornerRadii(
+                fabCornerPx = 56f,
+                midFlightCornerPx = 48f,
+                screenCorners = DisplayCornerRadii.Zero,
+                progress = 0.55f,
+            )
+        assertEquals(48f, mid.topLeft, 1e-3f)
+        assertEquals(48f, mid.bottomRight, 1e-3f)
+
+        val end =
+            computeFabExpandCornerRadii(
+                fabCornerPx = 56f,
+                midFlightCornerPx = 48f,
+                screenCorners = DisplayCornerRadii.Zero,
+                progress = 1f,
+            )
+        assertEquals(DisplayCornerRadii.Zero, end)
+    }
+
+    @Test
+    fun dismissCornersPreserveDisplayCornersAndFallbackOnFlatDisplay() {
+        val screenCorners =
+            DisplayCornerRadii(
+                topLeft = 96f,
+                topRight = 96f,
+                bottomRight = 112f,
+                bottomLeft = 112f,
+            )
+
+        // Rounded displays start immediately at physical bezel corners (zero snap at detach = 0).
+        val roundedStart =
+            computeDismissCornerRadii(
+                fallbackTopCornerPx = 40f,
+                screenCorners = screenCorners,
+                detachProgress = 0f,
+            )
+        assertEquals(screenCorners, roundedStart)
+
+        // Flat displays smoothly lift top corners from 0 -> fallbackTopCornerPx.
+        val flatStart =
+            computeDismissCornerRadii(
+                fallbackTopCornerPx = 40f,
+                screenCorners = DisplayCornerRadii.Zero,
+                detachProgress = 0f,
+            )
+        assertEquals(DisplayCornerRadii.Zero, flatStart)
+
+        val flatDetached =
+            computeDismissCornerRadii(
+                fallbackTopCornerPx = 40f,
+                screenCorners = DisplayCornerRadii.Zero,
+                detachProgress = 1f,
+            )
+        assertEquals(DisplayCornerRadii(topLeft = 40f, topRight = 40f, bottomRight = 0f, bottomLeft = 0f), flatDetached)
     }
 }

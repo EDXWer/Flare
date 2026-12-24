@@ -6,6 +6,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -31,17 +32,23 @@ import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.adaptive.navigationsuite.ExperimentalMaterial3AdaptiveNavigationSuiteApi
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
 import androidx.compose.material3.rememberWideNavigationRailState
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -54,6 +61,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -62,6 +70,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.runtime.NavKey
@@ -73,9 +82,11 @@ import dev.dimension.flare.model.MicroBlogKey
 import dev.dimension.flare.ui.component.AdaptiveFullScreenDialogScaffold
 import dev.dimension.flare.ui.component.AdaptiveFullScreenDialogTags
 import dev.dimension.flare.ui.component.COMPOSE_FAB_SHARED_KEY
+import dev.dimension.flare.ui.component.DisplayCornerRadii
 import dev.dimension.flare.ui.component.FullScreenDialogOverlayHost
 import dev.dimension.flare.ui.component.FullScreenDialogSceneStrategy
 import dev.dimension.flare.ui.component.LocalBottomBarShowing
+import dev.dimension.flare.ui.component.LocalDisplayCornerRadii
 import dev.dimension.flare.ui.component.LocalFullScreenDialogOverlayHost
 import dev.dimension.flare.ui.component.LocalGlobalAppearance
 import dev.dimension.flare.ui.component.LocalTimelineAppearance
@@ -84,6 +95,7 @@ import dev.dimension.flare.ui.component.composeFabAnchorModifier
 import dev.dimension.flare.ui.component.composeFabContainerTransformMetadata
 import dev.dimension.flare.ui.component.composeFabVisibilityEnter
 import dev.dimension.flare.ui.component.composeFabVisibilityExit
+import dev.dimension.flare.ui.component.composeModalDialogMetadata
 import dev.dimension.flare.ui.component.platform.LocalWindowSizeClass
 import dev.dimension.flare.ui.component.platform.WindowSizeClass
 import dev.dimension.flare.ui.component.rememberFullScreenDialogSceneStrategy
@@ -95,7 +107,9 @@ import dev.dimension.flare.ui.model.createSampleUser
 import dev.dimension.flare.ui.render.toUiPlainText
 import dev.dimension.flare.ui.route.AndroidNavDisplay
 import kotlinx.collections.immutable.toPersistentList
+import kotlinx.coroutines.flow.first
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -1101,6 +1115,336 @@ class AdaptiveComposeDialogTest {
             compose.mainClock.advanceTimeBy(600L)
             compose.onNodeWithTag("transform_body").assertDoesNotExist()
             compose.onNodeWithTag("compose_fab").assertIsDisplayed()
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
+    private data object ModalComposeKey : NavKey
+
+    private fun setOverlayNavContent(
+        backStack: MutableList<NavKey>,
+        windowSize: State<WindowSizeClass>,
+        hostSize: Dp? = null,
+        hostTag: String? = null,
+        displayCornersDp: Dp? = null,
+        showFab: Boolean = true,
+        homeContent: @Composable () -> Unit = { Box(Modifier.fillMaxSize()) },
+        composeContent: @Composable (FullScreenDialogOverlayHost) -> Unit,
+    ): FullScreenDialogOverlayHost {
+        lateinit var overlayHost: FullScreenDialogOverlayHost
+        compose.setContent {
+            val density = LocalDensity.current
+            val displayCorners =
+                displayCornersDp?.let { cornerDp ->
+                    val cornerPx = with(density) { cornerDp.toPx() }
+                    DisplayCornerRadii(
+                        topLeft = cornerPx,
+                        topRight = cornerPx,
+                        bottomRight = cornerPx,
+                        bottomLeft = cornerPx,
+                    )
+                }
+            MaterialExpressiveTheme {
+                CompositionLocalProvider(
+                    LocalWindowSizeClass provides windowSize.value,
+                    LocalDisplayCornerRadii provides displayCorners,
+                ) {
+                    val isCompact = windowSize.value == WindowSizeClass.Compact
+                    val strategy = rememberFullScreenDialogSceneStrategy<NavKey>()
+                    val host = remember { FullScreenDialogOverlayHost() }
+                    overlayHost = host
+                    val isCompactFabHidden = isCompact && host.isSharedBoundsTargetVisible(COMPOSE_FAB_SHARED_KEY)
+                    val provider =
+                        remember {
+                            { key: NavKey ->
+                                when (key) {
+                                    HomeKey -> {
+                                        NavEntry(key) { homeContent() }
+                                    }
+
+                                    ComposeKey -> {
+                                        NavEntry(key, metadata = composeFabContainerTransformMetadata()) {
+                                            composeContent(host)
+                                        }
+                                    }
+
+                                    ModalComposeKey -> {
+                                        NavEntry(key, metadata = composeModalDialogMetadata()) {
+                                            composeContent(host)
+                                        }
+                                    }
+
+                                    else -> {
+                                        error("Unexpected key: $key")
+                                    }
+                                }
+                            }
+                        }
+
+                    CompositionLocalProvider(LocalFullScreenDialogOverlayHost provides host) {
+                        val rootModifier =
+                            (if (hostSize != null) Modifier.size(hostSize) else Modifier.fillMaxSize())
+                                .let { base -> if (hostTag != null) base.testTag(hostTag) else base }
+                        Box(modifier = rootModifier) {
+                            AndroidNavDisplay(
+                                entries =
+                                    rememberDecoratedNavEntries(
+                                        backStack = backStack,
+                                        entryDecorators = listOf(rememberSaveableStateHolderNavEntryDecorator()),
+                                        entryProvider = provider,
+                                    ),
+                                sceneStrategies = remember(strategy) { listOf(strategy) },
+                                cornerShape = null,
+                                transitionSpec = { fadeIn() togetherWith fadeOut() },
+                                popTransitionSpec = { fadeIn() togetherWith fadeOut() },
+                                onBack = { backStack.removeLastOrNull() },
+                            )
+                            if (showFab) {
+                                AnimatedVisibility(
+                                    visible = !isCompactFabHidden,
+                                    enter = composeFabVisibilityEnter(),
+                                    exit = composeFabVisibilityExit(),
+                                ) {
+                                    FloatingActionButton(
+                                        onClick = { backStack.add(ComposeKey) },
+                                        modifier =
+                                            Modifier
+                                                .testTag("compose_fab")
+                                                .then(composeFabAnchorModifier(cornerRadius = 28.dp))
+                                                .size(56.dp),
+                                    ) {
+                                        Text("+")
+                                    }
+                                }
+                            }
+                            host.overlayContent?.invoke()
+                        }
+                    }
+                }
+            }
+        }
+        return overlayHost
+    }
+
+    private fun advanceUntilOverlayAttached(host: FullScreenDialogOverlayHost) {
+        var attached = false
+        for (frame in 1..6) {
+            compose.mainClock.advanceTimeByFrame()
+            if (host.overlayContent != null) {
+                attached = true
+                break
+            }
+        }
+        assertTrue("Expected overlay to attach within first few frames", attached)
+    }
+
+    @Test
+    fun inputFocusBecomesReadyDuringEnterTransitionInsteadOfWaitingForSettle() {
+        val windowSize = mutableStateOf(WindowSizeClass.Compact)
+        val backStack = mutableStateListOf<NavKey>(HomeKey)
+        var focusRequests = 0
+
+        val overlayHost =
+            setOverlayNavContent(
+                backStack = backStack,
+                windowSize = windowSize,
+            ) { host ->
+                val textFieldState = rememberTextFieldState()
+                val focusRequester = remember { FocusRequester() }
+                val hostedByOverlay = remember(host) { host.overlayContent != null }
+                LaunchedEffect(host) {
+                    if (hostedByOverlay && !host.isInputFocusReady && !host.isDismissing) {
+                        snapshotFlow {
+                            host.isInputFocusReady || host.isDismissing || host.overlayContent == null
+                        }.first { it }
+                    }
+                    if (!hostedByOverlay || (!host.isDismissing && host.isInputFocusReady)) {
+                        focusRequests++
+                        focusRequester.requestFocus()
+                    }
+                }
+                AdaptiveFullScreenDialogScaffold(
+                    title = { Text("Compose") },
+                    dismissContentDescription = "Close compose",
+                    onDismiss = { backStack.removeLastOrNull() },
+                    primaryAction = { Button(onClick = {}) { Text("Post") } },
+                ) {
+                    TextField(
+                        state = textFieldState,
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .focusRequester(focusRequester)
+                                .testTag("early_focus_field"),
+                    )
+                }
+            }
+
+        compose.mainClock.autoAdvance = false
+        try {
+            // 1) Compact FAB transform (450ms): stays deferred across the 0..70ms takeoff/pen-dissolve
+            // window, then unlocks focus well before the 450ms settle.
+            compose.onNodeWithTag("compose_fab").assertIsDisplayed().performClick()
+            advanceUntilOverlayAttached(overlayHost)
+            assertFalse("Expected focus deferred on attach frame", overlayHost.isInputFocusReady)
+
+            compose.mainClock.advanceTimeBy(48L)
+            assertFalse("Expected focus still deferred inside 0..70ms pen dissolve", overlayHost.isInputFocusReady)
+            assertEquals(0, focusRequests)
+
+            compose.mainClock.advanceTimeBy(120L)
+            assertTrue("Expected focus ready during FAB transform before 450ms settle", overlayHost.isInputFocusReady)
+            compose.onNodeWithTag("early_focus_field").assertIsFocused()
+
+            compose.onNodeWithContentDescription("Close compose").performClick()
+            compose.mainClock.advanceTimeByFrame()
+            assertFalse("Expected dismiss to clear inputFocusReady", overlayHost.isInputFocusReady)
+            compose.mainClock.advanceTimeBy(600L)
+
+            // 2) Mid-transition cancel before focus unlocks: must never request focus.
+            val requestsBeforeCancel = focusRequests
+            compose.onNodeWithTag("compose_fab").assertIsDisplayed().performClick()
+            advanceUntilOverlayAttached(overlayHost)
+            compose.mainClock.advanceTimeBy(32L)
+            assertFalse(overlayHost.isInputFocusReady)
+            compose.runOnIdle { backStack.removeLastOrNull() }
+            compose.mainClock.advanceTimeBy(600L)
+            assertEquals("Expected mid-transition cancel not to request focus", requestsBeforeCancel, focusRequests)
+
+            // 3) Compact non-FAB modal (320ms): unlocks focus immediately after takeoff frames (~80ms).
+            compose.runOnIdle { backStack.add(ModalComposeKey) }
+            advanceUntilOverlayAttached(overlayHost)
+            compose.mainClock.advanceTimeBy(80L)
+            assertTrue("Expected focus ready early during Compact non-FAB modal", overlayHost.isInputFocusReady)
+            compose.onNodeWithTag("early_focus_field").assertIsFocused()
+            compose.onNodeWithContentDescription("Close compose").performClick()
+            compose.mainClock.advanceTimeBy(600L)
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+
+        // 4) Expanded modal dialog (280ms): unlocks focus immediately after takeoff frames (~80ms).
+        compose.runOnIdle { windowSize.value = WindowSizeClass.Expanded }
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.onNodeWithTag("compose_fab").assertIsDisplayed().performClick()
+            advanceUntilOverlayAttached(overlayHost)
+            compose.mainClock.advanceTimeBy(80L)
+            assertTrue("Expected focus ready immediately after Expanded dialog takeoff", overlayHost.isInputFocusReady)
+            compose.onNodeWithTag("early_focus_field").assertIsFocused()
+            compose.onNodeWithContentDescription("Close compose").performClick()
+            compose.mainClock.advanceTimeBy(600L)
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
+    @Test
+    fun compactModalTransitionAlignsToDisplayCornersAndUnclipsWhenIdle() {
+        val backStack = mutableStateListOf<NavKey>(HomeKey)
+        val windowSize = mutableStateOf(WindowSizeClass.Compact)
+
+        setOverlayNavContent(
+            backStack = backStack,
+            windowSize = windowSize,
+            hostSize = 200.dp,
+            hostTag = "corner_align_host",
+            displayCornersDp = 44.dp,
+            showFab = false,
+            homeContent = { Box(Modifier.fillMaxSize().background(Color.Green)) },
+        ) {
+            Box(Modifier.fillMaxSize().background(Color.Red).testTag("red_compose_surface"))
+        }
+
+        fun assertTopEdgeRoundedCornerClipped(stage: String) {
+            val hostBounds = compose.onNodeWithTag("corner_align_host").fetchSemanticsNode().boundsInRoot
+            val surfaceBounds = compose.onNodeWithTag("red_compose_surface").fetchSemanticsNode().boundsInRoot
+            val pixels = compose.onNodeWithTag("corner_align_host").captureToImage().toPixelMap()
+            val surfaceTopY = (surfaceBounds.top - hostBounds.top).toInt().coerceIn(0, pixels.height - 6)
+            val sampleY = (surfaceTopY + 4).coerceAtMost(pixels.height - 1)
+            val midPixel = pixels[pixels.width / 2, sampleY]
+            val cornerPixel = pixels[4, sampleY]
+            assertTrue(
+                "$stage: expected top-edge midpoint inside shifted red sheet at y=$sampleY to be red, got $midPixel",
+                midPixel.red > 0.8f,
+            )
+            assertTrue(
+                "$stage: expected top-left corner at same y=$sampleY to be clipped by 44dp display corner, got $cornerPixel",
+                cornerPixel.red < 0.8f,
+            )
+        }
+
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.runOnIdle { backStack.add(ModalComposeKey) }
+            compose.mainClock.advanceTimeBy(180L)
+            compose.waitForIdle()
+            assertTopEdgeRoundedCornerClipped("open")
+
+            // Once settled (idle), full-screen compose unclips so system screenshots keep clean corners.
+            compose.mainClock.advanceTimeBy(500L)
+            compose.waitForIdle()
+            val idlePixels = compose.onNodeWithTag("corner_align_host").captureToImage().toPixelMap()
+            assertTrue(
+                "Expected idle top-left corner unclipped (red), got ${idlePixels[2, 2]}",
+                idlePixels[2, 2].red > 0.95f && idlePixels[2, 2].green < 0.05f,
+            )
+
+            // On dismiss, the top-left corner immediately stays aligned to 44dp display corners while sliding down.
+            compose.runOnIdle { backStack.removeLastOrNull() }
+            compose.mainClock.advanceTimeBy(48L)
+            compose.waitForIdle()
+            assertTopEdgeRoundedCornerClipped("dismiss")
+            compose.mainClock.advanceTimeBy(500L)
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
+    @Test
+    fun compactFabExpandKeepsDisplayCornerRoundingNearSettleAndUnclipsWhenIdle() {
+        val backStack = mutableStateListOf<NavKey>(HomeKey)
+        val windowSize = mutableStateOf(WindowSizeClass.Compact)
+
+        setOverlayNavContent(
+            backStack = backStack,
+            windowSize = windowSize,
+            hostSize = 200.dp,
+            hostTag = "fab_corner_align_host",
+            displayCornersDp = 44.dp,
+            showFab = true,
+            homeContent = { Box(Modifier.fillMaxSize().background(Color.Green)) },
+        ) {
+            Box(Modifier.fillMaxSize().background(Color.Red).testTag("fab_red_surface"))
+        }
+
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.onNodeWithTag("compose_fab").performClick()
+            // Near the end of the 450ms FAB container transform (~380ms, progress ~0.97), corners must
+            // still align with the 44dp display corners instead of shrinking to 0dp.
+            compose.mainClock.advanceTimeBy(380L)
+            compose.waitForIdle()
+            val nearEndPixels = compose.onNodeWithTag("fab_corner_align_host").captureToImage().toPixelMap()
+            val insetSample = (nearEndPixels.width * 0.03f).toInt().coerceAtLeast(4)
+            assertTrue(
+                "Expected top-edge midpoint near settle to be red, got ${nearEndPixels[nearEndPixels.width / 2, insetSample]}",
+                nearEndPixels[nearEndPixels.width / 2, insetSample].red > 0.8f,
+            )
+            assertTrue(
+                "Expected top-left corner to remain clipped to 44dp display corner near settle, got ${nearEndPixels[insetSample, insetSample]}",
+                nearEndPixels[insetSample, insetSample].red < 0.8f,
+            )
+
+            // After settle, idle full-screen compose unclips cleanly.
+            compose.mainClock.advanceTimeBy(400L)
+            compose.waitForIdle()
+            val idlePixels = compose.onNodeWithTag("fab_corner_align_host").captureToImage().toPixelMap()
+            assertTrue(
+                "Expected idle corner unclipped (red), got ${idlePixels[2, 2]}",
+                idlePixels[2, 2].red > 0.95f && idlePixels[2, 2].green < 0.05f,
+            )
         } finally {
             compose.mainClock.autoAdvance = true
         }
