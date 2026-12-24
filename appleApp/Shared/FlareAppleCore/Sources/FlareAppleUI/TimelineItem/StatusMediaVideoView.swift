@@ -165,10 +165,9 @@ public struct VideoControlView: View {
                     bundle: FlareAppleUILocalization.bundle
                 )
             )
-            .accessibilityIdentifier("video-play-pause")
             .backport
             .glassButtonStyle(fallbackStyle: .plain)
-            .frame(minHeight: 44)
+            .modifier(LegacyMinHeightModifier())
             .contentShape(Rectangle())
             .layoutValue(key: VideoControlSlotRoleKey.self, value: .play)
 
@@ -389,10 +388,7 @@ private struct VideoControlResponsiveLayout: Layout {
             slots.play?.place(
                 at: CGPoint(x: bounds.minX, y: midY),
                 anchor: .leading,
-                proposal: ProposedViewSize(
-                    width: sizes.play.width,
-                    height: max(Self.row2MinHeight, sizes.play.height)
-                )
+                proposal: ProposedViewSize(sizes.play)
             )
 
             let elapsedX = bounds.minX + sizes.play.width + Self.singleRowSpacing
@@ -407,10 +403,7 @@ private struct VideoControlResponsiveLayout: Layout {
                 speed.place(
                     at: CGPoint(x: bounds.maxX, y: midY),
                     anchor: .trailing,
-                    proposal: ProposedViewSize(
-                        width: speedSize.width,
-                        height: max(Self.row2MinHeight, speedSize.height)
-                    )
+                    proposal: ProposedViewSize(speedSize)
                 )
                 durationTrailingX = bounds.maxX - speedSize.width - Self.singleRowSpacing
             } else {
@@ -449,10 +442,7 @@ private struct VideoControlResponsiveLayout: Layout {
         slots.play?.place(
             at: CGPoint(x: bounds.minX, y: row2MidY),
             anchor: .leading,
-            proposal: ProposedViewSize(
-                width: sizes.play.width,
-                height: max(Self.row2MinHeight, sizes.play.height)
-            )
+            proposal: ProposedViewSize(sizes.play)
         )
 
         let trailingLimit: CGFloat
@@ -462,10 +452,7 @@ private struct VideoControlResponsiveLayout: Layout {
             speed.place(
                 at: CGPoint(x: bounds.maxX, y: row2MidY),
                 anchor: .trailing,
-                proposal: ProposedViewSize(
-                    width: placedSpeedWidth,
-                    height: max(Self.row2MinHeight, speedSize.height)
-                )
+                proposal: ProposedViewSize(width: placedSpeedWidth, height: speedSize.height)
             )
             trailingLimit = bounds.maxX - placedSpeedWidth - Self.singleRowSpacing
         } else {
@@ -559,6 +546,16 @@ private struct VideoControlResponsiveLayout: Layout {
             availableWidth: availableWidth,
             reservedNonTrackWidth: reservedNonTrackWidth
         )
+    }
+}
+
+private struct LegacyMinHeightModifier: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content
+        } else {
+            content.frame(minHeight: 44)
+        }
     }
 }
 

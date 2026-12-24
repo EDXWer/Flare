@@ -714,16 +714,13 @@ final class VideoControlViewTests: XCTestCase {
             var candidates: [(UIView, CGRect)] = []
             func collect(in view: UIView) {
                 let frame = view.convert(view.bounds, to: window)
-                if view.accessibilityIdentifier == "video-play-pause",
-                   frame.width > 1, frame.height > 1 {
-                    candidates.append((view, frame))
-                } else if String(describing: type(of: view)).contains("GlassInteractionView"),
-                          frame.width > 1,
-                          frame.height > 1,
-                          !view.isHidden,
-                          view.alpha > 0,
-                          !containsSpeedButton(view),
-                          (scrubberFrame.map { frame.minY >= $0.maxY - 1 } ?? true) {
+                if String(describing: type(of: view)).contains("GlassInteractionView"),
+                   frame.width > 1,
+                   frame.height > 1,
+                   !view.isHidden,
+                   view.alpha > 0,
+                   !containsSpeedButton(view),
+                   (scrubberFrame.map { frame.minY >= $0.maxY - 1 } ?? true) {
                     candidates.append((view, frame))
                 }
                 for subview in view.subviews {
