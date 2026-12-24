@@ -1,34 +1,19 @@
 package dev.dimension.flare.ui.route
 
-import androidx.activity.ComponentActivity
-import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.ExperimentalSharedTransitionApi
-import androidx.compose.foundation.shape.AbsoluteRoundedCornerShape
 import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
 import androidx.compose.material3.adaptive.navigation3.rememberListDetailSceneStrategy
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateList
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.unit.LayoutDirection
-import androidx.core.app.MultiWindowModeChangedInfo
-import androidx.core.util.Consumer
-import androidx.core.view.RoundedCornerCompat
-import androidx.core.view.ViewCompat
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
@@ -36,7 +21,9 @@ import androidx.navigation3.runtime.rememberDecoratedNavEntries
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.scene.DialogSceneStrategy
 import dev.dimension.flare.ui.component.BottomSheetSceneStrategy
+import dev.dimension.flare.ui.component.LocalDisplayCornerRadii
 import dev.dimension.flare.ui.component.platform.isBigScreen
+import dev.dimension.flare.ui.component.rememberDisplayCornerRadii
 import dev.dimension.flare.ui.component.rememberFullScreenDialogSceneStrategy
 import dev.dimension.flare.ui.screen.article.articleEntryBuilder
 import dev.dimension.flare.ui.screen.bluesky.blueskyEntryBuilder
@@ -112,11 +99,16 @@ internal fun Router(
         }
     val fullScreenDialogStrategy = rememberFullScreenDialogSceneStrategy<NavKey>()
     val isBigScreen = isBigScreen()
-    val isInMultiWindowMode = rememberIsInMultiWindowMode()
-    val cornerShape = rememberDeviceCornerShape(isInMultiWindowMode).takeUnless { isBigScreen || isInMultiWindowMode }
+    val displayCornerRadii =
+        LocalDisplayCornerRadii.current ?: rememberDisplayCornerRadii()
+    val density = LocalDensity.current
+    val cornerShape =
+        displayCornerRadii
+            .toShape(density)
+            .takeUnless { isBigScreen || !displayCornerRadii.hasAnyRadius }
     val layoutDirection = LocalLayoutDirection.current
     val slideDistance =
-        with(LocalDensity.current) { androidNavigationSlideDistance.roundToPx() } *
+        with(density) { androidNavigationSlideDistance.roundToPx() } *
             if (layoutDirection == LayoutDirection.Ltr) 1 else -1
     AndroidNavDisplay(
         modifier = modifier,
@@ -155,50 +147,5 @@ internal fun Router(
                 androidCloseTransition(slideDistance)
             }
         },
-    )
-}
-
-@Composable
-internal fun rememberIsInMultiWindowMode(): Boolean {
-    val activity = LocalActivity.current as? ComponentActivity
-    var isInMultiWindowMode by remember(activity) { mutableStateOf(activity?.isInMultiWindowMode == true) }
-
-    DisposableEffect(activity) {
-        val listener = Consumer<MultiWindowModeChangedInfo> { isInMultiWindowMode = it.isInMultiWindowMode }
-        activity?.addOnMultiWindowModeChangedListener(listener)
-        isInMultiWindowMode = activity?.isInMultiWindowMode == true
-        onDispose {
-            activity?.removeOnMultiWindowModeChangedListener(listener)
-        }
-    }
-
-    return isInMultiWindowMode
-}
-
-@Composable
-private fun rememberDeviceCornerShape(isInMultiWindowMode: Boolean): Shape {
-    val view = LocalView.current
-    val density = LocalDensity.current
-    val configuration = LocalConfiguration.current
-    var rootWindowInsets by
-        remember(view) {
-            mutableStateOf(ViewCompat.getRootWindowInsets(view))
-        }
-
-    LaunchedEffect(view, configuration, isInMultiWindowMode) {
-        withFrameNanos { _ -> }
-        rootWindowInsets = ViewCompat.getRootWindowInsets(view)
-    }
-
-    fun cornerRadius(position: Int) =
-        with(density) {
-            (rootWindowInsets?.getRoundedCorner(position)?.radius ?: 0).toDp()
-        }
-
-    return AbsoluteRoundedCornerShape(
-        topLeft = cornerRadius(RoundedCornerCompat.POSITION_TOP_LEFT),
-        topRight = cornerRadius(RoundedCornerCompat.POSITION_TOP_RIGHT),
-        bottomRight = cornerRadius(RoundedCornerCompat.POSITION_BOTTOM_RIGHT),
-        bottomLeft = cornerRadius(RoundedCornerCompat.POSITION_BOTTOM_LEFT),
     )
 }

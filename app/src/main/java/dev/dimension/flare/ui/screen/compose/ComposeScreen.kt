@@ -61,6 +61,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -70,6 +71,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -203,6 +205,7 @@ internal fun ComposeScreen(
     val appContext = LocalContext.current.applicationContext
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
+    val windowInfo = LocalWindowInfo.current
     val isExpandedLayout = LocalWindowSizeClass.current != WindowSizeClass.Compact
     val state by producePresenter(key = "compose") {
         composePresenter(
@@ -217,11 +220,6 @@ internal fun ComposeScreen(
     }
     var showCloseConfirmDialog by rememberSaveable { mutableStateOf(false) }
     val emojiPickerState = rememberEmojiPickerState()
-    LaunchedEffect(state.showEmojiMenu) {
-        if (!state.showEmojiMenu) {
-            emojiPickerState.reset()
-        }
-    }
     val notification = koinInject<InAppNotification>()
     val mediaPickerController =
         rememberComposeMediaPickerController(
@@ -240,7 +238,48 @@ internal fun ComposeScreen(
     var isContentWarningFocused by remember { mutableStateOf(false) }
     var shouldFocusFirstPollOption by remember { mutableStateOf(false) }
     var isClosing by remember { mutableStateOf(false) }
+    var wasEmojiMenuVisible by remember { mutableStateOf(false) }
+    var emojiInsertedInSession by remember { mutableStateOf(false) }
+    var restoreContentWarningFocusOnEmojiClose by remember { mutableStateOf(false) }
     val isOverlayDismissing = overlayHost?.isDismissing == true
+    val cwEnabled = state.contentWarningState.takeSuccess()?.enabled == true
+    LaunchedEffect(state.showEmojiMenu) {
+        if (state.showEmojiMenu) {
+            wasEmojiMenuVisible = true
+            emojiInsertedInSession = false
+            restoreContentWarningFocusOnEmojiClose = isContentWarningFocused && cwEnabled
+            return@LaunchedEffect
+        }
+        emojiPickerState.reset()
+        if (!wasEmojiMenuVisible) {
+            return@LaunchedEffect
+        }
+        wasEmojiMenuVisible = false
+        val restoreContentWarningFocus =
+            restoreContentWarningFocusOnEmojiClose && !emojiInsertedInSession && cwEnabled
+        restoreContentWarningFocusOnEmojiClose = false
+        emojiInsertedInSession = false
+        if (isClosing || showCloseConfirmDialog || overlayHost?.isDismissing == true) {
+            return@LaunchedEffect
+        }
+        // Wait until the ModalBottomSheet / Popup window detaches and the host window regains
+        // window focus; otherwise Android's InputMethodManager silently drops showSoftInput().
+        if (!windowInfo.isWindowFocused) {
+            withTimeoutOrNull(500L) {
+                snapshotFlow { windowInfo.isWindowFocused }.first { it }
+            }
+        }
+        withFrameNanos { }
+        if (isClosing || showCloseConfirmDialog || overlayHost?.isDismissing == true) {
+            return@LaunchedEffect
+        }
+        if (restoreContentWarningFocus) {
+            contentWarningFocusRequester.requestFocus()
+        } else {
+            focusRequester.requestFocus()
+        }
+        keyboardController?.show()
+    }
     LaunchedEffect(isOverlayDismissing) {
         if (isOverlayDismissing) {
             focusManager.clearFocus(force = true)
@@ -252,20 +291,21 @@ internal fun ComposeScreen(
             keyboardController?.hide()
         }
     }
-    val cwEnabledKey =
-        when (val cw = state.contentWarningState) {
-            is UiState.Success -> cw.data.enabled
-            is UiState.Error -> false
-            is UiState.Loading -> null
-        }
-    LaunchedEffect(cwEnabledKey) {
-        val cwEnabled = cwEnabledKey ?: return@LaunchedEffect
-        if (overlayHost != null && overlayHost.isEnterTransitionRunning) {
+    val hostedByOverlay = remember(overlayHost) { overlayHost?.overlayContent != null }
+    LaunchedEffect(cwEnabled) {
+        if (hostedByOverlay && overlayHost != null && !overlayHost.isInputFocusReady && !overlayHost.isDismissing) {
             withTimeoutOrNull(1_500L) {
-                snapshotFlow { overlayHost.isEnterTransitionRunning }.first { running -> !running }
+                snapshotFlow {
+                    overlayHost.isInputFocusReady ||
+                        overlayHost.isDismissing ||
+                        overlayHost.overlayContent == null
+                }.first { it }
             }
         }
-        if (isClosing || showCloseConfirmDialog || overlayHost?.isDismissing == true) {
+        if (isClosing ||
+            showCloseConfirmDialog ||
+            (hostedByOverlay && (overlayHost?.isDismissing == true || overlayHost?.isInputFocusReady != true))
+        ) {
             return@LaunchedEffect
         }
         if (cwEnabled) {
@@ -568,7 +608,10 @@ internal fun ComposeScreen(
                             ) {
                                 EmojiPicker(
                                     data = emojis.data,
-                                    onEmojiSelected = state::selectEmoji,
+                                    onEmojiSelected = { emoji ->
+                                        emojiInsertedInSession = true
+                                        state.selectEmoji(emoji)
+                                    },
                                     accountType = emojis.accountType,
                                     pickerState = emojiPickerState,
                                     dismissAction =
@@ -794,7 +837,10 @@ internal fun ComposeScreen(
             ComposeEmojiPickerSheet(
                 emojis = emojis,
                 pickerState = emojiPickerState,
-                onEmojiSelected = state::selectEmoji,
+                onEmojiSelected = { emoji ->
+                    emojiInsertedInSession = true
+                    state.selectEmoji(emoji)
+                },
                 onDismiss = { state.setShowEmojiMenu(false) },
             )
         }

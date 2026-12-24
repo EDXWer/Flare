@@ -69,11 +69,13 @@ import dev.dimension.flare.ui.component.COMPOSE_FAB_SHARED_KEY
 import dev.dimension.flare.ui.component.FAIcon
 import dev.dimension.flare.ui.component.FullScreenDialogOverlayHost
 import dev.dimension.flare.ui.component.InAppNotificationComponent
+import dev.dimension.flare.ui.component.LocalDisplayCornerRadii
 import dev.dimension.flare.ui.component.LocalFullScreenDialogOverlayHost
 import dev.dimension.flare.ui.component.NavigationSuiteScaffold2
 import dev.dimension.flare.ui.component.RichText
 import dev.dimension.flare.ui.component.TabIcon
 import dev.dimension.flare.ui.component.TopLevelBackStack
+import dev.dimension.flare.ui.component.rememberDisplayCornerRadii
 import dev.dimension.flare.ui.model.asText
 import dev.dimension.flare.ui.model.asType
 import dev.dimension.flare.ui.model.map
@@ -162,6 +164,7 @@ internal fun HomeScreen(afterInit: () -> Unit) {
                     stack.getOrNull(stack.lastIndex - 1)
                 }
             val fullScreenDialogOverlayHost = remember { FullScreenDialogOverlayHost() }
+            val displayCornerRadii = rememberDisplayCornerRadii()
             val isComposeFabTargetVisible =
                 fullScreenDialogOverlayHost.isSharedBoundsTargetVisible(COMPOSE_FAB_SHARED_KEY)
             val useSharedFabTransform =
@@ -182,6 +185,7 @@ internal fun HomeScreen(afterInit: () -> Unit) {
                 }
             CompositionLocalProvider(
                 LocalFullScreenDialogOverlayHost provides fullScreenDialogOverlayHost,
+                LocalDisplayCornerRadii provides displayCornerRadii,
                 LocalUriHandler provides homeUriHandler,
                 LocalScrollToTopRegistry provides state.scrollToTopRegistry,
             ) {
