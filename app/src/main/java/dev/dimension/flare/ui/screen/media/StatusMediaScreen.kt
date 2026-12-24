@@ -24,6 +24,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -51,6 +52,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.material3.DropdownMenuItem
@@ -65,9 +67,11 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.SliderState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -96,6 +100,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
@@ -113,7 +119,10 @@ import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.lifecycle.Lifecycle
@@ -189,7 +198,6 @@ import dev.dimension.flare.ui.presenter.media.VideoPlaybackSettingsPresenter
 import dev.dimension.flare.ui.presenter.status.StatusPresenter
 import dev.dimension.flare.ui.screen.settings.imageTranslationText
 import dev.dimension.flare.ui.theme.FlareTheme
-import dev.dimension.flare.ui.theme.screenHorizontalPadding
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
@@ -745,11 +753,16 @@ internal fun MediaViewerScreen(
                                 shape = MaterialTheme.shapes.extraLarge,
                                 color = BottomSheetDefaults.ContainerColor,
                             ) {
+                                val hasPagerControls = state.showUi && !state.isLandscapeViewing && pagerState.pageCount > 1
                                 Column(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                    modifier =
+                                        Modifier.padding(
+                                            horizontal = 12.dp,
+                                            vertical = if (isCurrentVideo && !hasPagerControls) 6.dp else 8.dp,
+                                        ),
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                 ) {
-                                    if (state.showUi && !state.isLandscapeViewing && pagerState.pageCount > 1) {
+                                    if (hasPagerControls) {
                                         if (status == null && pagerState.pageCount > 10) {
                                             MediaPageSlider(
                                                 pageCount = pagerState.pageCount,
@@ -812,9 +825,7 @@ internal fun MediaViewerScreen(
                                                                 null
                                                             },
                                                         isFastPlayback = isFastPlayback,
-                                                        modifier =
-                                                            Modifier
-                                                                .widthIn(max = 480.dp),
+                                                        modifier = Modifier.fillMaxWidth(),
                                                     )
                                                 }
                                             }
@@ -1113,6 +1124,47 @@ private const val SEEK_SETTLE_TOLERANCE_MS = 250L
 private const val SEEK_END_LOOP_POSITION_MS = 500L
 private const val SEEK_SETTLE_TIMEOUT_MS = 350L
 private val SPEED_SLOT_MIN_WIDTH = 64.dp
+private val PLAYER_CONTROL_MIN_HEIGHT = 48.dp
+internal val PLAYER_CONTROL_MIN_SINGLE_ROW_WIDTH = 460.dp
+internal val PLAYER_CONTROL_MIN_SINGLE_ROW_SLIDER_WIDTH = 180.dp
+
+internal fun shouldUseSingleRowPlayerControl(
+    availableWidthDp: Float,
+    reservedNonSliderWidthDp: Float,
+): Boolean =
+    availableWidthDp >= PLAYER_CONTROL_MIN_SINGLE_ROW_WIDTH.value &&
+        availableWidthDp - reservedNonSliderWidthDp >= PLAYER_CONTROL_MIN_SINGLE_ROW_SLIDER_WIDTH.value
+
+internal data class PlayerControlLayoutMetrics(
+    val useSingleRow: Boolean,
+    val sliderWidthPx: Int,
+)
+
+internal fun resolvePlayerControlLayout(
+    maxWidthPx: Int,
+    playWidthPx: Int,
+    timeWidthPx: Int,
+    reservedSpeedWidthPx: Int,
+    singleRowSpacingPx: Int,
+    minSingleRowWidthPx: Int,
+    minSingleRowSliderWidthPx: Int,
+): PlayerControlLayoutMetrics {
+    val safeMaxWidthPx = maxWidthPx.coerceAtLeast(0)
+    val reservedNonSliderWidthPx = playWidthPx + timeWidthPx + reservedSpeedWidthPx + singleRowSpacingPx * 3
+    val useSingleRow =
+        safeMaxWidthPx >= minSingleRowWidthPx &&
+            safeMaxWidthPx - reservedNonSliderWidthPx >= minSingleRowSliderWidthPx
+    val sliderWidthPx =
+        if (useSingleRow) {
+            (safeMaxWidthPx - reservedNonSliderWidthPx).coerceAtLeast(0)
+        } else {
+            safeMaxWidthPx
+        }
+    return PlayerControlLayoutMetrics(
+        useSingleRow = useSingleRow,
+        sliderWidthPx = sliderWidthPx,
+    )
+}
 
 internal data class PendingVideoSeek(
     val targetPositionMs: Long,
@@ -1156,9 +1208,9 @@ private fun formatPlayerTime(
 }
 
 @androidx.annotation.OptIn(UnstableApi::class)
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalMaterial3Api::class)
 @Composable
-private fun PlayerControl(
+internal fun PlayerControl(
     player: ExoPlayer,
     selectedSpeed: VideoPlaybackSpeed,
     onSpeedSelected: ((VideoPlaybackSpeed) -> Unit)?,
@@ -1174,12 +1226,12 @@ private fun PlayerControl(
             awaitFrame()
         }
     }
-    Row(
-        modifier = modifier,
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        if (!isLoaded) {
+    if (!isLoaded) {
+        Row(
+            modifier = modifier,
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             LinearWavyProgressIndicator(
                 modifier =
                     Modifier
@@ -1187,127 +1239,346 @@ private fun PlayerControl(
                         .padding(16.dp),
             )
             AnimatedFastPlaybackBadge(visible = isFastPlayback) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier.defaultMinSize(minHeight = PLAYER_CONTROL_MIN_HEIGHT),
+                    contentAlignment = Alignment.Center,
+                ) {
                     FastPlaybackBadge(label = VideoPlaybackSpeed.DOUBLE.label)
-                    Spacer(Modifier.width(screenHorizontalPadding))
+                }
+            }
+        }
+    } else {
+        var time by remember { mutableStateOf("") }
+        var durationText by remember { mutableStateOf("") }
+        var isSliderChanging by remember { mutableStateOf(false) }
+        var pendingSeek by remember { mutableStateOf<PendingVideoSeek?>(null) }
+        val sliderState = rememberSliderState()
+        val sliderInteractionSource = remember { MutableInteractionSource() }
+        if (!isSliderChanging) {
+            LaunchedEffect(player, playPauseButtonState.showPlay, pendingSeek) {
+                while (true) {
+                    val duration = player.duration.coerceAtLeast(0)
+                    val playerPosition = player.currentPosition.coerceIn(0, duration)
+                    val activePending = pendingSeek
+                    val displayedPosition =
+                        if (activePending != null) {
+                            if (
+                                hasPendingVideoSeekSettled(
+                                    playerPositionMs = playerPosition,
+                                    pendingSeek = activePending,
+                                    durationMs = duration,
+                                    nowMs = SystemClock.elapsedRealtime(),
+                                )
+                            ) {
+                                pendingSeek = null
+                                playerPosition
+                            } else {
+                                activePending.targetPositionMs.coerceIn(0, duration)
+                            }
+                        } else {
+                            playerPosition
+                        }
+                    sliderState.value = if (duration > 0) displayedPosition.toFloat() / duration else 0f
+                    val (formattedTime, formattedDuration) = formatPlayerTime(displayedPosition, duration)
+                    durationText = formattedDuration
+                    time = formattedTime
+                    if (playPauseButtonState.showPlay && pendingSeek == null) break
+                    delay(50)
+                }
+            }
+        }
+        val timeStyle = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum")
+        PlayerControlResponsiveLayout(
+            modifier = modifier,
+            play = {
+                IconButton(
+                    onClick = {
+                        playPauseButtonState.onClick()
+                    },
+                    enabled = playPauseButtonState.isEnabled,
+                ) {
+                    Icon(
+                        if (playPauseButtonState.showPlay) {
+                            FontAwesomeIcons.Solid.Play
+                        } else {
+                            FontAwesomeIcons.Solid.Pause
+                        },
+                        contentDescription =
+                            stringResource(
+                                if (playPauseButtonState.showPlay) {
+                                    R.string.media_play
+                                } else {
+                                    R.string.media_pause
+                                },
+                            ),
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            },
+            slider = {
+                CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 32.dp) {
+                    Slider(
+                        state = sliderState,
+                        interactionSource = sliderInteractionSource,
+                        thumb = {
+                            SliderDefaults.Thumb(
+                                interactionSource = sliderInteractionSource,
+                                thumbSize = DpSize(4.dp, 28.dp),
+                            )
+                        },
+                        onValueChange = {
+                            val duration = player.duration.coerceAtLeast(0)
+                            isSliderChanging = true
+                            pendingSeek = null
+                            sliderState.value = it
+                            val (formattedTime, formattedDuration) =
+                                formatPlayerTime((duration * it).toLong().coerceIn(0, duration), duration)
+                            durationText = formattedDuration
+                            time = formattedTime
+                        },
+                        onValueChangeFinished = {
+                            val duration = player.duration.coerceAtLeast(0)
+                            val targetMs = (duration * sliderState.value).toLong().coerceIn(0, duration)
+                            pendingSeek =
+                                PendingVideoSeek(
+                                    targetPositionMs = targetMs,
+                                    previousPositionMs = player.currentPosition.coerceIn(0, duration),
+                                    startedAtMs = SystemClock.elapsedRealtime(),
+                                    isPlaying = !playPauseButtonState.showPlay,
+                                )
+                            player.seekTo(targetMs)
+                            isSliderChanging = false
+                        },
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .semantics {
+                                    contentDescription = playbackPositionLabel
+                                },
+                    )
+                }
+            },
+            time = {
+                Box(contentAlignment = Alignment.CenterEnd) {
+                    if (durationText.isNotEmpty()) {
+                        Text(
+                            text = "$durationText / $durationText",
+                            style = timeStyle,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.alpha(0f).clearAndSetSemantics {},
+                        )
+                    }
+                    Text(
+                        text = time,
+                        style = timeStyle,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            },
+            speed = {
+                PlayerSpeedSlot(
+                    isFastPlayback = isFastPlayback,
+                    selectedSpeed = selectedSpeed,
+                    onSpeedSelected = onSpeedSelected,
+                )
+            },
+            speedReserve = {
+                PlayerSpeedSlotReserveProbe()
+            },
+        )
+    }
+}
+
+@Composable
+private fun PlayerControlResponsiveLayout(
+    play: @Composable () -> Unit,
+    slider: @Composable () -> Unit,
+    time: @Composable () -> Unit,
+    speed: @Composable () -> Unit,
+    speedReserve: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val density = LocalDensity.current
+    val singleRowSpacingPx = with(density) { 8.dp.roundToPx() }
+    val twoRowTimeLeadingGapPx = with(density) { 4.dp.roundToPx() }
+    val twoRowTimeOverheadPx = with(density) { 12.dp.roundToPx() }
+    val minRowHeightPx = with(density) { PLAYER_CONTROL_MIN_HEIGHT.roundToPx() }
+    val minSingleRowWidthPx = with(density) { PLAYER_CONTROL_MIN_SINGLE_ROW_WIDTH.roundToPx() }
+    val minSingleRowSliderWidthPx = with(density) { PLAYER_CONTROL_MIN_SINGLE_ROW_SLIDER_WIDTH.roundToPx() }
+
+    Layout(
+        modifier = modifier,
+        content = {
+            Box(Modifier.layoutId("play")) { play() }
+            Box(Modifier.layoutId("slider"), propagateMinConstraints = true) { slider() }
+            Box(Modifier.layoutId("time")) { time() }
+            Box(Modifier.layoutId("speed")) { speed() }
+            Box(Modifier.layoutId("speedReserve")) { speedReserve() }
+        },
+    ) { measurables, constraints ->
+        val playMeasurable = measurables.first { it.layoutId == "play" }
+        val sliderMeasurable = measurables.first { it.layoutId == "slider" }
+        val timeMeasurable = measurables.first { it.layoutId == "time" }
+        val speedMeasurable = measurables.first { it.layoutId == "speed" }
+        val speedReserveMeasurable = measurables.first { it.layoutId == "speedReserve" }
+
+        val maxWidth = constraints.maxWidth
+        val looseConstraints =
+            Constraints(
+                minWidth = 0,
+                maxWidth = maxWidth,
+                minHeight = 0,
+                maxHeight = constraints.maxHeight,
+            )
+
+        val playPlaceable = playMeasurable.measure(looseConstraints)
+        val speedPlaceable = speedMeasurable.measure(looseConstraints)
+        val speedReservePlaceable = speedReserveMeasurable.measure(looseConstraints)
+        // Reserve worst-case speed slot width strictly for the mode decision so toggling 2x or switching 1x -> 0.75x never flips rows.
+        val reservedSpeedWidthPx = maxOf(speedPlaceable.width, speedReservePlaceable.width)
+        val naturalTimeWidthPx = timeMeasurable.maxIntrinsicWidth(constraints.maxHeight)
+
+        val metrics =
+            resolvePlayerControlLayout(
+                maxWidthPx = maxWidth,
+                playWidthPx = playPlaceable.width,
+                timeWidthPx = naturalTimeWidthPx,
+                reservedSpeedWidthPx = reservedSpeedWidthPx,
+                singleRowSpacingPx = singleRowSpacingPx,
+                minSingleRowWidthPx = minSingleRowWidthPx,
+                minSingleRowSliderWidthPx = minSingleRowSliderWidthPx,
+            )
+
+        if (metrics.useSingleRow) {
+            val timePlaceable = timeMeasurable.measure(looseConstraints)
+            val speedGapPx = if (speedPlaceable.width > 0) singleRowSpacingPx else 0
+            val liveSliderWidthPx =
+                (
+                    maxWidth -
+                        playPlaceable.width -
+                        timePlaceable.width -
+                        speedPlaceable.width -
+                        singleRowSpacingPx * 2 -
+                        speedGapPx
+                ).coerceAtLeast(0)
+            val sliderPlaceable =
+                sliderMeasurable.measure(
+                    Constraints(
+                        minWidth = liveSliderWidthPx,
+                        maxWidth = liveSliderWidthPx,
+                        minHeight = 0,
+                        maxHeight = constraints.maxHeight,
+                    ),
+                )
+            val totalHeight =
+                maxOf(
+                    minRowHeightPx,
+                    playPlaceable.height,
+                    sliderPlaceable.height,
+                    timePlaceable.height,
+                    speedPlaceable.height,
+                ).coerceIn(constraints.minHeight, constraints.maxHeight)
+            val layoutWidth = maxWidth.coerceIn(constraints.minWidth, constraints.maxWidth)
+            layout(layoutWidth, totalHeight) {
+                var x = 0
+                playPlaceable.placeRelative(
+                    x = x,
+                    y = (totalHeight - playPlaceable.height) / 2,
+                )
+                x += playPlaceable.width + singleRowSpacingPx
+                sliderPlaceable.placeRelative(
+                    x = x,
+                    y = (totalHeight - sliderPlaceable.height) / 2,
+                )
+                x += sliderPlaceable.width + singleRowSpacingPx
+                timePlaceable.placeRelative(
+                    x = x,
+                    y = (totalHeight - timePlaceable.height) / 2,
+                )
+                if (speedPlaceable.width > 0) {
+                    x += timePlaceable.width + singleRowSpacingPx
+                    speedPlaceable.placeRelative(
+                        x = x,
+                        y = (totalHeight - speedPlaceable.height) / 2,
+                    )
                 }
             }
         } else {
-            var time by remember { mutableStateOf("") }
-            var durationText by remember { mutableStateOf("") }
-            var isSliderChanging by remember { mutableStateOf(false) }
-            var pendingSeek by remember { mutableStateOf<PendingVideoSeek?>(null) }
-            val sliderState = rememberSliderState()
-            if (!isSliderChanging) {
-                LaunchedEffect(player, playPauseButtonState.showPlay, pendingSeek) {
-                    while (true) {
-                        val duration = player.duration.coerceAtLeast(0)
-                        val playerPosition = player.currentPosition.coerceIn(0, duration)
-                        val activePending = pendingSeek
-                        val displayedPosition =
-                            if (activePending != null) {
-                                if (
-                                    hasPendingVideoSeekSettled(
-                                        playerPositionMs = playerPosition,
-                                        pendingSeek = activePending,
-                                        durationMs = duration,
-                                        nowMs = SystemClock.elapsedRealtime(),
-                                    )
-                                ) {
-                                    pendingSeek = null
-                                    playerPosition
-                                } else {
-                                    activePending.targetPositionMs.coerceIn(0, duration)
-                                }
-                            } else {
-                                playerPosition
-                            }
-                        sliderState.value = if (duration > 0) displayedPosition.toFloat() / duration else 0f
-                        val (formattedTime, formattedDuration) = formatPlayerTime(displayedPosition, duration)
-                        durationText = formattedDuration
-                        time = formattedTime
-                        if (playPauseButtonState.showPlay && pendingSeek == null) break
-                        delay(50)
-                    }
-                }
-            }
-            IconButton(
-                onClick = {
-                    playPauseButtonState.onClick()
-                },
-                enabled = playPauseButtonState.isEnabled,
-            ) {
-                Icon(
-                    if (playPauseButtonState.showPlay) {
-                        FontAwesomeIcons.Solid.Play
-                    } else {
-                        FontAwesomeIcons.Solid.Pause
-                    },
-                    contentDescription =
-                        stringResource(
-                            if (playPauseButtonState.showPlay) {
-                                R.string.media_play
-                            } else {
-                                R.string.media_pause
-                            },
-                        ),
-                    modifier = Modifier.size(16.dp),
+            val sliderPlaceable =
+                sliderMeasurable.measure(
+                    Constraints(
+                        minWidth = maxWidth,
+                        maxWidth = maxWidth,
+                        minHeight = 0,
+                        maxHeight = constraints.maxHeight,
+                    ),
                 )
-            }
-            Slider(
-                state = sliderState,
-                onValueChange = {
-                    val duration = player.duration.coerceAtLeast(0)
-                    isSliderChanging = true
-                    pendingSeek = null
-                    sliderState.value = it
-                    val (formattedTime, formattedDuration) =
-                        formatPlayerTime((duration * it).toLong().coerceIn(0, duration), duration)
-                    durationText = formattedDuration
-                    time = formattedTime
-                },
-                onValueChangeFinished = {
-                    val duration = player.duration.coerceAtLeast(0)
-                    val targetMs = (duration * sliderState.value).toLong().coerceIn(0, duration)
-                    pendingSeek =
-                        PendingVideoSeek(
-                            targetPositionMs = targetMs,
-                            previousPositionMs = player.currentPosition.coerceIn(0, duration),
-                            startedAtMs = SystemClock.elapsedRealtime(),
-                            isPlaying = !playPauseButtonState.showPlay,
-                        )
-                    player.seekTo(targetMs)
-                    isSliderChanging = false
-                },
-                modifier =
-                    Modifier
-                        .weight(1f)
-                        .semantics {
-                            contentDescription = playbackPositionLabel
-                        },
-            )
-            val timeStyle = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum")
-            Box(contentAlignment = Alignment.CenterEnd) {
-                if (durationText.isNotEmpty()) {
-                    Text(
-                        text = "$durationText / $durationText",
-                        style = timeStyle,
-                        maxLines = 1,
-                        modifier = Modifier.alpha(0f).clearAndSetSemantics {},
+            val maxTimeWidthPx =
+                (maxWidth - playPlaceable.width - speedPlaceable.width - twoRowTimeOverheadPx)
+                    .coerceAtLeast(0)
+            val timePlaceable =
+                timeMeasurable.measure(
+                    looseConstraints.copy(maxWidth = maxTimeWidthPx),
+                )
+            val row2Height =
+                maxOf(
+                    minRowHeightPx,
+                    playPlaceable.height,
+                    timePlaceable.height,
+                    speedPlaceable.height,
+                )
+            val totalHeight =
+                (sliderPlaceable.height + row2Height).coerceIn(constraints.minHeight, constraints.maxHeight)
+            val layoutWidth = maxWidth.coerceIn(constraints.minWidth, constraints.maxWidth)
+            val row2Top = sliderPlaceable.height
+            layout(layoutWidth, totalHeight) {
+                sliderPlaceable.placeRelative(x = 0, y = 0)
+                playPlaceable.placeRelative(
+                    x = 0,
+                    y = row2Top + (row2Height - playPlaceable.height) / 2,
+                )
+                timePlaceable.placeRelative(
+                    x = playPlaceable.width + twoRowTimeLeadingGapPx,
+                    y = row2Top + (row2Height - timePlaceable.height) / 2,
+                )
+                if (speedPlaceable.width > 0) {
+                    speedPlaceable.placeRelative(
+                        x = layoutWidth - speedPlaceable.width,
+                        y = row2Top + (row2Height - speedPlaceable.height) / 2,
                     )
                 }
-                Text(
-                    text = time,
-                    style = timeStyle,
-                    maxLines = 1,
-                )
             }
-            PlayerSpeedSlot(
-                isFastPlayback = isFastPlayback,
-                selectedSpeed = selectedSpeed,
-                onSpeedSelected = onSpeedSelected,
+        }
+    }
+}
+
+@Composable
+private fun PlayerSpeedSlotReserveProbe(modifier: Modifier = Modifier) {
+    Box(
+        modifier =
+            modifier
+                .alpha(0f)
+                .clearAndSetSemantics {},
+        contentAlignment = Alignment.Center,
+    ) {
+        FastPlaybackBadge(
+            label = VideoPlaybackSpeed.DOUBLE.label,
+            minWidth = SPEED_SLOT_MIN_WIDTH,
+        )
+        Box(
+            modifier =
+                Modifier
+                    .defaultMinSize(minWidth = SPEED_SLOT_MIN_WIDTH, minHeight = PLAYER_CONTROL_MIN_HEIGHT)
+                    .padding(ButtonDefaults.TextButtonContentPadding),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = VideoPlaybackSpeed.THREE_QUARTERS.label,
+                style = MaterialTheme.typography.labelLarge,
+                maxLines = 1,
             )
-            Spacer(Modifier.width(screenHorizontalPadding))
         }
     }
 }
@@ -1340,19 +1611,30 @@ private fun PlayerSpeedSlot(
     isFastPlayback: Boolean,
     selectedSpeed: VideoPlaybackSpeed,
     onSpeedSelected: ((VideoPlaybackSpeed) -> Unit)?,
+    modifier: Modifier = Modifier,
 ) {
     val motionScheme = MaterialTheme.motionScheme
     val density = LocalDensity.current
     var measuredMenuWidthPx by remember { mutableIntStateOf(0) }
+    var measuredMenuHeightPx by remember { mutableIntStateOf(0) }
     var measuredBadgeWidthPx by remember { mutableIntStateOf(0) }
+    var measuredBadgeHeightPx by remember { mutableIntStateOf(0) }
     val matchedWidth =
         maxOf(
             SPEED_SLOT_MIN_WIDTH,
             with(density) { maxOf(measuredMenuWidthPx, measuredBadgeWidthPx).toDp() },
         )
+    val matchedHeight =
+        maxOf(
+            PLAYER_CONTROL_MIN_HEIGHT,
+            with(density) { maxOf(measuredMenuHeightPx, measuredBadgeHeightPx).toDp() },
+        )
 
     if (onSpeedSelected != null) {
-        Box(contentAlignment = Alignment.Center) {
+        Box(
+            modifier = modifier.defaultMinSize(minHeight = matchedHeight),
+            contentAlignment = Alignment.Center,
+        ) {
             FastPlaybackBadge(
                 label = VideoPlaybackSpeed.DOUBLE.label,
                 minWidth = SPEED_SLOT_MIN_WIDTH,
@@ -1363,6 +1645,9 @@ private fun PlayerSpeedSlot(
                         .onSizeChanged { size ->
                             if (size.width > 0 && size.width != measuredBadgeWidthPx) {
                                 measuredBadgeWidthPx = size.width
+                            }
+                            if (size.height > 0 && size.height != measuredBadgeHeightPx) {
+                                measuredBadgeHeightPx = size.height
                             }
                         },
             )
@@ -1395,16 +1680,26 @@ private fun PlayerSpeedSlot(
                                 measuredMenuWidthPx = width
                             }
                         },
+                        onMeasuredHeight = { height ->
+                            if (height > 0 && height != measuredMenuHeightPx) {
+                                measuredMenuHeightPx = height
+                            }
+                        },
                     )
                 }
             }
         }
     } else {
-        AnimatedFastPlaybackBadge(visible = isFastPlayback) {
-            FastPlaybackBadge(
-                label = VideoPlaybackSpeed.DOUBLE.label,
-                minWidth = SPEED_SLOT_MIN_WIDTH,
-            )
+        Box(
+            modifier = modifier.defaultMinSize(minHeight = PLAYER_CONTROL_MIN_HEIGHT),
+            contentAlignment = Alignment.Center,
+        ) {
+            AnimatedFastPlaybackBadge(visible = isFastPlayback) {
+                FastPlaybackBadge(
+                    label = VideoPlaybackSpeed.DOUBLE.label,
+                    minWidth = SPEED_SLOT_MIN_WIDTH,
+                )
+            }
         }
     }
 }
@@ -1449,6 +1744,7 @@ private fun PlaybackSpeedMenu(
     onSpeedSelected: (VideoPlaybackSpeed) -> Unit,
     minWidth: Dp = SPEED_SLOT_MIN_WIDTH,
     onMeasuredWidth: (Int) -> Unit = {},
+    onMeasuredHeight: (Int) -> Unit = {},
 ) {
     var expanded by remember { mutableStateOf(false) }
     val label = stringResource(R.string.media_playback_speed)
@@ -1461,6 +1757,9 @@ private fun PlaybackSpeedMenu(
                     .onSizeChanged { size ->
                         if (size.width > 0) {
                             onMeasuredWidth(size.width)
+                        }
+                        if (size.height > 0) {
+                            onMeasuredHeight(size.height)
                         }
                     }.semantics {
                         contentDescription = label

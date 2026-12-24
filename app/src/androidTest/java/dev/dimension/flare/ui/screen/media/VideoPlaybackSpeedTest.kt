@@ -5,6 +5,8 @@ import android.media.MediaMetadataRetriever
 import android.os.SystemClock
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.CompositionLocalProvider
@@ -14,7 +16,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.ComposeUiFlags
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.UriHandler
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -23,13 +27,21 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.dimension.flare.R
+import dev.dimension.flare.data.datastore.model.VideoPlaybackSpeed
 import dev.dimension.flare.data.model.ProxyRef
 import dev.dimension.flare.data.model.appearance.GlobalAppearance
 import dev.dimension.flare.data.model.appearance.TimelineAppearance
@@ -196,6 +208,8 @@ class VideoPlaybackSpeedTest {
             instrumentation.runOnMainSync { manager.player.pause() }
             awaitControl(context.getString(R.string.media_play))
             compose.runOnIdle { assertEquals(false, manager.player.playWhenReady) }
+            val rootBounds = compose.onRoot().getUnclippedBoundsInRoot()
+            val isPortraitTwoRow = (rootBounds.right - rootBounds.left) < PLAYER_CONTROL_MIN_SINGLE_ROW_WIDTH
             val sliderBoundsBeforeFast =
                 compose
                     .onNodeWithContentDescription(context.getString(R.string.media_playback_position))
@@ -217,9 +231,36 @@ class VideoPlaybackSpeedTest {
                     .assertIsDisplayed()
                     .getUnclippedBoundsInRoot()
             compose.onNodeWithText("16×").assertDoesNotExist()
+            if (isPortraitTwoRow) {
+                assertTrue(
+                    "Expected 2x indicator ($fastBadgeBounds) to sit below slider ($sliderBounds)",
+                    fastBadgeBounds.top >= sliderBounds.bottom - 2.dp,
+                )
+                assertTrue(
+                    "Expected full-width slider ($sliderBounds) in portrait two-row layout",
+                    (sliderBounds.right - sliderBounds.left) >= 200.dp,
+                )
+                val speedCenterY = (speedButtonBoundsBeforeFast.top.value + speedButtonBoundsBeforeFast.bottom.value) / 2f
+                val badgeCenterY = (fastBadgeBounds.top.value + fastBadgeBounds.bottom.value) / 2f
+                assertTrue(
+                    "Expected 2x indicator ($fastBadgeBounds) to align vertically with speed button ($speedButtonBoundsBeforeFast)",
+                    abs(badgeCenterY - speedCenterY) <= 1f,
+                )
+            } else {
+                assertTrue(
+                    "Expected 2x indicator ($fastBadgeBounds) to sit to the right of slider ($sliderBounds)",
+                    fastBadgeBounds.left >= sliderBounds.right,
+                )
+                val sliderCenterY = (sliderBounds.top.value + sliderBounds.bottom.value) / 2f
+                val badgeCenterY = (fastBadgeBounds.top.value + fastBadgeBounds.bottom.value) / 2f
+                assertTrue(
+                    "Expected 2x indicator ($fastBadgeBounds) to align vertically with slider ($sliderBounds)",
+                    abs(badgeCenterY - sliderCenterY) <= (sliderBounds.bottom.value - sliderBounds.top.value),
+                )
+            }
             assertTrue(
-                "Expected 2x indicator ($fastBadgeBounds) to sit to the right of slider ($sliderBounds)",
-                fastBadgeBounds.left >= sliderBounds.right,
+                "Expected slider left edge ($sliderBounds) to remain stable when entering 2x ($sliderBoundsBeforeFast)",
+                abs(sliderBounds.left.value - sliderBoundsBeforeFast.left.value) <= 1f,
             )
             assertTrue(
                 "Expected slider right edge ($sliderBounds) to remain stable when entering 2x ($sliderBoundsBeforeFast)",
@@ -230,12 +271,6 @@ class VideoPlaybackSpeedTest {
             assertTrue(
                 "Expected 2x badge width ($badgeWidth) to match speed button width ($speedButtonWidth)",
                 abs(badgeWidth - speedButtonWidth) <= 1f,
-            )
-            val sliderCenterY = (sliderBounds.top.value + sliderBounds.bottom.value) / 2f
-            val badgeCenterY = (fastBadgeBounds.top.value + fastBadgeBounds.bottom.value) / 2f
-            assertTrue(
-                "Expected 2x indicator ($fastBadgeBounds) to align vertically with slider ($sliderBounds)",
-                abs(badgeCenterY - sliderCenterY) <= (sliderBounds.bottom.value - sliderBounds.top.value),
             )
             compose.onAllNodesWithContentDescription("Fixture video").onFirst().performTouchInput { up() }
             awaitSpeed(16f)
@@ -250,6 +285,10 @@ class VideoPlaybackSpeedTest {
                 instrumentation.runOnMainSync { manager.player.pause() }
                 awaitControl(context.getString(R.string.media_play))
                 speedButton.assertDoesNotExist()
+                val animatedSliderBoundsBeforeFast =
+                    compose
+                        .onNodeWithContentDescription(context.getString(R.string.media_playback_position))
+                        .getUnclippedBoundsInRoot()
                 compose.onAllNodesWithContentDescription("Fixture video").onFirst().performTouchInput { down(center) }
                 awaitSpeed(2f)
                 val animatedSliderBounds =
@@ -261,7 +300,26 @@ class VideoPlaybackSpeedTest {
                         .onNodeWithText("2×")
                         .assertIsDisplayed()
                         .getUnclippedBoundsInRoot()
-                assertTrue(animatedBadgeBounds.left >= animatedSliderBounds.right)
+                if (isPortraitTwoRow) {
+                    assertTrue(
+                        "Expected $kind 2x badge ($animatedBadgeBounds) to sit below slider ($animatedSliderBounds)",
+                        animatedBadgeBounds.top >= animatedSliderBounds.bottom - 2.dp,
+                    )
+                    assertTrue(
+                        "Expected $kind full-width slider ($animatedSliderBounds) in portrait two-row layout",
+                        (animatedSliderBounds.right - animatedSliderBounds.left) >= 200.dp,
+                    )
+                    assertTrue(
+                        "Expected $kind slider left edge ($animatedSliderBounds) to stay stable ($animatedSliderBoundsBeforeFast)",
+                        abs(animatedSliderBounds.left.value - animatedSliderBoundsBeforeFast.left.value) <= 1f,
+                    )
+                    assertTrue(
+                        "Expected $kind slider right edge ($animatedSliderBounds) to stay stable ($animatedSliderBoundsBeforeFast)",
+                        abs(animatedSliderBounds.right.value - animatedSliderBoundsBeforeFast.right.value) <= 1f,
+                    )
+                } else {
+                    assertTrue(animatedBadgeBounds.left >= animatedSliderBounds.right)
+                }
                 compose.onAllNodesWithContentDescription("Fixture video").onFirst().performTouchInput { up() }
                 awaitSpeed(1f)
                 speedButton.assertDoesNotExist()
@@ -275,6 +333,130 @@ class VideoPlaybackSpeedTest {
                 compose.waitForIdle()
             } finally {
                 runBlocking { repository.updateAppSettings { copy(videoPlaybackSpeed = previousSpeed) } }
+            }
+        }
+    }
+
+    @Test
+    fun compactAndWidePlayerControlLayoutsSwitchCleanly() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val file = File(context.cacheDir, "video-playback-speed.mp4")
+        instrumentation.context.assets
+            .open(file.name)
+            .use { source -> file.outputStream().use { source.copyTo(it) } }
+
+        lateinit var player: ExoPlayer
+        instrumentation.runOnMainSync {
+            player =
+                ExoPlayer.Builder(context).build().apply {
+                    setMediaItem(MediaItem.fromUri(file.toURI().toString()))
+                    prepare()
+                    playWhenReady = false
+                }
+        }
+
+        var containerWidth by mutableStateOf(320.dp)
+        var fontScale by mutableStateOf(1.4f)
+        var isFastPlayback by mutableStateOf(false)
+        var mounted by mutableStateOf(true)
+
+        try {
+            compose.waitUntil(10_000) {
+                var ready = false
+                instrumentation.runOnMainSync {
+                    ready = player.playbackState == Player.STATE_READY
+                }
+                ready
+            }
+
+            compose.setContent {
+                if (!mounted) return@setContent
+                val baseDensity = LocalDensity.current
+                CompositionLocalProvider(
+                    LocalDensity provides Density(baseDensity.density, fontScale = fontScale),
+                ) {
+                    FlareTheme(darkTheme = true, dynamicColor = false) {
+                        Box(modifier = Modifier.requiredWidth(containerWidth)) {
+                            PlayerControl(
+                                player = player,
+                                selectedSpeed = VideoPlaybackSpeed.NORMAL,
+                                onSpeedSelected = {},
+                                isFastPlayback = isFastPlayback,
+                                modifier =
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .testTag("player_control"),
+                            )
+                        }
+                    }
+                }
+            }
+
+            val sliderDescription = context.getString(R.string.media_playback_position)
+            val speedDescription = context.getString(R.string.media_playback_speed)
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithContentDescription(speedDescription).fetchSemanticsNodes().isNotEmpty()
+            }
+
+            val compactBoundsBeforeFast = compose.onNodeWithTag("player_control").getUnclippedBoundsInRoot()
+            val compactSliderBounds = compose.onNodeWithContentDescription(sliderDescription).getUnclippedBoundsInRoot()
+            val compactSpeedBounds = compose.onNodeWithContentDescription(speedDescription).getUnclippedBoundsInRoot()
+
+            assertTrue(
+                "Expected compact slider width >= 260.dp, got $compactSliderBounds",
+                (compactSliderBounds.right - compactSliderBounds.left) >= 260.dp,
+            )
+            assertTrue(
+                "Expected compact speed button ($compactSpeedBounds) below slider ($compactSliderBounds)",
+                compactSpeedBounds.top >= compactSliderBounds.bottom - 2.dp,
+            )
+
+            compose.runOnIdle { isFastPlayback = true }
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText(VideoPlaybackSpeed.DOUBLE.label).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.waitForIdle()
+            val compactBoundsDuringFast = compose.onNodeWithTag("player_control").getUnclippedBoundsInRoot()
+            val heightBefore = (compactBoundsBeforeFast.bottom - compactBoundsBeforeFast.top).value
+            val heightDuring = (compactBoundsDuringFast.bottom - compactBoundsDuringFast.top).value
+            assertTrue(
+                "Expected compact PlayerControl height to stay stable on 2x (before=$heightBefore, during=$heightDuring)",
+                abs(heightDuring - heightBefore) <= 1f,
+            )
+
+            compose.runOnIdle {
+                isFastPlayback = false
+                containerWidth = 560.dp
+                fontScale = 1f
+            }
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithContentDescription(speedDescription).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.waitForIdle()
+            val wideSliderBounds = compose.onNodeWithContentDescription(sliderDescription).getUnclippedBoundsInRoot()
+            val wideSpeedBounds = compose.onNodeWithContentDescription(speedDescription).getUnclippedBoundsInRoot()
+
+            assertTrue(
+                "Expected wide speed button ($wideSpeedBounds) to sit to the right of slider ($wideSliderBounds)",
+                wideSpeedBounds.left >= wideSliderBounds.right,
+            )
+            assertTrue(
+                "Expected wide slider width >= 180.dp, got $wideSliderBounds",
+                (wideSliderBounds.right - wideSliderBounds.left) >= 180.dp,
+            )
+            val wideSliderCenterY = (wideSliderBounds.top.value + wideSliderBounds.bottom.value) / 2f
+            val wideSpeedCenterY = (wideSpeedBounds.top.value + wideSpeedBounds.bottom.value) / 2f
+            assertTrue(
+                "Expected wide speed button ($wideSpeedBounds) on same row as slider ($wideSliderBounds)",
+                abs(wideSpeedCenterY - wideSliderCenterY) <= (wideSliderBounds.bottom.value - wideSliderBounds.top.value),
+            )
+        } finally {
+            try {
+                compose.runOnUiThread { mounted = false }
+                compose.waitForIdle()
+            } finally {
+                instrumentation.runOnMainSync { player.release() }
             }
         }
     }
