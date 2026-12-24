@@ -27,4 +27,5 @@ internal data class NoteReaction(
     @SerialName(value = "createdAt") val createdAt: kotlin.String,
     @SerialName(value = "user") val user: UserLite,
     @SerialName(value = "type") val type: kotlin.String,
+    @SerialName(value = "note") val note: Note? = null,
 )

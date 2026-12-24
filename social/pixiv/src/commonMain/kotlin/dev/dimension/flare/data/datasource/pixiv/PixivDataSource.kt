@@ -2,6 +2,7 @@ package dev.dimension.flare.data.datasource.pixiv
 
 import dev.dimension.flare.common.Cacheable
 import dev.dimension.flare.data.datasource.microblog.AuthenticatedMicroblogDataSource
+import dev.dimension.flare.data.datasource.microblog.CachedProfileTab
 import dev.dimension.flare.data.datasource.microblog.DatabaseUpdater
 import dev.dimension.flare.data.datasource.microblog.PostEvent
 import dev.dimension.flare.data.datasource.microblog.ProfileTab
@@ -9,6 +10,7 @@ import dev.dimension.flare.data.datasource.microblog.SearchSuggestions
 import dev.dimension.flare.data.datasource.microblog.SearchTab
 import dev.dimension.flare.data.datasource.microblog.SearchTabFilter
 import dev.dimension.flare.data.datasource.microblog.SearchTabFilterOption
+import dev.dimension.flare.data.datasource.microblog.datasource.DynamicProfileTabsDataSource
 import dev.dimension.flare.data.datasource.microblog.datasource.GalleryDataSource
 import dev.dimension.flare.data.datasource.microblog.datasource.GalleryDetail
 import dev.dimension.flare.data.datasource.microblog.datasource.PinnableTimelineTabDataSource
@@ -34,6 +36,7 @@ import dev.dimension.flare.data.network.pixiv.PixivRankingMode
 import dev.dimension.flare.data.network.pixiv.PixivRestrict
 import dev.dimension.flare.data.network.pixiv.PixivService
 import dev.dimension.flare.data.network.pixiv.PixivWorkType
+import dev.dimension.flare.data.network.pixiv.model.PixivUserDetailResponse
 import dev.dimension.flare.data.platform.CommonTimelineSpecs
 import dev.dimension.flare.data.platform.PixivCredential
 import dev.dimension.flare.data.platform.PixivPlatformSpec
@@ -64,10 +67,12 @@ internal class PixivDataSource(
     private val credentialFlow: Flow<PixivCredential>,
     private val updateCredential: suspend (PixivCredential) -> Unit,
     service: PixivService?,
+    private val userDetailProvider: (suspend (Long) -> PixivUserDetailResponse)? = null,
 ) : AuthenticatedMicroblogDataSource,
     PinnableTimelineTabDataSource,
     TimelineTabConfigurationDataSource,
     UserDataSource,
+    DynamicProfileTabsDataSource,
     GalleryDataSource,
     PostDataSource,
     RelationDataSource,
@@ -527,44 +532,152 @@ internal class PixivDataSource(
 
     override fun fans(userKey: MicroBlogKey): RemoteLoader<UiProfile> = notSupported()
 
-    override suspend fun profileTabs(userKey: MicroBlogKey): ImmutableList<ProfileTab> =
-        persistentListOf(
-            ProfileTab(
-                name = UiStrings.Illustrations,
-                displayType = ProfileTab.DisplayType.Gallery,
-                showAllImagesInGallery = false,
-                loader =
-                    PixivUserTimelineLoader(
-                        service = service,
-                        accountKey = accountKey,
-                        userKey = userKey,
-                        type = PixivWorkType.Illust,
-                    ),
-            ),
-            ProfileTab(
-                name = UiStrings.Manga,
-                displayType = ProfileTab.DisplayType.Gallery,
-                showAllImagesInGallery = false,
-                loader =
-                    PixivUserTimelineLoader(
-                        service = service,
-                        accountKey = accountKey,
-                        userKey = userKey,
-                        type = PixivWorkType.Manga,
-                    ),
-            ),
-            ProfileTab(
-                name = UiStrings.Favourite,
-                displayType = ProfileTab.DisplayType.Gallery,
-                showAllImagesInGallery = false,
-                loader =
-                    PixivUserBookmarkTimelineLoader(
-                        service = service,
-                        accountKey = accountKey,
-                        userKey = userKey,
-                    ),
-            ),
+    override suspend fun profileTabs(userKey: MicroBlogKey): ImmutableList<ProfileTab> {
+        val userId = userKey.id.toLongOrNull()
+        if (userId == null) {
+            return buildProfileTabs(
+                userKey = userKey,
+                includeIllusts = true,
+                includeManga = true,
+                includeNovels = false,
+                includePublicFavourites = true,
+            )
+        }
+        val detail = userDetailProvider?.invoke(userId) ?: service.userDetail(userId)
+        val profile = detail.profile
+        if (profile == null) {
+            return buildProfileTabs(
+                userKey = userKey,
+                includeIllusts = true,
+                includeManga = true,
+                includeNovels = false,
+                includePublicFavourites = true,
+            )
+        }
+        val hasIllusts = profile.totalIllusts > 0L
+        val hasManga = profile.totalManga > 0L
+        val hasNovels = profile.totalNovels > 0L
+        val hasPublicFavourites = profile.totalIllustBookmarksPublic > 0L
+        val needsFallback =
+            !hasIllusts && !hasManga && !hasNovels && !hasPublicFavourites && userKey != accountKey
+        return buildProfileTabs(
+            userKey = userKey,
+            includeIllusts = hasIllusts || needsFallback,
+            includeManga = hasManga,
+            includeNovels = hasNovels,
+            includePublicFavourites = hasPublicFavourites,
         )
+    }
+
+    override fun profileTabLoader(
+        userKey: MicroBlogKey,
+        tab: CachedProfileTab,
+    ): RemoteLoader<UiTimelineV2>? =
+        buildProfileTabs(
+            userKey = userKey,
+            includeIllusts = true,
+            includeManga = true,
+            includeNovels = true,
+            includePublicFavourites = true,
+        ).firstOrNull { it.toCached() == tab }?.loader
+
+    override fun isValidCachedProfileTabs(
+        userKey: MicroBlogKey,
+        cached: List<CachedProfileTab>,
+    ): Boolean {
+        if (cached.isEmpty()) {
+            return false
+        }
+        val cachedIds = cached.mapTo(mutableSetOf()) { it.id }
+        return buildProfileTabs(
+            userKey = userKey,
+            includeIllusts = false,
+            includeManga = false,
+            includeNovels = false,
+            includePublicFavourites = false,
+        ).all { it.id in cachedIds }
+    }
+
+    private fun buildProfileTabs(
+        userKey: MicroBlogKey,
+        includeIllusts: Boolean,
+        includeManga: Boolean,
+        includeNovels: Boolean,
+        includePublicFavourites: Boolean,
+    ): ImmutableList<ProfileTab> =
+        listOfNotNull(
+            if (includeIllusts) {
+                ProfileTab(
+                    name = UiStrings.Illustrations,
+                    displayType = ProfileTab.DisplayType.Gallery,
+                    showAllImagesInGallery = false,
+                    loader =
+                        PixivUserTimelineLoader(
+                            service = service,
+                            accountKey = accountKey,
+                            userKey = userKey,
+                            type = PixivWorkType.Illust,
+                        ),
+                )
+            } else {
+                null
+            },
+            if (includeManga) {
+                ProfileTab(
+                    name = UiStrings.Manga,
+                    displayType = ProfileTab.DisplayType.Gallery,
+                    showAllImagesInGallery = false,
+                    loader =
+                        PixivUserTimelineLoader(
+                            service = service,
+                            accountKey = accountKey,
+                            userKey = userKey,
+                            type = PixivWorkType.Manga,
+                        ),
+                )
+            } else {
+                null
+            },
+            if (includeNovels) {
+                ProfileTab(
+                    name = UiStrings.Novels,
+                    displayType = ProfileTab.DisplayType.Timeline,
+                    loader =
+                        PixivUserNovelTimelineLoader(
+                            service = service,
+                            accountKey = accountKey,
+                            userKey = userKey,
+                        ),
+                )
+            } else {
+                null
+            },
+            if (includePublicFavourites) {
+                ProfileTab(
+                    name = UiStrings.Favourite,
+                    displayType = ProfileTab.DisplayType.Gallery,
+                    showAllImagesInGallery = false,
+                    loader =
+                        PixivUserBookmarkTimelineLoader(
+                            service = service,
+                            accountKey = accountKey,
+                            userKey = userKey,
+                        ),
+                )
+            } else {
+                null
+            },
+            if (userKey == accountKey) {
+                ProfileTab(
+                    name = UiStrings.PixivPrivateFavourites,
+                    displayType = ProfileTab.DisplayType.Gallery,
+                    showAllImagesInGallery = false,
+                    loader = bookmarkTimelineLoader(PixivRestrict.Private),
+                )
+            } else {
+                null
+            },
+        ).toImmutableList()
 
     override suspend fun handle(
         event: PostEvent,

@@ -13,6 +13,7 @@ import dev.dimension.flare.data.network.pixiv.model.PixivBookmarkDetailResponse
 import dev.dimension.flare.data.network.pixiv.model.PixivCommentListResponse
 import dev.dimension.flare.data.network.pixiv.model.PixivIllustDetailResponse
 import dev.dimension.flare.data.network.pixiv.model.PixivIllustListResponse
+import dev.dimension.flare.data.network.pixiv.model.PixivNovelListResponse
 import dev.dimension.flare.data.network.pixiv.model.PixivNullResponse
 import dev.dimension.flare.data.network.pixiv.model.PixivTagAutoCompleteResponse
 import dev.dimension.flare.data.network.pixiv.model.PixivTokenResponse
@@ -219,6 +220,11 @@ internal class PixivService(
             type = type.value,
         )
 
+    suspend fun userNovels(userId: Long): PixivNovelListResponse =
+        appResources.userNovels(
+            userId = userId,
+        )
+
     suspend fun userBookmarkedIllusts(
         userId: Long,
         restrict: PixivRestrict = PixivRestrict.Public,
@@ -294,6 +300,8 @@ internal class PixivService(
         )
 
     suspend fun nextIllusts(nextUrl: String): PixivIllustListResponse = appClient.get(nextUrl).decodeIllustPage()
+
+    suspend fun nextNovels(nextUrl: String): PixivNovelListResponse = appClient.get(nextUrl).body()
 
     suspend fun nextComments(nextUrl: String): PixivCommentListResponse = appClient.get(nextUrl).body()
 

@@ -292,6 +292,8 @@
   "profileTabLikes": "Likes",
   "profileTabHighlights": "Fremhævninger",
   "profileTabArticles": "Indlæg",
+  "profileTabVideos": "Videoer",
+  "profileTabOriginal": "Original",
   "weiboFriendsCircleTitle": "Vennekreds",
   "weiboPrivateFollowingTitle": "Privat følgning",
   "profileTabMedia": "Medier",
@@ -614,5 +616,11 @@
   "searchClearAll": "Clear",
   "searchTabsAriaLabel": "Search result tabs",
   "searchFilterAriaLabel": "Filter",
-  "searchSuggestionsLoading": "Loading suggestions"
+  "searchSuggestionsLoading": "Loading suggestions",
+  "profileTabGallery": "Galleri",
+  "profileTabNovels": "Romaner",
+  "profileTabStarterPacks": "Startpakker",
+  "profileTabClips": "Klip",
+  "profileTabPages": "Sider",
+  "profileTabPlans": "Planer"
 }

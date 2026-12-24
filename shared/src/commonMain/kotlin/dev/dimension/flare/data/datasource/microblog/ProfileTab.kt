@@ -17,6 +17,7 @@ public data class ProfileTab(
     public val showAllImagesInGallery: Boolean = true,
     public val loader: RemoteLoader<UiTimelineV2>,
     public val id: String = profileTabId(name, displayType, showAllImagesInGallery, loader),
+    public val parameters: Map<String, String> = emptyMap(),
 ) {
     public constructor(
         name: UiStrings,
@@ -24,19 +25,23 @@ public data class ProfileTab(
         showAllImagesInGallery: Boolean = true,
         loader: RemoteLoader<UiTimelineV2>,
         id: String = profileTabId(name.asText(), displayType, showAllImagesInGallery, loader),
+        parameters: Map<String, String> = emptyMap(),
     ) : this(
         name = name.asText(),
         displayType = displayType,
         showAllImagesInGallery = showAllImagesInGallery,
         loader = loader,
         id = id,
+        parameters = parameters,
     )
 
     public fun toCached(): CachedProfileTab =
         CachedProfileTab(
             id = id,
+            name = name,
             displayType = displayType,
             showAllImagesInGallery = showAllImagesInGallery,
+            parameters = parameters,
         )
 
     @Serializable
@@ -49,8 +54,10 @@ public data class ProfileTab(
 @Serializable
 public data class CachedProfileTab(
     public val id: String,
+    public val name: UiText? = null,
     public val displayType: ProfileTab.DisplayType = ProfileTab.DisplayType.Timeline,
     public val showAllImagesInGallery: Boolean = true,
+    public val parameters: Map<String, String> = emptyMap(),
 )
 
 private fun profileTabId(

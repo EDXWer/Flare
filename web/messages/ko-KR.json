@@ -292,6 +292,8 @@
   "profileTabLikes": "좋아요",
   "profileTabHighlights": "하이라이트",
   "profileTabArticles": "게시물",
+  "profileTabVideos": "동영상",
+  "profileTabOriginal": "원본",
   "weiboFriendsCircleTitle": "친구 서클",
   "weiboPrivateFollowingTitle": "비공개 팔로우",
   "profileTabMedia": "미디어",
@@ -614,5 +616,11 @@
   "searchClearAll": "Clear",
   "searchTabsAriaLabel": "Search result tabs",
   "searchFilterAriaLabel": "Filter",
-  "searchSuggestionsLoading": "Loading suggestions"
+  "searchSuggestionsLoading": "Loading suggestions",
+  "profileTabGallery": "갤러리",
+  "profileTabNovels": "소설",
+  "profileTabStarterPacks": "스타터 팩",
+  "profileTabClips": "클립",
+  "profileTabPages": "페이지",
+  "profileTabPlans": "플랜"
 }

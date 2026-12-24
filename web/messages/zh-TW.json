@@ -288,6 +288,8 @@
   "profileTabLikes": "喜愛",
   "profileTabHighlights": "亮點",
   "profileTabArticles": "文章",
+  "profileTabVideos": "影片",
+  "profileTabOriginal": "原創",
   "weiboFriendsCircleTitle": "好友圈",
   "weiboPrivateFollowingTitle": "悄悄關注",
   "profileTabMedia": "媒體",
@@ -614,5 +616,11 @@
   "searchClearAll": "清除全部",
   "searchTabsAriaLabel": "搜尋結果分頁",
   "searchFilterAriaLabel": "篩選",
-  "searchSuggestionsLoading": "正在載入建議"
+  "searchSuggestionsLoading": "正在載入建議",
+  "profileTabGallery": "畫廊",
+  "profileTabNovels": "小說",
+  "profileTabStarterPacks": "入門包",
+  "profileTabClips": "合集",
+  "profileTabPages": "頁面",
+  "profileTabPlans": "方案"
 }

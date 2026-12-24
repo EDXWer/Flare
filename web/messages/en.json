@@ -292,6 +292,8 @@
   "profileTabLikes": "Likes",
   "profileTabHighlights": "Highlights",
   "profileTabArticles": "Articles",
+  "profileTabVideos": "Videos",
+  "profileTabOriginal": "Original",
   "weiboFriendsCircleTitle": "Friends Circle",
   "weiboPrivateFollowingTitle": "Private Following",
   "profileTabMedia": "Media",
@@ -614,5 +616,11 @@
   "searchClearAll": "Clear",
   "searchTabsAriaLabel": "Search result tabs",
   "searchFilterAriaLabel": "Filter",
-  "searchSuggestionsLoading": "Loading suggestions"
+  "searchSuggestionsLoading": "Loading suggestions",
+  "profileTabGallery": "Gallery",
+  "profileTabNovels": "Novels",
+  "profileTabStarterPacks": "Starter Packs",
+  "profileTabClips": "Clips",
+  "profileTabPages": "Pages",
+  "profileTabPlans": "Plans"
 }

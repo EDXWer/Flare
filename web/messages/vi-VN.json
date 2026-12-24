@@ -292,6 +292,8 @@
   "profileTabLikes": "Lượt thích",
   "profileTabHighlights": "Điểm nổi bật",
   "profileTabArticles": "Bài viết",
+  "profileTabVideos": "Video",
+  "profileTabOriginal": "Gốc",
   "weiboFriendsCircleTitle": "Vòng tròn bạn bè",
   "weiboPrivateFollowingTitle": "Theo dõi riêng tư",
   "profileTabMedia": "Phương tiện",
@@ -614,5 +616,11 @@
   "searchClearAll": "Clear",
   "searchTabsAriaLabel": "Search result tabs",
   "searchFilterAriaLabel": "Filter",
-  "searchSuggestionsLoading": "Loading suggestions"
+  "searchSuggestionsLoading": "Loading suggestions",
+  "profileTabGallery": "Bộ sưu tập",
+  "profileTabNovels": "Tiểu thuyết",
+  "profileTabStarterPacks": "Gói khởi đầu",
+  "profileTabClips": "Bộ sưu tập",
+  "profileTabPages": "Trang",
+  "profileTabPlans": "Gói"
 }

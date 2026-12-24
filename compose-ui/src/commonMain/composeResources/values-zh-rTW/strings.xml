@@ -421,6 +421,14 @@
     <string name="profile_tab_highlights">亮點</string>
     <string name="tab_settings_filter_repost">轉發</string>
     <string name="profile_tab_articles">文章</string>
+    <string name="profile_tab_videos">影片</string>
+    <string name="profile_tab_original">原創</string>
+    <string name="profile_tab_gallery">畫廊</string>
+    <string name="profile_tab_novels">小說</string>
+    <string name="profile_tab_starter_packs">入門包</string>
+    <string name="profile_tab_clips">合集</string>
+    <string name="profile_tab_pages">頁面</string>
+    <string name="profile_tab_plans">方案</string>
     <string name="settings_appearance_absolute_timestamp">絕對時間戳記</string>
     <string name="settings_appearance_absolute_timestamp_description">在貼文上顯示確切的時間戳記</string>
     <string name="channel_title">頻道</string>

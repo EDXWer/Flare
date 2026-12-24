@@ -494,6 +494,22 @@ public extension UiStrings {
             localizedPresentationString("account_edit_retry", fallback: "Retry")
         case .accountEditSaveFailed:
             localizedPresentationString("account_edit_save_failed", fallback: "Failed to save profile")
+        case .videos:
+            localizedPresentationString("profile_tab_videos", fallback: "Videos")
+        case .original:
+            localizedPresentationString("profile_tab_original", fallback: "Original")
+        case .gallery:
+            localizedPresentationString("profile_tab_gallery", fallback: "Gallery")
+        case .novels:
+            localizedPresentationString("profile_tab_novels", fallback: "Novels")
+        case .starterPacks:
+            localizedPresentationString("profile_tab_starter_packs", fallback: "Starter Packs")
+        case .clips:
+            localizedPresentationString("profile_tab_clips", fallback: "Clips")
+        case .pages:
+            localizedPresentationString("profile_tab_pages", fallback: "Pages")
+        case .plans:
+            localizedPresentationString("profile_tab_plans", fallback: "Plans")
         }
     }
 }

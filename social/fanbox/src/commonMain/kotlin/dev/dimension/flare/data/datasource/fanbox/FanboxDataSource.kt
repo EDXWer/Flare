@@ -1,12 +1,14 @@
 package dev.dimension.flare.data.datasource.fanbox
 
 import dev.dimension.flare.data.datasource.microblog.AuthenticatedMicroblogDataSource
+import dev.dimension.flare.data.datasource.microblog.CachedProfileTab
 import dev.dimension.flare.data.datasource.microblog.DatabaseUpdater
 import dev.dimension.flare.data.datasource.microblog.PostEvent
 import dev.dimension.flare.data.datasource.microblog.ProfileTab
 import dev.dimension.flare.data.datasource.microblog.SearchOperation
 import dev.dimension.flare.data.datasource.microblog.SearchTab
 import dev.dimension.flare.data.datasource.microblog.datasource.ArticleDataSource
+import dev.dimension.flare.data.datasource.microblog.datasource.DynamicProfileTabsDataSource
 import dev.dimension.flare.data.datasource.microblog.datasource.PinnableTimelineTabDataSource
 import dev.dimension.flare.data.datasource.microblog.datasource.PinnableTimelineTabSection
 import dev.dimension.flare.data.datasource.microblog.datasource.PostDataSource
@@ -41,15 +43,22 @@ import dev.dimension.flare.ui.model.UiStrings
 import dev.dimension.flare.ui.model.UiText
 import dev.dimension.flare.ui.model.UiTimelineV2
 import dev.dimension.flare.ui.model.asText
+import io.ktor.client.plugins.ClientRequestException
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
+
+private val UNSUPPORTED_PLANS_HTTP_STATUSES = setOf(400, 403, 404)
 
 internal class FanboxDataSource(
     override val accountKey: MicroBlogKey,
     private val credentialFlow: Flow<FanboxCredential>,
     private val mutateCredential: (suspend ((FanboxCredential) -> FanboxCredential?) -> FanboxCredential?)? = null,
+    suppliedService: FanboxService? = null,
 ) : AuthenticatedMicroblogDataSource,
+    DynamicProfileTabsDataSource,
     PinnableTimelineTabDataSource,
     TimelineTabConfigurationDataSource,
     ArticleDataSource,
@@ -59,7 +68,7 @@ internal class FanboxDataSource(
     PostEventHandler.Handler,
     AutoCloseable {
     private val service =
-        FanboxService(
+        suppliedService ?: FanboxService(
             credentialFlow = credentialFlow,
             accountKey = accountKey,
             mutateCredential = mutateCredential,
@@ -266,8 +275,59 @@ internal class FanboxDataSource(
             statusKey = articleKey,
         )
 
-    override suspend fun profileTabs(userKey: MicroBlogKey): ImmutableList<ProfileTab> =
-        persistentListOf(
+    override suspend fun profileTabs(userKey: MicroBlogKey): ImmutableList<ProfileTab> {
+        val includePlans =
+            try {
+                val creatorId =
+                    service.resolveCreatorIdForProfile(
+                        accountKey = accountKey,
+                        creatorKey = userKey,
+                    )
+                if (creatorId == null) {
+                    false
+                } else {
+                    service.listCreatorPlans(creatorId = creatorId).body.isNotEmpty()
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: ClientRequestException) {
+                if (error.response.status.value in UNSUPPORTED_PLANS_HTTP_STATUSES) {
+                    false
+                } else {
+                    throw error
+                }
+            }
+        return buildProfileTabs(
+            userKey = userKey,
+            includePlans = includePlans,
+        )
+    }
+
+    override fun profileTabLoader(
+        userKey: MicroBlogKey,
+        tab: CachedProfileTab,
+    ): RemoteLoader<UiTimelineV2>? =
+        buildProfileTabs(
+            userKey = userKey,
+            includePlans = true,
+        ).firstOrNull { it.toCached() == tab }?.loader
+
+    override fun isValidCachedProfileTabs(
+        userKey: MicroBlogKey,
+        cached: List<CachedProfileTab>,
+    ): Boolean {
+        val cachedIds = cached.mapTo(mutableSetOf()) { it.id }
+        return buildProfileTabs(
+            userKey = userKey,
+            includePlans = false,
+        ).all { it.id in cachedIds }
+    }
+
+    private fun buildProfileTabs(
+        userKey: MicroBlogKey,
+        includePlans: Boolean,
+    ): ImmutableList<ProfileTab> =
+        listOfNotNull(
             ProfileTab(
                 name = UiStrings.Posts,
                 loader =
@@ -277,7 +337,28 @@ internal class FanboxDataSource(
                         creatorKey = userKey,
                     ),
             ),
-        )
+            if (includePlans) {
+                ProfileTab(
+                    name = UiStrings.Plans,
+                    loader =
+                        FanboxCreatorPlansLoader(
+                            service = service,
+                            accountKey = accountKey,
+                            creatorKey = userKey,
+                        ),
+                )
+            } else {
+                null
+            },
+            if (userKey == accountKey) {
+                ProfileTab(
+                    name = UiStrings.FanboxSupported,
+                    loader = supportedTimelineLoader(),
+                )
+            } else {
+                null
+            },
+        ).toImmutableList()
 
     override suspend fun handle(
         event: PostEvent,

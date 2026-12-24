@@ -27,6 +27,7 @@ import dev.dimension.flare.data.datasource.microblog.SearchTab
 import dev.dimension.flare.data.datasource.microblog.account.AccountSettingsCapability
 import dev.dimension.flare.data.datasource.microblog.account.AccountSettingsDataSource
 import dev.dimension.flare.data.datasource.microblog.datasource.ArticleDataSource
+import dev.dimension.flare.data.datasource.microblog.datasource.DynamicProfileTabsDataSource
 import dev.dimension.flare.data.datasource.microblog.datasource.ListDataSource
 import dev.dimension.flare.data.datasource.microblog.datasource.NotificationDataSource
 import dev.dimension.flare.data.datasource.microblog.datasource.PinnableTimelineTabDataSource
@@ -139,6 +140,7 @@ internal class XQTDataSource(
     UserDataSource,
     PostDataSource,
     ArticleDataSource,
+    DynamicProfileTabsDataSource,
     ListDataSource,
     PinnableTimelineTabDataSource,
     TimelineTabConfigurationDataSource,
@@ -825,8 +827,6 @@ internal class XQTDataSource(
             accountKey = accountKey,
         )
 
-    override val supportsProfileTabsCache: Boolean = true
-
     override suspend fun profileTabs(userKey: MicroBlogKey): ImmutableList<ProfileTab> {
         val response = profileTabApi.userById(userKey.id)
         check(response.isSuccessful) { "Could not load X profile tabs (HTTP ${response.code})" }
@@ -841,19 +841,26 @@ internal class XQTDataSource(
         )
     }
 
-    override fun restoreProfileTabs(
+    override fun profileTabLoader(
+        userKey: MicroBlogKey,
+        tab: CachedProfileTab,
+    ): RemoteLoader<UiTimelineV2>? =
+        buildProfileTabs(
+            userKey = userKey,
+            includeHighlights = true,
+            includeArticles = true,
+        ).firstOrNull { it.toCached() == tab }?.loader
+
+    override fun isValidCachedProfileTabs(
         userKey: MicroBlogKey,
         cached: List<CachedProfileTab>,
-    ): ImmutableList<ProfileTab>? {
-        val cachedIds = cached.map { it.id }
-        val remaining =
-            buildProfileTabs(
-                userKey = userKey,
-                includeHighlights = UserProfileTimelineType.Highlights.pagingKey(userKey, accountKey) in cachedIds,
-                includeArticles = UserProfileTimelineType.Articles.pagingKey(userKey, accountKey) in cachedIds,
-            ).associateByTo(mutableMapOf()) { it.toCached() }
-        val restored = cached.map { remaining.remove(it) ?: return null }
-        return restored.takeIf { remaining.isEmpty() }?.toPersistentList()
+    ): Boolean {
+        val cachedIds = cached.mapTo(mutableSetOf()) { it.id }
+        return buildProfileTabs(
+            userKey = userKey,
+            includeHighlights = false,
+            includeArticles = false,
+        ).all { it.id in cachedIds }
     }
 
     private fun buildProfileTabs(
@@ -927,6 +934,14 @@ internal class XQTDataSource(
                             accountKey = accountKey,
                             userKey = userKey,
                         ),
+                )
+            } else {
+                null
+            },
+            if (userKey == accountKey) {
+                ProfileTab(
+                    name = UiStrings.Bookmark,
+                    loader = bookmarkTimelineLoader(),
                 )
             } else {
                 null

@@ -292,6 +292,8 @@
   "profileTabLikes": "الإعجابات",
   "profileTabHighlights": "أبرز اللقطات",
   "profileTabArticles": "المقالات",
+  "profileTabVideos": "الفيديوهات",
+  "profileTabOriginal": "الأصلية",
   "weiboFriendsCircleTitle": "دائرة الأصدقاء",
   "weiboPrivateFollowingTitle": "المتابعة الخاصة",
   "profileTabMedia": "الوسائط",
@@ -614,5 +616,11 @@
   "searchClearAll": "Clear",
   "searchTabsAriaLabel": "Search result tabs",
   "searchFilterAriaLabel": "Filter",
-  "searchSuggestionsLoading": "Loading suggestions"
+  "searchSuggestionsLoading": "Loading suggestions",
+  "profileTabGallery": "المعرض",
+  "profileTabNovels": "الروايات",
+  "profileTabStarterPacks": "حزم البداية",
+  "profileTabClips": "المجموعات",
+  "profileTabPages": "الصفحات",
+  "profileTabPlans": "الخطط"
 }

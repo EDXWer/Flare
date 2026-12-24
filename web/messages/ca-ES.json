@@ -292,6 +292,8 @@
   "profileTabLikes": "M'agrada",
   "profileTabHighlights": "Destacats",
   "profileTabArticles": "Articles",
+  "profileTabVideos": "Vídeos",
+  "profileTabOriginal": "Originals",
   "weiboFriendsCircleTitle": "Cercle d'amics",
   "weiboPrivateFollowingTitle": "Seguiment privat",
   "profileTabMedia": "Contingut multimèdia",
@@ -614,5 +616,11 @@
   "searchClearAll": "Clear",
   "searchTabsAriaLabel": "Search result tabs",
   "searchFilterAriaLabel": "Filter",
-  "searchSuggestionsLoading": "Loading suggestions"
+  "searchSuggestionsLoading": "Loading suggestions",
+  "profileTabGallery": "Galeria",
+  "profileTabNovels": "Novel·les",
+  "profileTabStarterPacks": "Paquets d'inici",
+  "profileTabClips": "Clips",
+  "profileTabPages": "Pàgines",
+  "profileTabPlans": "Plans"
 }

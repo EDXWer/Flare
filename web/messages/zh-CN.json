@@ -288,6 +288,8 @@
   "profileTabLikes": "喜欢",
   "profileTabHighlights": "亮点",
   "profileTabArticles": "文章",
+  "profileTabVideos": "视频",
+  "profileTabOriginal": "原创",
   "weiboFriendsCircleTitle": "好友圈",
   "weiboPrivateFollowingTitle": "悄悄关注",
   "profileTabMedia": "媒体",
@@ -614,5 +616,11 @@
   "searchClearAll": "清空",
   "searchTabsAriaLabel": "搜索结果标签页",
   "searchFilterAriaLabel": "筛选",
-  "searchSuggestionsLoading": "正在加载建议"
+  "searchSuggestionsLoading": "正在加载建议",
+  "profileTabGallery": "画廊",
+  "profileTabNovels": "小说",
+  "profileTabStarterPacks": "入门包",
+  "profileTabClips": "合集",
+  "profileTabPages": "页面",
+  "profileTabPlans": "方案"
 }

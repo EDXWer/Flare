@@ -2274,6 +2274,10 @@
         },
         "parameters": {
           "$ref": "#/definitions/parameters"
+        },
+        "selfOnly": {
+          "type": "boolean",
+          "default": false
         }
       },
       "required": [

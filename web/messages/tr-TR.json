@@ -292,6 +292,8 @@
   "profileTabLikes": "Beğeniler",
   "profileTabHighlights": "Öne Çıkanlar",
   "profileTabArticles": "Yazılar",
+  "profileTabVideos": "Videolar",
+  "profileTabOriginal": "Orijinal",
   "weiboFriendsCircleTitle": "Arkadaşlar Çemberi",
   "weiboPrivateFollowingTitle": "Özel Takip",
   "profileTabMedia": "Medya",
@@ -614,5 +616,11 @@
   "searchClearAll": "Clear",
   "searchTabsAriaLabel": "Search result tabs",
   "searchFilterAriaLabel": "Filter",
-  "searchSuggestionsLoading": "Loading suggestions"
+  "searchSuggestionsLoading": "Loading suggestions",
+  "profileTabGallery": "Galeri",
+  "profileTabNovels": "Romanlar",
+  "profileTabStarterPacks": "Başlangıç Paketleri",
+  "profileTabClips": "Klipler",
+  "profileTabPages": "Sayfalar",
+  "profileTabPlans": "Planlar"
 }

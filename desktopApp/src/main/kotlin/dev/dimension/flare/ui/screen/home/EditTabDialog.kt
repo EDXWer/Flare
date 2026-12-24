@@ -340,6 +340,8 @@ private val UiStrings.desktopStringResource: StringResource
             UiStrings.AccountEditPrivacyPrivate, UiStrings.NostrManageRelays, UiStrings.AccountEditErrorTooLong,
             UiStrings.AccountEditErrorBlank, UiStrings.AccountEditErrorInvalidUrl, UiStrings.AccountEditErrorInvalidDate,
             UiStrings.AccountEditReset, UiStrings.AccountEditNone, UiStrings.AccountEditRetry, UiStrings.AccountEditSaveFailed,
+            UiStrings.Videos, UiStrings.Original, UiStrings.Gallery, UiStrings.Novels,
+            UiStrings.StarterPacks, UiStrings.Clips, UiStrings.Pages, UiStrings.Plans,
             -> Res.string.ok
 
             UiStrings.CredentialImport -> Res.string.ok

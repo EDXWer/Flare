@@ -292,6 +292,8 @@
   "profileTabLikes": "Μου αρέσει",
   "profileTabHighlights": "Σημαντικά",
   "profileTabArticles": "Άρθρα",
+  "profileTabVideos": "Βίντεο",
+  "profileTabOriginal": "Πρωτότυπα",
   "weiboFriendsCircleTitle": "Κύκλος Φίλων",
   "weiboPrivateFollowingTitle": "Ιδιωτική Ακολούθηση",
   "profileTabMedia": "Μέσα",
@@ -614,5 +616,11 @@
   "searchClearAll": "Clear",
   "searchTabsAriaLabel": "Search result tabs",
   "searchFilterAriaLabel": "Filter",
-  "searchSuggestionsLoading": "Loading suggestions"
+  "searchSuggestionsLoading": "Loading suggestions",
+  "profileTabGallery": "Συλλογή",
+  "profileTabNovels": "Μυθιστορήματα",
+  "profileTabStarterPacks": "Πακέτα εκκίνησης",
+  "profileTabClips": "Συλλογές",
+  "profileTabPages": "Σελίδες",
+  "profileTabPlans": "Πλάνα"
 }
