@@ -41,7 +41,7 @@ class FanboxProfileTabsTest {
     fun profileTabsExposeSupportingOnlyForSelfAndDynamicPlansWhenAvailable() =
         runTest {
             var plansStatus = HttpStatusCode.OK
-            var plansBody = """{"body":[]}"""
+            var plansBody = """{"body":{"plans":[]}}"""
             val requestedCreators = mutableListOf<String?>()
 
             val engine =
@@ -115,7 +115,12 @@ class FanboxProfileTabsTest {
                     assertIs<DeeplinkRoute.OpenLinkDirectly>(
                         DeeplinkRoute.parse(assertIs<ClickEvent.Deeplink>(firstPlan.clickEvent).url),
                     )
-                assertEquals("https://www.fanbox.cc/@creator/plans", openRoute.url)
+                assertEquals("https://www.fanbox.cc/@creator/plans/plan-500", openRoute.url)
+                val secondOpenRoute =
+                    assertIs<DeeplinkRoute.OpenLinkDirectly>(
+                        DeeplinkRoute.parse(assertIs<ClickEvent.Deeplink>(secondPlan.clickEvent).url),
+                    )
+                assertEquals("https://www.fanbox.cc/@creator/plans/plan-1000", secondOpenRoute.url)
 
                 // HTTP 404 on plan.listCreator degrades gracefully
                 plansStatus = HttpStatusCode.NotFound
@@ -174,34 +179,36 @@ class FanboxProfileTabsTest {
     private fun samplePlansJson(): String =
         """
         {
-          "body": [
-            {
-              "id": "plan-500",
-              "title": "Supporter",
-              "fee": 500,
-              "description": "Monthly sketches",
-              "coverImageUrl": "https://pixiv.pximg.net/c/1200x630/fanbox/public/images/plan/plan-500/cover.jpeg",
-              "creatorId": "creator",
-              "hasAdultContent": false,
-              "user": {
-                "userId": "99",
-                "name": "Artist",
-                "iconUrl": "https://pixiv.pximg.net/icon.png"
+          "body": {
+            "plans": [
+              {
+                "id": "plan-500",
+                "title": "Supporter",
+                "fee": 500,
+                "description": "Monthly sketches",
+                "coverImageUrl": "https://pixiv.pximg.net/c/1200x630/fanbox/public/images/plan/plan-500/cover.jpeg",
+                "creatorId": "creator",
+                "hasAdultContent": false,
+                "user": {
+                  "userId": "99",
+                  "name": "Artist",
+                  "iconUrl": "https://pixiv.pximg.net/icon.png"
+                }
+              },
+              {
+                "id": "plan-1000",
+                "title": "VIP",
+                "fee": 1000,
+                "description": "Full PSDs",
+                "creatorId": null,
+                "hasAdultContent": false,
+                "user": {
+                  "userId": "99",
+                  "name": "Artist"
+                }
               }
-            },
-            {
-              "id": "plan-1000",
-              "title": "VIP",
-              "fee": 1000,
-              "description": "Full PSDs",
-              "creatorId": "creator",
-              "hasAdultContent": false,
-              "user": {
-                "userId": "99",
-                "name": "Artist"
-              }
-            }
-          ]
+            ]
+          }
         }
         """.trimIndent()
 }

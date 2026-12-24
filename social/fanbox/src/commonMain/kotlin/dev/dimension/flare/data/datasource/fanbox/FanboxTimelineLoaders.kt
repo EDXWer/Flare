@@ -207,13 +207,14 @@ internal class FanboxCreatorPlansLoader(
                 creatorKey = creatorKey,
             ) ?: return PagingResult(endOfPaginationReached = true)
 
-        val plans = service.listCreatorPlans(creatorId = creatorId).body
+        val plans = service.listCreatorPlans(creatorId = creatorId).body.plans
         val mediaAuth = service.fanboxMediaAuth()
         return PagingResult(
             data =
                 plans.map {
                     it.toUiTimeline(
                         accountKey = accountKey,
+                        fallbackCreatorId = creatorId,
                         mediaAuth = mediaAuth,
                     )
                 },
