@@ -38,13 +38,16 @@ public struct ArticleScreen: View {
                 article: presenter.state.translation?.article ?? article,
                 translation: presenter.state.translation,
                 accountType: accountType,
-                articleKey: articleKey,
-                comments: presenter.state.comments,
                 onOpenProfile: onOpenProfile,
                 onOpenMedia: onOpenMedia,
                 onOpenURL: openArticleURL,
                 onDownloadFile: onDownloadFile
-            )
+            ) {
+                ArticleCommentsSection(
+                    comments: presenter.state.comments,
+                    articleKey: articleKey
+                )
+            }
         } errorContent: { error in
             ContentUnavailableView {
                 Label {
@@ -121,22 +124,24 @@ public struct ArticleScreen: View {
     }
 }
 
-private struct ArticleContentView: View {
+struct ArticleContentView<CommentsContent: View>: View {
     let article: UiArticle
     let translation: ArticleTranslatePresenterState?
     let accountType: AccountType
-    let articleKey: MicroBlogKey
-    let comments: PagingState<UiTimelineV2>
     let onOpenProfile: (AccountType, MicroBlogKey) -> Void
     let onOpenMedia: ([any UiMedia], Int, String?) -> Void
     let onOpenURL: (String) -> Void
     let onDownloadFile: ((UiArticleBlockFile) -> Void)?
+    @ViewBuilder let commentsSection: () -> CommentsContent
 
     private var blocks: [any UiArticleBlock] {
         Array(article.content.blocks)
     }
 
     var body: some View {
+        let contentBlocks = blocks
+        let lastBlockIndex = contentBlocks.count - 1
+
         ScrollView {
             LazyVStack(spacing: 0) {
                 if let cover = article.cover {
@@ -147,60 +152,21 @@ private struct ArticleContentView: View {
                     )
                 }
 
-                LazyVStack(alignment: .leading, spacing: 0) {
-                    ArticleHeaderView(
-                        article: article,
-                        accountType: accountType,
-                        onOpenProfile: onOpenProfile
+                articleHeaderSection(hasBlocks: !contentBlocks.isEmpty)
+
+                ForEach(Array(contentBlocks.enumerated()), id: \.element.key) { index, block in
+                    ArticleBlockView(
+                        block: block,
+                        onOpenURL: onOpenURL,
+                        onOpenMedia: openMedia,
+                        onDownloadFile: onDownloadFile
                     )
-                    .padding(.bottom, 16)
-
-                    let hasTranslationBar = translation?.translationBar != nil
-                    Divider()
-                        .padding(.bottom, hasTranslationBar ? 12 : 16)
-
-                    if let translation, let bar = translation.translationBar {
-                        TranslationBarView(state: bar) {
-                            translation.onTranslationBarClick()
-                        }
-                        .padding(.bottom, 4)
-                    }
-
-                    LazyVStack(alignment: .leading, spacing: 16) {
-                        ForEach(blocks, id: \.key) { block in
-                            ArticleBlockView(
-                                block: block,
-                                onOpenURL: onOpenURL,
-                                onOpenMedia: openMedia,
-                                onDownloadFile: onDownloadFile
-                            )
-                        }
-                    }
+                    .padding(.bottom, index == lastBlockIndex ? 8 : 16)
+                    .articleBodyRow()
+                    .textSelection(.enabled)
                 }
-                .frame(maxWidth: 680, alignment: .leading)
-                .padding(.horizontal)
-                .padding(.vertical, 8)
-                .textSelection(.enabled)
 
-                switch onEnum(of: comments) {
-                case .empty:
-                    EmptyView()
-                case .error(let error):
-                    articleCommentsTitle
-                    ListErrorView(error: error.error) {
-                        _ = error.onRetry()
-                    }
-                    .frame(maxWidth: 680, alignment: .center)
-                    .padding(.horizontal)
-                case .loading:
-                    articleCommentsTitle
-                    articleCommentsContent
-                case .success(let success):
-                    if success.itemCount > 0 {
-                        articleCommentsTitle
-                        articleCommentsContent
-                    }
-                }
+                commentsSection()
             }
             .frame(maxWidth: .infinity)
             .padding(.bottom, 24)
@@ -211,26 +177,29 @@ private struct ArticleContentView: View {
         .ignoresSafeArea(edges: article.cover == nil ? Edge.Set() : .top)
     }
 
-    private var articleCommentsTitle: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Comments", bundle: FlareAppleUILocalization.bundle)
-                .flarePrimaryText()
-                .font(.headline)
-                .padding(.horizontal, 16)
-            Divider()
-        }
-        .padding(.vertical, 8)
-        .frame(maxWidth: 712, alignment: .leading)
-    }
+    private func articleHeaderSection(hasBlocks: Bool) -> some View {
+        let hasTranslationBar = translation?.translationBar != nil
+        return VStack(alignment: .leading, spacing: 0) {
+            ArticleHeaderView(
+                article: article,
+                accountType: accountType,
+                onOpenProfile: onOpenProfile
+            )
+            .padding(.bottom, 16)
 
-    private var articleCommentsContent: some View {
-        TimelinePagingContent(
-            data: comments,
-            detailStatusKey: articleKey,
-            loadingCount: 3,
-            contentMaxWidth: 712,
-            contentHorizontalPadding: 0
-        )
+            Divider()
+                .padding(.bottom, hasTranslationBar ? 12 : (hasBlocks ? 16 : 24))
+
+            if let translation, let bar = translation.translationBar {
+                TranslationBarView(state: bar) {
+                    translation.onTranslationBarClick()
+                }
+                .padding(.bottom, hasBlocks ? 4 : 12)
+            }
+        }
+        .padding(.top, 8)
+        .articleBodyRow()
+        .textSelection(.enabled)
     }
 
     private var articleMedias: [any UiMedia] {
@@ -255,6 +224,57 @@ private struct ArticleContentView: View {
         let medias = articleMedias
         let index = medias.firstIndex { $0.url == media.url } ?? 0
         onOpenMedia(medias, index, media.mediaPreviewURL)
+    }
+}
+
+private struct ArticleCommentsSection: View {
+    let comments: PagingState<UiTimelineV2>
+    let articleKey: MicroBlogKey
+
+    var body: some View {
+        switch onEnum(of: comments) {
+        case .empty:
+            EmptyView()
+        case .error(let error):
+            ArticleCommentsTitleView()
+            ListErrorView(error: error.error) {
+                _ = error.onRetry()
+            }
+            .frame(maxWidth: 680, alignment: .center)
+            .padding(.horizontal)
+        case .loading:
+            ArticleCommentsTitleView()
+            commentsContent
+        case .success(let success):
+            if success.itemCount > 0 {
+                ArticleCommentsTitleView()
+                commentsContent
+            }
+        }
+    }
+
+    private var commentsContent: some View {
+        TimelinePagingContent(
+            data: comments,
+            detailStatusKey: articleKey,
+            loadingCount: 3,
+            contentMaxWidth: 712,
+            contentHorizontalPadding: 0
+        )
+    }
+}
+
+struct ArticleCommentsTitleView: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Comments", bundle: FlareAppleUILocalization.bundle)
+                .flarePrimaryText()
+                .font(.headline)
+                .padding(.horizontal, 16)
+            Divider()
+        }
+        .padding(.vertical, 8)
+        .frame(maxWidth: 712, alignment: .leading)
     }
 }
 
@@ -679,6 +699,11 @@ private struct ArticleLoadingView: View {
 }
 
 private extension View {
+    func articleBodyRow() -> some View {
+        frame(maxWidth: 680, alignment: .leading)
+            .padding(.horizontal)
+    }
+
     @ViewBuilder
     func articleCardBlockOutline(cornerRadius: CGFloat = 12) -> some View {
         #if os(macOS)
