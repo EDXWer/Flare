@@ -461,16 +461,21 @@ struct MediaViewerScreen: View {
 
     @ViewBuilder
     private var bottomOverlay: some View {
+        let topPadding: CGFloat = showsPostSummaryVideoControls ? 12 : 16
         if #available(iOS 26.0, *) {
             bottomOverlayContent
-                .padding()
+                .padding(.top, topPadding)
+                .padding(.horizontal, 16)
+                .padding(.bottom, 16)
                 .backport
                 .glassEffect(.tinted(.init(.systemGroupedBackground).opacity(0.5)), in: .rect(corners: .concentric, isUniform: true), fallbackBackground: .regularMaterial)
                 .padding()
                 .transition(.move(edge: .bottom).combined(with: .opacity))
         } else {
             bottomOverlayContent
-                .padding()
+                .padding(.top, topPadding)
+                .padding(.horizontal, 16)
+                .padding(.bottom, 16)
                 .safeAreaPadding(.bottom)
                 .backport
                 .glassEffect(.regular, in: .rect(cornerRadius: 24, style: .continuous), fallbackBackground: .regularMaterial)
@@ -478,9 +483,17 @@ struct MediaViewerScreen: View {
         }
     }
 
+    private var showsPostSummaryPageIndicator: Bool {
+        (chromeVisible || showData) && !isLandscapeViewing && medias.count > 1
+    }
+
+    private var showsPostSummaryVideoControls: Bool {
+        selectedMediaIsVideo && selectedPlaybackSpeed != nil
+    }
+
     private var bottomOverlayContent: some View {
         VStack(spacing: 8) {
-            if (chromeVisible || showData), !isLandscapeViewing, medias.count > 1 {
+            if showsPostSummaryPageIndicator {
                 if post == nil, medias.count > 10 {
                     MediaPageSlider(count: medias.count, page: $selectedIndex)
                 } else {
@@ -672,7 +685,13 @@ struct MediaViewerScreen: View {
             }
         }
         .padding(.horizontal)
-        .padding(.top, 24)
+        .padding(
+            .top,
+            MediaViewerPostSummaryState.topPadding(
+                showsVideoControls: showsPostSummaryVideoControls,
+                showsPageIndicator: showsPostSummaryPageIndicator
+            )
+        )
         .padding(.bottom, StatusPostLayoutMetrics.bottomPadding(showsActions: showsActions))
         .fixedSize(horizontal: false, vertical: true)
     }

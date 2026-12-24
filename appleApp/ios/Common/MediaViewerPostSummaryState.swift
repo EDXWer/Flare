@@ -35,4 +35,8 @@ struct MediaViewerPostSummaryState {
         defer { deferredHeight = nil }
         return deferredHeight
     }
+
+    static func topPadding(showsVideoControls: Bool, showsPageIndicator: Bool) -> CGFloat {
+        22
+    }
 }
