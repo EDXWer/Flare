@@ -5,6 +5,7 @@ import dev.dimension.flare.data.datasource.microblog.PostActionLayoutConfig
 import dev.dimension.flare.data.model.AvatarShape
 import dev.dimension.flare.data.model.BottomBarBehavior
 import dev.dimension.flare.data.model.BottomBarStyle
+import dev.dimension.flare.data.model.GalleryContentDisplay
 import dev.dimension.flare.data.model.PostActionStyle
 import dev.dimension.flare.data.model.Theme
 import dev.dimension.flare.data.model.TimelineDisplayMode
@@ -67,6 +68,7 @@ public data class TimelineAppearance(
     val absoluteTimestamp: Boolean = AppearanceKeys.AbsoluteTimestamp.default,
     val showPlatformLogo: Boolean = AppearanceKeys.ShowPlatformLogo.default,
     val timelineDisplayMode: TimelineDisplayMode = AppearanceKeys.TimelineDisplayMode.default,
+    val galleryContentDisplay: GalleryContentDisplay = AppearanceKeys.GalleryContentDisplay.default,
     val aiConfig: AiConfig = AiConfig(),
     val lineLimit: Int = 5,
     val showTranslateButton: Boolean = true,
@@ -125,6 +127,7 @@ public fun AppearancePatch.toTimelineAppearance(override: AppearancePatch?): Tim
         absoluteTimestamp = getTimelineValue(AppearanceKeys.AbsoluteTimestamp, override),
         showPlatformLogo = getTimelineValue(AppearanceKeys.ShowPlatformLogo, override),
         timelineDisplayMode = getTimelineValue(AppearanceKeys.TimelineDisplayMode, override),
+        galleryContentDisplay = getTimelineValue(AppearanceKeys.GalleryContentDisplay, override),
     )
 
 public fun TimelineAppearance.withPatch(patch: AppearancePatch?): TimelineAppearance {
@@ -150,6 +153,7 @@ public fun TimelineAppearance.withPatch(patch: AppearancePatch?): TimelineAppear
         absoluteTimestamp = patch.getTimelineValue(AppearanceKeys.AbsoluteTimestamp, absoluteTimestamp),
         showPlatformLogo = patch.getTimelineValue(AppearanceKeys.ShowPlatformLogo, showPlatformLogo),
         timelineDisplayMode = patch.getTimelineValue(AppearanceKeys.TimelineDisplayMode, timelineDisplayMode),
+        galleryContentDisplay = patch.getTimelineValue(AppearanceKeys.GalleryContentDisplay, galleryContentDisplay),
     )
 }
 

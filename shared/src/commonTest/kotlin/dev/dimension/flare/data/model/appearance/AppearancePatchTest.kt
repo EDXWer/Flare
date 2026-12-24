@@ -7,6 +7,7 @@ import dev.dimension.flare.data.model.AppearanceSettings
 import dev.dimension.flare.data.model.AvatarShape
 import dev.dimension.flare.data.model.BottomBarBehavior
 import dev.dimension.flare.data.model.BottomBarStyle
+import dev.dimension.flare.data.model.GalleryContentDisplay
 import dev.dimension.flare.data.model.IconType
 import dev.dimension.flare.data.model.PostActionStyle
 import dev.dimension.flare.data.model.PostMediaLayout
@@ -166,6 +167,48 @@ class AppearancePatchTest {
                 .toBag()
                 .toPatch()
         assertEquals(TimelineMediaLayout.Auto, autoRoundTrip.toTimelineAppearance().mediaLayout)
+    }
+
+    @Test
+    fun galleryContentDisplayDefaultsToAutoResolvesAllCombinationsAndRoundTrips() {
+        assertEquals(GalleryContentDisplay.Auto, TimelineAppearance.Default.galleryContentDisplay)
+        assertEquals(
+            GalleryContentDisplay.Auto,
+            AppearanceBag().toPatch().toTimelineAppearance().galleryContentDisplay,
+        )
+
+        assertFalse(GalleryContentDisplay.Auto.resolve(false))
+        assertTrue(GalleryContentDisplay.Auto.resolve(true))
+        assertTrue(GalleryContentDisplay.Show.resolve(false))
+        assertTrue(GalleryContentDisplay.Show.resolve(true))
+        assertFalse(GalleryContentDisplay.Hide.resolve(false))
+        assertFalse(GalleryContentDisplay.Hide.resolve(true))
+
+        for (mode in GalleryContentDisplay.entries) {
+            val roundTripped =
+                AppearancePatch.EMPTY
+                    .set(AppearanceKeys.GalleryContentDisplay, mode)
+                    .toBag()
+                    .toPatch()
+                    .toTimelineAppearance()
+                    .galleryContentDisplay
+            assertEquals(mode, roundTripped)
+        }
+
+        val global =
+            AppearancePatch.EMPTY
+                .set(AppearanceKeys.GalleryContentDisplay, GalleryContentDisplay.Hide)
+                .toBag()
+                .toPatch()
+        val override =
+            AppearancePatch.EMPTY
+                .set(AppearanceKeys.GalleryContentDisplay, GalleryContentDisplay.Show)
+                .toBag()
+                .toPatch()
+
+        assertEquals(GalleryContentDisplay.Show, global.toTimelineAppearance().withPatch(override).galleryContentDisplay)
+        assertEquals(GalleryContentDisplay.Show, global.toTimelineAppearance(override).galleryContentDisplay)
+        assertEquals(GalleryContentDisplay.Hide, global.toTimelineAppearance(AppearancePatch.EMPTY).galleryContentDisplay)
     }
 
     @Test
@@ -337,6 +380,7 @@ class AppearancePatchTest {
                 AppearanceKeys.LimitSingleMediaHeight,
                 AppearanceKeys.MediaLayout,
                 AppearanceKeys.LimitMediaGridToNine,
+                AppearanceKeys.GalleryContentDisplay,
                 AppearanceKeys.ShowEmojiReactions,
                 AppearanceKeys.PostActionLayout,
                 AppearanceKeys.PostActionFixedWidth,

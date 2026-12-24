@@ -8,6 +8,7 @@ import dev.dimension.flare.data.datasource.microblog.PostActionLayoutConfig as A
 import dev.dimension.flare.data.model.AvatarShape as AppearanceAvatarShape
 import dev.dimension.flare.data.model.BottomBarBehavior as AppearanceBottomBarBehavior
 import dev.dimension.flare.data.model.BottomBarStyle as AppearanceBottomBarStyle
+import dev.dimension.flare.data.model.GalleryContentDisplay as AppearanceGalleryContentDisplay
 import dev.dimension.flare.data.model.PostActionStyle as AppearancePostActionStyle
 import dev.dimension.flare.data.model.Theme as AppearanceTheme
 import dev.dimension.flare.data.model.TimelineDisplayMode as AppearanceTimelineDisplayMode
@@ -129,6 +130,12 @@ public object AppearanceKeys {
         AppearanceTimelineDisplayMode.serializer(),
     )
 
+    public object GalleryContentDisplay : PerTimeline<AppearanceGalleryContentDisplay>(
+        "timeline.gallery_content_display",
+        AppearanceGalleryContentDisplay.Auto,
+        AppearanceGalleryContentDisplay.serializer(),
+    )
+
     internal val all: List<AppearanceKey<*>> =
         listOf(
             Theme,
@@ -165,6 +172,7 @@ public object AppearanceKeys {
             AbsoluteTimestamp,
             ShowPlatformLogo,
             TimelineDisplayMode,
+            GalleryContentDisplay,
         )
 
     private val byId: Map<String, AppearanceKey<*>> = all.associateBy { it.id }
