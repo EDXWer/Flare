@@ -218,16 +218,25 @@ public struct VideoControlView: View {
                     .fixedSize(horizontal: true, vertical: false)
                     .frame(minWidth: VideoPlaybackSpeedMenu.labelMinWidth)
                     .frame(height: 24)
+                    .accessibilityHidden(true)
             }
+            .disabled(true)
             .backport
             .glassButtonStyle(fallbackStyle: .plain)
+            .accessibilityLabel("")
+            .accessibilityRemoveTraits(.isButton)
+            .accessibilityElement(children: .ignore)
+            .accessibilityHidden(true)
             .frame(minHeight: 44)
 
             VideoFastPlaybackBadgeContent(label: "2×", matchedSize: .zero)
                 .frame(minHeight: 44)
+                .accessibilityElement(children: .ignore)
+                .accessibilityHidden(true)
         }
         .opacity(0)
         .allowsHitTesting(false)
+        .accessibilityElement(children: .ignore)
         .accessibilityHidden(true)
     }
 
