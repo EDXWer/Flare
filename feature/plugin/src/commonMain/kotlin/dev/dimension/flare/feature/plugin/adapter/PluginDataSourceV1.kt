@@ -1373,6 +1373,7 @@ internal class PluginDataSourceV1 private constructor(
                         defaultMediaLayout =
                             plugin.installed.manifest.socialPlatform.mediaLayout
                                 ?.toHost() ?: PostMediaLayout.Grid,
+                        defaultShowGalleryContent = plugin.installed.manifest.socialPlatform.showGalleryContent ?: false,
                     ),
                 timelineSpecs = timelineSpecs,
                 dynamicTimelineSpec = dynamicTimelineSpec,

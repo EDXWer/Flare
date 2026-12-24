@@ -116,3 +116,18 @@ public enum class TimelineMediaLayout {
             Auto -> preferred
         }
 }
+
+@Serializable
+public enum class GalleryContentDisplay {
+    Auto,
+    Show,
+    Hide,
+    ;
+
+    public fun resolve(preferred: Boolean): Boolean =
+        when (this) {
+            Auto -> preferred
+            Show -> true
+            Hide -> false
+        }
+}

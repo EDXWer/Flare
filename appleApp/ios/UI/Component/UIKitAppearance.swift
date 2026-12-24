@@ -158,6 +158,9 @@ struct GalleryUIKitAppearance: Equatable {
     let preferredContentSizeCategory: UIContentSizeCategory
     let preferredContentSizeCategoryID: String
     let showMedia: Bool
+    let galleryContentDisplay: GalleryContentDisplay
+    let galleryContentDisplayID: String
+    let expandContentWarning: Bool
     let showNumbers: Bool
     let postLineSpacing: PostLineSpacing
     let avatarShape: AvatarShape
@@ -179,6 +182,9 @@ struct GalleryUIKitAppearance: Equatable {
             ?? FlareDynamicType.adjusted(baseContentSizeCategory, fontSizeDiff: fontSizeDiff)
         preferredContentSizeCategoryID = self.preferredContentSizeCategory.rawValue
         showMedia = timeline.showMedia
+        galleryContentDisplay = timeline.galleryContentDisplay
+        galleryContentDisplayID = timeline.galleryContentDisplay.name
+        expandContentWarning = timeline.expandContentWarning
         showNumbers = timeline.showNumbers
         self.postLineSpacing = postLineSpacing
         avatarShape = timeline.avatarShape
@@ -191,6 +197,8 @@ struct GalleryUIKitAppearance: Equatable {
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.preferredContentSizeCategoryID == rhs.preferredContentSizeCategoryID &&
             lhs.showMedia == rhs.showMedia &&
+            lhs.galleryContentDisplayID == rhs.galleryContentDisplayID &&
+            lhs.expandContentWarning == rhs.expandContentWarning &&
             lhs.showNumbers == rhs.showNumbers &&
             lhs.postLineSpacing == rhs.postLineSpacing &&
             lhs.avatarShapeID == rhs.avatarShapeID &&

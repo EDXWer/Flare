@@ -80,7 +80,7 @@ public fun LazyStaggeredGridScope.status(
                 val mode = LocalEffectiveTimelineDisplayMode.current
                 val itemModifier = item?.let { Modifier.testTag("timeline-item:${it.stableItemKey}") } ?: Modifier
                 if (mode == TimelineDisplayMode.Gallery && item?.isPaginationGap != true) {
-                    GalleryTimelineItem(item = item, modifier = itemModifier)
+                    GalleryTimelineItem(item = item, modifier = itemModifier, placeholderVariant = index)
                 } else {
                     AdaptiveCard(
                         modifier = itemModifier,
@@ -126,7 +126,7 @@ public fun LazyStaggeredGridScope.status(
         }
         pagingError(pagingState)
         onLoading {
-            statusLoadingPlaceholders()
+            statusLoadingPlaceholders(placeholderCount = GALLERY_LOADING_PLACEHOLDER_COUNT)
         }
         onEmpty {
             item(
@@ -153,17 +153,20 @@ public fun <T : Any> LazyStaggeredGridScope.pagingError(state: PagingState<T>) {
     }
 }
 
-public fun LazyStaggeredGridScope.statusLoadingPlaceholders() {
-    val placeholderCount = 10
+public fun LazyStaggeredGridScope.statusLoadingPlaceholders(placeholderCount: Int = 10) {
     items(placeholderCount) { index ->
-        AdaptiveCard(
-            index = index,
-            totalCount = placeholderCount,
-            respectTimelineMode = true,
-            content = {
-                OnLoading()
-            },
-        )
+        if (LocalEffectiveTimelineDisplayMode.current == TimelineDisplayMode.Gallery) {
+            GalleryTimelineItem(item = null, placeholderVariant = index)
+        } else {
+            AdaptiveCard(
+                index = index,
+                totalCount = placeholderCount,
+                respectTimelineMode = true,
+                content = {
+                    OnLoading()
+                },
+            )
+        }
     }
 }
 

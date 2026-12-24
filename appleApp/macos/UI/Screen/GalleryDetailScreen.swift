@@ -414,8 +414,11 @@ private struct GalleryRecommendationsGrid: View {
                     ForEach(0..<columnCount, id: \.self) { column in
                         LazyVStack(spacing: 8) {
                             ForEach(0..<3, id: \.self) { index in
-                                GalleryRecommendationTile(item: nil, onOpenMedia: onOpenMedia)
-                                    .aspectRatio((index + column).isMultiple(of: 2) ? 0.75 : 1.25, contentMode: .fit)
+                                GalleryRecommendationTile(
+                                    item: nil,
+                                    placeholderVariant: index * columnCount + column,
+                                    onOpenMedia: onOpenMedia
+                                )
                             }
                         }
                         .frame(maxWidth: .infinity)
@@ -433,6 +436,7 @@ private struct GalleryRecommendationsGrid: View {
                                 ForEach(indexes(for: column, itemCount: itemCount), id: \.self) { index in
                                     GalleryRecommendationTile(
                                         item: success.peek(index: Int32(index)),
+                                        placeholderVariant: index,
                                         onOpenMedia: onOpenMedia
                                     )
                                     .onAppear {
@@ -477,10 +481,11 @@ private struct GalleryRecommendationsGrid: View {
 
 private struct GalleryRecommendationTile: View {
     let item: UiTimelineV2?
+    var placeholderVariant: Int = 0
     let onOpenMedia: (UiTimelineV2.Post, UiMedia) -> Void
 
     var body: some View {
-        TimelineGalleryItemView(item: item, onOpenMedia: onOpenMedia)
+        TimelineGalleryItemView(item: item, placeholderVariant: placeholderVariant, onOpenMedia: onOpenMedia)
     }
 }
 

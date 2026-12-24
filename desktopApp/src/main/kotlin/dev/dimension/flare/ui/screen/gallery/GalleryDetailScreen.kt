@@ -918,15 +918,17 @@ private fun LazyStaggeredGridScope.recommendationItems(
                 GalleryTimelineItem(
                     item = get(index),
                     modifier = itemModifier,
+                    placeholderVariant = index,
                 )
             }
             appendStateUI(this)
         }
         onLoading {
-            items(8) {
+            items(8) { index ->
                 GalleryTimelineItem(
                     item = null,
                     modifier = itemModifier,
+                    placeholderVariant = index,
                 )
             }
         }

@@ -1262,6 +1262,68 @@ class PluginWireMapperV1Test {
         assertEquals(PostMediaLayout.Carousel, carouselOverride.preferredMediaLayout)
     }
 
+    @Test
+    fun mapsPreferredShowGalleryContentWithItemOverrideOverPlatformDefaultAcrossPostsAndFeeds() {
+        val accountKey = MicroBlogKey("me", "local.example")
+        val quote = post.copy(key = EntityKeyV1("quote-1", "remote.example"))
+        val repost = post.copy(key = EntityKeyV1("repost-1", "remote.example"))
+        val parent = post.copy(key = EntityKeyV1("parent-1", "remote.example"))
+        val reply = post.copy(key = EntityKeyV1("reply-1", "remote.example"))
+        val item =
+            TimelineItemV1.Post(
+                post = post,
+                presentation =
+                    PostPresentationV1(
+                        inlineParents = listOf(TimelineItemV1.Post(parent)),
+                        quotes = listOf(quote),
+                        repost = repost,
+                        replyPreview = ReplyPreviewV1(items = listOf(reply)),
+                    ),
+            )
+        val feed = FeedV1("https://remote.example/feed", post.createdAt, FeedSourceV1("Feed"))
+
+        val defaultMapped = assertIs<UiTimelineV2.TimelinePostItem>(mapper.timelineItem(item))
+        assertEquals(false, defaultMapped.post.preferredShowGalleryContent)
+        assertEquals(false, assertIs<UiTimelineV2.Feed>(mapper.timelineItem(TimelineItemV1.Feed(feed))).preferredShowGalleryContent)
+
+        val showMapper = createMapper(accountKey, defaultShowGalleryContent = true)
+        val showMapped = assertIs<UiTimelineV2.TimelinePostItem>(showMapper.timelineItem(item))
+        assertEquals(true, showMapped.post.preferredShowGalleryContent)
+        assertEquals(
+            true,
+            showMapped.presentation.quotes
+                .single()
+                .preferredShowGalleryContent,
+        )
+        assertEquals(true, showMapped.presentation.repost?.preferredShowGalleryContent)
+        assertEquals(
+            true,
+            showMapped.presentation.inlineParents
+                .single()
+                .post.preferredShowGalleryContent,
+        )
+        assertEquals(
+            true,
+            showMapped.presentation.replyPreview
+                ?.items
+                ?.single()
+                ?.preferredShowGalleryContent,
+        )
+        assertEquals(true, assertIs<UiTimelineV2.Feed>(showMapper.timelineItem(TimelineItemV1.Feed(feed))).preferredShowGalleryContent)
+
+        val postFalseOverride = showMapper.post(post.copy(showGalleryContent = false)).post
+        assertEquals(false, postFalseOverride.preferredShowGalleryContent)
+        val feedFalseOverride =
+            assertIs<UiTimelineV2.Feed>(showMapper.timelineItem(TimelineItemV1.Feed(feed.copy(showGalleryContent = false))))
+        assertEquals(false, feedFalseOverride.preferredShowGalleryContent)
+
+        val postTrueOverride = mapper.post(post.copy(showGalleryContent = true)).post
+        assertEquals(true, postTrueOverride.preferredShowGalleryContent)
+        val feedTrueOverride =
+            assertIs<UiTimelineV2.Feed>(mapper.timelineItem(TimelineItemV1.Feed(feed.copy(showGalleryContent = true))))
+        assertEquals(true, feedTrueOverride.preferredShowGalleryContent)
+    }
+
     private fun createMapper(
         accountKey: MicroBlogKey?,
         mediaNetwork: Boolean = true,
@@ -1275,6 +1337,7 @@ class PluginWireMapperV1Test {
         pluginId: String = "test.plugin",
         platformId: String = "Test",
         defaultMediaLayout: PostMediaLayout = PostMediaLayout.Grid,
+        defaultShowGalleryContent: Boolean = false,
     ): PluginWireMapperV1 =
         PluginWireMapperV1(
             supportedComposeTypes = supportedComposeTypes,
@@ -1285,6 +1348,7 @@ class PluginWireMapperV1Test {
             accountKey = accountKey,
             originHost = "local.example",
             defaultMediaLayout = defaultMediaLayout,
+            defaultShowGalleryContent = defaultShowGalleryContent,
             capabilities =
                 PluginSessionCapabilitiesV1(
                     declarations = emptyMap(),

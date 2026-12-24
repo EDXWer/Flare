@@ -500,6 +500,7 @@ final class StatusShareTests: XCTestCase {
             absoluteTimestamp: true,
             showPlatformLogo: true,
             timelineDisplayMode: base.timelineDisplayMode,
+            galleryContentDisplay: base.galleryContentDisplay,
             aiConfig: TimelineAppearance.AiConfig(
                 translation: base.aiConfig.translation,
                 tldr: base.aiConfig.tldr,
@@ -668,6 +669,7 @@ final class StatusShareTests: XCTestCase {
                                 references: [], clickEvent: ClickEventNoop.shared, mediaClickPolicy: .openStatusMedia,
                                 accountType: AccountType.Guest.shared, itemKey: id, pluginId: nil, authorSubtitleInternal: nil, communityNote: nil,
                                 preferredMediaLayout: preferredMediaLayout,
+                                preferredShowGalleryContent: false,
                                 pluginWidgets: [], translationBar: nil, detectedSourceLanguage: nil, translationSuppressed: false, canTriggerTranslation: true)
     }
 

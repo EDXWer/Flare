@@ -259,6 +259,6 @@ private func post(_ index: Int) -> UiTimelineV2 {
         createdAt: KotlinInstant.companion.fromEpochMilliseconds(epochMilliseconds: 0).toUi(),
         source: UiTimelineV2.FeedSource(name: "test", icon: nil, proxy: ProxyRef.Unbound.shared),
         media: nil, clickEvent: ClickEventNoop.shared, accountType: AccountType.Guest.shared,
-        itemKey: "post-\(index)", pluginId: nil, translationBar: nil,
+        itemKey: "post-\(index)", pluginId: nil, preferredShowGalleryContent: false, translationBar: nil,
         translatedTitle: nil, translatedDescription: nil)
 }

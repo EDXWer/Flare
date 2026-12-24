@@ -98,6 +98,7 @@ import dev.dimension.flare.ui.component.status.LazyStatusVerticalStaggeredGrid
 import dev.dimension.flare.ui.component.status.ListEmptyView
 import dev.dimension.flare.ui.component.status.StatusActionButton
 import dev.dimension.flare.ui.component.status.StatusItem
+import dev.dimension.flare.ui.component.status.appendStateUI
 import dev.dimension.flare.ui.component.status.status
 import dev.dimension.flare.ui.component.toImageVector
 import dev.dimension.flare.ui.model.ClickContext
@@ -953,29 +954,38 @@ private fun LazyStaggeredGridScope.recommendationItems(
     recommendations: PagingState<UiTimelineV2>,
     itemModifier: Modifier = Modifier,
 ) {
-    items(
-        recommendations,
-        loadingContent = {
-            GalleryTimelineItem(
-                item = null,
-                modifier = itemModifier,
-            )
-        },
-        errorContent = {
-            ErrorContent(
-                error = it,
-                onRetry = {
-                    recommendations.onError {
-                        onRetry.invoke()
-                    }
-                },
-            )
-        },
-    ) {
-        GalleryTimelineItem(
-            item = it,
-            modifier = itemModifier,
-        )
+    with(recommendations) {
+        onSuccess {
+            items(
+                count = itemCount,
+                key = itemKey { it.itemKey ?: it.hashCode() },
+                contentType = itemContentType { it.itemType },
+            ) { index ->
+                GalleryTimelineItem(
+                    item = get(index),
+                    modifier = itemModifier,
+                    placeholderVariant = index,
+                )
+            }
+            appendStateUI(this)
+        }
+        onLoading {
+            items(8) { index ->
+                GalleryTimelineItem(
+                    item = null,
+                    modifier = itemModifier,
+                    placeholderVariant = index,
+                )
+            }
+        }
+        onError { error ->
+            item(span = StaggeredGridItemSpan.FullLine) {
+                ErrorContent(
+                    error = error,
+                    onRetry = onRetry,
+                )
+            }
+        }
     }
 }
 

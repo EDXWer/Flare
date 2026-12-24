@@ -127,6 +127,7 @@ public data class FeedV1(
     val media: MediaV1? = null,
     val sourceLanguages: List<String> = emptyList(),
     val target: NavigationTargetV1? = null,
+    val showGalleryContent: Boolean? = null,
 )
 
 @Serializable

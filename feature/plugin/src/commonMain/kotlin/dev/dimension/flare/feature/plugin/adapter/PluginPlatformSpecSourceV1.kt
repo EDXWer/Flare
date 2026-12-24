@@ -203,6 +203,7 @@ private class PluginPlatformSpecV1(
     override val order: Int = 1_000 + (platform.detector?.priority ?: 0)
     override val isDefaultGuest: Boolean = false
     override val defaultMediaLayout: PostMediaLayout = platform.mediaLayout?.toHost() ?: PostMediaLayout.Grid
+    override val defaultShowGalleryContent: Boolean = platform.showGalleryContent ?: false
     override val standaloneGuestHost: String? =
         platform.guest
             ?.takeIf { manifest.apiVersion >= 2 && it.enabled }

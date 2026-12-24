@@ -283,6 +283,11 @@
     <string name="settings_appearance_timeline_display_mode_card">卡片</string>
     <string name="settings_appearance_timeline_display_mode_plain">簡約 (僅限單欄)</string>
     <string name="settings_appearance_timeline_display_mode_gallery">藝廊 (僅限首頁時間軸)</string>
+    <string name="settings_appearance_gallery_content_display">畫廊文字內容</string>
+    <string name="settings_appearance_gallery_content_display_description">選擇畫廊模式下是否在媒體下方顯示文字內容</string>
+    <string name="settings_appearance_gallery_content_display_auto">自動</string>
+    <string name="settings_appearance_gallery_content_display_show">顯示</string>
+    <string name="settings_appearance_gallery_content_display_hide">隱藏</string>
     <string name="settings_appearance_theme">主題</string>
     <string name="settings_appearance_theme_description">選擇應用程式主題</string>
     <string name="settings_appearance_theme_light">淺色</string>

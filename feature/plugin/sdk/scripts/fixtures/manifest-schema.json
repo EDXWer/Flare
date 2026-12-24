@@ -3134,6 +3134,61 @@
       "hostValid": false
     },
     {
+      "name": "API v2 accepts platform showGalleryContent true",
+      "patch": {
+        "apiVersion": 2,
+        "platform": {
+          "showGalleryContent": true
+        }
+      },
+      "schemaValid": true,
+      "hostValid": true
+    },
+    {
+      "name": "API v2 accepts platform showGalleryContent false",
+      "patch": {
+        "apiVersion": 2,
+        "platform": {
+          "showGalleryContent": false
+        }
+      },
+      "schemaValid": true,
+      "hostValid": true
+    },
+    {
+      "name": "API v2 rejects invalid platform showGalleryContent show",
+      "patch": {
+        "apiVersion": 2,
+        "platform": {
+          "showGalleryContent": "show"
+        }
+      },
+      "schemaValid": false,
+      "hostValid": false
+    },
+    {
+      "name": "API v1 rejects platform showGalleryContent true",
+      "patch": {
+        "apiVersion": 1,
+        "platform": {
+          "showGalleryContent": true
+        }
+      },
+      "schemaValid": false,
+      "hostValid": false
+    },
+    {
+      "name": "API v1 rejects platform showGalleryContent false",
+      "patch": {
+        "apiVersion": 1,
+        "platform": {
+          "showGalleryContent": false
+        }
+      },
+      "schemaValid": false,
+      "hostValid": false
+    },
+    {
       "name": "API v2 account-edit capability with profile capability",
       "patch": {
         "apiVersion": 2,

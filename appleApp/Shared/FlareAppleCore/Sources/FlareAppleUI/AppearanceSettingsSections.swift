@@ -138,6 +138,18 @@ public struct AppearanceLayoutSettingsSection<PostActionLayoutLink: View>: View 
                 Text("appearance_timeline_display_mode", bundle: FlareAppleUILocalization.bundle)
                 Text("appearance_timeline_display_mode_description", bundle: FlareAppleUILocalization.bundle)
             }
+            Picker(selection: Binding(get: {
+                appearance.galleryContentDisplay
+            }, set: { newValue in
+                presenter.state.updateGalleryContentDisplay(value: newValue)
+            })) {
+                Text("appearance_gallery_content_display_auto", bundle: FlareAppleUILocalization.bundle).tag(GalleryContentDisplay.auto)
+                Text("appearance_gallery_content_display_show", bundle: FlareAppleUILocalization.bundle).tag(GalleryContentDisplay.show)
+                Text("appearance_gallery_content_display_hide", bundle: FlareAppleUILocalization.bundle).tag(GalleryContentDisplay.hide)
+            } label: {
+                Text("appearance_gallery_content_display", bundle: FlareAppleUILocalization.bundle)
+                Text("appearance_gallery_content_display_description", bundle: FlareAppleUILocalization.bundle)
+            }
             #if os(iOS)
             Toggle(isOn: Binding(get: {
                 globalAppearance.showBottomBarLabels
