@@ -40,6 +40,7 @@ public fun ComposeReplyRestrictionMenu(
     restriction: ComposeReplyRestriction,
     onSelect: (ComposeReplyRestriction) -> Unit,
     modifier: Modifier = Modifier,
+    focusable: Boolean = false,
 ) {
     var expanded by remember { mutableStateOf(false) }
     val title = stringResource(Res.string.compose_x_reply_restriction)
@@ -52,7 +53,11 @@ public fun ComposeReplyRestrictionMenu(
         ) {
             FAIcon(imageVector = restriction.icon, contentDescription = title)
         }
-        PlatformDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+        PlatformDropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            focusable = focusable,
+        ) {
             PlatformText(
                 text = title,
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),

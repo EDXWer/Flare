@@ -49,6 +49,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -76,12 +77,14 @@ import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.rememberDecoratedNavEntries
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
+import dev.dimension.flare.data.datasource.microblog.ComposeReplyRestriction
 import dev.dimension.flare.data.model.appearance.GlobalAppearance
 import dev.dimension.flare.data.model.appearance.TimelineAppearance
 import dev.dimension.flare.model.MicroBlogKey
 import dev.dimension.flare.ui.component.AdaptiveFullScreenDialogScaffold
 import dev.dimension.flare.ui.component.AdaptiveFullScreenDialogTags
 import dev.dimension.flare.ui.component.COMPOSE_FAB_SHARED_KEY
+import dev.dimension.flare.ui.component.ComposeReplyRestrictionMenu
 import dev.dimension.flare.ui.component.DisplayCornerRadii
 import dev.dimension.flare.ui.component.FullScreenDialogOverlayHost
 import dev.dimension.flare.ui.component.FullScreenDialogSceneStrategy
@@ -1448,5 +1451,60 @@ class AdaptiveComposeDialogTest {
         } finally {
             compose.mainClock.autoAdvance = true
         }
+    }
+
+    @Test
+    fun composeReplyRestrictionMenuKeepsWindowAndTextFieldFocused() {
+        var selectedRestriction by mutableStateOf(ComposeReplyRestriction.Everyone)
+        var isWindowFocused = false
+
+        compose.setContent {
+            val textFieldState = rememberTextFieldState()
+            val focusRequester = remember { FocusRequester() }
+            isWindowFocused = LocalWindowInfo.current.isWindowFocused
+            LaunchedEffect(Unit) {
+                focusRequester.requestFocus()
+            }
+            MaterialExpressiveTheme {
+                AdaptiveFullScreenDialogScaffold(
+                    title = { Text("Compose") },
+                    dismissContentDescription = "Close compose",
+                    onDismiss = {},
+                    primaryAction = { Button(onClick = {}) { Text("Post") } },
+                    bottomBarLeading = {
+                        ComposeReplyRestrictionMenu(
+                            restriction = selectedRestriction,
+                            onSelect = { selectedRestriction = it },
+                            modifier = Modifier.testTag("x_reply_restriction_menu"),
+                        )
+                    },
+                ) {
+                    TextField(
+                        state = textFieldState,
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .focusRequester(focusRequester)
+                                .testTag("x_compose_text_field"),
+                    )
+                }
+            }
+        }
+
+        compose.onNodeWithTag("x_compose_text_field").assertIsFocused()
+        assertTrue("Expected host window focused initially", isWindowFocused)
+
+        // Opening the X reply restriction menu must NOT steal window focus (which closes IME)
+        // or blur the active TextField.
+        compose.onNodeWithContentDescription("Who can reply on X").performClick()
+        compose.waitForIdle()
+        assertTrue("Expected host window to stay focused while X reply restriction menu is open", isWindowFocused)
+        compose.onNodeWithTag("x_compose_text_field").assertIsFocused()
+
+        compose.onNodeWithText("Accounts you follow").assertIsDisplayed().performClick()
+        compose.waitForIdle()
+        assertEquals(ComposeReplyRestriction.Following, selectedRestriction)
+        assertTrue("Expected host window focused after selecting X reply restriction", isWindowFocused)
+        compose.onNodeWithTag("x_compose_text_field").assertIsFocused()
     }
 }
