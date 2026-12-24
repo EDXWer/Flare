@@ -32,6 +32,7 @@ import dev.dimension.flare.compose.ui.Res
 import dev.dimension.flare.compose.ui.feed_open_article
 import dev.dimension.flare.data.model.TimelineDisplayMode
 import dev.dimension.flare.data.model.VideoAutoplay
+import dev.dimension.flare.data.model.appearance.TimelineAppearance
 import dev.dimension.flare.ui.component.AvatarComponent
 import dev.dimension.flare.ui.component.AvatarScaleRole
 import dev.dimension.flare.ui.component.BilingualDivider
@@ -48,13 +49,37 @@ import dev.dimension.flare.ui.model.ClickContext
 import dev.dimension.flare.ui.model.TranslationDisplayState
 import dev.dimension.flare.ui.model.UiMedia
 import dev.dimension.flare.ui.model.UiTimelineV2
+import dev.dimension.flare.ui.render.UiRichText
 import dev.dimension.flare.ui.theme.PlatformTheme
 import org.jetbrains.compose.resources.stringResource
 
 private val GalleryTileShape = RoundedCornerShape(12.dp)
 private const val GALLERY_TEXT_MAX_LINES = 5
+private const val GALLERY_MEDIA_TEXT_MAX_LINES = 2
 private const val GALLERY_FEED_TITLE_MAX_LINES = 2
 private const val GALLERY_FEED_DESC_MAX_LINES = 3
+
+internal fun resolveGalleryPostTextContent(
+    post: UiTimelineV2.Post,
+    appearance: TimelineAppearance,
+): List<UiRichText> {
+    val isTranslated = post.translationDisplayState == TranslationDisplayState.Translated
+    val showOriginal = appearance.aiConfig.showOriginalWithTranslation
+    val bodyTexts =
+        post.content
+            .visiblePostText(translated = isTranslated, showOriginal = showOriginal)
+            .filter { !it.isEmpty }
+    val cwTexts =
+        post.contentWarning
+            ?.visiblePostText(translated = isTranslated, showOriginal = showOriginal)
+            ?.filter { !it.isEmpty }
+            .orEmpty()
+    return if (cwTexts.isNotEmpty() && (!appearance.expandContentWarning || bodyTexts.isEmpty())) {
+        cwTexts
+    } else {
+        bodyTexts
+    }
+}
 
 @Composable
 public fun GalleryTimelineItem(
@@ -106,18 +131,8 @@ private fun GalleryPostTile(
     val uriHandler = LocalUriHandler.current
     val appearance = LocalTimelineAppearance.current
     var isMenuExpanded by remember(post.itemKey) { mutableStateOf(false) }
-    val showOriginalWithTranslation = appearance.aiConfig.showOriginalWithTranslation
-    val translation = post.content.translation
-    val visibleContent =
-        if (post.translationDisplayState == TranslationDisplayState.Translated && translation != null) {
-            if (showOriginalWithTranslation) {
-                listOf(post.content.original, translation)
-            } else {
-                listOf(translation)
-            }
-        } else {
-            listOf(post.content.original)
-        }
+    val hasMedia = post.images.isNotEmpty() && appearance.showMedia
+    val showText = !hasMedia || appearance.galleryContentDisplay.resolve(post.preferredShowGalleryContent)
     TimelineMediaMenuBox(
         expanded = isMenuExpanded,
         onExpandedChange = { isMenuExpanded = it },
@@ -140,7 +155,7 @@ private fun GalleryPostTile(
         },
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            if (post.images.isNotEmpty() && appearance.showMedia) {
+            if (hasMedia) {
                 val firstMedia = post.images.first()
                 CompositionLocalProvider(
                     LocalTimelineAppearance provides
@@ -164,38 +179,46 @@ private fun GalleryPostTile(
                         )
                     }
                 }
-            } else {
-                val nonEmptyContent = visibleContent.filter { !it.isEmpty }
-                val isBilingual = nonEmptyContent.size > 1
-                Column(
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = StatusComponentDefaults.horizontalPadding, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(if (isBilingual) BilingualTextDefaults.Spacing else 4.dp),
-                ) {
-                    nonEmptyContent.forEachIndexed { index, content ->
-                        val isOriginalInBilingual = isBilingual && index == 0
-                        RichText(
-                            text = content,
-                            textStyle =
-                                if (isOriginalInBilingual) {
-                                    PlatformTheme.typography.postBody.asBilingualOriginal()
-                                } else {
-                                    PlatformTheme.typography.postBody
-                                },
-                            color =
-                                if (isOriginalInBilingual) {
-                                    StatusComponentDefaults.secondaryColor
-                                } else {
-                                    StatusComponentDefaults.contentColor
-                                },
-                            modifier = Modifier.fillMaxWidth(),
-                            maxLines = GALLERY_TEXT_MAX_LINES,
-                            postLineSpacing = LocalPostLineSpacing.current,
-                        )
-                        if (isOriginalInBilingual) {
-                            BilingualDivider()
+            }
+            if (showText) {
+                val nonEmptyContent = resolveGalleryPostTextContent(post, appearance)
+                if (nonEmptyContent.isNotEmpty()) {
+                    val isBilingual = nonEmptyContent.size > 1
+                    Column(
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(
+                                    start = StatusComponentDefaults.horizontalPadding,
+                                    end = StatusComponentDefaults.horizontalPadding,
+                                    top = 8.dp,
+                                    bottom = if (hasMedia) 4.dp else 8.dp,
+                                ),
+                        verticalArrangement = Arrangement.spacedBy(if (isBilingual) BilingualTextDefaults.Spacing else 4.dp),
+                    ) {
+                        nonEmptyContent.forEachIndexed { index, content ->
+                            val isOriginalInBilingual = isBilingual && index == 0
+                            RichText(
+                                text = content,
+                                textStyle =
+                                    if (isOriginalInBilingual) {
+                                        PlatformTheme.typography.postBody.asBilingualOriginal()
+                                    } else {
+                                        PlatformTheme.typography.postBody
+                                    },
+                                color =
+                                    if (isOriginalInBilingual) {
+                                        StatusComponentDefaults.secondaryColor
+                                    } else {
+                                        StatusComponentDefaults.contentColor
+                                    },
+                                modifier = Modifier.fillMaxWidth(),
+                                maxLines = if (hasMedia) GALLERY_MEDIA_TEXT_MAX_LINES else GALLERY_TEXT_MAX_LINES,
+                                postLineSpacing = LocalPostLineSpacing.current,
+                            )
+                            if (isOriginalInBilingual) {
+                                BilingualDivider()
+                            }
                         }
                     }
                 }
@@ -243,13 +266,46 @@ private fun GalleryFeedTile(
                 },
     ) {
         val media = feed.media
-        if (media != null && appearance.showMedia) {
+        val hasMedia = media != null && appearance.showMedia
+        val showText = !hasMedia || appearance.galleryContentDisplay.resolve(feed.preferredShowGalleryContent)
+        val showOriginal = appearance.aiConfig.showOriginalWithTranslation
+        if (hasMedia) {
             MediaItem(
                 media = media,
                 modifier = Modifier.fillMaxWidth(),
                 keepAspectRatio = true,
             )
-        } else {
+        }
+        if (hasMedia && showText) {
+            val mediaTextTitle = feed.visibleTitle(showOriginal)?.takeIf { it.isNotBlank() }
+            val mediaTextDescription = feed.visibleDescription(showOriginal)?.takeIf { it.isNotBlank() }
+            if (mediaTextTitle != null || mediaTextDescription != null) {
+                Column(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    if (mediaTextTitle != null) {
+                        PlatformText(
+                            text = mediaTextTitle,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = GALLERY_FEED_TITLE_MAX_LINES,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    } else if (mediaTextDescription != null) {
+                        PlatformText(
+                            text = mediaTextDescription,
+                            style = PlatformTheme.typography.caption,
+                            color = PlatformTheme.colorScheme.caption,
+                            maxLines = GALLERY_MEDIA_TEXT_MAX_LINES,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        } else if (!hasMedia) {
             Column(
                 modifier =
                     Modifier
@@ -257,7 +313,7 @@ private fun GalleryFeedTile(
                         .padding(8.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                feed.title?.takeIf { it.isNotBlank() }?.let {
+                feed.visibleTitle(showOriginal)?.takeIf { it.isNotBlank() }?.let {
                     PlatformText(
                         text = it,
                         fontWeight = FontWeight.SemiBold,
@@ -265,7 +321,7 @@ private fun GalleryFeedTile(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                feed.description?.takeIf { it.isNotBlank() }?.let {
+                feed.visibleDescription(showOriginal)?.takeIf { it.isNotBlank() }?.let {
                     PlatformText(
                         text = it,
                         style = PlatformTheme.typography.caption,
