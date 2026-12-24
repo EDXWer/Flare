@@ -26,7 +26,8 @@ import dev.dimension.flare.ui.presenter.settings.StoragePresenter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import okio.Path.Companion.toPath
 import org.koin.core.context.stopKoin
@@ -92,7 +93,7 @@ class CacheDatabaseTuningAndMaintenanceTest {
                 secondMaintenance.optimizeIfNeeded()
                 assertFalse(Files.exists(secondDbPath), "Sibling unopened cache-2.db must remain uncreated")
             } finally {
-                scope.cancel()
+                scope.coroutineContext.job.cancelAndJoin()
                 secondCache.close()
                 cache.close()
                 tempDir.toFile().deleteRecursively()
@@ -217,7 +218,7 @@ class CacheDatabaseTuningAndMaintenanceTest {
                 assertEquals(1, analysisLimitCalls.get())
                 assertEquals(1, optimizeCalls.get())
             } finally {
-                scope.cancel()
+                scope.coroutineContext.job.cancelAndJoin()
                 cache.close()
                 deleteDatabaseFiles(dbPath)
             }
@@ -250,7 +251,7 @@ class CacheDatabaseTuningAndMaintenanceTest {
                 cache.close()
                 assertFalse(maintenance.checkpointPassive())
             } finally {
-                scope.cancel()
+                scope.coroutineContext.job.cancelAndJoin()
                 cache.close()
                 deleteDatabaseFiles(dbPath)
             }
@@ -301,7 +302,7 @@ class CacheDatabaseTuningAndMaintenanceTest {
                 maintenance.shrinkMemory()
                 assertEquals(2, shrinkCalls.get())
             } finally {
-                scope.cancel()
+                scope.coroutineContext.job.cancelAndJoin()
                 cache.close()
                 deleteDatabaseFiles(dbPath)
             }

@@ -78,13 +78,15 @@ import dev.dimension.flare.ui.render.toUi
 import dev.dimension.flare.ui.render.toUiPlainText
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -111,7 +113,6 @@ class WritePathOptimizationTest {
         runBlocking {
             val root = createTestRootPath()
             val appDataStore = AppDataStore(OkioFileStorage(createTestFileSystem(), root))
-            val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
             try {
                 appDataStore.appSettingsStore.updateData {
                     it.copy(
@@ -119,7 +120,7 @@ class WritePathOptimizationTest {
                         translateConfig = aiPreTranslateConfig().copy(preTranslate = true),
                     )
                 }
-                withTempDatabase { db, driver ->
+                withTempDatabaseAndScope { db, driver, scope ->
                     val providerCacheKey = aiPreTranslateConfig().provider.cacheKey()
                     val foreignLang = if (canonicalTranslationLanguage(Locale.language) == "ja") "ko" else "ja"
                     val foreignText = sampleTextForLanguage(foreignLang)
@@ -219,7 +220,6 @@ class WritePathOptimizationTest {
                     assertTrue(savedS3.id in translatedKeys)
                 }
             } finally {
-                scope.cancel()
                 deleteTestRootPath(root)
             }
         }
@@ -229,7 +229,6 @@ class WritePathOptimizationTest {
         runBlocking {
             val root = createTestRootPath()
             val appDataStore = AppDataStore(OkioFileStorage(createTestFileSystem(), root))
-            val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
             try {
                 appDataStore.appSettingsStore.updateData {
                     it.copy(
@@ -241,7 +240,7 @@ class WritePathOptimizationTest {
                             ),
                     )
                 }
-                withTempDatabase { db, driver ->
+                withTempDatabaseAndScope { db, driver, scope ->
                     val providerCacheKey = aiPreTranslateConfig().provider.cacheKey()
                     val foreignLang = if (canonicalTranslationLanguage(Locale.language) == "ja") "ko" else "ja"
                     val foreignTextV1 = sampleTextForLanguage(foreignLang)
@@ -396,7 +395,6 @@ class WritePathOptimizationTest {
                     assertTrue(savedDeleted.id !in translatedKeys, "Deleted status must not be translated: $translatedKeys")
                 }
             } finally {
-                scope.cancel()
                 deleteTestRootPath(root)
             }
         }
@@ -406,7 +404,6 @@ class WritePathOptimizationTest {
         runBlocking {
             val root = createTestRootPath()
             val appDataStore = AppDataStore(OkioFileStorage(createTestFileSystem(), root))
-            val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
             try {
                 appDataStore.appSettingsStore.updateData {
                     it.copy(
@@ -414,7 +411,7 @@ class WritePathOptimizationTest {
                         translateConfig = aiPreTranslateConfig().copy(preTranslate = true),
                     )
                 }
-                withTempDatabase { db, driver ->
+                withTempDatabaseAndScope { db, driver, scope ->
                     val providerCacheKey = aiPreTranslateConfig().provider.cacheKey()
                     val foreignLang = if (canonicalTranslationLanguage(Locale.language) == "ja") "ko" else "ja"
                     val bioV1 = sampleTextForLanguage(foreignLang)
@@ -455,6 +452,7 @@ class WritePathOptimizationTest {
                     val writerAcquired = CompletableDeferred<Unit>()
                     val preparedReadDone = CompletableDeferred<Unit>()
                     val profileCommitDone = CompletableDeferred<Unit>()
+                    val profileSecondReadDone = CompletableDeferred<Unit>()
                     val completedTxCount = AtomicInteger(0)
                     driver.onAfterStep { sql ->
                         if (
@@ -463,10 +461,14 @@ class WritePathOptimizationTest {
                             sql.contains("FROM DbTranslation", ignoreCase = true) &&
                             sql.contains("entityKey =", ignoreCase = true)
                         ) {
-                            preparedReadDone.complete(Unit)
+                            if (!preparedReadDone.isCompleted) {
+                                preparedReadDone.complete(Unit)
+                            } else if (profileCommitDone.isCompleted) {
+                                profileSecondReadDone.complete(Unit)
+                            }
                         }
                         if (
-                            writerAcquired.isCompleted &&
+                            preparedReadDone.isCompleted &&
                             (sql.startsWith("END", ignoreCase = true) || sql.startsWith("COMMIT", ignoreCase = true)) &&
                             completedTxCount.incrementAndGet() >= 2
                         ) {
@@ -499,6 +501,7 @@ class WritePathOptimizationTest {
                     service.enqueueProfile(dbUserV1)
                     writerJob.join()
                     withTimeout(3_000) { profileCommitDone.await() }
+                    withTimeout(3_000) { profileSecondReadDone.await() }
 
                     // Enqueue a control status to flush any follow-up translation work on the session semaphore.
                     service.enqueueStatuses(listOf(savedControl))
@@ -512,7 +515,6 @@ class WritePathOptimizationTest {
                     assertTrue(profileEntityKey !in translatedKeys, "Stale V1 profile candidate must not be translated: $translatedKeys")
                 }
             } finally {
-                scope.cancel()
                 deleteTestRootPath(root)
             }
         }
@@ -522,7 +524,6 @@ class WritePathOptimizationTest {
         runBlocking {
             val root = createTestRootPath()
             val appDataStore = AppDataStore(OkioFileStorage(createTestFileSystem(), root))
-            val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
             try {
                 appDataStore.appSettingsStore.updateData {
                     it.copy(
@@ -530,7 +531,7 @@ class WritePathOptimizationTest {
                         translateConfig = aiPreTranslateConfig().copy(preTranslate = true),
                     )
                 }
-                withTempDatabase { db, driver ->
+                withTempDatabaseAndScope { db, driver, scope ->
                     val posts =
                         (0 until 20).map { index ->
                             createPost(
@@ -593,7 +594,6 @@ class WritePathOptimizationTest {
                     )
                 }
             } finally {
-                scope.cancel()
                 deleteTestRootPath(root)
             }
         }
@@ -798,168 +798,164 @@ class WritePathOptimizationTest {
             val accountType = AccountType.Specific(accountKey)
             val blockedUser = profile(MicroBlogKey("blocked", "test.social"), "Blocked", "blocked")
             val otherUser = profile(MicroBlogKey("other", "test.social"), "Other", "other")
-            val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
-            try {
-                withTempDatabase { db, driver ->
-                    startKoin {
-                        modules(
-                            module {
-                                testSingle { db }
-                                testSingle<CoroutineScope> { scope }
-                                testSingle<PlatformFormatter> { TestFormatter() }
-                            },
-                        )
-                    }
-                    try {
+            withTempDatabaseAndScope { db, driver, scope ->
+                startKoin {
+                    modules(
+                        module {
+                            testSingle { db }
+                            testSingle<CoroutineScope> { scope }
+                            testSingle<PlatformFormatter> { TestFormatter() }
+                        },
+                    )
+                }
+                try {
                         val unrelated =
                             (0 until 200).map { index ->
                                 TimelinePagingMapper.toDb(
-                                    createPost("unrelated-$index", "Unrelated $index", user = otherUser, accountType = accountType),
-                                    pagingKey = "home",
-                                    sortId = index.toLong(),
-                                )
-                            }
-
-                        val blockedDirect =
-                            createPost("blocked-direct", "Direct", user = blockedUser, accountType = accountType)
-                        val blockedQuotedTarget =
-                            createPost("blocked-quoted-target", "Quoted target", user = blockedUser, accountType = accountType)
-                        val quoteWrapper =
-                            UiTimelineV2.TimelinePostItem(
-                                post =
-                                    createPost(
-                                        "wrapper-quote",
-                                        "Quoting blocked",
-                                        user = otherUser,
-                                        accountType = accountType,
-                                        references = persistentListOf(UiTimelineV2.Post.Reference(blockedQuotedTarget.statusKey, ReferenceType.Quote)),
-                                    ),
-                                presentation = UiTimelineV2.PostPresentation(quotes = persistentListOf(blockedQuotedTarget)),
+                                createPost("unrelated-$index", "Unrelated $index", user = otherUser, accountType = accountType),
+                                pagingKey = "home",
+                                sortId = index.toLong(),
                             )
-                        val blockedRepostTarget =
-                            createPost("blocked-repost-target", "Repost target", user = blockedUser, accountType = accountType)
-                        val repostWrapper =
-                            UiTimelineV2.TimelinePostItem(
-                                post =
-                                    createPost(
-                                        "wrapper-repost",
-                                        "Reposting blocked",
-                                        user = otherUser,
-                                        accountType = accountType,
-                                        references = persistentListOf(UiTimelineV2.Post.Reference(blockedRepostTarget.statusKey, ReferenceType.Retweet)),
-                                    ),
-                                presentation = UiTimelineV2.PostPresentation(repost = blockedRepostTarget),
-                            )
-                        val blockedParentTarget =
-                            createPost("blocked-parent-target", "Inline parent", user = blockedUser, accountType = accountType)
-                        val inlineParentWrapper =
-                            UiTimelineV2.TimelinePostItem(
-                                post =
-                                    createPost(
-                                        "wrapper-parent",
-                                        "Replying to blocked",
-                                        user = otherUser,
-                                        accountType = accountType,
-                                    ),
-                                presentation =
-                                    UiTimelineV2.PostPresentation(
-                                        inlineParents = persistentListOf(UiTimelineV2.TimelinePostItem(blockedParentTarget)),
-                                    ),
-                            )
-                        val messageWrapper =
-                            UiTimelineV2.TimelinePostItem(
-                                post = createPost("wrapper-message", "Message match", user = otherUser, accountType = accountType),
-                                presentation =
-                                    UiTimelineV2.PostPresentation(
-                                        message =
-                                            UiTimelineV2.Message(
-                                                user = blockedUser,
-                                                statusKey = MicroBlogKey("msg-1", "test.social"),
-                                                icon = UiIcon.Notification,
-                                                type = UiTimelineV2.Message.Type.Localized(UiTimelineV2.Message.Type.Localized.MessageId.Repost),
-                                                createdAt = Instant.fromEpochMilliseconds(5_000L).toUi(),
-                                                clickEvent = ClickEvent.Noop,
-                                                accountType = accountType,
-                                            ),
-                                    ),
-                            )
-                        val userListItem =
-                            UiTimelineV2.UserList(
-                                message = null,
-                                users = persistentListOf(otherUser, blockedUser),
-                                createdAt = Instant.fromEpochMilliseconds(6_000L).toUi(),
-                                statusKey = MicroBlogKey("user-list-1", "test.social"),
-                                post = null,
-                                accountType = accountType,
-                            )
-                        val directMessageItem =
-                            UiTimelineV2.Message(
-                                user = blockedUser,
-                                statusKey = MicroBlogKey("direct-msg-1", "test.social"),
-                                icon = UiIcon.Notification,
-                                type = UiTimelineV2.Message.Type.Localized(UiTimelineV2.Message.Type.Localized.MessageId.Follow),
-                                createdAt = Instant.fromEpochMilliseconds(7_000L).toUi(),
-                                clickEvent = ClickEvent.Noop,
-                                accountType = accountType,
-                            )
-                        val userWithBlockedMessage =
-                            UiTimelineV2.User(
-                                message =
-                                    UiTimelineV2.Message(
-                                        user = blockedUser,
-                                        statusKey = MicroBlogKey("user-msg-1", "test.social"),
-                                        icon = UiIcon.Notification,
-                                        type = UiTimelineV2.Message.Type.Localized(UiTimelineV2.Message.Type.Localized.MessageId.Follow),
-                                        createdAt = Instant.fromEpochMilliseconds(8_000L).toUi(),
-                                        clickEvent = ClickEvent.Noop,
-                                        accountType = accountType,
-                                    ),
-                                value = otherUser,
-                                createdAt = Instant.fromEpochMilliseconds(8_000L).toUi(),
-                                statusKey = MicroBlogKey("user-item-with-blocked-msg", "test.social"),
-                                accountType = accountType,
-                            )
+                        }
 
-                        val matchedDbItems =
-                            listOf(
-                                blockedDirect,
-                                quoteWrapper,
-                                repostWrapper,
-                                inlineParentWrapper,
-                                messageWrapper,
-                                userListItem,
-                                directMessageItem,
-                                userWithBlockedMessage,
-                            ).mapIndexed { index, item ->
-                                TimelinePagingMapper.toDb(item, pagingKey = "home", sortId = 1_000L + index)
-                            }
-                        saveToDatabase(db, unrelated + matchedDbItems)
-
-                        val deletedTimelineIds = matchedDbItems.mapTo(mutableSetOf()) { it.timeline._id }
-                        driver.reset()
-
-                        val handler = RelationHandler(accountType = accountType, dataSource = NoopRelationLoader())
-                        handler.block(blockedUser.key).join()
-
-                        val remaining = db.pagingTimelineDao().getByPagingKey("home")
-                        assertEquals(200, remaining.size)
-                        assertTrue(remaining.none { it._id in deletedTimelineIds })
-
-                        val remainingPresentationRefs =
-                            db.pagingTimelineDao().getPresentationReferences("home", deletedTimelineIds.toList())
-                        assertEquals(0, remainingPresentationRefs.size)
-
-                        val statusBlobReads = driver.statusContentRowsRead()
-                        assertTrue(
-                            statusBlobReads < 20,
-                            "Expected < 20 DbStatus.content BLOB rows read, but read $statusBlobReads",
+                    val blockedDirect =
+                        createPost("blocked-direct", "Direct", user = blockedUser, accountType = accountType)
+                    val blockedQuotedTarget =
+                        createPost("blocked-quoted-target", "Quoted target", user = blockedUser, accountType = accountType)
+                    val quoteWrapper =
+                        UiTimelineV2.TimelinePostItem(
+                            post =
+                                createPost(
+                                    "wrapper-quote",
+                                    "Quoting blocked",
+                                    user = otherUser,
+                                    accountType = accountType,
+                                    references = persistentListOf(UiTimelineV2.Post.Reference(blockedQuotedTarget.statusKey, ReferenceType.Quote)),
+                                ),
+                            presentation = UiTimelineV2.PostPresentation(quotes = persistentListOf(blockedQuotedTarget)),
                         )
-                    } finally {
-                        stopKoin()
-                    }
+                    val blockedRepostTarget =
+                        createPost("blocked-repost-target", "Repost target", user = blockedUser, accountType = accountType)
+                    val repostWrapper =
+                        UiTimelineV2.TimelinePostItem(
+                            post =
+                                createPost(
+                                    "wrapper-repost",
+                                    "Reposting blocked",
+                                    user = otherUser,
+                                    accountType = accountType,
+                                    references = persistentListOf(UiTimelineV2.Post.Reference(blockedRepostTarget.statusKey, ReferenceType.Retweet)),
+                                ),
+                            presentation = UiTimelineV2.PostPresentation(repost = blockedRepostTarget),
+                        )
+                    val blockedParentTarget =
+                        createPost("blocked-parent-target", "Inline parent", user = blockedUser, accountType = accountType)
+                    val inlineParentWrapper =
+                        UiTimelineV2.TimelinePostItem(
+                            post =
+                                createPost(
+                                    "wrapper-parent",
+                                    "Replying to blocked",
+                                    user = otherUser,
+                                    accountType = accountType,
+                                ),
+                            presentation =
+                                UiTimelineV2.PostPresentation(
+                                    inlineParents = persistentListOf(UiTimelineV2.TimelinePostItem(blockedParentTarget)),
+                                ),
+                        )
+                    val messageWrapper =
+                        UiTimelineV2.TimelinePostItem(
+                            post = createPost("wrapper-message", "Message match", user = otherUser, accountType = accountType),
+                            presentation =
+                                UiTimelineV2.PostPresentation(
+                                    message =
+                                        UiTimelineV2.Message(
+                                            user = blockedUser,
+                                            statusKey = MicroBlogKey("msg-1", "test.social"),
+                                            icon = UiIcon.Notification,
+                                            type = UiTimelineV2.Message.Type.Localized(UiTimelineV2.Message.Type.Localized.MessageId.Repost),
+                                            createdAt = Instant.fromEpochMilliseconds(5_000L).toUi(),
+                                            clickEvent = ClickEvent.Noop,
+                                            accountType = accountType,
+                                        ),
+                                ),
+                        )
+                    val userListItem =
+                        UiTimelineV2.UserList(
+                            message = null,
+                            users = persistentListOf(otherUser, blockedUser),
+                            createdAt = Instant.fromEpochMilliseconds(6_000L).toUi(),
+                            statusKey = MicroBlogKey("user-list-1", "test.social"),
+                            post = null,
+                            accountType = accountType,
+                        )
+                    val directMessageItem =
+                        UiTimelineV2.Message(
+                            user = blockedUser,
+                            statusKey = MicroBlogKey("direct-msg-1", "test.social"),
+                            icon = UiIcon.Notification,
+                            type = UiTimelineV2.Message.Type.Localized(UiTimelineV2.Message.Type.Localized.MessageId.Follow),
+                            createdAt = Instant.fromEpochMilliseconds(7_000L).toUi(),
+                            clickEvent = ClickEvent.Noop,
+                            accountType = accountType,
+                        )
+                    val userWithBlockedMessage =
+                        UiTimelineV2.User(
+                            message =
+                                UiTimelineV2.Message(
+                                    user = blockedUser,
+                                    statusKey = MicroBlogKey("user-msg-1", "test.social"),
+                                    icon = UiIcon.Notification,
+                                    type = UiTimelineV2.Message.Type.Localized(UiTimelineV2.Message.Type.Localized.MessageId.Follow),
+                                    createdAt = Instant.fromEpochMilliseconds(8_000L).toUi(),
+                                    clickEvent = ClickEvent.Noop,
+                                    accountType = accountType,
+                                ),
+                            value = otherUser,
+                            createdAt = Instant.fromEpochMilliseconds(8_000L).toUi(),
+                            statusKey = MicroBlogKey("user-item-with-blocked-msg", "test.social"),
+                            accountType = accountType,
+                        )
+
+                    val matchedDbItems =
+                        listOf(
+                            blockedDirect,
+                            quoteWrapper,
+                            repostWrapper,
+                            inlineParentWrapper,
+                            messageWrapper,
+                            userListItem,
+                            directMessageItem,
+                            userWithBlockedMessage,
+                        ).mapIndexed { index, item ->
+                            TimelinePagingMapper.toDb(item, pagingKey = "home", sortId = 1_000L + index)
+                        }
+                    saveToDatabase(db, unrelated + matchedDbItems)
+
+                    val deletedTimelineIds = matchedDbItems.mapTo(mutableSetOf()) { it.timeline._id }
+                    driver.reset()
+
+                    val handler = RelationHandler(accountType = accountType, dataSource = NoopRelationLoader())
+                    handler.block(blockedUser.key).join()
+
+                    val remaining = db.pagingTimelineDao().getByPagingKey("home")
+                    assertEquals(200, remaining.size)
+                    assertTrue(remaining.none { it._id in deletedTimelineIds })
+
+                    val remainingPresentationRefs =
+                        db.pagingTimelineDao().getPresentationReferences("home", deletedTimelineIds.toList())
+                    assertEquals(0, remainingPresentationRefs.size)
+
+                    val statusBlobReads = driver.statusContentRowsRead()
+                    assertTrue(
+                        statusBlobReads < 20,
+                        "Expected < 20 DbStatus.content BLOB rows read, but read $statusBlobReads",
+                    )
+                } finally {
+                    scope.coroutineContext.job.cancelAndJoin()
+                    stopKoin()
                 }
-            } finally {
-                scope.cancel()
             }
         }
 
@@ -1120,6 +1116,20 @@ class WritePathOptimizationTest {
                 )
             }
         }
+
+    private suspend fun withTempDatabaseAndScope(block: suspend (CacheDatabase, RecordingDriver, CoroutineScope) -> Unit) {
+        withTempDatabase { db, driver ->
+            val uncaught = Collections.synchronizedList(mutableListOf<Throwable>())
+            val handler = CoroutineExceptionHandler { _, throwable -> uncaught += throwable }
+            val scope = CoroutineScope(Dispatchers.IO + SupervisorJob() + handler)
+            try {
+                block(db, driver, scope)
+            } finally {
+                scope.coroutineContext.job.cancelAndJoin()
+            }
+            assertTrue(uncaught.isEmpty(), "Unexpected uncaught coroutine exceptions: $uncaught")
+        }
+    }
 
     private suspend fun withTempDatabase(block: suspend (CacheDatabase, RecordingDriver) -> Unit) {
         val path = Files.createTempFile("flare-write-path-", ".db")

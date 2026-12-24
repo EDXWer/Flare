@@ -62,7 +62,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -544,8 +543,8 @@ class TimelineColdLoadAndKeysetTest {
                     statusOnlyCollector.cancelAndJoin()
                 }
             } finally {
+                scope.coroutineContext.job.cancelAndJoin()
                 stopKoin()
-                scope.cancel()
                 db.close()
                 deleteDatabaseFiles(dbPath)
                 deleteTestRootPath(root)
@@ -687,8 +686,8 @@ class TimelineColdLoadAndKeysetTest {
                     collector.cancelAndJoin()
                 }
             } finally {
+                scope.coroutineContext.job.cancelAndJoin()
                 stopKoin()
-                scope.cancel()
                 db.close()
                 deleteDatabaseFiles(dbPath)
                 deleteTestRootPath(root)

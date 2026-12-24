@@ -71,8 +71,9 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.koin.core.context.stopKoin
@@ -878,7 +879,7 @@ class LargeCacheDatabaseBenchmarkTest {
                 totalElapsed = totalElapsed,
             )
         } finally {
-            serviceScope.cancel()
+            serviceScope.coroutineContext.job.cancelAndJoin()
             db.close()
             deleteDatabaseFiles(dbCopyPath)
             deleteTestRootPath(dataStoreRoot)
@@ -941,8 +942,8 @@ class LargeCacheDatabaseBenchmarkTest {
                     muteDeletedRows = muteDeletedRows,
                 )
             } finally {
+                handlerScope.coroutineContext.job.cancelAndJoin()
                 stopKoin()
-                handlerScope.cancel()
             }
         }
 
