@@ -292,6 +292,8 @@
   "profileTabLikes": "Beğeniler",
   "profileTabHighlights": "Öne Çıkanlar",
   "profileTabArticles": "Yazılar",
+  "profileTabVideos": "Videolar",
+  "profileTabOriginal": "Orijinal",
   "weiboFriendsCircleTitle": "Arkadaşlar Çemberi",
   "weiboPrivateFollowingTitle": "Özel Takip",
   "profileTabMedia": "Medya",
@@ -360,6 +362,11 @@
   "settingsAppearanceTimelineDisplayModeCard": "Kart",
   "settingsAppearanceTimelineDisplayModePlain": "Düz (yalnızca tek sütun)",
   "settingsAppearanceTimelineDisplayModeGallery": "Galeri (yalnızca ana zaman akışı)",
+  "settingsAppearanceGalleryContentDisplay": "Gallery text content",
+  "settingsAppearanceGalleryContentDisplayDescription": "Choose whether to show post text under media in gallery mode",
+  "settingsAppearanceGalleryContentDisplayAuto": "Auto",
+  "settingsAppearanceGalleryContentDisplayShow": "Show",
+  "settingsAppearanceGalleryContentDisplayHide": "Hide",
   "settingsAppearanceShowBottomBarLabels": "Alt çubuk metnini göster",
   "settingsAppearanceShowBottomBarLabelsDescription": "Alt navigasyonda ve yan rayda metin etiketlerini göster",
   "settingsAppearanceDeckMode": "Deste modu",
@@ -614,5 +621,11 @@
   "searchClearAll": "Clear",
   "searchTabsAriaLabel": "Search result tabs",
   "searchFilterAriaLabel": "Filter",
-  "searchSuggestionsLoading": "Loading suggestions"
+  "searchSuggestionsLoading": "Loading suggestions",
+  "profileTabGallery": "Galeri",
+  "profileTabNovels": "Romanlar",
+  "profileTabStarterPacks": "Başlangıç Paketleri",
+  "profileTabClips": "Klipler",
+  "profileTabPages": "Sayfalar",
+  "profileTabPlans": "Planlar"
 }

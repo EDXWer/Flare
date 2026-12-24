@@ -292,6 +292,8 @@
   "profileTabLikes": "To se mi líbí",
   "profileTabHighlights": "Zvýraznění",
   "profileTabArticles": "Články",
+  "profileTabVideos": "Videa",
+  "profileTabOriginal": "Původní",
   "weiboFriendsCircleTitle": "Kruh přátel",
   "weiboPrivateFollowingTitle": "Soukromé sledování",
   "profileTabMedia": "Média",
@@ -360,6 +362,11 @@
   "settingsAppearanceTimelineDisplayModeCard": "Karta",
   "settingsAppearanceTimelineDisplayModePlain": "Prosté (pouze jeden sloupec)",
   "settingsAppearanceTimelineDisplayModeGallery": "Galerie (pouze hlavní časová osa)",
+  "settingsAppearanceGalleryContentDisplay": "Gallery text content",
+  "settingsAppearanceGalleryContentDisplayDescription": "Choose whether to show post text under media in gallery mode",
+  "settingsAppearanceGalleryContentDisplayAuto": "Auto",
+  "settingsAppearanceGalleryContentDisplayShow": "Show",
+  "settingsAppearanceGalleryContentDisplayHide": "Hide",
   "settingsAppearanceShowBottomBarLabels": "Zobrazit text na spodní liště",
   "settingsAppearanceShowBottomBarLabelsDescription": "Zobrazit textové popisky ve spodní navigaci a postranní liště",
   "settingsAppearanceDeckMode": "Režim Deck",
@@ -614,5 +621,11 @@
   "searchClearAll": "Clear",
   "searchTabsAriaLabel": "Search result tabs",
   "searchFilterAriaLabel": "Filter",
-  "searchSuggestionsLoading": "Loading suggestions"
+  "searchSuggestionsLoading": "Loading suggestions",
+  "profileTabGallery": "Galerie",
+  "profileTabNovels": "Romány",
+  "profileTabStarterPacks": "Startovací balíčky",
+  "profileTabClips": "Klipy",
+  "profileTabPages": "Stránky",
+  "profileTabPlans": "Plány"
 }

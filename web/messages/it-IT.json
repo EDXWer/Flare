@@ -292,6 +292,8 @@
   "profileTabLikes": "Mi piace",
   "profileTabHighlights": "In evidenza",
   "profileTabArticles": "Articoli",
+  "profileTabVideos": "Video",
+  "profileTabOriginal": "Originali",
   "weiboFriendsCircleTitle": "Cerchio amici",
   "weiboPrivateFollowingTitle": "Seguito privato",
   "profileTabMedia": "Media",
@@ -360,6 +362,11 @@
   "settingsAppearanceTimelineDisplayModeCard": "Scheda",
   "settingsAppearanceTimelineDisplayModePlain": "Semplice (solo colonna singola)",
   "settingsAppearanceTimelineDisplayModeGallery": "Galleria (solo home timeline)",
+  "settingsAppearanceGalleryContentDisplay": "Gallery text content",
+  "settingsAppearanceGalleryContentDisplayDescription": "Choose whether to show post text under media in gallery mode",
+  "settingsAppearanceGalleryContentDisplayAuto": "Auto",
+  "settingsAppearanceGalleryContentDisplayShow": "Show",
+  "settingsAppearanceGalleryContentDisplayHide": "Hide",
   "settingsAppearanceShowBottomBarLabels": "Mostra etichette barra inferiore",
   "settingsAppearanceShowBottomBarLabelsDescription": "Mostra testo nella navigazione inferiore e laterale",
   "settingsAppearanceDeckMode": "Modalità Deck",
@@ -614,5 +621,11 @@
   "searchClearAll": "Clear",
   "searchTabsAriaLabel": "Search result tabs",
   "searchFilterAriaLabel": "Filter",
-  "searchSuggestionsLoading": "Loading suggestions"
+  "searchSuggestionsLoading": "Loading suggestions",
+  "profileTabGallery": "Galleria",
+  "profileTabNovels": "Romanzi",
+  "profileTabStarterPacks": "Starter Pack",
+  "profileTabClips": "Clip",
+  "profileTabPages": "Pagine",
+  "profileTabPlans": "Piani"
 }

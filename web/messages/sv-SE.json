@@ -292,6 +292,8 @@
   "profileTabLikes": "Gilla-markeringar",
   "profileTabHighlights": "Höjdpunkter",
   "profileTabArticles": "Artiklar",
+  "profileTabVideos": "Videor",
+  "profileTabOriginal": "Original",
   "weiboFriendsCircleTitle": "Vänskapskrets",
   "weiboPrivateFollowingTitle": "Privat följning",
   "profileTabMedia": "Media",
@@ -360,6 +362,11 @@
   "settingsAppearanceTimelineDisplayModeCard": "Kort",
   "settingsAppearanceTimelineDisplayModePlain": "Enkel (endast en kolumn)",
   "settingsAppearanceTimelineDisplayModeGallery": "Galleri (endast hem-tidslinje)",
+  "settingsAppearanceGalleryContentDisplay": "Gallery text content",
+  "settingsAppearanceGalleryContentDisplayDescription": "Choose whether to show post text under media in gallery mode",
+  "settingsAppearanceGalleryContentDisplayAuto": "Auto",
+  "settingsAppearanceGalleryContentDisplayShow": "Show",
+  "settingsAppearanceGalleryContentDisplayHide": "Hide",
   "settingsAppearanceShowBottomBarLabels": "Visa text i nedre fältet",
   "settingsAppearanceShowBottomBarLabelsDescription": "Visa textetiketter i den nedre navigeringen och sidoskenan",
   "settingsAppearanceDeckMode": "Deck-läge",
@@ -614,5 +621,11 @@
   "searchClearAll": "Clear",
   "searchTabsAriaLabel": "Search result tabs",
   "searchFilterAriaLabel": "Filter",
-  "searchSuggestionsLoading": "Loading suggestions"
+  "searchSuggestionsLoading": "Loading suggestions",
+  "profileTabGallery": "Galleri",
+  "profileTabNovels": "Romaner",
+  "profileTabStarterPacks": "Startpaket",
+  "profileTabClips": "Klipp",
+  "profileTabPages": "Sidor",
+  "profileTabPlans": "Planer"
 }

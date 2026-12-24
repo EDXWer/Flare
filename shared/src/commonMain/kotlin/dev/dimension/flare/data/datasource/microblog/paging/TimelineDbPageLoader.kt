@@ -3,14 +3,20 @@ package dev.dimension.flare.data.datasource.microblog.paging
 import androidx.room3.withReadTransaction
 import dev.dimension.flare.data.database.cache.CacheDatabase
 import dev.dimension.flare.data.database.cache.dao.DbTimelinePageIdentity
+import dev.dimension.flare.data.database.cache.dao.DbTimelineRootRow
 import dev.dimension.flare.data.database.cache.dao.PagingTimelineDao
 import dev.dimension.flare.data.database.cache.dao.getTimelineItemsInCurrentTransaction
 import dev.dimension.flare.data.database.cache.dao.getTimelinePageInCurrentTransaction
+import dev.dimension.flare.data.database.cache.dao.hydrateTimelineRows
+import dev.dimension.flare.data.database.cache.model.DbPagingTimeline
 import dev.dimension.flare.data.database.observeReaderFirstInvalidations
 import dev.dimension.flare.model.MicroBlogKey
+import dev.dimension.flare.ui.model.TimelineReadingPosition
 import dev.dimension.flare.ui.model.UiProfile
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+
+internal const val MAX_INITIAL_RESTORE_LOAD_SIZE = 500
 
 internal class TimelineDbPageCache {
     private val mutex = Mutex()
@@ -25,13 +31,21 @@ internal class TimelineDbPageCache {
             if (!snapshot.loaded) {
                 return@withLock true
             }
+            val currentRevision = dao.getTimelineRevision(pagingKey)
+            if (currentRevision == snapshot.timelineRevision && (currentRevision != null || snapshot.size == 0)) {
+                return@withLock false
+            }
             val identities =
                 dao.getTimelinePageIdentities(
                     pagingKey = pagingKey,
                     offset = 0,
                     limit = snapshot.size + 1,
                 )
-            !snapshot.matches(identities)
+            val changed = !snapshot.matches(identities)
+            if (!changed) {
+                snapshot.updateTimelineRevision(currentRevision)
+            }
+            changed
         }
 
     suspend fun load(
@@ -44,6 +58,7 @@ internal class TimelineDbPageCache {
         mutex.withLock {
             database.withReadTransaction {
                 val dao = database.pagingTimelineDao()
+                val timelineRevision = if (offset == 0) dao.getTimelineRevision(pagingKey) else null
                 // Relocate only refreshes, in the same snapshot as the page read; cold starts keep their normal limit.
                 val refreshLimit =
                     if (refreshKey?.anchorId != null) {
@@ -59,6 +74,34 @@ internal class TimelineDbPageCache {
                     pagingKey = pagingKey,
                     offset = offset,
                     limit = refreshLimit,
+                    timelineRevision = timelineRevision,
+                ).items
+            }
+        }
+
+    suspend fun loadInitialWithRestoreHint(
+        database: CacheDatabase,
+        pagingKey: String,
+        defaultLimit: Int,
+        restoreTarget: TimelineReadingPosition?,
+    ): InitialPageLoad<TimelinePageItem> =
+        mutex.withLock {
+            database.withReadTransaction {
+                val dao = database.pagingTimelineDao()
+                val timelineRevision = dao.getTimelineRevision(pagingKey)
+                val effectiveLimit =
+                    resolveInitialLimit(
+                        dao = dao,
+                        pagingKey = pagingKey,
+                        defaultLimit = defaultLimit,
+                        restoreTarget = restoreTarget,
+                    )
+                loadPage(
+                    dao = dao,
+                    pagingKey = pagingKey,
+                    offset = 0,
+                    limit = effectiveLimit,
+                    timelineRevision = timelineRevision,
                 )
             }
         }
@@ -68,7 +111,16 @@ internal class TimelineDbPageCache {
         pagingKey: String,
         offset: Int,
         limit: Int,
-    ): List<TimelinePageItem> {
+        timelineRevision: Long?,
+    ): InitialPageLoad<TimelinePageItem> {
+        if (offset == 0 && !snapshot.loaded) {
+            return loadColdFirstPage(dao, pagingKey, limit, timelineRevision)
+        }
+        val cursor = snapshot.lastIdentity
+        if (offset > 0 && snapshot.size == offset && cursor != null) {
+            return loadSequentialAppend(dao, pagingKey, cursor, limit)
+        }
+
         val identityRows =
             dao.getTimelinePageIdentities(
                 pagingKey = pagingKey,
@@ -80,10 +132,10 @@ internal class TimelineDbPageCache {
         repeat(pageSize) { pageIdentities += identityRows[it] }
         if (pageIdentities.isEmpty()) {
             if (offset == 0) {
-                snapshot.replace(emptyList(), emptyList(), identityRows.firstOrNull())
+                snapshot.replace(emptyList(), emptyList(), identityRows.firstOrNull(), timelineRevision)
                 canonicalProfiles.clear()
             }
-            return emptyList()
+            return InitialPageLoad(emptyList(), hasMore = false)
         }
 
         if (offset == 0) {
@@ -107,13 +159,15 @@ internal class TimelineDbPageCache {
                 }
             val retainedIdentities =
                 if (data.size == pageIdentities.size) pageIdentities else pageIdentities.take(data.size)
+            val nextIdentity = identityRows.getOrNull(data.size)
             snapshot.replace(
                 identities = retainedIdentities,
                 data = data,
-                nextIdentity = identityRows.getOrNull(data.size),
+                nextIdentity = nextIdentity,
+                timelineRevision = timelineRevision,
             )
             TimelinePagingMapper.rebuildCanonicalProfiles(data, canonicalProfiles)
-            return data
+            return InitialPageLoad(data, hasMore = nextIdentity != null)
         }
 
         val data =
@@ -124,15 +178,138 @@ internal class TimelineDbPageCache {
                 limit = limit,
                 identities = pageIdentities,
             )
+        val nextIdentity = identityRows.getOrNull(pageIdentities.size)
         if (snapshot.size == offset && data.size == pageIdentities.size) {
             snapshot.append(
                 identities = pageIdentities,
                 data = data,
-                nextIdentity = identityRows.getOrNull(pageIdentities.size),
+                nextIdentity = nextIdentity,
             )
         }
-        return data
+        return InitialPageLoad(data, hasMore = nextIdentity != null)
     }
+
+    private suspend fun loadColdFirstPage(
+        dao: PagingTimelineDao,
+        pagingKey: String,
+        limit: Int,
+        timelineRevision: Long?,
+    ): InitialPageLoad<TimelinePageItem> {
+        val roots = dao.getTimelineRootRows(pagingKey = pagingKey, offset = 0, limit = limit)
+        if (roots.isEmpty()) {
+            snapshot.replace(emptyList(), emptyList(), null, timelineRevision)
+            canonicalProfiles.clear()
+            return InitialPageLoad(emptyList(), hasMore = false)
+        }
+        val pageIdentities = roots.map { it.toPageIdentity() }
+        val data =
+            TimelinePagingMapper.toPageItems(
+                items = dao.hydrateTimelineRows(pagingKey, roots),
+                identities = pageIdentities,
+                pagingKey = pagingKey,
+                canonicalProfiles = canonicalProfiles,
+            )
+        val retainedIdentities =
+            if (data.size == pageIdentities.size) pageIdentities else pageIdentities.take(data.size)
+        val nextIdentity =
+            if (roots.size < limit || retainedIdentities.isEmpty()) {
+                null
+            } else {
+                val last = retainedIdentities.last()
+                dao.getTimelinePageIdentitiesAfter(pagingKey, last.sortId, last.timelineId, 1).firstOrNull()
+            }
+        snapshot.replace(
+            identities = retainedIdentities,
+            data = data,
+            nextIdentity = nextIdentity,
+            timelineRevision = timelineRevision,
+        )
+        TimelinePagingMapper.rebuildCanonicalProfiles(data, canonicalProfiles)
+        return InitialPageLoad(data, hasMore = nextIdentity != null)
+    }
+
+    private suspend fun loadSequentialAppend(
+        dao: PagingTimelineDao,
+        pagingKey: String,
+        cursor: DbTimelinePageIdentity,
+        limit: Int,
+    ): InitialPageLoad<TimelinePageItem> {
+        val roots =
+            dao.getTimelineRootRowsAfter(
+                pagingKey = pagingKey,
+                afterSortId = cursor.sortId,
+                afterTimelineId = cursor.timelineId,
+                limit = limit,
+            )
+        if (roots.isEmpty()) {
+            return InitialPageLoad(emptyList(), hasMore = false)
+        }
+        val pageIdentities = roots.map { it.toPageIdentity() }
+        val data =
+            TimelinePagingMapper.toPageItems(
+                items = dao.hydrateTimelineRows(pagingKey, roots),
+                identities = pageIdentities,
+                pagingKey = pagingKey,
+                canonicalProfiles = canonicalProfiles,
+            )
+        val nextIdentity =
+            if (roots.size < limit || pageIdentities.isEmpty()) {
+                null
+            } else {
+                val last = pageIdentities.last()
+                dao.getTimelinePageIdentitiesAfter(pagingKey, last.sortId, last.timelineId, 1).firstOrNull()
+            }
+        if (data.size == pageIdentities.size) {
+            snapshot.append(
+                identities = pageIdentities,
+                data = data,
+                nextIdentity = nextIdentity,
+            )
+        }
+        return InitialPageLoad(data, hasMore = nextIdentity != null)
+    }
+
+    private suspend fun resolveInitialLimit(
+        dao: PagingTimelineDao,
+        pagingKey: String,
+        defaultLimit: Int,
+        restoreTarget: TimelineReadingPosition?,
+    ): Int {
+        if (restoreTarget == null || (restoreTarget.index <= 0 && restoreTarget.itemKey == null)) {
+            return defaultLimit
+        }
+        if (defaultLimit >= MAX_INITIAL_RESTORE_LOAD_SIZE) {
+            return defaultLimit
+        }
+        val requiredPrefix =
+            restoreTarget.itemKey
+                ?.let { itemKey ->
+                    val timelineId = resolveTimelineId(pagingKey, itemKey)
+                    dao.getTimelineSizeThrough(pagingKey, timelineId).takeIf { it > 0 }?.toLong()
+                } ?: (restoreTarget.index.coerceAtLeast(0).toLong() + 1L)
+        return (requiredPrefix + defaultLimit.toLong())
+            .coerceIn(defaultLimit.toLong(), MAX_INITIAL_RESTORE_LOAD_SIZE.toLong())
+            .toInt()
+    }
+
+    private fun resolveTimelineId(
+        pagingKey: String,
+        itemKey: String,
+    ): String =
+        if (itemKey.startsWith("${pagingKey}_")) {
+            DbPagingTimeline.createId(pagingKey, itemKey.removePrefix("${pagingKey}_"))
+        } else {
+            itemKey
+        }
+
+    private fun DbTimelineRootRow.toPageIdentity(): DbTimelinePageIdentity =
+        DbTimelinePageIdentity(
+            statusId = timeline.statusId,
+            sortId = timeline.sortId,
+            messageRenderHash = timeline.messageRenderHash,
+            contentRevision = timeline.contentRevision,
+            timelineId = timeline._id,
+        )
 
     private suspend fun loadProjectedPage(
         dao: PagingTimelineDao,
@@ -153,21 +330,32 @@ internal class TimelineDbPageCache {
             private set
         var size: Int = 0
             private set
+        var timelineRevision: Long? = null
+            private set
+        var lastIdentity: DbTimelinePageIdentity? = null
+            private set
         private var nextIdentity: DbTimelinePageIdentity? = null
         private var segments = ArrayList<Segment>()
         private var itemByIdentity = HashMap<DbTimelinePageIdentity, TimelinePageItem>()
 
         operator fun get(identity: DbTimelinePageIdentity): TimelinePageItem? = itemByIdentity[identity]
 
+        fun updateTimelineRevision(timelineRevision: Long?) {
+            this.timelineRevision = timelineRevision
+        }
+
         fun replace(
             identities: List<DbTimelinePageIdentity>,
             data: List<TimelinePageItem>,
             nextIdentity: DbTimelinePageIdentity?,
+            timelineRevision: Long?,
         ) {
             loaded = true
+            this.timelineRevision = timelineRevision
             segments = ArrayList(1)
             itemByIdentity = HashMap(data.size * 4 / 3 + 1)
             size = 0
+            lastIdentity = null
             if (data.isNotEmpty()) {
                 append(identities, data, nextIdentity)
             } else {
@@ -185,6 +373,7 @@ internal class TimelineDbPageCache {
                 segments += Segment(identities)
                 identities.forEachIndexed { index, identity -> itemByIdentity[identity] = data[index] }
                 size += data.size
+                lastIdentity = identities.last()
             }
             this.nextIdentity = nextIdentity
         }
@@ -217,8 +406,20 @@ internal class TimelineDbPageLoader(
     private val database: CacheDatabase,
     private val pagingKey: String,
     private val pageCache: TimelineDbPageCache,
+    private val initialRestoreTarget: (suspend () -> TimelineReadingPosition?)? = null,
 ) : OffsetFromStartPageLoader<TimelinePageItem> {
     override fun refreshAnchorId(item: TimelinePageItem): String = item.identity.timelineId
+
+    override suspend fun loadInitial(limit: Int): InitialPageLoad<TimelinePageItem> {
+        // Read DataStore before entering SQLite withReadTransaction so I/O never holds a DB reader connection open.
+        val restoreTarget = initialRestoreTarget?.invoke()
+        return pageCache.loadInitialWithRestoreHint(
+            database = database,
+            pagingKey = pagingKey,
+            defaultLimit = limit,
+            restoreTarget = restoreTarget,
+        )
+    }
 
     override suspend fun loadRefresh(key: OffsetFromStartPagingKey.Refresh): List<TimelinePageItem> =
         pageCache.load(database, pagingKey, offset = 0, limit = key.limit, refreshKey = key)

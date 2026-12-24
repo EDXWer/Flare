@@ -314,9 +314,13 @@ class TimelineStartupTest {
                 }
                 assertEquals(0L, reopenDriver.triggerDdls.get(), "Reopening an initialized DB must skip redundant trigger DDLs")
 
-                // Simulate a missing v2 trigger and a stale legacy trigger; next open must repair both.
+                // Simulate a missing v3 trigger, a stale v2 trigger, and a stale legacy unversioned trigger; next open must repair all three.
                 BundledSQLiteDriver().open(path.toString()).use { conn ->
-                    conn.prepare("DROP TRIGGER timeline_status_insert_revision_v2").use { it.step() }
+                    conn.prepare("DROP TRIGGER timeline_status_insert_revision_v3").use { it.step() }
+                    conn
+                        .prepare(
+                            "CREATE TRIGGER timeline_status_update_revision_v2 AFTER UPDATE ON DbStatus BEGIN SELECT 1; END",
+                        ).use { it.step() }
                     conn
                         .prepare(
                             "CREATE TRIGGER timeline_status_insert_revision AFTER INSERT ON DbStatus BEGIN SELECT 1; END",
@@ -335,7 +339,20 @@ class TimelineStartupTest {
                 } finally {
                     repairDb.close()
                 }
-                assertTrue(repairDriver.triggerDdls.get() > 0L, "Missing or legacy triggers must trigger DDL repair")
+                assertTrue(repairDriver.triggerDdls.get() > 0L, "Missing, v2, or legacy triggers must trigger DDL repair")
+                BundledSQLiteDriver().open(path.toString()).use { conn ->
+                    conn
+                        .prepare(
+                            "SELECT name FROM sqlite_master WHERE type = 'trigger' AND name IN (" +
+                                "'timeline_status_insert_revision_v3', " +
+                                "'timeline_status_update_revision_v2', " +
+                                "'timeline_status_insert_revision'" +
+                                ")",
+                        ).use { stmt ->
+                            val names = buildSet { while (stmt.step()) add(stmt.getText(0)) }
+                            assertEquals(setOf("timeline_status_insert_revision_v3"), names)
+                        }
+                }
 
                 val verifyDriver = CountingDriver()
                 val verifyDb =

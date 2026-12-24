@@ -975,6 +975,7 @@ final class TimelinePluginWidgetTests: XCTestCase {
             authorSubtitleInternal: nil,
             communityNote: nil,
             preferredMediaLayout: .grid,
+            preferredShowGalleryContent: false,
             pluginWidgets: pluginWidgets,
             translationBar: nil,
             detectedSourceLanguage: nil,

@@ -292,6 +292,8 @@
   "profileTabLikes": "Kedvelések",
   "profileTabHighlights": "Kiemelések",
   "profileTabArticles": "Cikkek",
+  "profileTabVideos": "Videók",
+  "profileTabOriginal": "Eredeti",
   "weiboFriendsCircleTitle": "Baráti Kör",
   "weiboPrivateFollowingTitle": "Magán követés",
   "profileTabMedia": "Média",
@@ -360,6 +362,11 @@
   "settingsAppearanceTimelineDisplayModeCard": "Kártya",
   "settingsAppearanceTimelineDisplayModePlain": "Egyszerű (csak egy oszlopban)",
   "settingsAppearanceTimelineDisplayModeGallery": "Galéria (csak a kezdőlapon)",
+  "settingsAppearanceGalleryContentDisplay": "Gallery text content",
+  "settingsAppearanceGalleryContentDisplayDescription": "Choose whether to show post text under media in gallery mode",
+  "settingsAppearanceGalleryContentDisplayAuto": "Auto",
+  "settingsAppearanceGalleryContentDisplayShow": "Show",
+  "settingsAppearanceGalleryContentDisplayHide": "Hide",
   "settingsAppearanceShowBottomBarLabels": "Alsó sáv feliratainak megjelenítése",
   "settingsAppearanceShowBottomBarLabelsDescription": "Feliratok megjelenítése az alsó navigációban és az oldalpanelen",
   "settingsAppearanceDeckMode": "Deck mód",
@@ -614,5 +621,11 @@
   "searchClearAll": "Clear",
   "searchTabsAriaLabel": "Search result tabs",
   "searchFilterAriaLabel": "Filter",
-  "searchSuggestionsLoading": "Loading suggestions"
+  "searchSuggestionsLoading": "Loading suggestions",
+  "profileTabGallery": "Galéria",
+  "profileTabNovels": "Regények",
+  "profileTabStarterPacks": "Kezdőcsomagok",
+  "profileTabClips": "Klipek",
+  "profileTabPages": "Oldalak",
+  "profileTabPlans": "Csomagok"
 }

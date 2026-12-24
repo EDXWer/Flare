@@ -435,7 +435,7 @@ class AccountRepositoryTest : RobolectricTest() {
             cacheDatabase.listDao().insertAllPaging(listOf(DbListPaging(survivor, "surviving-lists", sharedRoom)))
             val statuses =
                 listOf(owned, survivor).map { type ->
-                    val status = DbStatus(sample.statusKey, type, sample.copy(accountType = type), 0, "private post")
+                    val status = DbStatus(sample.statusKey, type, sample.copy(accountType = type), 0)
                     cacheDatabase.statusDao().insertAll(listOf(status))
                     cacheDatabase.userDao().insertUserRelation(DbUserRelation(type, user.key, UiRelation(following = true)))
                     cacheDatabase.userDao().insertProfileTabs(DbProfileTabs(type, user.key, """[{"id":"posts"}]"""))
@@ -1857,7 +1857,7 @@ class AccountRepositoryTest : RobolectricTest() {
                 cacheDatabase.userDao().insertProfileTabs(DbProfileTabs(owner, authorKey, """["works"]"""))
 
                 val statusKey = MicroBlogKey("manga-item-${owner.platformId}", owner.host)
-                val status = DbStatus(statusKey, owner, samplePost.copy(statusKey = statusKey, accountType = owner), 0, "guest manga")
+                val status = DbStatus(statusKey, owner, samplePost.copy(statusKey = statusKey, accountType = owner), 0)
                 cacheDatabase.statusDao().insertAll(listOf(status))
                 cacheDatabase.statusReferenceDao().insertAll(listOf(DbStatusReference(ReferenceType.Quote, status.id, status.id)))
                 cacheDatabase.translationDao().insert(
@@ -1890,7 +1890,7 @@ class AccountRepositoryTest : RobolectricTest() {
             }
 
             val specificStatus =
-                DbStatus(samplePost.statusKey, specificAccount, samplePost.copy(accountType = specificAccount), 0, "specific post")
+                DbStatus(samplePost.statusKey, specificAccount, samplePost.copy(accountType = specificAccount), 0)
             cacheDatabase.statusDao().insertAll(listOf(specificStatus))
             cacheDatabase.pagingTimelineDao().insertAll(listOf(DbPagingTimeline(STATUS_HISTORY_PAGING_KEY, specificStatus.id, 300L)))
 

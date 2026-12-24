@@ -43,13 +43,25 @@ internal class TimelineViewport(
     private var active = true
     private var initialized = false
 
+    val isRestorationPending: Boolean
+        get() = !restored.isCompleted
+
+    suspend fun peekSavedPosition(): TimelineReadingPosition? {
+        if (restored.isCompleted) return null
+        target.value?.let { return it }
+        return try {
+            readSavedPosition()?.position
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     suspend fun restore() {
         if (initialized) return
         try {
-            val saved =
-                preferences.data.first().positions[tabId]?.takeIf {
-                    it.sourceKey == sourceKey && it.position.index >= 0 && it.position.offset.isFinite()
-                }
+            val saved = readSavedPosition()
             if (initialized) return
             current = saved?.position ?: TimelineReadingPosition(0, 0.0)
             mutableTarget.value = current
@@ -68,6 +80,14 @@ internal class TimelineViewport(
             initialized = true
         }
     }
+
+    private suspend fun readSavedPosition(): HomeTimelinePosition? =
+        preferences.data
+            .first()
+            .positions[tabId]
+            ?.takeIf {
+                it.sourceKey == sourceKey && it.position.index >= 0 && it.position.offset.isFinite()
+            }
 
     suspend fun awaitRestoration() = restored.await()
 

@@ -8,6 +8,7 @@ import dev.dimension.flare.data.datastore.model.AppSettings
 import dev.dimension.flare.data.datastore.model.TimelineAutoRefreshInterval
 import dev.dimension.flare.data.model.AvatarShape
 import dev.dimension.flare.data.model.BottomBarBehavior
+import dev.dimension.flare.data.model.GalleryContentDisplay
 import dev.dimension.flare.data.model.PostActionStyle
 import dev.dimension.flare.data.model.Theme
 import dev.dimension.flare.data.model.TimelineDisplayMode
@@ -114,6 +115,8 @@ public class SettingsPresenter : PresenterBase<SettingsPresenter.State>() {
 
             override fun updateTimelineDisplayMode(value: TimelineDisplayMode) = update(AppearanceKeys.TimelineDisplayMode, value)
 
+            override fun updateGalleryContentDisplay(value: GalleryContentDisplay) = update(AppearanceKeys.GalleryContentDisplay, value)
+
             override fun updateFullWidthPost(value: Boolean) = update(AppearanceKeys.FullWidthPost, value)
 
             override fun updatePostActionStyle(value: PostActionStyle) = update(AppearanceKeys.PostActionStyle, value)
@@ -213,6 +216,8 @@ public class SettingsPresenter : PresenterBase<SettingsPresenter.State>() {
         public fun updateVideoAutoplay(value: VideoAutoplay)
 
         public fun updateTimelineDisplayMode(value: TimelineDisplayMode)
+
+        public fun updateGalleryContentDisplay(value: GalleryContentDisplay)
 
         public fun updateFullWidthPost(value: Boolean)
 

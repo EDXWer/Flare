@@ -62,6 +62,7 @@ public data class PluginPlatformManifestV1(
     val recommendedOrigins: List<RecommendedOriginManifestV1> = emptyList(),
     val allowCustomOrigin: Boolean = true,
     val mediaLayout: MediaLayoutV1? = null,
+    val showGalleryContent: Boolean? = null,
 )
 
 @Serializable
@@ -140,6 +141,7 @@ public data class ProfileTabManifestV1(
     val icon: HostIconV1 = HostIconV1.Profile,
     val display: TimelineDisplayV1 = TimelineDisplayV1.List,
     val parameters: Map<String, String> = emptyMap(),
+    val selfOnly: Boolean = false,
 )
 
 @Serializable

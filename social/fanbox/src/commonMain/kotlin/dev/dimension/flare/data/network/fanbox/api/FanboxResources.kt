@@ -12,6 +12,7 @@ import dev.dimension.flare.data.network.fanbox.FanboxCreatorPostListResponse
 import dev.dimension.flare.data.network.fanbox.FanboxCreatorPostPagesResponse
 import dev.dimension.flare.data.network.fanbox.FanboxCreatorSearchResponse
 import dev.dimension.flare.data.network.fanbox.FanboxFollowRequest
+import dev.dimension.flare.data.network.fanbox.FanboxPlanListResponse
 import dev.dimension.flare.data.network.fanbox.FanboxPostDetailResponse
 import dev.dimension.flare.data.network.fanbox.FanboxPostIdRequest
 import dev.dimension.flare.data.network.fanbox.FanboxPostListResponse
@@ -73,6 +74,11 @@ internal interface FanboxResources {
     suspend fun getCreator(
         @Query("creatorId") creatorId: String,
     ): FanboxCreatorDetailResponse
+
+    @GET("plan.listCreator")
+    suspend fun listCreatorPlans(
+        @Query("creatorId") creatorId: String,
+    ): FanboxPlanListResponse
 
     @GET("creator.listFollowing")
     suspend fun listFollowingCreators(): FanboxCreatorListResponse

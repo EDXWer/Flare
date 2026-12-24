@@ -531,6 +531,8 @@ interface PostV1 {
   mediaClickPolicy?: "openMedia" | "openTarget";
   /** Overrides platform.mediaLayout for this post when the user selects Auto layout. */
   preferredMediaLayout?: "grid" | "carousel";
+  /** Overrides platform.showGalleryContent for this post (defaults to false). */
+  showGalleryContent?: boolean;
   /** Omit visibility when supplying this field. Older Hosts display no visibility indicator. */
   extendedVisibility?: ExtendedVisibilityV1;
 }
@@ -580,6 +582,8 @@ interface FeedV1 {
   sourceLanguages?: string[];
   /** Defaults to opening url in the browser, never the RSS detail route. */
   target?: NavigationTargetV1;
+  /** Overrides platform.showGalleryContent for this feed item (defaults to false). */
+  showGalleryContent?: boolean;
 }
 interface TimelineUserV1 {
   /** Row identity, distinct from profile.key. */

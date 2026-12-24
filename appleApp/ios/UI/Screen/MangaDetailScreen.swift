@@ -1065,8 +1065,11 @@ private struct IOSMangaRecommendationsSection: View {
                     ForEach(0..<columnCount, id: \.self) { column in
                         LazyVStack(spacing: 8) {
                             ForEach(0..<2, id: \.self) { index in
-                                TimelineGalleryItemView(item: nil, onOpenMedia: onOpenMedia)
-                                    .aspectRatio((index + column).isMultiple(of: 2) ? 0.75 : 1.25, contentMode: .fit)
+                                TimelineGalleryItemView(
+                                    item: nil,
+                                    placeholderVariant: index * columnCount + column,
+                                    onOpenMedia: onOpenMedia
+                                )
                             }
                         }
                         .frame(maxWidth: .infinity)
@@ -1089,6 +1092,7 @@ private struct IOSMangaRecommendationsSection: View {
                                 ForEach(Array(stride(from: column, to: itemCount, by: columnCount)), id: \.self) { index in
                                     TimelineGalleryItemView(
                                         item: success.peek(index: Int32(index)),
+                                        placeholderVariant: index,
                                         onOpenMedia: onOpenMedia
                                     )
                                     .onAppear {
@@ -1147,6 +1151,7 @@ private extension TimelineAppearance {
             absoluteTimestamp: absoluteTimestamp,
             showPlatformLogo: showPlatformLogo,
             timelineDisplayMode: .card,
+            galleryContentDisplay: galleryContentDisplay,
             aiConfig: aiConfig,
             lineLimit: lineLimit,
             showTranslateButton: showTranslateButton

@@ -288,7 +288,6 @@ class PreTranslationServiceProfileAndFeedTest : RobolectricTest() {
                 accountType = feed.accountType as DbAccountType,
                 content = feed,
                 renderHash = feed.renderHash,
-                text = feed.searchText,
             )
         db.statusDao().insert(dbStatus)
         return dbStatus

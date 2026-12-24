@@ -248,6 +248,138 @@ internal class PeopleListEvent(
     }
 }
 
+internal sealed class MediaPostEvent(
+    id: String,
+    pubKey: String,
+    createdAt: Long,
+    kind: Int,
+    content: String,
+    tags: Array<Array<String>>,
+    rawJson: String,
+) : Event(id, pubKey, createdAt, kind, content, tags, rawJson) {
+    fun title(): String? =
+        tags
+            .firstOrNull { it.size > 1 && it[0] == "title" }
+            ?.get(1)
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+}
+
+internal class PictureEvent(
+    id: String,
+    pubKey: String,
+    createdAt: Long,
+    content: String,
+    tags: Array<Array<String>>,
+    rawJson: String,
+) : MediaPostEvent(id, pubKey, createdAt, KIND, content, tags, rawJson) {
+    companion object {
+        const val KIND: Int = 20
+    }
+}
+
+internal class VideoEvent(
+    id: String,
+    pubKey: String,
+    createdAt: Long,
+    content: String,
+    tags: Array<Array<String>>,
+    rawJson: String,
+) : MediaPostEvent(id, pubKey, createdAt, KIND, content, tags, rawJson) {
+    companion object {
+        const val KIND: Int = 21
+    }
+}
+
+internal class ShortVideoEvent(
+    id: String,
+    pubKey: String,
+    createdAt: Long,
+    content: String,
+    tags: Array<Array<String>>,
+    rawJson: String,
+) : MediaPostEvent(id, pubKey, createdAt, KIND, content, tags, rawJson) {
+    companion object {
+        const val KIND: Int = 22
+    }
+}
+
+internal sealed interface BookmarkReference {
+    data class EventId(
+        val id: String,
+    ) : BookmarkReference
+
+    data class EventAddress(
+        val address: Address,
+    ) : BookmarkReference
+}
+
+internal class BookmarkListEvent(
+    id: String,
+    pubKey: String,
+    createdAt: Long,
+    content: String,
+    tags: Array<Array<String>>,
+    rawJson: String,
+) : Event(id, pubKey, createdAt, KIND, content, tags, rawJson) {
+    fun bookmarkReferences(): List<BookmarkReference> =
+        tags
+            .asList()
+            .asReversed()
+            .mapNotNull { tag ->
+                when (tag.getOrNull(0)) {
+                    "e" -> tag.getOrNull(1)?.takeIf(::isHexKey)?.let(BookmarkReference::EventId)
+                    "a" -> tag.getOrNull(1)?.let(Address::parse)?.let(BookmarkReference::EventAddress)
+                    else -> null
+                }
+            }.distinct()
+
+    companion object {
+        const val KIND: Int = 10003
+    }
+}
+
+internal class LongFormContentEvent(
+    id: String,
+    pubKey: String,
+    createdAt: Long,
+    content: String,
+    tags: Array<Array<String>>,
+    rawJson: String,
+) : Event(id, pubKey, createdAt, KIND, content, tags, rawJson) {
+    fun title(): String? =
+        tags
+            .firstOrNull { it.size > 1 && it[0] == "title" }
+            ?.get(1)
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+
+    fun summary(): String? =
+        tags
+            .firstOrNull { it.size > 1 && it[0] == "summary" }
+            ?.get(1)
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+
+    fun coverImage(): String? =
+        tags
+            .firstOrNull { it.size > 1 && it[0] == "image" }
+            ?.get(1)
+            ?.trim()
+            ?.takeIf { it.startsWith("http://", ignoreCase = true) || it.startsWith("https://", ignoreCase = true) }
+
+    fun publishedAt(): Long? =
+        tags
+            .firstOrNull { it.size > 1 && it[0] == "published_at" }
+            ?.get(1)
+            ?.trim()
+            ?.toLongOrNull()
+
+    companion object {
+        const val KIND: Int = 30023
+    }
+}
+
 internal fun QuartzEvent.toCompatEvent(): Event {
     val snapshot = snapshot()
     return when (snapshot.kind) {
@@ -334,6 +466,61 @@ internal fun QuartzEvent.toCompatEvent(): Event {
 
         PeopleListEvent.KIND -> {
             PeopleListEvent(
+                snapshot.id,
+                snapshot.pubKey,
+                snapshot.createdAt,
+                snapshot.content,
+                snapshot.tags,
+                snapshot.rawJson,
+            )
+        }
+
+        PictureEvent.KIND -> {
+            PictureEvent(
+                snapshot.id,
+                snapshot.pubKey,
+                snapshot.createdAt,
+                snapshot.content,
+                snapshot.tags,
+                snapshot.rawJson,
+            )
+        }
+
+        VideoEvent.KIND -> {
+            VideoEvent(
+                snapshot.id,
+                snapshot.pubKey,
+                snapshot.createdAt,
+                snapshot.content,
+                snapshot.tags,
+                snapshot.rawJson,
+            )
+        }
+
+        ShortVideoEvent.KIND -> {
+            ShortVideoEvent(
+                snapshot.id,
+                snapshot.pubKey,
+                snapshot.createdAt,
+                snapshot.content,
+                snapshot.tags,
+                snapshot.rawJson,
+            )
+        }
+
+        BookmarkListEvent.KIND -> {
+            BookmarkListEvent(
+                snapshot.id,
+                snapshot.pubKey,
+                snapshot.createdAt,
+                snapshot.content,
+                snapshot.tags,
+                snapshot.rawJson,
+            )
+        }
+
+        LongFormContentEvent.KIND -> {
+            LongFormContentEvent(
                 snapshot.id,
                 snapshot.pubKey,
                 snapshot.createdAt,

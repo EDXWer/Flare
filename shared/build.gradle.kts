@@ -170,6 +170,7 @@ tasks.withType<org.gradle.api.tasks.testing.AbstractTestTask>().configureEach {
         testLogging.showStandardStreams = true
     } else {
         filter.excludeTestsMatching("*TimelineDatabaseBenchmarkTest*")
+        filter.excludeTestsMatching("*LargeCacheDatabaseBenchmarkTest*")
     }
 }
 

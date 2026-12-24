@@ -292,6 +292,8 @@
   "profileTabLikes": "Curtidas",
   "profileTabHighlights": "Destaques",
   "profileTabArticles": "Publicações",
+  "profileTabVideos": "Vídeos",
+  "profileTabOriginal": "Originais",
   "weiboFriendsCircleTitle": "Círculo de Amigos",
   "weiboPrivateFollowingTitle": "Seguimento Privado",
   "profileTabMedia": "Mídia",
@@ -360,6 +362,11 @@
   "settingsAppearanceTimelineDisplayModeCard": "Cartão",
   "settingsAppearanceTimelineDisplayModePlain": "Simples (apenas coluna única)",
   "settingsAppearanceTimelineDisplayModeGallery": "Galeria (apenas linha do tempo inicial)",
+  "settingsAppearanceGalleryContentDisplay": "Gallery text content",
+  "settingsAppearanceGalleryContentDisplayDescription": "Choose whether to show post text under media in gallery mode",
+  "settingsAppearanceGalleryContentDisplayAuto": "Auto",
+  "settingsAppearanceGalleryContentDisplayShow": "Show",
+  "settingsAppearanceGalleryContentDisplayHide": "Hide",
   "settingsAppearanceShowBottomBarLabels": "Mostrar texto da barra inferior",
   "settingsAppearanceShowBottomBarLabelsDescription": "Mostrar rótulos de texto na navegação inferior e na barra lateral",
   "settingsAppearanceDeckMode": "Modo deck",
@@ -614,5 +621,11 @@
   "searchClearAll": "Clear",
   "searchTabsAriaLabel": "Search result tabs",
   "searchFilterAriaLabel": "Filter",
-  "searchSuggestionsLoading": "Loading suggestions"
+  "searchSuggestionsLoading": "Loading suggestions",
+  "profileTabGallery": "Galeria",
+  "profileTabNovels": "Romances",
+  "profileTabStarterPacks": "Pacotes iniciais",
+  "profileTabClips": "Clipes",
+  "profileTabPages": "Páginas",
+  "profileTabPlans": "Planos"
 }

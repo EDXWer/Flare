@@ -385,6 +385,18 @@
           ],
           "default": null,
           "description": "Default post media layout for this platform (API v2 only). Individual posts may override it via PostV1.preferredMediaLayout."
+        },
+        "showGalleryContent": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Default gallery content visibility for this platform (API v2 only). Individual posts and feeds may override it via PostV1.showGalleryContent or FeedV1.showGalleryContent."
         }
       },
       "required": [
@@ -2274,6 +2286,10 @@
         },
         "parameters": {
           "$ref": "#/definitions/parameters"
+        },
+        "selfOnly": {
+          "type": "boolean",
+          "default": false
         }
       },
       "required": [
@@ -3418,6 +3434,9 @@
                 "const": true
               },
               "mediaLayout": {
+                "type": "null"
+              },
+              "showGalleryContent": {
                 "type": "null"
               },
               "loginMethods": {

@@ -91,7 +91,7 @@ public class ProfilePresenter(
                         flowOf(UiState.Success(persistentListOf()))
                     }
 
-                    profile.supportsProfileTabsCache -> {
+                    profile.dynamicProfileTabs != null -> {
                         ProfileTabsHandler(
                             accountType = accountType,
                             profile = profile,
@@ -116,6 +116,7 @@ public class ProfilePresenter(
                                         name = tab.name,
                                         displayType = tab.displayType,
                                         showAllImagesInGallery = tab.showAllImagesInGallery,
+                                        parameters = tab.parameters,
                                     )
                                 cachedTabs.getOrPut(reuseKey) {
                                     val timelinePresenter =
@@ -314,6 +315,7 @@ private data class ProfileTabReuseKey(
     val name: UiText,
     val displayType: ProfileTab.DisplayType,
     val showAllImagesInGallery: Boolean,
+    val parameters: Map<String, String>,
 )
 
 private fun buildProfileMenus(

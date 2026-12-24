@@ -18,7 +18,6 @@ import dev.dimension.flare.ui.model.UiTimelineV2
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
 import kotlin.native.HiddenFromObjC
 
@@ -46,11 +45,10 @@ public class PostEventHandler(
             val originalData =
                 database
                     .statusDao()
-                    .get(
+                    .getSync(
                         statusKey = event.postKey,
                         accountType = dbAccountType,
-                    ).firstOrNull()
-                    ?.content
+                    )?.content
             if (event is UpdatePostActionMenuEvent && originalData is UiTimelineV2.Post) {
                 val updatedData =
                     originalData.copy(
@@ -138,11 +136,10 @@ public class PostEventHandler(
             val currentData =
                 database
                     .statusDao()
-                    .get(
+                    .getSync(
                         statusKey = postKey,
                         accountType = dbAccountType,
-                    ).firstOrNull()
-                    ?.content
+                    )?.content
             if (currentData != null) {
                 val updatedData = update(currentData)
                 database.statusDao().update(
@@ -164,11 +161,10 @@ public class PostEventHandler(
             val currentData =
                 database
                     .statusDao()
-                    .get(
+                    .getSync(
                         statusKey = postKey,
                         accountType = dbAccountType,
-                    ).firstOrNull()
-                    ?.content
+                    )?.content
             if (currentData != null && currentData is UiTimelineV2.Post) {
                 val updatedData =
                     currentData.copy(

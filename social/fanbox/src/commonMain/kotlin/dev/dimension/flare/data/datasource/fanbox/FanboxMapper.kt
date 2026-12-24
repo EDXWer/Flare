@@ -9,6 +9,7 @@ import dev.dimension.flare.data.network.fanbox.FanboxCommentItem
 import dev.dimension.flare.data.network.fanbox.FanboxCookieJar
 import dev.dimension.flare.data.network.fanbox.FanboxCoverEntity
 import dev.dimension.flare.data.network.fanbox.FanboxCreatorDetailBody
+import dev.dimension.flare.data.network.fanbox.FanboxPlanEntity
 import dev.dimension.flare.data.network.fanbox.FanboxPostDetailBody
 import dev.dimension.flare.data.network.fanbox.FanboxPostEntity
 import dev.dimension.flare.data.network.fanbox.FanboxService
@@ -149,6 +150,41 @@ internal fun FanboxPostEntity.toUiTimeline(
         ).bindMediaProxy()
 }
 
+internal fun FanboxPlanEntity.toUiTimeline(
+    accountKey: MicroBlogKey,
+    fallbackCreatorId: String? = null,
+    mediaAuth: FanboxMediaAuth? = null,
+): UiTimelineV2.Feed {
+    val resolvedCreatorId = creatorId?.takeIf { it.isNotBlank() } ?: fallbackCreatorId?.takeIf { it.isNotBlank() }.orEmpty()
+    val planUrl = fanboxPlanUrl(creatorId = resolvedCreatorId, planId = id)
+    val feeLabel = if (fee > 0) "¥$fee" else null
+    val displayTitle =
+        listOfNotNull(
+            title.takeIf { it.isNotBlank() },
+            feeLabel,
+        ).joinToString(" · ")
+            .ifBlank { id }
+    return UiTimelineV2
+        .Feed(
+            title = displayTitle,
+            description = description.takeIf { it.isNotBlank() },
+            url = planUrl,
+            createdAt = Instant.fromEpochMilliseconds(0L).toUi(),
+            source =
+                UiTimelineV2.Feed.Source(
+                    name = user?.name?.takeIf { it.isNotBlank() } ?: resolvedCreatorId,
+                    icon = user?.iconUrl,
+                ),
+            media = coverImageUrl.toArticleCover(hasAdultContent, mediaAuth),
+            clickEvent =
+                planUrl
+                    .takeIf { it.isNotBlank() }
+                    ?.let { ClickEvent.Deeplink(DeeplinkRoute.OpenLinkDirectly(it)) }
+                    ?: ClickEvent.Noop,
+            accountType = AccountType.Specific(accountKey),
+        ).bindMediaProxy()
+}
+
 internal fun FanboxPostDetailBody.toUiTimeline(
     accountKey: MicroBlogKey,
     mediaAuth: FanboxMediaAuth? = null,
@@ -257,7 +293,7 @@ internal fun FanboxCommentItem.toUiTimeline(
             card = null,
             createdAt = (Instant.parseOrNull(createdDatetime) ?: Instant.DISTANT_PAST).toUi(),
             visibility = null,
-            clickEvent = user?.let { ClickEvent.Deeplink(it.profileRoute(accountKey, null)) } ?: ClickEvent.Noop,
+            clickEvent = ClickEvent.Noop,
             mediaClickPolicy = UiTimelineV2.Post.MediaClickPolicy.OpenPostClickEvent,
             accountType = AccountType.Specific(accountKey),
         ).bindMediaProxy()
@@ -367,7 +403,8 @@ private fun FanboxUserEntity.toUiProfile(
     creatorId: String?,
     mediaAuth: FanboxMediaAuth? = null,
 ): UiProfile {
-    val profileId = creatorId ?: userId
+    val validCreatorId = creatorId?.trim()?.takeIf { it.isNotEmpty() }
+    val profileId = validCreatorId ?: userId
     val key = fanboxCreatorKey(profileId)
     return UiProfile(
         key = key,
@@ -376,8 +413,8 @@ private fun FanboxUserEntity.toUiProfile(
         nameInternal = (name.ifBlank { profileId }).toUiPlainText(),
         platformId = FANBOX_PLATFORM_ID,
         platformIcon = UiIcon.Fanbox.asType(),
-        url = fanboxProfileUrl(creatorId),
-        clickEvent = ClickEvent.Deeplink(profileRoute(accountKey, creatorId)),
+        url = fanboxProfileUrl(validCreatorId),
+        clickEvent = validCreatorId?.let { ClickEvent.Deeplink(profileRoute(accountKey, it)) } ?: ClickEvent.Noop,
         banner = null,
         description = null,
         matrices =
@@ -394,13 +431,13 @@ private fun FanboxUserEntity.toUiProfile(
 private fun fanboxProfileUrl(creatorId: String?): String? =
     creatorId?.trim()?.takeIf { it.isNotEmpty() }?.let { "https://www.fanbox.cc/@$it" }
 
-private fun FanboxUserEntity.profileRoute(
+private fun profileRoute(
     accountKey: MicroBlogKey,
-    creatorId: String?,
+    creatorId: String,
 ): DeeplinkRoute =
     DeeplinkRoute.Profile.User(
         accountType = AccountType.Specific(accountKey),
-        userKey = fanboxCreatorKey(creatorId ?: userId),
+        userKey = fanboxCreatorKey(creatorId),
     )
 
 private fun FanboxPostDetailBody.BodyContent.toArticleBlocks(
@@ -789,7 +826,9 @@ private fun fanboxProviderUrl(
         "youtube" -> "https://www.youtube.com/watch?v=$id"
         "vimeo" -> "https://vimeo.com/$id"
         "twitter" -> "https://x.com/i/web/status/$id"
+        "soundcloud" -> "https://soundcloud.com/$id"
         "google_forms" -> "https://docs.google.com/forms/d/e/$id/viewform"
+        "fanbox" -> "https://www.pixiv.net/fanbox/$id"
         else -> null
     }
 }
@@ -865,6 +904,20 @@ private fun fanboxPostUrl(
     creatorId: String,
     postId: String,
 ): String = "https://www.fanbox.cc/@$creatorId/posts/$postId"
+
+private fun fanboxPlanUrl(
+    creatorId: String,
+    planId: String,
+): String {
+    val cleanCreatorId = creatorId.trim()
+    if (cleanCreatorId.isEmpty()) return ""
+    val cleanPlanId = planId.trim()
+    return if (cleanPlanId.isNotEmpty()) {
+        "https://www.fanbox.cc/@$cleanCreatorId/plans/$cleanPlanId"
+    } else {
+        "https://www.fanbox.cc/@$cleanCreatorId/plans"
+    }
+}
 
 private fun parseFanboxInstant(value: String): Instant =
     runCatching {

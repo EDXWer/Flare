@@ -292,6 +292,8 @@
   "profileTabLikes": "Вподобайки",
   "profileTabHighlights": "Актуальне",
   "profileTabArticles": "Дописи",
+  "profileTabVideos": "Відео",
+  "profileTabOriginal": "Оригінальні",
   "weiboFriendsCircleTitle": "Коло друзів",
   "weiboPrivateFollowingTitle": "Приватне підписування",
   "profileTabMedia": "Медіа",
@@ -360,6 +362,11 @@
   "settingsAppearanceTimelineDisplayModeCard": "Картки",
   "settingsAppearanceTimelineDisplayModePlain": "Простий (тільки одна колонка)",
   "settingsAppearanceTimelineDisplayModeGallery": "Галерея (тільки для головної стрічки)",
+  "settingsAppearanceGalleryContentDisplay": "Gallery text content",
+  "settingsAppearanceGalleryContentDisplayDescription": "Choose whether to show post text under media in gallery mode",
+  "settingsAppearanceGalleryContentDisplayAuto": "Auto",
+  "settingsAppearanceGalleryContentDisplayShow": "Show",
+  "settingsAppearanceGalleryContentDisplayHide": "Hide",
   "settingsAppearanceShowBottomBarLabels": "Показувати текст на нижній панелі",
   "settingsAppearanceShowBottomBarLabelsDescription": "Показувати текстові мітки в нижній навігації та бічній панелі",
   "settingsAppearanceDeckMode": "Режим колод (Deck mode)",
@@ -614,5 +621,11 @@
   "searchClearAll": "Clear",
   "searchTabsAriaLabel": "Search result tabs",
   "searchFilterAriaLabel": "Filter",
-  "searchSuggestionsLoading": "Loading suggestions"
+  "searchSuggestionsLoading": "Loading suggestions",
+  "profileTabGallery": "Галерея",
+  "profileTabNovels": "Романи",
+  "profileTabStarterPacks": "Стартові набори",
+  "profileTabClips": "Добірки",
+  "profileTabPages": "Сторінки",
+  "profileTabPlans": "Плани"
 }

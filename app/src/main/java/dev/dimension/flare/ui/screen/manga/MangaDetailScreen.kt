@@ -95,6 +95,8 @@ import dev.dimension.flare.R
 import dev.dimension.flare.common.PagingState
 import dev.dimension.flare.common.onEmpty
 import dev.dimension.flare.common.onError
+import dev.dimension.flare.common.onLoading
+import dev.dimension.flare.common.onSuccess
 import dev.dimension.flare.data.model.TimelineDisplayMode
 import dev.dimension.flare.model.AccountType
 import dev.dimension.flare.model.MicroBlogKey
@@ -123,6 +125,7 @@ import dev.dimension.flare.ui.component.status.AdaptiveCard
 import dev.dimension.flare.ui.component.status.GalleryTimelineItem
 import dev.dimension.flare.ui.component.status.LazyStatusVerticalStaggeredGrid
 import dev.dimension.flare.ui.component.status.ListEmptyView
+import dev.dimension.flare.ui.component.status.appendStateUI
 import dev.dimension.flare.ui.component.status.status
 import dev.dimension.flare.ui.component.toImageVector
 import dev.dimension.flare.ui.model.ClickContext
@@ -1526,23 +1529,36 @@ private fun MangaAndroidChapterRow(
 }
 
 private fun LazyStaggeredGridScope.mangaAndroidRecommendationItems(recommendations: PagingState<UiTimelineV2>) {
-    items(
-        recommendations,
-        loadingContent = {
-            GalleryTimelineItem(item = null)
-        },
-        errorContent = { error ->
-            ErrorContent(
-                error = error,
-                onRetry = {
-                    recommendations.onError {
-                        onRetry.invoke()
-                    }
-                },
-            )
-        },
-    ) { item ->
-        GalleryTimelineItem(item = item)
+    with(recommendations) {
+        onSuccess {
+            items(
+                count = itemCount,
+                key = itemKey { it.itemKey ?: it.hashCode() },
+                contentType = itemContentType { it.itemType },
+            ) { index ->
+                GalleryTimelineItem(
+                    item = get(index),
+                    placeholderVariant = index,
+                )
+            }
+            appendStateUI(this)
+        }
+        onLoading {
+            items(6) { index ->
+                GalleryTimelineItem(
+                    item = null,
+                    placeholderVariant = index,
+                )
+            }
+        }
+        onError { error ->
+            item(span = StaggeredGridItemSpan.FullLine) {
+                ErrorContent(
+                    error = error,
+                    onRetry = onRetry,
+                )
+            }
+        }
     }
 }
 

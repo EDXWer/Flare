@@ -2,7 +2,6 @@ package dev.dimension.flare.data.database.cache.model
 
 import androidx.room3.ColumnTypeConverter
 import androidx.room3.Entity
-import androidx.room3.Index
 import dev.dimension.flare.model.DbAccountType
 import dev.dimension.flare.model.MicroBlogKey
 import dev.dimension.flare.ui.model.MangaReadingDirection
@@ -22,9 +21,6 @@ internal data class DbMangaState(
 
 @Entity(
     primaryKeys = ["accountType", "mangaKey", "chapterId"],
-    indices = [
-        Index(value = ["accountType", "mangaKey"]),
-    ],
 )
 internal data class DbMangaChapterProgress(
     val accountType: DbAccountType,

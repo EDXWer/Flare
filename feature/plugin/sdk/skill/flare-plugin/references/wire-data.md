@@ -208,7 +208,9 @@ post media viewer when `post.detail` is available and uses the post target
 otherwise. Omission uses the `detailType` behavior. `preferredMediaLayout`
 accepts `"grid"` or `"carousel"` and overrides the platform's
 `platform.mediaLayout` default for that post (omitting both defaults to
-`"grid"`).
+`"grid"`). `showGalleryContent` accepts a boolean on `PostV1` and `FeedV1` and
+overrides the platform's `platform.showGalleryContent` default for that item
+(`item > platform > false`).
 
 Report friends-only and self-only posts with `extendedVisibility: "friends"`
 or `"selfOnly"` and omit `visibility`. An older additive Host omits the

@@ -39,6 +39,8 @@ public interface PlatformSpec {
         get() = emptySet()
     public val defaultMediaLayout: PostMediaLayout
         get() = PostMediaLayout.Grid
+    public val defaultShowGalleryContent: Boolean
+        get() = false
 
     public fun resolveInitialText(context: ComposeInitialTextContext): InitialText? = null
 

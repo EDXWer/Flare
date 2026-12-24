@@ -195,6 +195,7 @@ final class StatusActionColorTests: XCTestCase {
             absoluteTimestamp: base.absoluteTimestamp,
             showPlatformLogo: base.showPlatformLogo,
             timelineDisplayMode: base.timelineDisplayMode,
+            galleryContentDisplay: base.galleryContentDisplay,
             aiConfig: base.aiConfig,
             lineLimit: base.lineLimit,
             showTranslateButton: base.showTranslateButton

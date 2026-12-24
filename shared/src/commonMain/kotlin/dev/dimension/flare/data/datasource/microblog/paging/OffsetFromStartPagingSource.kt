@@ -25,11 +25,18 @@ internal sealed interface OffsetFromStartPagingKey {
     ) : OffsetFromStartPagingKey
 }
 
+internal data class InitialPageLoad<Item : Any>(
+    val items: List<Item>,
+    val hasMore: Boolean,
+)
+
 internal interface OffsetFromStartPageLoader<Item : Any> {
     suspend fun load(
         offset: Int,
         limit: Int,
     ): List<Item>
+
+    suspend fun loadInitial(limit: Int): InitialPageLoad<Item> = load(0, limit).let { InitialPageLoad(items = it, hasMore = it.size >= limit) }
 
     fun refreshAnchorId(item: Item): String? = null
 
@@ -57,15 +64,27 @@ internal class OffsetFromStartPagingSource<Item : Any>(
             subscription?.ready?.await()
         }
         val triggersReadyBeforeLoad = subscription?.ready?.isCompleted == true
+        val key = params.key
+        if (key == null) {
+            val initial = loader.loadInitial(params.loadSize)
+            if (!triggersReadyBeforeLoad) {
+                subscription?.onUnprotectedLoadCompleted?.invoke()
+            }
+            return LoadResult.Page(
+                data = initial.items,
+                prevKey = null,
+                nextKey =
+                    if (initial.hasMore) {
+                        OffsetFromStartPagingKey.Append(initial.items.size)
+                    } else {
+                        null
+                    },
+            )
+        }
+
         val offset: Int
         val limit: Int
-        val key = params.key
         when (key) {
-            null -> {
-                offset = 0
-                limit = params.loadSize
-            }
-
             is OffsetFromStartPagingKey.Append -> {
                 offset = key.offset
                 limit = params.loadSize

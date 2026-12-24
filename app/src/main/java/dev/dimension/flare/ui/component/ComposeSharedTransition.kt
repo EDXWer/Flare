@@ -159,6 +159,7 @@ internal class FullScreenDialogOverlayHost {
         val sharedBoundsKey: String?,
         val visibleState: MutableTransitionState<Boolean>,
         val dismissRequested: State<Boolean>,
+        val inputFocusReady: State<Boolean>,
     )
 
     private data class FabAnchorEntry(
@@ -203,6 +204,7 @@ internal class FullScreenDialogOverlayHost {
         sharedBoundsKey: String?,
         visibleState: MutableTransitionState<Boolean>,
         dismissRequested: State<Boolean>,
+        inputFocusReady: State<Boolean>,
     ) {
         activeOverlay =
             ActiveOverlay(
@@ -210,6 +212,7 @@ internal class FullScreenDialogOverlayHost {
                 sharedBoundsKey = sharedBoundsKey,
                 visibleState = visibleState,
                 dismissRequested = dismissRequested,
+                inputFocusReady = inputFocusReady,
             )
     }
 
@@ -223,12 +226,11 @@ internal class FullScreenDialogOverlayHost {
 
     fun isSharedBoundsTargetVisible(key: String): Boolean = activeOverlay?.sharedBoundsKey == key && !isDismissing
 
-    val isEnterTransitionRunning: Boolean
+    val isInputFocusReady: Boolean
         get() {
             val overlay = activeOverlay ?: return false
             if (isDismissing) return false
-            val state = overlay.visibleState
-            return !state.targetState || !state.isIdle
+            return overlay.inputFocusReady.value
         }
 
     val isDismissing: Boolean

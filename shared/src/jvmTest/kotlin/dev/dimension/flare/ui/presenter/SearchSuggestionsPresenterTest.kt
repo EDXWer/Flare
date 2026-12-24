@@ -70,6 +70,7 @@ import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withContext
 import org.koin.core.context.stopKoin
 import org.koin.dsl.module
+import java.util.Collections
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -153,7 +154,14 @@ class SearchSuggestionsPresenterTest {
             val job = launchSuggestions(states, accountTypeA)
             try {
                 testScope.runCurrent()
-                val initial = awaitState(states) { it.recentProfiles.size == 3 && it.recentKeywords.size == 2 }
+                val initial =
+                    awaitState(states) {
+                        accountA in resolvedAccounts &&
+                            accountA in supportsRemoteChecked &&
+                            it.canSuggest &&
+                            it.recentProfiles.size == 3 &&
+                            it.recentKeywords.size == 2
+                    }
 
                 initial.updateDraftQuery("mi")
                 testScope.runCurrent()
@@ -224,7 +232,12 @@ class SearchSuggestionsPresenterTest {
             val job = launchSuggestions(states, accountTypeA)
             try {
                 testScope.runCurrent()
-                val initial = awaitState(states) { it.canSuggest }
+                val initial =
+                    awaitState(states) {
+                        accountA in resolvedAccounts &&
+                            accountA in supportsRemoteChecked &&
+                            it.canSuggest
+                    }
 
                 initial.updateDraftQuery("mi")
                 testScope.advanceTimeBy(300)
@@ -274,6 +287,11 @@ class SearchSuggestionsPresenterTest {
                 afterSecond.updateAccountType(accountTypeB)
                 testScope.runCurrent()
                 assertTrue(staleSwitchCancelled)
+                awaitState(states) {
+                    accountB in resolvedAccounts &&
+                        accountB in supportsRemoteChecked &&
+                        it.canSuggest
+                }
                 testScope.advanceTimeBy(300)
                 testScope.runCurrent()
                 accountBStarted.await()
@@ -385,7 +403,12 @@ class SearchSuggestionsPresenterTest {
             val job = launchSuggestions(states, accountTypeA)
             try {
                 testScope.runCurrent()
-                val initial = awaitState(states) { it.canSuggest }
+                val initial =
+                    awaitState(states) {
+                        accountA in resolvedAccounts &&
+                            accountA in supportsRemoteChecked &&
+                            it.canSuggest
+                    }
 
                 // 1) null falls back to first Users & first Hashtags tab (pageSize = 5), deduplicated and capped to 5.
                 initial.updateDraftQuery("kotlin")
@@ -426,7 +449,11 @@ class SearchSuggestionsPresenterTest {
                         tabs = fallbackTabs,
                     )
                 fallbackState.updateAccountType(accountTypeB)
-                awaitState(states) { accountB in resolvedAccounts && it.canSuggest }
+                awaitState(states) {
+                    accountB in resolvedAccounts &&
+                        accountB in supportsRemoteChecked &&
+                        it.canSuggest
+                }
                 testScope.advanceTimeBy(300)
                 testScope.runCurrent()
                 val emptySuggest =
@@ -543,8 +570,8 @@ class SearchSuggestionsPresenterTest {
         val searchHistoryRepository = SearchHistoryRepository(app, repoScope)
         val profileHistoryRepository = SearchProfileHistoryRepository(cache, repoScope)
         val behaviorByAccount = mutableMapOf<MicroBlogKey, SourceBehavior>()
-        val resolvedAccounts = mutableSetOf<MicroBlogKey>()
-        val supportsRemoteChecked = mutableSetOf<MicroBlogKey>()
+        val resolvedAccounts: MutableSet<MicroBlogKey> = Collections.synchronizedSet(mutableSetOf())
+        val supportsRemoteChecked: MutableSet<MicroBlogKey> = Collections.synchronizedSet(mutableSetOf())
         val registry =
             PlatformRegistry(
                 PlatformRuntimeData(

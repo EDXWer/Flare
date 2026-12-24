@@ -6,10 +6,15 @@ import androidx.room3.DaoReturnTypeConverters
 import androidx.room3.Insert
 import androidx.room3.OnConflictStrategy
 import androidx.room3.Query
+import androidx.room3.RawQuery
+import androidx.room3.RoomRawQuery
 import androidx.room3.Transaction
+import androidx.room3.Update
+import androidx.room3.Upsert
 import dev.dimension.flare.data.database.ReaderFirstPagingSourceDaoReturnTypeConverter
 import dev.dimension.flare.data.database.cache.model.DbProfileTabs
 import dev.dimension.flare.data.database.cache.model.DbUser
+import dev.dimension.flare.data.database.cache.model.DbUserContent
 import dev.dimension.flare.data.database.cache.model.DbUserHistory
 import dev.dimension.flare.data.database.cache.model.DbUserHistoryWithUser
 import dev.dimension.flare.data.database.cache.model.DbUserRelation
@@ -18,20 +23,102 @@ import dev.dimension.flare.model.MicroBlogKey
 import dev.dimension.flare.ui.model.UiProfile
 import kotlinx.coroutines.flow.Flow
 
+internal data class DbUserVersion(
+    val userKey: MicroBlogKey,
+    val name: String,
+    val canonicalHandle: String,
+    val host: String,
+    val contentFingerprint: Long,
+)
+
 @Dao
 @DaoReturnTypeConverters(ReaderFirstPagingSourceDaoReturnTypeConverter::class)
 internal interface UserDao {
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insert(user: DbUser)
+    @Upsert
+    suspend fun upsertRaw(user: DbUser)
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertAll(users: List<DbUser>)
+    @Upsert
+    suspend fun upsertRawAll(users: List<DbUser>)
 
-    @Query("UPDATE DbUser SET content = :content WHERE userKey = :userKey")
+    @Transaction
+    suspend fun insert(user: DbUser) {
+        deleteByCanonicalHandleAndHostExcludingKey(
+            canonicalHandle = user.canonicalHandle,
+            host = user.host,
+            excludingUserKey = user.userKey,
+        )
+        upsertRaw(user)
+    }
+
+    @Transaction
+    suspend fun insertAll(users: List<DbUser>) {
+        if (users.isEmpty()) return
+        // Deduplicate both userKey and (canonicalHandle, host) keeping the last entry to preserve REPLACE semantics.
+        val deduped =
+            users
+                .asReversed()
+                .distinctBy { it.userKey }
+                .distinctBy { it.canonicalHandle to it.host }
+                .asReversed()
+        deduped.forEach { user ->
+            deleteByCanonicalHandleAndHostExcludingKey(
+                canonicalHandle = user.canonicalHandle,
+                host = user.host,
+                excludingUserKey = user.userKey,
+            )
+        }
+        upsertRawAll(deduped)
+    }
+
+    @Insert
+    suspend fun insertNew(users: List<DbUser>)
+
+    @Update
+    suspend fun updateExisting(users: List<DbUser>)
+
+    @Query(
+        "SELECT userKey, name, canonicalHandle, host, contentFingerprint " +
+            "FROM DbUser WHERE userKey IN (:userKeys)",
+    )
+    suspend fun getVersionsByKeys(userKeys: List<MicroBlogKey>): List<DbUserVersion>
+
+    @Query(
+        "SELECT userKey FROM DbUser " +
+            "WHERE canonicalHandle = :canonicalHandle AND host = :host LIMIT 1",
+    )
+    suspend fun getKeyByCanonicalHandleAndHost(
+        canonicalHandle: String,
+        host: String,
+    ): MicroBlogKey?
+
+    @Query(
+        "DELETE FROM DbUser " +
+            "WHERE canonicalHandle = :canonicalHandle AND host = :host AND userKey != :excludingUserKey",
+    )
+    suspend fun deleteByCanonicalHandleAndHostExcludingKey(
+        canonicalHandle: String,
+        host: String,
+        excludingUserKey: MicroBlogKey,
+    )
+
+    @Query("UPDATE DbUser SET content = :content, contentFingerprint = :contentFingerprint WHERE userKey = :userKey")
+    suspend fun updateStoredContent(
+        userKey: MicroBlogKey,
+        content: DbUserContent,
+        contentFingerprint: Long,
+    )
+
     suspend fun update(
         userKey: MicroBlogKey,
         content: UiProfile,
-    )
+    ) {
+        val storedContent = DbUserContent.encode(content)
+        updateStoredContent(
+            userKey = userKey,
+            content = storedContent,
+            contentFingerprint = storedContent.fingerprint,
+        )
+    }
 
     @Query("SELECT * FROM DbUser WHERE userKey IN (:userKeys)")
     fun findByKeys(userKeys: List<MicroBlogKey>): Flow<List<DbUser>>
@@ -91,6 +178,76 @@ internal interface UserDao {
         query: String,
         limit: Int,
     ): List<DbUser>
+
+    suspend fun searchUserLike(
+        likePattern: String,
+        limit: Int,
+    ): List<DbUser> = searchUser(query = likePattern, limit = limit)
+
+    @Query(
+        "SELECT * FROM DbUser " +
+            "WHERE DbUser.name LIKE :likePattern ESCAPE '\\' OR DbUser.canonicalHandle LIKE :likePattern ESCAPE '\\' " +
+            "ORDER BY DbUser.name COLLATE NOCASE " +
+            "LIMIT :limit OFFSET :offset",
+    )
+    suspend fun searchUserLikePage(
+        likePattern: String,
+        offset: Int,
+        limit: Int,
+    ): List<DbUser>
+
+    @RawQuery(observedEntities = [DbUser::class])
+    suspend fun searchUserRaw(query: RoomRawQuery): List<DbUser>
+
+    suspend fun searchUserFts(
+        ftsPhrase: String,
+        likePattern: String,
+        limit: Int,
+    ): List<DbUser> =
+        searchUserRaw(
+            RoomRawQuery(
+                sql =
+                    "SELECT DbUser.* " +
+                        "FROM DbUserSearchFts " +
+                        "INNER JOIN DbUser ON DbUser.rowid = DbUserSearchFts.rowid " +
+                        "WHERE DbUserSearchFts MATCH ? " +
+                        "AND (DbUser.name LIKE ? ESCAPE '\\' OR DbUser.canonicalHandle LIKE ? ESCAPE '\\') " +
+                        "ORDER BY DbUser.name COLLATE NOCASE " +
+                        "LIMIT ?",
+                onBindStatement = { statement ->
+                    statement.bindText(1, ftsPhrase)
+                    statement.bindText(2, likePattern)
+                    statement.bindText(3, likePattern)
+                    statement.bindLong(4, limit.toLong())
+                },
+            ),
+        )
+
+    suspend fun searchUserFtsPage(
+        ftsPhrase: String,
+        likePattern: String,
+        offset: Int,
+        limit: Int,
+    ): List<DbUser> =
+        searchUserRaw(
+            RoomRawQuery(
+                sql =
+                    "SELECT DbUser.* " +
+                        "FROM DbUserSearchFts " +
+                        "INNER JOIN DbUser ON DbUser.rowid = DbUserSearchFts.rowid " +
+                        "WHERE DbUserSearchFts MATCH ? " +
+                        "AND (DbUser.name LIKE ? ESCAPE '\\' OR DbUser.canonicalHandle LIKE ? ESCAPE '\\') " +
+                        "ORDER BY DbUser.name COLLATE NOCASE " +
+                        "LIMIT ? OFFSET ?",
+                onBindStatement = { statement ->
+                    statement.bindText(1, ftsPhrase)
+                    statement.bindText(2, likePattern)
+                    statement.bindText(3, likePattern)
+                    statement.bindLong(4, limit.toLong())
+                    statement.bindLong(5, offset.toLong())
+                },
+            ),
+        )
 
     @Query("DELETE FROM DbUserHistory WHERE accountType = :accountType")
     suspend fun deleteHistoryByAccountType(accountType: DbAccountType)

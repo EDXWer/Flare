@@ -863,14 +863,14 @@ private fun LazyStaggeredGridScope.galleryStatus(pagingState: PagingState<UiTime
             key = itemKey { it.stableItemKey },
             contentType = itemContentType { it.itemType },
         ) { index ->
-            GalleryTimelineItem(item = get(index))
+            GalleryTimelineItem(item = get(index), placeholderVariant = index)
         }
         appendStateUI(this)
     }
     pagingError(pagingState)
     pagingState.onLoading {
-        items(10) {
-            GalleryTimelineItem(item = null)
+        items(12) { index ->
+            GalleryTimelineItem(item = null, placeholderVariant = index)
         }
     }
 }

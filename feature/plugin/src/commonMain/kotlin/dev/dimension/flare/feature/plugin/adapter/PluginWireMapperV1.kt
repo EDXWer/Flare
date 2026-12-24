@@ -112,6 +112,7 @@ internal class PluginWireMapperV1(
     private val supportedComposeTypes: Set<ComposeType> = emptySet(),
     private val packageHash: String = "",
     private val defaultMediaLayout: PostMediaLayout = PostMediaLayout.Grid,
+    private val defaultShowGalleryContent: Boolean = false,
 ) {
     private val accountType: AccountType = accountKey?.let(AccountType::Specific) ?: AccountType.GuestPlugin(platformId, originHost)
     private val mediaProxy = ProxyRef.forAccountType(accountType)
@@ -244,6 +245,7 @@ internal class PluginWireMapperV1(
                         clickEvent = target(feed.target ?: NavigationTargetV1.Link(feed.url)),
                         accountType = accountType,
                         pluginId = pluginId,
+                        preferredShowGalleryContent = feed.showGalleryContent ?: defaultShowGalleryContent,
                     )
                 }
             }
@@ -1083,6 +1085,7 @@ internal class PluginWireMapperV1(
             accountType = accountType,
             authorSubtitleInternal = authorSubtitle,
             preferredMediaLayout = preferredMediaLayout?.toHost() ?: defaultMediaLayout,
+            preferredShowGalleryContent = showGalleryContent ?: defaultShowGalleryContent,
         )
     }
 

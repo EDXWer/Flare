@@ -57,7 +57,10 @@ struct ProfileScreen: View {
         .flareTextBackground(timelineDisplayMode == .plain && !isSplit ? .flareSystemBackground : .flareSystemGroupedBackground)
         .background(Color(timelineDisplayMode == .plain && !isSplit ? .clear : .systemGroupedBackground))
         .toolbarBackground(
-            !isSplit ? Visibility.hidden : Visibility.automatic,
+            ProfileNavigationBarChrome.toolbarBackgroundVisibility(
+                isSplit: isSplit,
+                hasStickyTabBar: hasCompactStickyTabBar
+            ),
             for: .navigationBar
         )
         .navigationBarTitleDisplayMode(.inline)
@@ -98,9 +101,9 @@ struct ProfileScreen: View {
                             }
                         }
                     }
-                }
-                if #available(iOS 26.0, *) {
-                    ToolbarSpacer()
+                    if #available(iOS 26.0, *) {
+                        ToolbarSpacer()
+                    }
                 }
             } else if !shouldGateBlockedProfile && !isSplit, case .success(let tabState) = onEnum(of: presenter.state.tabs) {
                 let tabs = tabState.data.cast(ProfileState.Tab.self)
@@ -439,6 +442,27 @@ struct ProfileScreen: View {
 
     private var shouldGateBlockedProfile: Bool {
         isBlockedProfile && !showBlockedProfileContent
+    }
+
+    private var hasCompactStickyTabBar: Bool {
+        guard !currentLayout.mode.isSplit, !shouldGateBlockedProfile,
+              case .success(let tabState) = onEnum(of: presenter.state.tabs) else {
+            return false
+        }
+        return tabState.data.count > 1
+    }
+}
+
+enum ProfileNavigationBarChrome {
+    /// Compact profiles with a sticky inline tab bar paint one unified glass background
+    /// across the navigation bar and tab row, so the system bar background stays hidden.
+    /// Single-tab / tabless profiles have no sticky tab bar and use the system bar chrome
+    /// just like Post detail.
+    static func toolbarBackgroundVisibility(
+        isSplit: Bool,
+        hasStickyTabBar: Bool
+    ) -> Visibility {
+        !isSplit && hasStickyTabBar ? .hidden : .automatic
     }
 }
 
@@ -1030,7 +1054,12 @@ private final class ProfileTimelinePageViewController: UIViewController {
             controller.view.bottomAnchor.constraint(equalTo: view.bottomAnchor),
         ])
         controller.didMove(toParent: self)
+        setContentScrollView(controller.timelineScrollView, for: .all)
         return controller
+    }
+
+    override func contentScrollView(for edge: NSDirectionalRectEdge) -> UIScrollView? {
+        timelineController?.timelineScrollView ?? super.contentScrollView(for: edge)
     }
 }
 
@@ -1090,6 +1119,7 @@ final class ProfileTimelinePagerViewController: UIViewController,
     private var isApplyingAccessoryOffsetToTimeline = false
     private var isStoppingAccessoryScroll = false
     private weak var externallyScrollingPage: UITimelineCollectionViewController?
+    private weak var registeredHostController: UIViewController?
     private weak var pageScrollView: UIScrollView?
     private var pageScrollObservation: NSKeyValueObservation?
     private var idlePageOffsetX: CGFloat?
@@ -1122,6 +1152,10 @@ final class ProfileTimelinePagerViewController: UIViewController,
         accessoryScrollView.backgroundColor = .clear
         accessoryScrollView.clipsToBounds = true
         accessoryScrollView.contentInsetAdjustmentBehavior = .never
+        if #available(iOS 26.0, *) {
+            accessoryScrollView.topEdgeEffect.isHidden = true
+            accessoryScrollView.bottomEdgeEffect.isHidden = true
+        }
         accessoryScrollView.showsHorizontalScrollIndicator = false
         accessoryScrollView.showsVerticalScrollIndicator = false
         accessoryScrollView.alwaysBounceVertical = true
@@ -1144,6 +1178,28 @@ final class ProfileTimelinePagerViewController: UIViewController,
         super.viewDidLayoutSubviews()
         layoutAccessories()
         updateIdlePageOffsetIfNeeded()
+    }
+
+    override func didMove(toParent parent: UIViewController?) {
+        super.didMove(toParent: parent)
+        syncContentScrollView()
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        syncContentScrollView()
+    }
+
+    override func willMove(toParent parent: UIViewController?) {
+        super.willMove(toParent: parent)
+        if parent == nil, let host = registeredHostController {
+            host.setContentScrollView(nil, for: .all)
+            registeredHostController = nil
+        }
+    }
+
+    override func contentScrollView(for edge: NSDirectionalRectEdge) -> UIScrollView? {
+        currentPage?.timelineScrollView ?? super.contentScrollView(for: edge)
     }
 
     override func viewSafeAreaInsetsDidChange() {
@@ -1172,6 +1228,7 @@ final class ProfileTimelinePagerViewController: UIViewController,
         }
         guard isViewLoaded else { return }
         installAccessoryViews()
+        syncContentScrollView()
         view.setNeedsLayout()
         reportVisibility(effectiveOffsetY: currentPage?.effectiveContentOffsetY ?? 0)
     }
@@ -1212,6 +1269,7 @@ final class ProfileTimelinePagerViewController: UIViewController,
                 // UIPageViewController requires one controller when replacing its visible page.
                 pageViewController.setViewControllers([UIViewController()], direction: .forward, animated: false)
             }
+            syncContentScrollView()
             finishPageTransition(at: 0)
             reportVisibility(effectiveOffsetY: 0)
             return
@@ -1252,6 +1310,7 @@ final class ProfileTimelinePagerViewController: UIViewController,
               let index = index(of: visiblePage) else { return }
         currentIndex = index
         let timeline = activate(visiblePage)
+        syncContentScrollView()
         updateAccessoryFrames(effectiveOffsetY: timeline.effectiveContentOffsetY)
         finishPageTransition(at: index)
         if completed {
@@ -1293,6 +1352,7 @@ final class ProfileTimelinePagerViewController: UIViewController,
         let sourceIndex = visiblePage.flatMap(index(of:)) ?? currentIndex
         if visiblePage === target && !pagesChanged {
             currentIndex = index
+            syncContentScrollView()
             updateAccessoryFrames(effectiveOffsetY: targetTimeline.effectiveContentOffsetY)
             if pageTransition == nil {
                 reportPagePosition(CGFloat(index))
@@ -1311,6 +1371,7 @@ final class ProfileTimelinePagerViewController: UIViewController,
             reportPagePosition(CGFloat(index))
         }
         currentIndex = index
+        syncContentScrollView()
         pageViewController.setViewControllers(
             [target],
             direction: direction,
@@ -1321,6 +1382,7 @@ final class ProfileTimelinePagerViewController: UIViewController,
                     as? ProfileTimelinePageViewController else { return }
             let visibleTimeline = self.activate(visiblePage)
             self.currentIndex = self.index(of: visiblePage) ?? index
+            self.syncContentScrollView()
             self.updateAccessoryFrames(effectiveOffsetY: visibleTimeline.effectiveContentOffsetY)
             self.finishPageTransition(at: self.currentIndex)
         }
@@ -1689,9 +1751,32 @@ final class ProfileTimelinePagerViewController: UIViewController,
         }
     }
 
+    private var usesUnifiedCollapsedGlass: Bool {
+        headerView != nil && pickerView != nil
+    }
+
+    private func syncContentScrollView() {
+        let scrollView = currentPage?.timelineScrollView
+        pageViewController.setContentScrollView(scrollView, for: .all)
+        setContentScrollView(scrollView, for: .all)
+
+        // Only compact single-column profiles (where this pager owns the full-screen
+        // scroll container under the navigation bar) should bind the hosting controller's
+        // content scroll view; split panes share the host with a separate header pane.
+        let targetHost = headerView != nil ? parent : nil
+        if let previousHost = registeredHostController, previousHost !== targetHost {
+            previousHost.setContentScrollView(nil, for: .all)
+            registeredHostController = nil
+        }
+        if let host = targetHost {
+            host.setContentScrollView(scrollView, for: .all)
+            registeredHostController = host
+        }
+    }
+
     private func updateAccessoryAppearance(navigationTitleVisible: Bool) {
         headerView?.alpha = navigationTitleVisible ? 0 : 1
-        collapsedGlassView.isHidden = !navigationTitleVisible || headerView == nil
+        collapsedGlassView.isHidden = !navigationTitleVisible || !usesUnifiedCollapsedGlass
         if let picker = pickerView as? ProfileHostedAccessoryView {
             picker.setBaseBackgroundHidden(navigationTitleVisible)
         }

@@ -20,10 +20,13 @@ import kotlin.uuid.Uuid
 @Entity(
     indices = [
         Index(
-            value = ["statusId", "pagingKey"],
+            value = ["statusId", "pagingKey", "_id"],
         ),
         Index(
             value = ["pagingKey", "sortId"],
+        ),
+        Index(
+            value = ["messageUserKey"],
         ),
     ],
 )
@@ -32,17 +35,18 @@ internal data class DbPagingTimeline(
     val statusId: String,
     val sortId: Long,
     val isGap: Boolean = false,
-    @ColumnInfo(typeAffinity = ColumnInfo.BLOB)
-    val message: UiTimelineV2.Message? = null,
-    val messageRenderHash: Int? = message?.renderHash,
-    val semanticReferenceSignature: String = "",
-    val presentationReferenceSignature: String = "",
+    val messageRenderHash: Int? = null,
+    val semanticReferenceSignature: Long = 0L,
+    val presentationReferenceSignature: Long = 0L,
     val contentRevision: Long = 0,
     val notificationKey: MicroBlogKey? = null,
-    @ColumnInfo(typeAffinity = ColumnInfo.BLOB)
-    val replyPreview: DbReplyPreview? = null,
+    val messageUserKey: MicroBlogKey? = null,
     @PrimaryKey
     val _id: String = createId(pagingKey, statusId),
+    @ColumnInfo(typeAffinity = ColumnInfo.BLOB)
+    val message: UiTimelineV2.Message? = null,
+    @ColumnInfo(typeAffinity = ColumnInfo.BLOB)
+    val replyPreview: DbReplyPreview? = null,
 ) {
     internal companion object {
         fun createId(
@@ -63,7 +67,7 @@ internal data class DbReplyPreview(
     primaryKeys = ["pagingKey", "timelineId", "presentationType", "referenceStatusId"],
     indices = [
         Index(
-            value = ["referenceStatusId", "pagingKey", "timelineId"],
+            value = ["referenceStatusId", "presentationType", "pagingKey", "timelineId"],
         ),
     ],
 )

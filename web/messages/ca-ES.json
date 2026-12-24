@@ -292,6 +292,8 @@
   "profileTabLikes": "M'agrada",
   "profileTabHighlights": "Destacats",
   "profileTabArticles": "Articles",
+  "profileTabVideos": "Vídeos",
+  "profileTabOriginal": "Originals",
   "weiboFriendsCircleTitle": "Cercle d'amics",
   "weiboPrivateFollowingTitle": "Seguiment privat",
   "profileTabMedia": "Contingut multimèdia",
@@ -360,6 +362,11 @@
   "settingsAppearanceTimelineDisplayModeCard": "Targeta",
   "settingsAppearanceTimelineDisplayModePlain": "Simple (només una columna)",
   "settingsAppearanceTimelineDisplayModeGallery": "Galeria (només per a la línia de temps d'inici)",
+  "settingsAppearanceGalleryContentDisplay": "Gallery text content",
+  "settingsAppearanceGalleryContentDisplayDescription": "Choose whether to show post text under media in gallery mode",
+  "settingsAppearanceGalleryContentDisplayAuto": "Auto",
+  "settingsAppearanceGalleryContentDisplayShow": "Show",
+  "settingsAppearanceGalleryContentDisplayHide": "Hide",
   "settingsAppearanceShowBottomBarLabels": "Mostra el text de la barra inferior",
   "settingsAppearanceShowBottomBarLabelsDescription": "Mostra etiquetes de text a la navegació inferior i al carril lateral",
   "settingsAppearanceDeckMode": "Mode de baralla (Deck)",
@@ -614,5 +621,11 @@
   "searchClearAll": "Clear",
   "searchTabsAriaLabel": "Search result tabs",
   "searchFilterAriaLabel": "Filter",
-  "searchSuggestionsLoading": "Loading suggestions"
+  "searchSuggestionsLoading": "Loading suggestions",
+  "profileTabGallery": "Galeria",
+  "profileTabNovels": "Novel·les",
+  "profileTabStarterPacks": "Paquets d'inici",
+  "profileTabClips": "Clips",
+  "profileTabPages": "Pàgines",
+  "profileTabPlans": "Plans"
 }

@@ -292,6 +292,8 @@
   "profileTabLikes": "Polubienia",
   "profileTabHighlights": "Najważniejsze",
   "profileTabArticles": "Artykuły",
+  "profileTabVideos": "Wideo",
+  "profileTabOriginal": "Oryginalne",
   "weiboFriendsCircleTitle": "Koło znajomych",
   "weiboPrivateFollowingTitle": "Prywatne śledzenie",
   "profileTabMedia": "Multimedia",
@@ -360,6 +362,11 @@
   "settingsAppearanceTimelineDisplayModeCard": "Karta",
   "settingsAppearanceTimelineDisplayModePlain": "Zwykły (tylko jedna kolumna)",
   "settingsAppearanceTimelineDisplayModeGallery": "Galeria (tylko główna oś czasu)",
+  "settingsAppearanceGalleryContentDisplay": "Gallery text content",
+  "settingsAppearanceGalleryContentDisplayDescription": "Choose whether to show post text under media in gallery mode",
+  "settingsAppearanceGalleryContentDisplayAuto": "Auto",
+  "settingsAppearanceGalleryContentDisplayShow": "Show",
+  "settingsAppearanceGalleryContentDisplayHide": "Hide",
   "settingsAppearanceShowBottomBarLabels": "Pokaż etykiety dolnego paska",
   "settingsAppearanceShowBottomBarLabelsDescription": "Pokazuj etykiety tekstowe w dolnej nawigacji i panelu bocznym",
   "settingsAppearanceDeckMode": "Tryb Deck",
@@ -614,5 +621,11 @@
   "searchClearAll": "Clear",
   "searchTabsAriaLabel": "Search result tabs",
   "searchFilterAriaLabel": "Filter",
-  "searchSuggestionsLoading": "Loading suggestions"
+  "searchSuggestionsLoading": "Loading suggestions",
+  "profileTabGallery": "Galeria",
+  "profileTabNovels": "Powieści",
+  "profileTabStarterPacks": "Pakiety startowe",
+  "profileTabClips": "Klipy",
+  "profileTabPages": "Strony",
+  "profileTabPlans": "Plany"
 }

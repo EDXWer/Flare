@@ -590,7 +590,7 @@ internal class PluginDataSourceV1 private constructor(
     ): RemoteLoader<UiTimelineV2> {
         if (!capabilities.hasOperation(PluginAbiV1.Capabilities.PROFILE, "timeline")) return notSupported()
         val manifestTab =
-            plugin.installed.manifest.socialPlatform.profileTabs.firstOrNull {
+            visibleProfileTabs(userKey).firstOrNull {
                 mediaOnly == (it.display == TimelineDisplayV1.Grid)
             }
         return profileTimelineLoader(userKey, manifestTab)
@@ -834,9 +834,7 @@ internal class PluginDataSourceV1 private constructor(
     override fun fans(userKey: MicroBlogKey): RemoteLoader<UiProfile> = profilePage("followers", userKey)
 
     override suspend fun profileTabs(userKey: MicroBlogKey): ImmutableList<ProfileTab> =
-        plugin.installed.manifest.socialPlatform.profileTabs
-            .takeIf { capabilities.hasOperation(PluginAbiV1.Capabilities.PROFILE, "timeline") }
-            .orEmpty()
+        visibleProfileTabs(userKey)
             .map { tab ->
                 ProfileTab(
                     id = "plugin:${plugin.installed.pluginId}:${tab.id}",
@@ -849,6 +847,12 @@ internal class PluginDataSourceV1 private constructor(
                     loader = profileTimelineLoader(userKey, tab),
                 )
             }.toImmutableList()
+
+    private fun visibleProfileTabs(userKey: MicroBlogKey): List<ProfileTabManifestV1> =
+        plugin.installed.manifest.socialPlatform.profileTabs
+            .takeIf { capabilities.hasOperation(PluginAbiV1.Capabilities.PROFILE, "timeline") }
+            .orEmpty()
+            .filter { !it.selfOnly || (accountKey != null && userKey == accountKey) }
 
     private fun profileTimelineLoader(
         userKey: MicroBlogKey,
@@ -1369,6 +1373,7 @@ internal class PluginDataSourceV1 private constructor(
                         defaultMediaLayout =
                             plugin.installed.manifest.socialPlatform.mediaLayout
                                 ?.toHost() ?: PostMediaLayout.Grid,
+                        defaultShowGalleryContent = plugin.installed.manifest.socialPlatform.showGalleryContent ?: false,
                     ),
                 timelineSpecs = timelineSpecs,
                 dynamicTimelineSpec = dynamicTimelineSpec,

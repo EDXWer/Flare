@@ -1,12 +1,16 @@
+@file:OptIn(kotlin.concurrent.atomics.ExperimentalAtomicApi::class)
+
 package dev.dimension.flare.data.database
 
 import androidx.room3.RoomDatabase
+import androidx.sqlite.SQLiteConnection
 import dev.dimension.flare.common.PlatformDispatchers
 import dev.dimension.flare.data.database.app.AppDatabase
 import dev.dimension.flare.data.database.cache.CacheDatabase
 import dev.dimension.flare.data.database.cache.TimelineRevisionCallback
 import dev.dimension.flare.data.database.cache.dao.PluginPostWidgetDao
 import org.koin.core.annotation.Single
+import kotlin.concurrent.atomics.AtomicBoolean
 
 @Single
 internal fun provideAppDatabase(driverFactory: DriverFactory): AppDatabase =
@@ -31,10 +35,21 @@ internal fun provideCacheDatabase(driverFactory: DriverFactory): CacheDatabase =
 @Single
 internal fun providePluginPostWidgetDao(cacheDatabase: CacheDatabase): PluginPostWidgetDao = cacheDatabase.pluginPostWidgetDao()
 
-internal fun buildCacheDatabase(builder: RoomDatabase.Builder<CacheDatabase>): CacheDatabase =
-    builder
-        .fallbackToDestructiveMigration(dropAllTables = true)
-        .addCallback(TimelineRevisionCallback)
-        .setDriver(createDatabaseDriver())
-        .setQueryCoroutineContext(PlatformDispatchers.IO)
-        .build()
+internal fun buildCacheDatabase(builder: RoomDatabase.Builder<CacheDatabase>): CacheDatabase {
+    val opened = AtomicBoolean(false)
+    val database =
+        builder
+            .fallbackToDestructiveMigration(dropAllTables = true)
+            .addCallback(TimelineRevisionCallback)
+            .addCallback(
+                object : RoomDatabase.Callback() {
+                    override suspend fun onOpen(connection: SQLiteConnection) {
+                        opened.store(true)
+                    }
+                },
+            ).setDriver(createCacheDatabaseDriver())
+            .setQueryCoroutineContext(PlatformDispatchers.IO)
+            .build()
+    database.trackOpenedState(opened)
+    return database
+}

@@ -10,6 +10,7 @@ import dev.dimension.flare.data.network.pixiv.model.PixivBookmarkDetailResponse
 import dev.dimension.flare.data.network.pixiv.model.PixivCommentListResponse
 import dev.dimension.flare.data.network.pixiv.model.PixivIllustDetailResponse
 import dev.dimension.flare.data.network.pixiv.model.PixivIllustListResponse
+import dev.dimension.flare.data.network.pixiv.model.PixivNovelListResponse
 import dev.dimension.flare.data.network.pixiv.model.PixivNullResponse
 import dev.dimension.flare.data.network.pixiv.model.PixivTagAutoCompleteResponse
 import dev.dimension.flare.data.network.pixiv.model.PixivTrendingTagsResponse
@@ -92,6 +93,12 @@ internal interface PixivAppResources {
         @Query("user_id") userId: Long,
         @Query("type") type: String,
     ): PixivIllustListResponse
+
+    @GET("v1/user/novels")
+    suspend fun userNovels(
+        @Query("filter") filter: String = "for_android",
+        @Query("user_id") userId: Long,
+    ): PixivNovelListResponse
 
     @GET("v1/user/bookmarks/illust")
     suspend fun userBookmarkedIllusts(

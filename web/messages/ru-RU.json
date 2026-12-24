@@ -292,6 +292,8 @@
   "profileTabLikes": "Лайки",
   "profileTabHighlights": "Актуальное",
   "profileTabArticles": "Статьи",
+  "profileTabVideos": "Видео",
+  "profileTabOriginal": "Оригинальные",
   "weiboFriendsCircleTitle": "Круг друзей",
   "weiboPrivateFollowingTitle": "Частная подписка",
   "profileTabMedia": "Медиа",
@@ -360,6 +362,11 @@
   "settingsAppearanceTimelineDisplayModeCard": "Карточка",
   "settingsAppearanceTimelineDisplayModePlain": "Обычный (только одна колонка)",
   "settingsAppearanceTimelineDisplayModeGallery": "Галерея (только основная лента)",
+  "settingsAppearanceGalleryContentDisplay": "Gallery text content",
+  "settingsAppearanceGalleryContentDisplayDescription": "Choose whether to show post text under media in gallery mode",
+  "settingsAppearanceGalleryContentDisplayAuto": "Auto",
+  "settingsAppearanceGalleryContentDisplayShow": "Show",
+  "settingsAppearanceGalleryContentDisplayHide": "Hide",
   "settingsAppearanceShowBottomBarLabels": "Подписи нижней панели",
   "settingsAppearanceShowBottomBarLabelsDescription": "Показывать текстовые подписи в нижней навигации и боковой панели",
   "settingsAppearanceDeckMode": "Режим колод",
@@ -614,5 +621,11 @@
   "searchClearAll": "Clear",
   "searchTabsAriaLabel": "Search result tabs",
   "searchFilterAriaLabel": "Filter",
-  "searchSuggestionsLoading": "Loading suggestions"
+  "searchSuggestionsLoading": "Loading suggestions",
+  "profileTabGallery": "Галерея",
+  "profileTabNovels": "Романы",
+  "profileTabStarterPacks": "Стартовые наборы",
+  "profileTabClips": "Подборки",
+  "profileTabPages": "Страницы",
+  "profileTabPlans": "Планы"
 }

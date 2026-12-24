@@ -143,6 +143,40 @@ internal data class FanboxCreatorPostListResponse(
 }
 
 @Serializable
+internal data class FanboxPlanListResponse(
+    @SerialName("body")
+    val body: Body = Body(),
+) {
+    @Serializable
+    internal data class Body(
+        @SerialName("plans")
+        val plans: List<FanboxPlanEntity> = emptyList(),
+    )
+}
+
+@Serializable
+internal data class FanboxPlanEntity(
+    @SerialName("id")
+    val id: String = "",
+    @SerialName("title")
+    val title: String = "",
+    @SerialName("fee")
+    val fee: Int = 0,
+    @SerialName("description")
+    val description: String = "",
+    @SerialName("coverImageUrl")
+    val coverImageUrl: String? = null,
+    @SerialName("creatorId")
+    val creatorId: String? = null,
+    @SerialName("hasAdultContent")
+    val hasAdultContent: Boolean = false,
+    @SerialName("paymentMethod")
+    val paymentMethod: String? = null,
+    @SerialName("user")
+    val user: FanboxUserEntity? = null,
+)
+
+@Serializable
 internal data class FanboxCreatorPostPagesResponse(
     @SerialName("body")
     val body: Body = Body(),

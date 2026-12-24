@@ -46,6 +46,9 @@ struct FlareApp: App {
         }
         .defaultSize(width: 480, height: 600)
         .onChange(of: scenePhase, initial: true) { _, phase in
+            if phase == .background {
+                AppleSharedHelper.shared.onCacheDatabaseBackground()
+            }
             PluginRuntimeLifecycleFacadeV1().setForeground(active: phase == .active)
         }
         .windowResizability(.contentSize)

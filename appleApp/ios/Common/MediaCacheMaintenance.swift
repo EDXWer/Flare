@@ -25,6 +25,7 @@ enum MediaCacheMaintenance {
 
     static func handleScenePhase(_ phase: ScenePhase) {
         guard phase == .background else { return }
+        AppleSharedHelper.shared.onCacheDatabaseBackground()
         trimVideoCacheIfNeeded()
     }
 

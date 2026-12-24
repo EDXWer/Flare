@@ -288,6 +288,8 @@
   "profileTabLikes": "喜愛",
   "profileTabHighlights": "亮點",
   "profileTabArticles": "文章",
+  "profileTabVideos": "影片",
+  "profileTabOriginal": "原創",
   "weiboFriendsCircleTitle": "好友圈",
   "weiboPrivateFollowingTitle": "悄悄關注",
   "profileTabMedia": "媒體",
@@ -356,6 +358,11 @@
   "settingsAppearanceTimelineDisplayModeCard": "卡片",
   "settingsAppearanceTimelineDisplayModePlain": "簡約 (僅限單欄)",
   "settingsAppearanceTimelineDisplayModeGallery": "藝廊 (僅限首頁時間軸)",
+  "settingsAppearanceGalleryContentDisplay": "畫廊文字內容",
+  "settingsAppearanceGalleryContentDisplayDescription": "選擇畫廊模式下是否在媒體下方顯示文字內容",
+  "settingsAppearanceGalleryContentDisplayAuto": "自動",
+  "settingsAppearanceGalleryContentDisplayShow": "顯示",
+  "settingsAppearanceGalleryContentDisplayHide": "隱藏",
   "settingsAppearanceShowBottomBarLabels": "顯示底部欄文字",
   "settingsAppearanceShowBottomBarLabelsDescription": "在底部導覽和側邊導覽中顯示文字標籤",
   "settingsAppearanceDeckMode": "多欄模式",
@@ -614,5 +621,11 @@
   "searchClearAll": "清除全部",
   "searchTabsAriaLabel": "搜尋結果分頁",
   "searchFilterAriaLabel": "篩選",
-  "searchSuggestionsLoading": "正在載入建議"
+  "searchSuggestionsLoading": "正在載入建議",
+  "profileTabGallery": "畫廊",
+  "profileTabNovels": "小說",
+  "profileTabStarterPacks": "入門包",
+  "profileTabClips": "合集",
+  "profileTabPages": "頁面",
+  "profileTabPlans": "方案"
 }

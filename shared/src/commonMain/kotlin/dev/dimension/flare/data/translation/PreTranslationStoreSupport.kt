@@ -1,6 +1,5 @@
 package dev.dimension.flare.data.translation
 
-import dev.dimension.flare.data.database.cache.CacheDatabase
 import dev.dimension.flare.data.database.cache.model.DbTranslation
 import dev.dimension.flare.data.database.cache.model.TranslationDisplayMode
 import dev.dimension.flare.data.database.cache.model.TranslationEntityType
@@ -89,8 +88,7 @@ internal object PreTranslationStoreSupport {
         return result
     }
 
-    suspend fun persistSkippedTranslationIfNeeded(
-        database: CacheDatabase,
+    fun buildSkippedTranslationIfNeeded(
         entityType: TranslationEntityType,
         entityKey: String,
         targetLanguage: String,
@@ -99,23 +97,21 @@ internal object PreTranslationStoreSupport {
         existing: DbTranslation?,
         statusReason: String,
         updatedAt: Long,
-    ) {
+    ): DbTranslation? {
         if (matchesSkipped(existing, sourceHash, statusReason)) {
-            return
+            return null
         }
-        database.translationDao().insert(
-            createTranslationRecord(
-                entityType = entityType,
-                entityKey = entityKey,
-                targetLanguage = targetLanguage,
-                sourceHash = sourceHash,
-                status = TranslationStatus.Skipped,
-                displayMode = displayMode,
-                payload = null,
-                statusReason = statusReason,
-                attemptCount = existing?.attemptCount ?: 0,
-                updatedAt = updatedAt,
-            ),
+        return createTranslationRecord(
+            entityType = entityType,
+            entityKey = entityKey,
+            targetLanguage = targetLanguage,
+            sourceHash = sourceHash,
+            status = TranslationStatus.Skipped,
+            displayMode = displayMode,
+            payload = null,
+            statusReason = statusReason,
+            attemptCount = existing?.attemptCount ?: 0,
+            updatedAt = updatedAt,
         )
     }
 
@@ -155,7 +151,7 @@ internal object PreTranslationStoreSupport {
                     existing.statusReason == SKIPPED_SAME_LANGUAGE_REASON
             )
 
-    private fun matchesSkipped(
+    fun matchesSkipped(
         existing: DbTranslation?,
         sourceHash: String,
         statusReason: String,

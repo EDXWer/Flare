@@ -292,6 +292,8 @@
   "profileTabLikes": "Gunstelinge",
   "profileTabHighlights": "Hoogtepunte",
   "profileTabArticles": "Artikels",
+  "profileTabVideos": "Video's",
+  "profileTabOriginal": "Oorspronklik",
   "weiboFriendsCircleTitle": "Vriendekring",
   "weiboPrivateFollowingTitle": "Privaat Volg",
   "profileTabMedia": "Media",
@@ -360,6 +362,11 @@
   "settingsAppearanceTimelineDisplayModeCard": "Kaart",
   "settingsAppearanceTimelineDisplayModePlain": "Eenvoudig (slegs enkelkolom)",
   "settingsAppearanceTimelineDisplayModeGallery": "Galery (slegs tuistydlyn)",
+  "settingsAppearanceGalleryContentDisplay": "Gallery text content",
+  "settingsAppearanceGalleryContentDisplayDescription": "Choose whether to show post text under media in gallery mode",
+  "settingsAppearanceGalleryContentDisplayAuto": "Auto",
+  "settingsAppearanceGalleryContentDisplayShow": "Show",
+  "settingsAppearanceGalleryContentDisplayHide": "Hide",
   "settingsAppearanceShowBottomBarLabels": "Wys teks op onderste balk",
   "settingsAppearanceShowBottomBarLabelsDescription": "Wys teks-etikette in onderste navigasie en die syreling",
   "settingsAppearanceDeckMode": "Dek-modus",
@@ -614,5 +621,11 @@
   "searchClearAll": "Clear",
   "searchTabsAriaLabel": "Search result tabs",
   "searchFilterAriaLabel": "Filter",
-  "searchSuggestionsLoading": "Loading suggestions"
+  "searchSuggestionsLoading": "Loading suggestions",
+  "profileTabGallery": "Galery",
+  "profileTabNovels": "Romans",
+  "profileTabStarterPacks": "Beginpakkette",
+  "profileTabClips": "Knipsels",
+  "profileTabPages": "Bladsye",
+  "profileTabPlans": "Planne"
 }

@@ -340,6 +340,10 @@ final class UITimelineCollectionViewController: UIViewController, UICollectionVi
         }
     }
 
+    var timelineScrollView: UIScrollView? {
+        isViewLoaded ? collectionView : nil
+    }
+
     var effectiveContentOffsetY: CGFloat {
         guard isViewLoaded else { return 0 }
         return collectionView.contentOffset.y + collectionView.restingAdjustedTopInset
@@ -662,6 +666,7 @@ final class UITimelineCollectionViewController: UIViewController, UICollectionVi
             collectionView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
         ])
         applyLayoutForColumnCount()
+        setContentScrollView(collectionView, for: .all)
     }
 
     private func makeWaterfallLayout(columns: Int) -> UICollectionViewLayout {

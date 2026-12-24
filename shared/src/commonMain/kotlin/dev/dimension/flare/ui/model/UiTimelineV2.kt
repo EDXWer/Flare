@@ -205,6 +205,7 @@ public sealed class UiTimelineV2 {
         @Transient
         override val itemKey: String? = null,
         val pluginId: String? = null,
+        val preferredShowGalleryContent: Boolean = false,
         @Transient
         public val translationBar: TranslationBarState? = null,
         @Transient
@@ -291,6 +292,7 @@ public sealed class UiTimelineV2 {
                 .add(source.icon)
                 .add(media?.renderSummaryHash())
                 .add(accountType)
+                .add(preferredShowGalleryContent)
                 .build()
         }
 
@@ -425,6 +427,7 @@ public sealed class UiTimelineV2 {
         internal val authorSubtitleInternal: String? = null,
         @WebExport val communityNote: UiCommunityNote? = null,
         val preferredMediaLayout: PostMediaLayout = PostMediaLayout.Grid,
+        val preferredShowGalleryContent: Boolean = false,
         @Transient
         public val pluginWidgets: SerializableImmutableList<UiPluginWidgetCard> = persistentListOf(),
         @Transient
@@ -491,6 +494,7 @@ public sealed class UiTimelineV2 {
             authorSubtitleInternal = authorSubtitleInternal,
             communityNote = communityNote,
             preferredMediaLayout = PostMediaLayout.Grid,
+            preferredShowGalleryContent = false,
             pluginWidgets = persistentListOf(),
             translationBar = null,
             detectedSourceLanguage = null,
@@ -547,6 +551,7 @@ public sealed class UiTimelineV2 {
                 .add(content.translation?.renderSummaryHash())
                 .add(communityNote)
                 .add(preferredMediaLayout)
+                .add(preferredShowGalleryContent)
                 .add(pluginWidgets.renderSummaryHash { it.renderSummaryHash() })
                 .add(actions.renderSummaryHash { it.renderSummaryHash() })
                 .add(poll?.renderSummaryHash())
@@ -752,6 +757,7 @@ private fun UiTimelineV2.Post.renderSummaryHash(): Int =
         .add(content.translation?.renderSummaryHash())
         .add(communityNote)
         .add(preferredMediaLayout)
+        .add(preferredShowGalleryContent)
         .add(pluginWidgets.renderSummaryHash { it.renderSummaryHash() })
         .add(images.renderSummaryHash { it.renderSummaryHash() })
         .add(sensitive)

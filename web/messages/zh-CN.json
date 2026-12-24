@@ -288,6 +288,8 @@
   "profileTabLikes": "喜欢",
   "profileTabHighlights": "亮点",
   "profileTabArticles": "文章",
+  "profileTabVideos": "视频",
+  "profileTabOriginal": "原创",
   "weiboFriendsCircleTitle": "好友圈",
   "weiboPrivateFollowingTitle": "悄悄关注",
   "profileTabMedia": "媒体",
@@ -356,6 +358,11 @@
   "settingsAppearanceTimelineDisplayModeCard": "卡片",
   "settingsAppearanceTimelineDisplayModePlain": "简洁 (仅限单栏)",
   "settingsAppearanceTimelineDisplayModeGallery": "画廊 (仅限主页时间轴)",
+  "settingsAppearanceGalleryContentDisplay": "画廊文字内容",
+  "settingsAppearanceGalleryContentDisplayDescription": "选择画廊模式下是否在媒体下方显示文字内容",
+  "settingsAppearanceGalleryContentDisplayAuto": "自动",
+  "settingsAppearanceGalleryContentDisplayShow": "显示",
+  "settingsAppearanceGalleryContentDisplayHide": "隐藏",
   "settingsAppearanceShowBottomBarLabels": "显示底栏文字",
   "settingsAppearanceShowBottomBarLabelsDescription": "在底部导航和侧边栏显示文字标签",
   "settingsAppearanceDeckMode": "分栏模式 (Deck)",
@@ -614,5 +621,11 @@
   "searchClearAll": "清空",
   "searchTabsAriaLabel": "搜索结果标签页",
   "searchFilterAriaLabel": "筛选",
-  "searchSuggestionsLoading": "正在加载建议"
+  "searchSuggestionsLoading": "正在加载建议",
+  "profileTabGallery": "画廊",
+  "profileTabNovels": "小说",
+  "profileTabStarterPacks": "入门包",
+  "profileTabClips": "合集",
+  "profileTabPages": "页面",
+  "profileTabPlans": "方案"
 }

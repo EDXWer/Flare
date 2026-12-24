@@ -767,6 +767,35 @@ class PluginManifestV1Test {
         )
     }
 
+    @Test
+    fun platformShowGalleryContentRequiresApiV2AndAcceptsBoolean() {
+        val trueManifest = decodeManifest(apiVersion = 2, showGalleryContent = true)
+        assertEquals(true, trueManifest.socialPlatform.showGalleryContent)
+        assertTrue(trueManifest.validate().isValid)
+
+        val falseManifest = decodeManifest(apiVersion = 2, showGalleryContent = false)
+        assertEquals(false, falseManifest.socialPlatform.showGalleryContent)
+        assertTrue(falseManifest.validate().isValid)
+
+        val v1TrueValidation = validateManifest(apiVersion = 1, showGalleryContent = true)
+        assertFalse(v1TrueValidation.isValid)
+        assertTrue(
+            v1TrueValidation.errors.any { it.code == "showGalleryContent.version" && it.path == "platform.showGalleryContent" },
+            "Expected showGalleryContent.version at platform.showGalleryContent, got: ${v1TrueValidation.errors}",
+        )
+
+        val v1FalseValidation = validateManifest(apiVersion = 1, showGalleryContent = false)
+        assertFalse(v1FalseValidation.isValid)
+        assertTrue(
+            v1FalseValidation.errors.any { it.code == "showGalleryContent.version" && it.path == "platform.showGalleryContent" },
+            "Expected showGalleryContent.version at platform.showGalleryContent, got: ${v1FalseValidation.errors}",
+        )
+
+        val v1OmittedManifest = decodeManifest(apiVersion = 1)
+        assertEquals(null, v1OmittedManifest.socialPlatform.showGalleryContent)
+        assertTrue(v1OmittedManifest.validate().isValid)
+    }
+
     private fun decodeManifest(
         apiVersion: Int,
         loginMethods: String = """[{"id":"oauth","interaction":"OAuth","title":"OAuth"}]""",
@@ -774,6 +803,7 @@ class PluginManifestV1Test {
         recommendedOrigins: String? = null,
         allowCustomOrigin: Boolean? = null,
         mediaLayout: String? = null,
+        showGalleryContent: Boolean? = null,
     ): PluginManifestV1 {
         val root = PluginJsonV1.parseToJsonElement(VALID_MANIFEST).jsonObject
         val platform = root.getValue("platform").jsonObject
@@ -792,6 +822,9 @@ class PluginManifestV1Test {
                 }
                 if (mediaLayout != null) {
                     put("mediaLayout", JsonPrimitive(mediaLayout))
+                }
+                if (showGalleryContent != null) {
+                    put("showGalleryContent", JsonPrimitive(showGalleryContent))
                 }
             }
         val updatedManifest =
@@ -812,6 +845,7 @@ class PluginManifestV1Test {
         recommendedOrigins: String? = null,
         allowCustomOrigin: Boolean? = null,
         mediaLayout: String? = null,
+        showGalleryContent: Boolean? = null,
     ): ManifestValidationV1 =
         decodeManifest(
             apiVersion = apiVersion,
@@ -820,6 +854,7 @@ class PluginManifestV1Test {
             recommendedOrigins = recommendedOrigins,
             allowCustomOrigin = allowCustomOrigin,
             mediaLayout = mediaLayout,
+            showGalleryContent = showGalleryContent,
         ).validate()
 
     private fun validMethodTable(): PluginMethodTableV1 =

@@ -60,6 +60,20 @@ class CacheDatabaseDestructiveMigrationTest {
             try {
                 withCache(path) { it.pagingTimelineDao().insertNew(listOf(row)) }
                 BundledSQLiteDriver().open(path).use { connection ->
+                    val triggerNames =
+                        connection
+                            .prepare("SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'DbPagingTimeline'")
+                            .use { statement ->
+                                buildList {
+                                    while (statement.step()) {
+                                        add(statement.getText(0))
+                                    }
+                                }
+                            }
+                    triggerNames.forEach { triggerName ->
+                        val escaped = triggerName.replace("\"", "\"\"")
+                        connection.execSQL("DROP TRIGGER IF EXISTS \"$escaped\"")
+                    }
                     connection.execSQL("ALTER TABLE DbPagingTimeline DROP COLUMN replyPreview")
                     connection.execSQL("PRAGMA user_version = 57")
                 }
@@ -81,7 +95,7 @@ class CacheDatabaseDestructiveMigrationTest {
     @Test
     fun olderAndNewerCacheVersionsAreRebuiltWithoutMigration() =
         runTest {
-            listOf(44, 45, 47, 48, 49, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, CACHE_DATABASE_VERSION + 1).forEach { version ->
+            listOf(44, 45, 47, 48, 49, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, CACHE_DATABASE_VERSION + 1).forEach { version ->
                 assertCacheIsRebuilt(fromVersion = version)
             }
         }

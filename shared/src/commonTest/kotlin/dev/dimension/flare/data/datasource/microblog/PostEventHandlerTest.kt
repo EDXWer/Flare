@@ -582,7 +582,6 @@ class PostEventHandlerTest : RobolectricTest() {
                 accountType = AccountType.Specific(accountKey),
                 content = post,
                 renderHash = post.renderHash,
-                text = post.searchText,
             ),
         )
     }
