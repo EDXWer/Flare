@@ -624,9 +624,12 @@ class WritePathOptimizationTest {
                     }
                 val writeQueries =
                     queries.count {
-                        it.startsWith("INSERT", ignoreCase = true) ||
-                            it.startsWith("UPDATE", ignoreCase = true) ||
-                            it.startsWith("DELETE", ignoreCase = true)
+                        !it.contains("room_table_modification_log", ignoreCase = true) &&
+                            (
+                                it.startsWith("INSERT", ignoreCase = true) ||
+                                    it.startsWith("UPDATE", ignoreCase = true) ||
+                                    it.startsWith("DELETE", ignoreCase = true)
+                            )
                     }
                 assertTrue(versionQueries.isNotEmpty(), "Expected getVersionsByKeys query, executed: $queries")
                 assertEquals(0, contentBlobReads, "Expected 0 DbUser.content BLOB reads, executed: $queries")

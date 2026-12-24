@@ -74,25 +74,28 @@ class TimelineRevisionInvalidationTest {
                 driver.reset()
                 assertFalse(pageCache.hasCurrentWindowChanged(dao, "home-a"))
                 val queries = driver.queries()
+                // Room's useWriterConnection() schedules InvalidationTracker.refreshAsync() on Dispatchers.IO,
+                // which can run BEGIN/SELECT room_table_modification_log/END concurrently after driver.reset().
+                val appQueries = queries.filterNot { it.isRoomInternalSql() }
                 assertEquals(
                     1,
-                    queries.count { it.contains("DbTimelineRevision", ignoreCase = true) },
-                    "Expected exactly 1 SELECT against DbTimelineRevision, executed: $queries",
+                    appQueries.count { it.contains("DbTimelineRevision", ignoreCase = true) },
+                    "Expected exactly 1 SELECT against DbTimelineRevision, executed: $appQueries (all: $queries)",
                 )
                 assertEquals(
                     0,
-                    queries.count { it.contains("DbPagingTimeline", ignoreCase = true) },
-                    "Unrelated timeline write must not query DbPagingTimeline, executed: $queries",
+                    appQueries.count { it.contains("DbPagingTimeline", ignoreCase = true) },
+                    "Unrelated timeline write must not query DbPagingTimeline, executed: $appQueries (all: $queries)",
                 )
                 assertEquals(
                     0,
-                    queries.count { it.contains("DbStatus", ignoreCase = true) },
-                    "Unrelated timeline write must not query DbStatus, executed: $queries",
+                    appQueries.count { it.contains("DbStatus", ignoreCase = true) },
+                    "Unrelated timeline write must not query DbStatus, executed: $appQueries (all: $queries)",
                 )
                 assertEquals(
                     1,
-                    queries.size,
-                    "Expected only 1 SQL query on unchanged revision fast-path, executed: $queries",
+                    appQueries.size,
+                    "Expected only 1 SQL query on unchanged revision fast-path, executed: $appQueries (all: $queries)",
                 )
             }
         }
@@ -504,6 +507,14 @@ class TimelineRevisionInvalidationTest {
             clickEvent = ClickEvent.Noop,
             accountType = AccountType.Guest,
         )
+
+    private fun String.isRoomInternalSql(): Boolean =
+        contains("room_table_modification_log", ignoreCase = true) ||
+            startsWith("BEGIN", ignoreCase = true) ||
+            startsWith("END", ignoreCase = true) ||
+            startsWith("COMMIT", ignoreCase = true) ||
+            startsWith("ROLLBACK", ignoreCase = true) ||
+            startsWith("PRAGMA", ignoreCase = true)
 
     private class RecordingDriver(
         private val delegate: SQLiteDriver = BundledSQLiteDriver(),
