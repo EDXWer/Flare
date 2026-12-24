@@ -715,11 +715,11 @@ internal open class TimelineRemoteMediator(
                     } else {
                         database
                             .pagingTimelineDao()
-                            .getIdsByPagingKey(key)
+                            .getByPagingKey(key)
                             .filter {
-                                it !in retainedTimelineIds[key].orEmpty() &&
-                                        it.sortId <= boundary
-                            }
+                                it._id !in retainedTimelineIds[key].orEmpty() &&
+                                    it.sortId <= boundary
+                            }.map { it._id }
                     }
                 }.filterValues { it.isNotEmpty() }
             } else {
