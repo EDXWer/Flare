@@ -448,7 +448,12 @@ class MediaPostSheetTest {
         }
         val handleNode = composeRule.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.Expand)).fetchSemanticsNode()
         assertTrue(handleNode.config.contains(SemanticsProperties.ContentDescription))
-        val heightDp = with(composeRule.density) { handleNode.boundsInRoot.height.toDp().value }
+        val heightDp =
+            with(composeRule.density) {
+                handleNode.boundsInRoot.height
+                    .toDp()
+                    .value
+            }
         assertTrue("Expected compact drag handle height <= 24.dp, got $heightDp dp", heightDp <= 24f)
     }
 
