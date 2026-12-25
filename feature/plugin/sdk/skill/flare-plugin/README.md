@@ -15,7 +15,8 @@ for that build. Check the feature's [Host API requirements](references/manifest.
 | [Flare 1.8.0](https://github.com/flaresocialapp/Flare/releases/tag/1.8.0) | Host API v1. Pin `flare-plugin-sdk@0.1.0-beta.10` and use the [skill from that SDK tag](https://github.com/flaresocialapp/Flare/tree/plugin-sdk-v0.1.0-beta.10/feature/plugin/sdk/skill/flare-plugin). |
 | Flare build with Host API v2 before QR login support | Pin [`flare-plugin-sdk@0.1.0-beta.11`](https://www.npmjs.com/package/flare-plugin-sdk/v/0.1.0-beta.11) and use the [skill from that SDK tag](https://github.com/flaresocialapp/Flare/tree/plugin-sdk-v0.1.0-beta.11/feature/plugin/sdk/skill/flare-plugin). |
 | Flare build with QR login or configurable post detail tabs | Pin [`flare-plugin-sdk@0.1.0-beta.12`](https://www.npmjs.com/package/flare-plugin-sdk/v/0.1.0-beta.12) and use the [skill from that SDK tag](https://github.com/flaresocialapp/Flare/tree/plugin-sdk-v0.1.0-beta.12/feature/plugin/sdk/skill/flare-plugin). |
-| Flare build with timeline processors, manga, or the other features below | Pin [`flare-plugin-sdk@0.1.0-beta.13`](https://www.npmjs.com/package/flare-plugin-sdk/v/0.1.0-beta.13) and use the [skill from that SDK tag](https://github.com/flaresocialapp/Flare/tree/plugin-sdk-v0.1.0-beta.13/feature/plugin/sdk/skill/flare-plugin). |
+| Flare build with timeline processors, manga, HTML extraction, guest origins, or session challenges | Pin [`flare-plugin-sdk@0.1.0-beta.13`](https://www.npmjs.com/package/flare-plugin-sdk/v/0.1.0-beta.13) and use the [skill from that SDK tag](https://github.com/flaresocialapp/Flare/tree/plugin-sdk-v0.1.0-beta.13/feature/plugin/sdk/skill/flare-plugin). |
+| Flare build with custom search tabs, account profile editing, or the other features below | Pin [`flare-plugin-sdk@0.1.0-beta.14`](https://www.npmjs.com/package/flare-plugin-sdk/v/0.1.0-beta.14) and use the [skill from that SDK tag](https://github.com/flaresocialapp/Flare/tree/plugin-sdk-v0.1.0-beta.14/feature/plugin/sdk/skill/flare-plugin). |
 
 Host API v2 is included on `master` starting with the [V2 merge commit](https://github.com/flaresocialapp/Flare/commit/85c82a46d7738cb4010bda6a9bd09e4e50bb6e68).
 SDK `0.1.0-beta.11` introduced the V2 schema and the WebView settings module at
@@ -34,6 +35,19 @@ a Flare build that includes the implementation for each feature you use.
 | --- | --- |
 | Timeline post processing and widgets | [Timeline processor merge](https://github.com/flaresocialapp/Flare/commit/dcbc5df17dea5213c8dbf0356282075f74ad4d37) |
 | Manga detail and reader, native HTML extraction, recommended origins and fixed-site selection, standalone guest origin, session challenge recovery, and `post.mutate` without `post.detail` | [Manga and guest plugin merge](https://github.com/flaresocialapp/Flare/commit/39cc9b8ee622845c9354d58508cd68d0dca08137) |
+
+SDK `0.1.0-beta.14` adds these contracts. Choose a Flare build that includes the
+implementation for each feature you use.
+
+| Feature | Flare build must include |
+| --- | --- |
+| Compact `PostPresentationV1.replyPreview` on timeline and detail posts | [Reply preview merge](https://github.com/flaresocialapp/Flare/commit/ee90e65ca65a49f349d30fb2f2aa8f0e3383cad5) |
+| `TimelineDescriptorV1.iconUrl` for dynamic catalog tabs and read-only `Reply` action counts | [Tab icon URL and reply count merge](https://github.com/flaresocialapp/Flare/commit/58727e3f04d41c780936e47b6229590c16e7fe4c) |
+| API v2 custom `platform.searchTabs`, `searchPage`, and `suggest` | [Search tabs and suggestions merge](https://github.com/flaresocialapp/Flare/commit/23853e4d7adee505d6835606278c4713dae8e519) |
+| API v2 `platform.mediaLayout` default and `PostV1.preferredMediaLayout` override | [Media layout merge](https://github.com/flaresocialapp/Flare/commit/a871ef0a31949fb216c478bbe8e2ed477eba7160) |
+| API v2 account profile editing (`flare.datasource.account-edit/v1`) and `Settings` icon | [Account editing merge](https://github.com/flaresocialapp/Flare/commit/aa57741e8c0f00d0ea18e673460544eba0e5a769) |
+| `selfOnly` profile tabs visible only on the signed-in account's profile | [Profile tabs merge](https://github.com/flaresocialapp/Flare/commit/7870398b8230dd7bd86617a811d6c277fb63185b) |
+| API v2 `platform.showGalleryContent` default and per-item `PostV1` / `FeedV1` `showGalleryContent` | [Gallery content visibility merge](https://github.com/flaresocialapp/Flare/commit/02c58d2e4fb7358f48a07c06ebeeea90000430af) |
 
 `npm view flare-plugin-sdk dist-tags --json` shows the rolling `next` channel.
 Pin the SDK version for reproducible builds. For features newer than the
@@ -215,10 +229,10 @@ cases matter. It should identify gaps rather than invent website endpoints.
 ## Start a plugin repository
 
 1. With Node 22 or newer, create the social starter with the SDK for your
-   target Flare build. This example uses `0.1.0-beta.13`.
+   target Flare build. This example uses `0.1.0-beta.14`.
 
    ```sh
-   npx flare-plugin-sdk@0.1.0-beta.13 init my-plugin
+   npx flare-plugin-sdk@0.1.0-beta.14 init my-plugin
    cd my-plugin
    npm install
    ```
@@ -266,6 +280,8 @@ Flare reads the selected directory in the latest stable repository snapshot. Add
 | Manifest fields, defaults, enums, and validation | [Manifest](references/manifest.md) |
 | JSON editor completion and static manifest checks | [JSON Schema](manifest.schema.json), [editor setup](references/manifest.md#json-schema-and-editor-support) |
 | Capabilities, minimum methods, and UI requirements | [Capabilities](references/capabilities.md) |
+| API v2 custom search tabs and live suggestions | [Search tabs manifest](references/manifest.md#search-tabs-api-v2), [search contract](references/capabilities.md#api-v2-search-tabs-and-suggestions) |
+| API v2 account profile editing | [Account edit contract](references/capabilities.md#api-v2-account-profile-editing), [capability renegotiation](references/authentication.md#account-capability-renegotiation) |
 | API v2 post/quote navigation and temporary reply lists | [Page contract](references/capabilities.md#api-v2-temporary-timeline-pages), [recipe](references/recipes.md#temporary-timeline-pages-api-v2), [offline showcase](examples/timeline-showcase/README.md) |
 | API v2 timeline post processing and widgets | [Processor manifest](references/manifest.md#timeline-processor), [ABI](ABI.md#timeline-post-processing), [widget example](examples/timeline-processor/README.md) |
 | API v2 manga detail and chapter reader | [Manga recipe](references/recipes.md#manga), [paging and image resolution](references/wire-data.md#manga-pagination-and-parallel-image-resolution), [reader example](examples/manga-reader/README.md) |

@@ -341,7 +341,7 @@ results are rejected. A later app launch or package update can retry them.
 Normal account methods remain responsible for refreshing tokens.
 
 For example, returning newly supported compose/v2 Quote, compose/v3,
-account-http, or session-challenge enables them without login. Cross-plugin account HTTP still needs
+account-http, session-challenge, or account-edit enables them without login. Cross-plugin account HTTP still needs
 the extension's separate user grant. Plugins without this declaration continue
 using their saved negotiation and existing additive upgrade rules. Changing
 `credentialSchemaVersion` still requires relogin; this callback does not reinterpret opaque credentials.

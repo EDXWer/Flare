@@ -1,6 +1,7 @@
 package dev.dimension.flare.ui.presenter
 
 import androidx.room3.Room
+import androidx.room3.withReadTransaction
 import app.cash.molecule.RecompositionMode
 import app.cash.molecule.moleculeFlow
 import dev.dimension.flare.common.PlatformDispatchers
@@ -541,6 +542,9 @@ class SearchSuggestionsPresenterTest {
             try {
                 fixture.insertAccount(accountA, sortId = 0)
                 fixture.insertAccount(accountB, sortId = 1)
+                // Warm up the in-memory CacheDatabase before cancellable presenter flows collect from it;
+                // cancelling the first open mid-initialization can leave Room's pool with an empty :memory: DB.
+                fixture.cache.withReadTransaction {}
                 fixture.block()
             } finally {
                 fixture.close()

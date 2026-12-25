@@ -10,7 +10,7 @@ repositories {
 }
 
 dependencies {
-    compileOnly("com.android.tools.build:gradle:9.4.1")
+    compileOnly("com.android.tools.build:gradle:9.5.3")
     compileOnly("org.jetbrains.kotlin:kotlin-gradle-plugin:2.4.21")
     implementation("org.jlleitschuh.gradle:ktlint-gradle:15.0.1")
     testImplementation(kotlin("test-junit"))

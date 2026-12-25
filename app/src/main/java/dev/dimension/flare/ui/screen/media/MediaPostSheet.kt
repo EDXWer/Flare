@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.wrapContentHeight
@@ -40,6 +41,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SheetValue
+import androidx.compose.material3.Surface
 import androidx.compose.material3.rememberBottomSheetScaffoldState
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
@@ -62,9 +64,13 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import dev.dimension.flare.R
 import dev.dimension.flare.data.model.PostActionStyle
 import dev.dimension.flare.ui.component.LocalTimelineAppearance
 import dev.dimension.flare.ui.component.status.CommonStatusComponent
@@ -75,6 +81,8 @@ import dev.dimension.flare.ui.component.status.hasVisiblePostActions
 import dev.dimension.flare.ui.model.UiTimelineV2
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.coroutines.launch
+
+private val COMPACT_DRAG_HANDLE_HEIGHT = 20.dp
 
 /** Only the sheet participates in visibility transitions; media stays mounted underneath it. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
@@ -88,7 +96,7 @@ internal fun MediaPostSheet(
 ) {
     val density = LocalDensity.current
     var summaryHeight by remember { mutableStateOf(80.dp) }
-    var handleHeight by remember { mutableStateOf(48.dp) }
+    var handleHeight by remember { mutableStateOf(COMPACT_DRAG_HANDLE_HEIGHT) }
     val showSheet = visible && post != null
     val motionScheme = MaterialTheme.motionScheme
     val visibility = updateTransition(showSheet, label = "Media post visibility")
@@ -197,7 +205,7 @@ internal fun MediaPostSheet(
                     sheetSwipeEnabled = showSheet,
                     containerColor = Color.Transparent,
                     sheetDragHandle = {
-                        BottomSheetDefaults.DragHandle(Modifier.onSizeChanged { handleHeight = with(density) { it.height.toDp() } })
+                        MediaPostSheetDragHandle(Modifier.onSizeChanged { handleHeight = with(density) { it.height.toDp() } })
                     },
                     sheetContent = {
                         if (post != null) {
@@ -219,6 +227,23 @@ internal fun MediaPostSheet(
                 ) {}
             }
             BackHandler(enabled = showSheet && progress > 0f, onBack = collapse)
+        }
+    }
+}
+
+@Composable
+private fun MediaPostSheetDragHandle(modifier: Modifier = Modifier) {
+    val dragHandleDescription = stringResource(R.string.media_post_drag_handle)
+    Box(
+        modifier
+            .semantics { contentDescription = dragHandleDescription }
+            .padding(start = 8.dp, top = 10.dp, end = 8.dp, bottom = 6.dp),
+    ) {
+        Surface(
+            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
+            shape = MaterialTheme.shapes.extraLarge,
+        ) {
+            Box(Modifier.size(width = 32.dp, height = 4.dp))
         }
     }
 }
@@ -287,7 +312,7 @@ private fun MediaPostContent(
                 Modifier
                     .padding(
                         start = StatusComponentDefaults.horizontalPadding,
-                        top = 8.dp,
+                        top = 4.dp,
                         end = StatusComponentDefaults.horizontalPadding,
                         bottom = StatusComponentDefaults.postBottomPadding(showsActions),
                     ).windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))

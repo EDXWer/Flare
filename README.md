@@ -1,7 +1,7 @@
 # Flare
 [![license](https://img.shields.io/github/license/flaresocialapp/Flare)](https://github.com/flaresocialapp/Flare/blob/master/LICENSE)
 [![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/flaresocialapp/Flare)
-[![Telegram](https://img.shields.io/badge/-telegram-blue?logo=telegram&color=white)](https://t.me/+fEJ2UYnOlVM0NmM1)
+[![Telegram](https://img.shields.io/badge/-telegram-blue?logo=telegram&color=white)](https://t.me/+IAQez1hJ6-w1ZjQ1)
 [![Discord](https://img.shields.io/badge/-discord-blue?logo=discord&color=white)](https://discord.gg/De9NhXBryT)
 
 ![badge-Android](https://img.shields.io/badge/Android-8.0-3DDC84)

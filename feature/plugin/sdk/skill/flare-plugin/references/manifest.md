@@ -70,6 +70,7 @@ API on a build that implements the capability.
 | QR login (`QrCode`) | `2` |
 | Configurable post detail tabs (`contextTabs` and `contextPage`) | `2` |
 | Custom search tabs, `searchPage`, and search suggestions (`platform.searchTabs`, `searchPage`, `suggest`) | `2` |
+| Account profile editing (`flare.datasource.account-edit/v1`) | `2` |
 | Plugin storage, text translation or offline settings | `2` |
 | Existing-account actions or `flare.datasource.account-http/v1` | `2` |
 | Temporary timelines using `flare.datasource.timeline-page/v1` | `2` |
@@ -216,6 +217,7 @@ without re-login. See [session challenge recovery](authentication.md#session-cha
 | `display` | `"List"` | `"List"` |
 | `parameters` | `{}` | `{}` |
 | `defaultForNewAccount` | `false` | Not a profile-tab field |
+| `selfOnly` | Not a timeline field | `false` (when `true`, shown only on the signed-in account's own profile) |
 
 IDs must be unique within each list. At least one declared timeline must have
 `defaultForNewAccount: true`. `display` is `List` or `Grid`, not lowercase.
@@ -229,7 +231,7 @@ declare a post/quote navigation target for the temporary page.
 Icons use these Host semantic names:
 `Home`, `Notification`, `Search`, `Profile`, `Local`, `World`, `Featured`,
 `Bookmark`, `Heart`, `List`, `Messages`, `Channel`, `Like`, `Repost`, `Reply`,
-`Delete`, `Follow`, `Block`, `Mute`, `Info`. The platform icon itself is the
+`Delete`, `Follow`, `Block`, `Mute`, `Info`, `Settings`. The platform icon itself is the
 package's `assets/icon.<extension>` (PNG, JPEG, WebP, GIF or ICO), not one of these names.
 
 #### Default and manually added tabs
@@ -368,6 +370,7 @@ older additive Hosts.
 - Timeline capability without a static/default timeline.
 - A profile tab without the profile timeline operation.
 - Declaring `platform.searchTabs` without `searchPage`, or `searchPage` without `platform.searchTabs`.
+- Declaring `flare.datasource.account-edit/v1` without `flare.datasource.profile/v1`.
 - Compose capability without compose defaults, or defaults without the capability.
 - An empty `operations` object for `flare.datasource.search/v1`.
 - A login method ID that differs from the corresponding `login` object key.

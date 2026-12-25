@@ -232,8 +232,81 @@ defineFlareSocialPlugin({
         return { id: request.pageId, type: "image", url: "https://cdn.example.org/1.jpg" };
       },
     },
+    search: {
+      searchPage(request: SearchPageRequestV1): PageV1<TimelineItemV1 | ProfileV1 | HashtagV1> {
+        const tabId: string = request.tabId;
+        const filterId: string | undefined = request.filterId;
+        void [tabId, filterId];
+        return { items: [profile], endReached: true };
+      },
+      suggest(request: SearchSuggestRequestV1): SearchSuggestionsV1 {
+        const limit: number | undefined = request.limit;
+        void limit;
+        return { users: [profile], hashtags: [{ name: "flare" }] };
+      },
+    },
+    accountEdit: {
+      load(): AccountEditDraftV1 {
+        return {
+          displayName: { value: "Alice", maxLength: 64, lengthMode: "graphemes" },
+          avatar: { currentUrl: "https://cdn.example.org/avatar.png", supportsUpload: true, canRemove: true },
+          sections: [{
+            id: "general",
+            title: { value: "General" },
+            fields: [
+              { type: "text", id: "website", label: { value: "Website" }, inputKind: "url" },
+              { type: "toggle", id: "private", label: { value: "Private" }, value: false },
+              { type: "keyValueList", id: "links", label: { value: "Links" }, maxItems: 4 },
+              { type: "singleSelect", id: "theme", label: { value: "Theme" }, options: [{ id: "auto", label: { value: "Auto" } }] },
+            ],
+          }],
+          links: [{ id: "security", title: { value: "Security" }, icon: "Settings", url: "https://example.org/settings#security" }],
+          revision: "rev-1",
+        };
+      },
+      update(request: AccountEditUpdateRequestV1): AccountEditUpdateResultV1 {
+        const values: Record<string, AccountEditFieldValueV1> = request.values;
+        const avatar: ProfileImageUpdateV1 | undefined = request.avatar;
+        void [values, avatar];
+        return { profile };
+      },
+    },
   },
 });
+const richPostItem: TimelineItemV1 = {
+  type: "post",
+  post: {
+    key: profile.key,
+    author: profile,
+    createdAt: "2026-01-01T00:00:00Z",
+    content: { value: "Gallery post" },
+    preferredMediaLayout: "carousel",
+    showGalleryContent: true,
+    actions: [{ action: "Reply", enabled: false, count: 4 }],
+  },
+  presentation: {
+    replyPreview: {
+      items: [{ key: { id: "reply-1", host: "example.org" }, createdAt: "2026-01-01T00:01:00Z", content: { value: "Reply" } }],
+      target: { type: "timelinePage", pageId: "replies", title: { value: "Replies" } },
+      totalCount: 4,
+    },
+  },
+};
+const feedItem: TimelineItemV1 = {
+  type: "feed",
+  feed: { url: "https://example.org/feed", createdAt: "2026-01-01T00:00:00Z", source: { name: "Feed" }, showGalleryContent: false },
+};
+const catalogDescriptor: TimelineDescriptorV1 = {
+  id: "featured",
+  title: { value: "Featured" },
+  icon: "Settings",
+  iconUrl: "https://cdn.example.org/tab.png",
+};
+// @ts-expect-error preferredMediaLayout accepts only grid or carousel.
+const invalidMediaLayout: PostV1 = { ...richPostItem.post, preferredMediaLayout: "masonry" };
+// @ts-expect-error AccountEditLinkV1 requires url.
+const invalidEditLink: AccountEditLinkV1 = { id: "missing", title: { value: "Missing" } };
+void [richPostItem, feedItem, catalogDescriptor, invalidMediaLayout, invalidEditLink];
 // @ts-expect-error Invalid SessionChallengeResultV1 type.
 const invalidChallengeResult: SessionChallengeResultV1 = { type: "failed" };
 // @ts-expect-error Invalid MangaPageImageReasonV1 value.
