@@ -1,6 +1,6 @@
 ---
 name: flare-plugin
-description: Create, extend, debug, and prepare GitHub distribution for Flare Plugin API v1/v2 plugins. Use when implementing a website adapter, editing a Flare plugin manifest or classic JavaScript entrypoint, adding timeline widgets or manga reading, extending existing accounts, adding translation, storage, settings, login or datasource capabilities, or diagnosing plugin installation and runtime errors.
+description: Create, extend, debug, and prepare GitHub distribution for Flare Plugin API v1/v2 plugins. Use when implementing a website adapter, editing a Flare plugin manifest or classic JavaScript entrypoint, adding timeline widgets, manga reading, custom search tabs, or account profile editing, extending existing accounts, adding translation, storage, settings, login or datasource capabilities, or diagnosing plugin installation and runtime errors.
 ---
 
 # Flare Plugin
@@ -78,6 +78,8 @@ Read the references needed for the task:
 | Text translation, namespace revisions, offline page SDK and cache dependencies | [Storage, translation and settings](references/storage-and-settings.md) |
 | Map remote entities, HTML, media, identity, cursor pagination, opaque tokens | [Wire data](references/wire-data.md) |
 | Open a native replies/sublist page from a post or quote without home tabs | [Temporary timeline pages](references/capabilities.md#api-v2-temporary-timeline-pages) and [page recipe](references/recipes.md#temporary-timeline-pages-api-v2) |
+| Define custom search tabs, filtered search pages, and live suggestions | [Search tabs manifest](references/manifest.md#search-tabs-api-v2) and [search contract](references/capabilities.md#api-v2-search-tabs-and-suggestions) |
+| Edit the signed-in account's profile, fields, and external settings links | [Account profile editing](references/capabilities.md#api-v2-account-profile-editing) |
 | Process matching timeline posts and return native widgets | [Processor manifest](references/manifest.md#timeline-processor), [ABI](ABI.md#timeline-post-processing), [widget example](examples/timeline-processor/README.md) |
 | Open manga detail and chapters, with optional deferred page images | [Manga recipe](references/recipes.md#manga), [reader example](examples/manga-reader/README.md) |
 | Extract structured fields from HTML using the Host parser | [HTML extraction](references/runtime-http.md#html-extraction-and-entity-decoding-api-v2) |

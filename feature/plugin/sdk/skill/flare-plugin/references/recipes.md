@@ -67,7 +67,7 @@ contains a complete registration, quote entry, nested pages and empty-page conti
 
 ## Search
 
-All five methods receive `SearchRequestV1 { query, page }`:
+The five core methods receive `SearchRequestV1 { query, page }`; API v2 adds `searchPage` and `suggest` with their own request shapes:
 
 | Method | Return |
 | --- | --- |
@@ -76,9 +76,13 @@ All five methods receive `SearchRequestV1 { query, page }`:
 | discoverPosts | PageV1<TimelineItemV1> |
 | discoverProfiles | PageV1<ProfileV1> |
 | discoverHashtags | PageV1<HashtagV1> |
+| searchPage (API v2) | PageV1<TimelineItemV1 \| ProfileV1 \| HashtagV1> for `SearchPageRequestV1` |
+| suggest (API v2) | SearchSuggestionsV1 (`{ users?, hashtags? }`) for `SearchSuggestRequestV1` |
 
 Declare at least one of these operations in `flare.datasource.search/v1` and
-register the matching methods under `capabilities.search`. Login can negotiate
+register the matching methods under `capabilities.search`. For API v2 custom
+search tabs and live suggestions, pair `searchPage` with `platform.searchTabs`
+and follow the [search tabs and suggestions contract](capabilities.md#api-v2-search-tabs-and-suggestions). Login can negotiate
 any supported nonempty subset. Omit the search capability from the login result
 when that account supports none. An empty page is valid for an enabled operation
 with no results.
@@ -105,8 +109,10 @@ byId/byHandle are required together; the other operations are optional. Preserve
 the website's canonical identity while translating handles to IDs. byHandle's
 host is lookup data, not permission to request an arbitrary origin. A profile
 tab requires both a manifest profileTabs entry and the timeline operation;
-`display: "Grid"` changes presentation, not the return type. Map media-only
-tabs through parameters as Pixelfed does. Test equivalent handles, a missing
+`display: "Grid"` changes presentation, not the return type, and `selfOnly: true`
+restricts the tab to the signed-in account's own profile. Map media-only
+tabs through parameters as Pixelfed does. For signed-in profile editing on API v2,
+pair `profile/v1` with [account profile editing](capabilities.md#api-v2-account-profile-editing). Test equivalent handles, a missing
 profile, and stable keys between login and lookup.
 
 ## Post and semantic actions
@@ -414,7 +420,9 @@ accounts support bookmarking manga without post detail pages.
 
 `tabCatalog.page(PageRequestV1)` returns `PageV1<TimelineSectionV1>`. Each section
 contains `id`, WireText `title`, and a nested PageV1 of TimelineDescriptorV1.
-Each descriptor has id/title/icon and optional display/parameters:
+Each descriptor has id/title/icon and optional display/parameters/iconUrl (HTTPS
+image loaded through the account's media proxy when `permissions.mediaNetwork` is
+granted, falling back to `icon`):
 
 ```js
 const catalog = {

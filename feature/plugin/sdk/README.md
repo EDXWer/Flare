@@ -13,11 +13,11 @@ For an existing V1 plugin, follow the [migration steps](skill/flare-plugin/ABI.m
 
 ## Create a plugin
 
-With Node 22 or newer, create a social starter with SDK `0.1.0-beta.13`.
+With Node 22 or newer, create a social starter with SDK `0.1.0-beta.14`.
 Choose a Flare build that supports the features you plan to use.
 
 ```sh
-npx flare-plugin-sdk@0.1.0-beta.13 init my-plugin
+npx flare-plugin-sdk@0.1.0-beta.14 init my-plugin
 cd my-plugin
 npm install
 ```
@@ -215,7 +215,7 @@ For an existing project targeting the current Host API v2 features, install
 the published SDK that matches your Flare build.
 
 ```sh
-npm install --save-dev --save-exact flare-plugin-sdk@0.1.0-beta.13
+npm install --save-dev --save-exact flare-plugin-sdk@0.1.0-beta.14
 ```
 
 For earlier Flare builds, choose the SDK in the [version guide](skill/flare-plugin/README.md#match-flare-and-the-sdk).
@@ -256,8 +256,12 @@ and [implementation recipe](skill/flare-plugin/references/recipes.md#temporary-t
 See the [wire contract](skill/flare-plugin/references/wire-data.md#timeline-items-and-interactions)
 for timeline and post detail results.
 
-For the Host API v2 features covered by SDK `0.1.0-beta.13`, see the
-[timeline widget example](skill/flare-plugin/examples/timeline-processor/README.md),
+For the Host API v2 and additive features covered by SDK `0.1.0-beta.14`, see
+[custom search tabs and suggestions](skill/flare-plugin/references/capabilities.md#api-v2-search-tabs-and-suggestions),
+[account profile editing](skill/flare-plugin/references/capabilities.md#api-v2-account-profile-editing),
+[reply previews, media layout, gallery visibility, tab `iconUrl`, and read-only reply counts](skill/flare-plugin/references/wire-data.md#timeline-items-and-interactions),
+[self-only profile tabs](skill/flare-plugin/references/manifest.md#timelines-and-profile-tabs),
+the [timeline widget example](skill/flare-plugin/examples/timeline-processor/README.md),
 [guest manga reader example](skill/flare-plugin/examples/manga-reader/README.md),
 [HTML parsing API](skill/flare-plugin/references/runtime-http.md#html-extraction-and-entity-decoding-api-v2),
 [guest access](skill/flare-plugin/references/recipes.md#guest-access),
