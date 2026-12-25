@@ -3,8 +3,42 @@ import AVFoundation
 import CoreGraphics
 import FlareAppleCore
 import Foundation
+import Observation
 import SwiftUI
 import UIKit
+
+nonisolated public enum VideoControlLayoutMetrics {
+    public static let minSingleRowWidth: CGFloat = 460
+    public static let minSingleRowTrackWidth: CGFloat = 180
+
+    public static func shouldUseSingleRow(
+        availableWidth: CGFloat,
+        reservedNonTrackWidth: CGFloat
+    ) -> Bool {
+        availableWidth.isFinite
+            && reservedNonTrackWidth.isFinite
+            && availableWidth >= minSingleRowWidth
+            && (availableWidth - reservedNonTrackWidth) >= minSingleRowTrackWidth
+    }
+}
+
+@MainActor
+@Observable
+final class VideoScrubberDisplayState {
+    var sliderValue: Double = 0
+    var duration: Double = 0
+    var isSeeking: Bool = false
+
+    static func formatTime(_ seconds: Double) -> String {
+        guard seconds.isFinite else {
+            return "0:00"
+        }
+        let total = max(0, Int(seconds))
+        let minutes = total / 60
+        let remainingSeconds = total % 60
+        return String(format: "%d:%02d", minutes, remainingSeconds)
+    }
+}
 
 @MainActor
 public final class VideoScrubberTouchControl: UIControl {
@@ -148,16 +182,15 @@ private struct VideoScrubberTouchOverlay: UIViewRepresentable {
     }
 }
 
-struct VideoProgressScrubber: View {
+struct VideoProgressTrack: View {
     @Environment(\.layoutDirection) private var layoutDirection
     @Binding var isPlaying: Bool
     let timeSource: VideoTimeSource
     let videoState: VideoState
     let playbackRate: Float
+    let displayState: VideoScrubberDisplayState
 
-    @State private var sliderValue: Double = 0
     @State private var lastKnownDuration: Double = 0
-    @State private var isSeeking = false
     @State private var wasPlayingBeforeSeek = false
     @State private var baselineSeconds: Double = 0
     @State private var baselineDate = Date()
@@ -173,106 +206,99 @@ struct VideoProgressScrubber: View {
     }
 
     var body: some View {
-        HStack(spacing: 8) {
-            ZStack(alignment: .trailing) {
-                Text(formatTime(max(duration, 0)))
-                    .hidden()
-                Text(formatTime(sliderValue))
+        GeometryReader { geometry in
+            let trackWidth = geometry.size.width
+            let baseHeight: CGFloat = displayState.isSeeking ? 11 : 6
+            let renderedHeight = max(4, baseHeight - heightCompression)
+            let stretch = abs(overscrollOffset)
+            let renderedWidth = max(0, trackWidth + stretch)
+            let fillWidth = renderedWidth * normalizedProgress
+            let offsetX: CGFloat = overscrollOffset < 0
+                ? (layoutDirection == .rightToLeft ? -overscrollOffset : overscrollOffset)
+                : 0
+
+            ZStack(alignment: .leading) {
+                Capsule()
+                    .fill(Color.primary.opacity(0.20))
+
+                Rectangle()
+                    .fill(Color.primary)
+                    .frame(width: fillWidth)
             }
-            .font(.caption)
-            .monospacedDigit()
-            .lineLimit(1)
-            .foregroundStyle(isSeeking ? .primary : .secondary)
-
-            GeometryReader { geometry in
-                let trackWidth = geometry.size.width
-                let baseHeight: CGFloat = isSeeking ? 11 : 6
-                let renderedHeight = max(4, baseHeight - heightCompression)
-                let stretch = abs(overscrollOffset)
-                let renderedWidth = max(0, trackWidth + stretch)
-                let fillWidth = renderedWidth * normalizedProgress
-                let offsetX: CGFloat = overscrollOffset < 0
-                    ? (layoutDirection == .rightToLeft ? -overscrollOffset : overscrollOffset)
-                    : 0
-
-                ZStack(alignment: .leading) {
-                    Capsule()
-                        .fill(Color.primary.opacity(0.20))
-
-                    Rectangle()
-                        .fill(Color.primary)
-                        .frame(width: fillWidth)
-                }
-                .frame(width: renderedWidth, height: renderedHeight)
-                .clipShape(Capsule())
-                .offset(x: offsetX)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-                .animation(Self.morphAnimation, value: isSeeking)
-                .animation(Self.morphAnimation, value: overscrollOffset)
-                .animation(Self.morphAnimation, value: heightCompression)
-                .overlay {
-                    VideoScrubberTouchOverlay(
-                        normalizedProgress: normalizedProgress,
-                        canScrub: duration > 0,
-                        isRightToLeft: layoutDirection == .rightToLeft,
-                        onBegin: handleScrubBegin,
-                        onUpdate: handleScrubUpdate,
-                        onEnd: handleScrubEnd,
-                        onCancel: handleScrubCancel
-                    )
-                }
+            .frame(width: renderedWidth, height: renderedHeight)
+            .clipShape(Capsule())
+            .offset(x: offsetX)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            .animation(Self.morphAnimation, value: displayState.isSeeking)
+            .animation(Self.morphAnimation, value: overscrollOffset)
+            .animation(Self.morphAnimation, value: heightCompression)
+            .overlay {
+                VideoScrubberTouchOverlay(
+                    normalizedProgress: normalizedProgress,
+                    canScrub: duration > 0,
+                    isRightToLeft: layoutDirection == .rightToLeft,
+                    onBegin: handleScrubBegin,
+                    onUpdate: handleScrubUpdate,
+                    onEnd: handleScrubEnd,
+                    onCancel: handleScrubCancel
+                )
             }
-            .frame(height: 44)
-            .accessibilityElement(children: .ignore)
-            .accessibilityIdentifier("video-progress-scrubber")
-            .accessibilityLabel(
-                Text("media_playback_position", bundle: FlareAppleUILocalization.bundle)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityIdentifier("video-progress-scrubber")
+        .accessibilityLabel(
+            Text("media_playback_position", bundle: FlareAppleUILocalization.bundle)
+        )
+        .accessibilityValue(
+            Text(
+                verbatim: "\(VideoScrubberDisplayState.formatTime(displayState.sliderValue)) / \(VideoScrubberDisplayState.formatTime(duration))"
             )
-            .accessibilityValue(
-                Text(verbatim: "\(formatTime(sliderValue)) / \(formatTime(duration))")
-            )
-            .accessibilityAdjustableAction { direction in
-                adjustProgress(direction)
-            }
-
-            Text(formatTime(duration))
-                .font(.caption)
-                .monospacedDigit()
-                .lineLimit(1)
-                .foregroundStyle(.secondary)
+        )
+        .accessibilityAdjustableAction { direction in
+            adjustProgress(direction)
         }
         .onAppear {
             lastKnownDuration = duration
+            if displayState.duration != duration {
+                displayState.duration = duration
+            }
             let seconds = timeSource.currentTime.seconds.isFinite ? timeSource.currentTime.seconds : 0
-            sliderValue = seconds
+            if displayState.sliderValue != seconds {
+                displayState.sliderValue = seconds
+            }
             baselineSeconds = seconds
             baselineDate = Date()
         }
         .onDisappear {
-            if isSeeking, duration > 0 {
-                timeSource.setTime(CMTime(seconds: sliderValue, preferredTimescale: 600))
+            if displayState.isSeeking, duration > 0 {
+                timeSource.setTime(CMTime(seconds: displayState.sliderValue, preferredTimescale: 600))
             }
         }
         .onChange(of: timeSource.currentTime.seconds) { _, newValue in
-            guard !isSeeking, newValue.isFinite else { return }
+            guard !displayState.isSeeking, newValue.isFinite else { return }
             baselineSeconds = newValue
             baselineDate = Date()
-            sliderValue = newValue
+            if displayState.sliderValue != newValue {
+                displayState.sliderValue = newValue
+            }
         }
         .onChange(of: isProgressActive) { _, active in
             if active {
-                baselineSeconds = sliderValue
+                baselineSeconds = displayState.sliderValue
                 baselineDate = Date()
             }
         }
         .onChange(of: playbackRate) { _, _ in
-            baselineSeconds = sliderValue
+            baselineSeconds = displayState.sliderValue
             baselineDate = Date()
         }
         .onChange(of: duration) { _, newValue in
             lastKnownDuration = newValue
-            if sliderValue > newValue {
-                sliderValue = newValue
+            if displayState.duration != newValue {
+                displayState.duration = newValue
+            }
+            if displayState.sliderValue > newValue {
+                displayState.sliderValue = newValue
             }
         }
         .task(id: ProgressUpdates(
@@ -290,8 +316,8 @@ struct VideoProgressScrubber: View {
                 guard !Task.isCancelled else { return }
                 let elapsed = Date().timeIntervalSince(baselineDate)
                 let projected = min(baselineSeconds + elapsed * Double(playbackRate), duration)
-                if projected != sliderValue {
-                    sliderValue = projected
+                if projected != displayState.sliderValue {
+                    displayState.sliderValue = projected
                 }
             }
         }
@@ -300,24 +326,33 @@ struct VideoProgressScrubber: View {
     private func handleScrubBegin() {
         wasPlayingBeforeSeek = isPlaying
         isPlaying = false
-        isSeeking = true
+        if !displayState.isSeeking {
+            displayState.isSeeking = true
+        }
     }
 
     private func handleScrubUpdate(_ update: VideoScrubberUpdate) {
         overscrollOffset = update.overscrollOffset
         heightCompression = update.heightCompression
         if duration > 0 {
-            sliderValue = update.progress * duration
+            let nextValue = update.progress * duration
+            if displayState.sliderValue != nextValue {
+                displayState.sliderValue = nextValue
+            }
         }
     }
 
     private func handleScrubEnd(_ result: VideoScrubberEndResult) {
         overscrollOffset = 0
         heightCompression = 0
-        isSeeking = false
+        if displayState.isSeeking {
+            displayState.isSeeking = false
+        }
         if result.didCommit, duration > 0 {
             let committed = result.progress * duration
-            sliderValue = committed
+            if displayState.sliderValue != committed {
+                displayState.sliderValue = committed
+            }
             timeSource.setTime(CMTime(seconds: committed, preferredTimescale: 600))
             baselineSeconds = committed
             baselineDate = Date()
@@ -330,10 +365,14 @@ struct VideoProgressScrubber: View {
     private func handleScrubCancel(_ revertedProgress: Double) {
         overscrollOffset = 0
         heightCompression = 0
-        isSeeking = false
+        if displayState.isSeeking {
+            displayState.isSeeking = false
+        }
         if duration > 0 {
             let restored = revertedProgress * duration
-            sliderValue = restored
+            if displayState.sliderValue != restored {
+                displayState.sliderValue = restored
+            }
             baselineSeconds = restored
             baselineDate = Date()
         }
@@ -354,20 +393,22 @@ struct VideoProgressScrubber: View {
         @unknown default:
             return
         }
-        let target = min(max(sliderValue + delta, 0), duration)
-        sliderValue = target
+        let target = min(max(displayState.sliderValue + delta, 0), duration)
+        if displayState.sliderValue != target {
+            displayState.sliderValue = target
+        }
         baselineSeconds = target
         baselineDate = Date()
         timeSource.setTime(CMTime(seconds: target, preferredTimescale: 600))
     }
 
     private var normalizedProgress: Double {
-        guard duration.isFinite, duration > 0, sliderValue.isFinite else { return 0 }
-        return min(max(sliderValue / duration, 0), 1)
+        guard duration.isFinite, duration > 0, displayState.sliderValue.isFinite else { return 0 }
+        return min(max(displayState.sliderValue / duration, 0), 1)
     }
 
     private var isProgressActive: Bool {
-        guard !isSeeking, isPlaying, case .playing(let duration) = videoState else { return false }
+        guard !displayState.isSeeking, isPlaying, case .playing(let duration) = videoState else { return false }
         return duration > 0
     }
 
@@ -383,15 +424,47 @@ struct VideoProgressScrubber: View {
         }
         return raw.isFinite && raw > 0 ? raw : 0
     }
+}
 
-    private func formatTime(_ seconds: Double) -> String {
-        guard seconds.isFinite else {
-            return "0:00"
+struct VideoPlaybackElapsedTimeLabel: View {
+    let displayState: VideoScrubberDisplayState
+
+    var body: some View {
+        ZStack(alignment: .trailing) {
+            Text(VideoScrubberDisplayState.formatTime(max(displayState.duration, 0)))
+                .hidden()
+            Text(VideoScrubberDisplayState.formatTime(displayState.sliderValue))
         }
-        let total = max(0, Int(seconds))
-        let minutes = total / 60
-        let remainingSeconds = total % 60
-        return String(format: "%d:%02d", minutes, remainingSeconds)
+        .font(.caption)
+        .monospacedDigit()
+        .lineLimit(1)
+        .minimumScaleFactor(0.75)
+        .foregroundStyle(displayState.isSeeking ? .primary : .secondary)
+        .clipped()
+    }
+}
+
+struct VideoPlaybackDurationLabel: View {
+    let displayState: VideoScrubberDisplayState
+
+    var body: some View {
+        Text(VideoScrubberDisplayState.formatTime(displayState.duration))
+            .font(.caption)
+            .monospacedDigit()
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
+            .foregroundStyle(.secondary)
+            .clipped()
+    }
+}
+
+struct VideoPlaybackTimeSeparator: View {
+    var body: some View {
+        Text("/")
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .clipped()
+            .accessibilityHidden(true)
     }
 }
 #endif
