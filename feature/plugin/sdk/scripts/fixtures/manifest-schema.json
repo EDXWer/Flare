@@ -3253,6 +3253,56 @@
       },
       "schemaValid": false,
       "hostValid": false
+    },
+    {
+      "name": "profile tab accepts selfOnly boolean",
+      "patch": {
+        "platform": {
+          "capabilities": {
+            "flare.datasource.profile/v1": {
+              "operations": {
+                "byId": {},
+                "byHandle": {},
+                "timeline": {}
+              }
+            }
+          },
+          "profileTabs": [
+            {
+              "id": "bookmarks",
+              "title": "Bookmarks",
+              "selfOnly": true
+            }
+          ]
+        }
+      },
+      "schemaValid": true,
+      "hostValid": true
+    },
+    {
+      "name": "profile tab rejects non-boolean selfOnly",
+      "patch": {
+        "platform": {
+          "capabilities": {
+            "flare.datasource.profile/v1": {
+              "operations": {
+                "byId": {},
+                "byHandle": {},
+                "timeline": {}
+              }
+            }
+          },
+          "profileTabs": [
+            {
+              "id": "bookmarks",
+              "title": "Bookmarks",
+              "selfOnly": "yes"
+            }
+          ]
+        }
+      },
+      "schemaValid": false,
+      "hostValid": false
     }
   ]
 }

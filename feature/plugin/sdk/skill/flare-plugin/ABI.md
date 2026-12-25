@@ -127,7 +127,7 @@ The following services live under `capabilities` in the social definition.
 | `flare.datasource.session-challenge/v1` | `sessionChallenge.complete` (API v2) |
 | `flare.datasource.timeline-page/v1` | `timelinePage.load` |
 | `flare.datasource.timeline/v1` | `timeline.page` |
-| `flare.datasource.search/v1` | `search.posts`, `profiles`, `discoverPosts`, `discoverProfiles`, `discoverHashtags` |
+| `flare.datasource.search/v1` | `search.posts`, `profiles`, `discoverPosts`, `discoverProfiles`, `discoverHashtags`, `searchPage` (API v2, paired with `platform.searchTabs`), `suggest` (API v2) |
 | `flare.datasource.profile/v1` | `profile.byId`, `byHandle`, `timeline`, `following`, `followers` |
 | `flare.datasource.post/v1` | `post.detail` (omissible for `mutate`-only in API v2), `context`, `delete`, `mutate`, `contextTabs` and `contextPage` (API v2 pair) |
 | `flare.datasource.relation/v1` | `relation.state`, `mutate` |
@@ -280,7 +280,7 @@ upgraded; a newer plugin cannot retrofit compatibility into them.
 Declare `apiVersion: 2` for application response headers (including Set-Cookie),
 manual redirects, versioned credential updates, WebCookie pending state, normalized
 `User-Agent` and Cookie metadata, native `flare.html` parsing, static `recommendedOrigins` /
-`allowCustomOrigin`, `platform.mediaLayout`, `platform.showGalleryContent`, `flare.datasource.session-challenge/v1` challenge recovery, and
+`allowCustomOrigin`, `platform.searchTabs` / `searchPage` / `suggest`, `platform.mediaLayout`, `platform.showGalleryContent`, `flare.datasource.session-challenge/v1` challenge recovery, and
 `flare.datasource.account-edit/v1` profile editing (requires `profile/v1`). Shared
 `V1` type names describe both Host API versions. Fields marked v2 require a v2 manifest.
 See [Host API requirements](references/manifest.md#host-api-versions).
